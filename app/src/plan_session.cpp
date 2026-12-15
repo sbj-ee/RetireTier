@@ -1,0 +1,133 @@
+#include "plan_session.hpp"
+
+#include <QDir>
+#include <QElapsedTimer>
+#include <QFileInfo>
+#include <QtConcurrent/QtConcurrentRun>
+#include <exception>
+#include <fstream>
+#include <nlohmann/json.hpp>
+
+#include "retiretier/real_dollars.hpp"
+
+namespace retiretier::app {
+
+std::shared_ptr<const SessionResult> run_plan_file(const QString& path, const QString& rules_dir) {
+  QElapsedTimer clock;
+  clock.start();
+  std::ifstream in(QFile::encodeName(path).toStdString());
+  if (!in) throw std::runtime_error("cannot open " + path.toStdString());
+  nlohmann::json doc;
+  try {
+    doc = nlohmann::json::parse(in);
+  } catch (const nlohmann::json::parse_error& e) {
+    throw std::runtime_error(std::string("not valid JSON: ") + e.what());
+  }
+  auto out = std::make_shared<SessionResult>();
+  out->path = path;
+  out->plans = plans_from_json(doc);
+  RulesCache cache(QFile::encodeName(rules_dir).toStdString());
+  for (const auto& np : out->plans) out->nominal.push_back(run_plan(np.plan, cache));
+  const Decimal inflation = plan_inflation(out->plans.front().plan);
+  if (!inflation.is_zero()) {
+    out->inflation = inflation;
+    for (std::size_t i = 0; i < out->plans.size(); ++i) {
+      out->real.push_back(to_start_year_dollars(out->plans[i].plan, out->nominal[i], inflation));
+    }
+  }
+  out->milliseconds = clock.elapsed();
+  return out;
+}
+
+QString default_rules_dir(const QString& application_dir) {
+  const auto usable = [](const QString& d) {
+    return !d.isEmpty() && QFileInfo(QDir(d).filePath(QStringLiteral("us-federal"))).isDir();
+  };
+  const QString env = qEnvironmentVariable("RETIRETIER_RULES");
+  if (usable(env)) return QDir(env).absolutePath();
+  for (const QString& rel : {QStringLiteral("rules"), QStringLiteral("../share/retiretier/rules")}) {
+    const QString d = QDir(application_dir).filePath(rel);
+    if (usable(d)) return QDir(d).absolutePath();
+  }
+#ifdef RETIRETIER_SOURCE_DIR
+  const QString source = QStringLiteral(RETIRETIER_SOURCE_DIR "/rules");
+  if (usable(source)) return source;
+#endif
+  return {};
+}
+
+PlanSession::PlanSession(QString rules_dir, QObject* parent) : QObject(parent), rules_dir_(std::move(rules_dir)) {
+  // Editors save in bursts (write, rename, touch): wait for quiet.
+  debounce_.setSingleShot(true);
+  debounce_.setInterval(150);
+  connect(&debounce_, &QTimer::timeout, this, [this] {
+    watch();
+    rerun();
+  });
+  connect(&files_, &QFileSystemWatcher::fileChanged, this, [this] { file_changed(); });
+  // A save by rename replaces the file: watch the folder too, to see it come back.
+  connect(&files_, &QFileSystemWatcher::directoryChanged, this, [this] {
+    if (!path_.isEmpty() && !files_.files().contains(path_) && QFileInfo::exists(path_)) file_changed();
+  });
+  connect(&watcher_, &QFutureWatcher<Outcome>::finished, this, [this] { done(); });
+}
+
+PlanSession::~PlanSession() { watcher_.waitForFinished(); }
+
+void PlanSession::open(const QString& path) {
+  path_ = QFileInfo(path).absoluteFilePath();
+  if (!files_.files().isEmpty()) files_.removePaths(files_.files());
+  if (!files_.directories().isEmpty()) files_.removePaths(files_.directories());
+  watch();
+  rerun();
+}
+
+void PlanSession::set_rules_dir(const QString& dir) {
+  rules_dir_ = dir;
+  if (!path_.isEmpty()) rerun();
+}
+
+void PlanSession::watch() {
+  if (path_.isEmpty()) return;
+  if (QFileInfo::exists(path_) && !files_.files().contains(path_)) files_.addPath(path_);
+  const QString dir = QFileInfo(path_).absolutePath();
+  if (!files_.directories().contains(dir)) files_.addPath(dir);
+}
+
+void PlanSession::file_changed() { debounce_.start(); }
+
+void PlanSession::rerun() {
+  if (path_.isEmpty()) return;
+  if (watcher_.isRunning()) {
+    again_ = true;  // run once more when this one ends
+    return;
+  }
+  const int generation = ++generation_;
+  const QString path = path_;
+  const QString rules = rules_dir_;
+  emit started();
+  watcher_.setFuture(QtConcurrent::run([path, rules, generation]() -> Outcome {
+    try {
+      return Outcome{run_plan_file(path, rules), QString(), generation};
+    } catch (const std::exception& e) {
+      return Outcome{nullptr, QString::fromStdString(e.what()), generation};
+    }
+  }));
+}
+
+void PlanSession::done() {
+  const Outcome o = watcher_.result();
+  if (again_) {
+    again_ = false;
+    rerun();
+    return;  // this result is already out of date
+  }
+  if (o.generation != generation_) return;
+  if (o.result) {
+    emit finished(o.result);
+  } else {
+    emit failed(o.error);
+  }
+}
+
+}  // namespace retiretier::app

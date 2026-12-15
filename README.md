@@ -39,6 +39,7 @@ claiming, RMDs and QCDs, year by year, with side-by-side scenarios.
   - An HTML report (`retiretier-cli report`): one self-contained page with the summary, strategies compared, the stress test and the plan year by year, as charts and tables. It loads nothing from the network. See [docs/report.md](docs/report.md).
   - Rules for any future year: published values carried or indexed forward by scenario growth assumptions with statutory rounding, every projected value flagged and explained (see [rules/](rules/README.md#future-years-indexing)).
   - A per-calculation trace of every rule a result used.
+- A desktop app (Qt 6): opens a plan file, shows the summary, every year and the strategies compared, nominal or in start-year dollars, and runs the plan again each time the file is saved. See [docs/desktop.md](docs/desktop.md).
 - Rules: 2027 federal / IRMAA / Social Security / RMD, 2025 rate schedules, and Wisconsin 2026 (2027 is pending and falls back to 2026, flagged stale).
 - Tests: unit tests, a constructed staggered-Medicare couple, and real-world published cases in [tests/golden/real_world](tests/golden/real_world/README.md).
 
@@ -54,7 +55,15 @@ ctest --test-dir build --output-on-failure
 ./build/cli/retiretier-cli household rules tests/golden/household/example-household.json
 ```
 
-The Qt 6 shell is a placeholder behind -DRETIRETIER_BUILD_QT=ON.
+The desktop app needs Qt 6.2 or later (on Debian or Ubuntu: `qt6-base-dev`):
+
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DRETIRETIER_BUILD_QT=ON
+cmake --build build
+./build/app/retiretier docs/example-aca.json
+```
+
+It opens a plan file and runs it again each time the file is saved. See [docs/desktop.md](docs/desktop.md).
 
 ## License
 
