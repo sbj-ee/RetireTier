@@ -1,0 +1,60 @@
+{
+  "case_id": "roth-conversion-2027-mfj",
+  "kind": "constructed",
+  "summary": "A married couple filing jointly, both 66 in 2027, with Social Security, IRA withdrawals and interest, at four Roth-conversion / QCD levels. Shows the taxable-Social-Security effect, the senior-deduction phase-out and QCDs.",
+  "rules_file": "rules/us-federal/2027.json",
+  "assumptions": [
+    "Constructed test, not a published case; every expected value is worked by hand below from the 2027 rules.",
+    "Both spouses born in 1960-1961, so both are 65+ at the end of 2027: two 65+ boxes ($1,700 each) and two senior-deduction individuals.",
+    "Standard deduction 33,200 + 2 x 1,700 = 36,600. No itemizing, no adjustments.",
+    "Social Security per Pub. 915 Worksheet 1 with the joint base amounts 32,000 / 44,000 (line 11 = 12,000)."
+  ],
+  "people": {
+    "primary": {"birth_date": "1961-03-10"},
+    "spouse": {"birth_date": "1960-07-04"}
+  },
+  "base_income": {
+    "social_security_benefits": "48000",
+    "ira_distributions": "40000",
+    "taxable_interest": "2000",
+    "tax_exempt_interest": "1000"
+  },
+  "scenarios": [
+    {
+      "name": "no conversion",
+      "income": {},
+      "work": "ordinary 42,000; WS1 line 6 = 24,000 + 43,000 = 67,000; line 10 = 35,000; line 12 = 23,000; line 15 = 6,000; line 16 = 19,550; taxable SS 25,550. AGI 67,550; senior 12,000 (under 150,000); taxable 67,550 - 36,600 - 12,000 = 18,950; tax 10% = 1,895.00. IRMAA MAGI 68,550.",
+      "expected": {
+        "taxable_social_security": "25550", "agi": "67550", "deduction": "36600", "senior_deduction": "12000",
+        "taxable_income": "18950", "federal_income_tax": "1895.00", "irmaa_magi": "68550"
+      }
+    },
+    {
+      "name": "convert 30,000",
+      "income": {"roth_conversions": "30000"},
+      "work": "ordinary 72,000; line 6 = 97,000; line 12 = 53,000; line 16 = 45,050; line 17 = 51,050; capped at 85% of 48,000 = 40,800. AGI 112,800; senior 12,000; taxable 64,200; tax 2,560 + 12% x 38,600 = 7,192.00. The 30,000 conversion adds 5,297 of tax (17.7%) in the 12% bracket, because it also makes 15,250 more Social Security taxable.",
+      "expected": {
+        "taxable_social_security": "40800", "agi": "112800", "deduction": "36600", "senior_deduction": "12000",
+        "taxable_income": "64200", "federal_income_tax": "7192.00", "irmaa_magi": "113800"
+      }
+    },
+    {
+      "name": "convert 100,000",
+      "income": {"roth_conversions": "100000"},
+      "work": "ordinary 142,000; taxable SS capped at 40,800. AGI 182,800; senior: each 6,000 - 6% x 32,800 = 4,032, total 8,064; taxable 182,800 - 36,600 - 8,064 = 138,136; tax 11,974 + 22% x 34,086 = 19,472.92. IRMAA MAGI 183,800 (tier 0 at 224,000).",
+      "expected": {
+        "taxable_social_security": "40800", "agi": "182800", "deduction": "36600", "senior_deduction": "8064",
+        "taxable_income": "138136", "federal_income_tax": "19472.92", "irmaa_magi": "183800"
+      }
+    },
+    {
+      "name": "no conversion, 10,000 of the IRA withdrawal as QCD",
+      "income": {"qualified_charitable_distributions": "10000"},
+      "work": "ordinary 32,000; line 6 = 57,000; line 10 = 25,000; line 12 = 13,000; line 15 = 6,000; line 16 = 11,050; taxable SS 17,050. AGI 49,050; taxable 49,050 - 36,600 - 12,000 = 450; tax 45.00. IRMAA MAGI 50,050.",
+      "expected": {
+        "taxable_social_security": "17050", "agi": "49050", "deduction": "36600", "senior_deduction": "12000",
+        "taxable_income": "450", "federal_income_tax": "45.00", "irmaa_magi": "50050"
+      }
+    }
+  ]
+}

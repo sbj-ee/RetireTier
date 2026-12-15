@@ -28,6 +28,7 @@ claiming, RMDs and QCDs, year by year, with side-by-side scenarios.
   - Medicare start month and per-spouse Part B IRMAA with the two-year lookback (three-year fallback).
   - RMD applicable age, first year, required beginning date, and Uniform Lifetime amounts.
   - Taxable Social Security (Pub. 915 Worksheet 1).
+  - Federal tax for a whole household year: income, taxable Social Security, AGI, deductions, tax and IRMAA MAGI (`tierline-cli household`). State tax is not computed yet.
   - Rules for any future year: published values carried or indexed forward by scenario growth assumptions with statutory rounding, every projected value flagged and explained (see [rules/](rules/README.md#future-years-indexing)).
   - A per-calculation trace of every rule a result used.
 - Rules: 2027 federal / IRMAA / Social Security / RMD, 2025 rate schedules, and Wisconsin 2026 (2027 is pending and falls back to 2026, flagged stale).
@@ -42,6 +43,7 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
 cmake --build build
 ctest --test-dir build --output-on-failure
 ./build/cli/tierline-cli tax rules/us-federal/2027.json mfj 150000
+./build/cli/tierline-cli household rules tests/golden/household/example-household.json
 ```
 
 The Qt 6 shell is a placeholder behind -DTIERLINE_BUILD_QT=ON.

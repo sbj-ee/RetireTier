@@ -1,0 +1,13 @@
+{
+  "tax_year": 2027,
+  "filing_status": "mfj",
+  "primary": {"birth_date": "1961-03-10"},
+  "spouse": {"birth_date": "1960-07-04"},
+  "income": {
+    "social_security_benefits": "48000",
+    "ira_distributions": "40000",
+    "taxable_interest": "2000",
+    "tax_exempt_interest": "1000",
+    "roth_conversions": "30000"
+  }
+}

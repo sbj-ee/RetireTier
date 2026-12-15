@@ -6,13 +6,21 @@
 //                        [--part-b R] [--awi R]
 //     Shows the rules for any year: a published file, or a projection from
 //     the latest published year (rates are annual, e.g. 0.025; default 0).
+//   tierline-cli household <rules-dir> <household.json> [same rate flags as resolve]
+//     Federal tax for one household year, every step from income to tax,
+//     plus the rules it used. See tests/golden/household/example-household.json.
 // "tax" uses the rate schedule for the rules file's own jurisdiction
 // (federal or Wisconsin). Negative taxable income is an error.
+#include <fstream>
 #include <iostream>
+#include <map>
 #include <string>
 #include <vector>
 
+#include <nlohmann/json.hpp>
+
 #include "tierline/federal_tax.hpp"
+#include "tierline/household_tax.hpp"
 #include "tierline/projection.hpp"
 #include "tierline/rules.hpp"
 #include "tierline/version.hpp"
@@ -24,8 +32,66 @@ int usage() {
                "  tierline-cli validate <rules.json>...\n"
                "  tierline-cli tax <rules.json> <single|mfj|mfs|hoh|qss> <taxable-income>\n"
                "  tierline-cli resolve <rules-dir> <jurisdiction> <year> [--cpi-u R] [--chained-cpi-u R]\n"
-               "                       [--part-b R] [--awi R]\n";
+               "                       [--part-b R] [--awi R]\n"
+               "  tierline-cli household <rules-dir> <household.json> [rate flags as for resolve]\n";
   return 2;
+}
+
+// Reads --cpi-u / --chained-cpi-u / --part-b / --awi pairs from args[first..].
+// Returns false on an unknown flag or a missing value.
+bool parse_assumptions(const std::vector<std::string>& args, std::size_t first, tierline::ProjectionAssumptions& a) {
+  if ((args.size() - first) % 2 != 0) return false;
+  for (std::size_t i = first; i < args.size(); i += 2) {
+    const auto rate = tierline::Decimal::parse(args[i + 1]);
+    if (args[i] == "--cpi-u") {
+      a.cpi_u = rate;
+    } else if (args[i] == "--chained-cpi-u") {
+      a.chained_cpi_u = rate;
+    } else if (args[i] == "--part-b") {
+      a.part_b_premium = rate;
+    } else if (args[i] == "--awi") {
+      a.awi = rate;
+    } else {
+      return false;
+    }
+  }
+  return true;
+}
+
+tierline::HouseholdYear read_household(const std::string& path) {
+  using nlohmann::json;
+  std::ifstream in(path);
+  if (!in) throw std::runtime_error("cannot open " + path);
+  const json j = json::parse(in);
+  const auto money = [](const json& v) { return tierline::Money::parse(v.get<std::string>()); };
+  const auto filer = [](const json& f) {
+    return tierline::Filer{tierline::Date::parse(f.at("birth_date").get<std::string>()), f.value("blind", false)};
+  };
+  tierline::HouseholdYear h;
+  h.tax_year = j.at("tax_year").get<int>();
+  h.filing = tierline::Filing{tierline::parse_filing_status(j.at("filing_status").get<std::string>()),
+                              j.value("lived_with_spouse", false)};
+  h.primary = filer(j.at("primary"));
+  if (j.contains("spouse")) h.spouse = filer(j["spouse"]);
+  if (j.contains("itemized_deductions")) h.itemized_deductions = money(j["itemized_deductions"]);
+  const std::map<std::string, tierline::Money tierline::HouseholdIncome::*> slots{
+      {"wages", &tierline::HouseholdIncome::wages},
+      {"taxable_interest", &tierline::HouseholdIncome::taxable_interest},
+      {"tax_exempt_interest", &tierline::HouseholdIncome::tax_exempt_interest},
+      {"pensions_annuities", &tierline::HouseholdIncome::pensions_annuities},
+      {"ira_distributions", &tierline::HouseholdIncome::ira_distributions},
+      {"qualified_charitable_distributions", &tierline::HouseholdIncome::qualified_charitable_distributions},
+      {"roth_conversions", &tierline::HouseholdIncome::roth_conversions},
+      {"other_ordinary_income", &tierline::HouseholdIncome::other_ordinary_income},
+      {"social_security_benefits", &tierline::HouseholdIncome::social_security_benefits},
+      {"adjustments", &tierline::HouseholdIncome::adjustments}};
+  const json income = j.value("income", json::object());
+  for (const auto& [k, v] : income.items()) {
+    const auto it = slots.find(k);
+    if (it == slots.end()) throw std::invalid_argument("unknown income field '" + k + "'");
+    h.income.*(it->second) = money(v);
+  }
+  return h;
 }
 }  // namespace
 
@@ -52,22 +118,9 @@ int main(int argc, char** argv) {
       }
       return failures == 0 ? 0 : 1;
     }
-    if (args[0] == "resolve" && args.size() >= 4 && args.size() % 2 == 0) {
+    if (args[0] == "resolve" && args.size() >= 4) {
       tierline::ProjectionAssumptions a;
-      for (std::size_t i = 4; i < args.size(); i += 2) {
-        const auto rate = tierline::Decimal::parse(args[i + 1]);
-        if (args[i] == "--cpi-u") {
-          a.cpi_u = rate;
-        } else if (args[i] == "--chained-cpi-u") {
-          a.chained_cpi_u = rate;
-        } else if (args[i] == "--part-b") {
-          a.part_b_premium = rate;
-        } else if (args[i] == "--awi") {
-          a.awi = rate;
-        } else {
-          return usage();
-        }
-      }
+      if (!parse_assumptions(args, 4, a)) return usage();
       const auto rs = tierline::resolve_rules(args[1], args[2], std::stoi(args[3]), a);
       std::cout << rs.jurisdiction() << ' ' << rs.tax_year() << ": " << rs.status();
       if (rs.projected_from()) std::cout << " from " << *rs.projected_from();
@@ -80,6 +133,37 @@ int main(int argc, char** argv) {
         if (!rule.method.empty()) std::cout << "      " << rule.method << '\n';
       }
       for (const auto& [id, why] : rs.omitted()) std::cout << "  " << id << ": omitted, " << why << '\n';
+      return 0;
+    }
+    if (args[0] == "household" && args.size() >= 3) {
+      tierline::ProjectionAssumptions a;
+      if (!parse_assumptions(args, 3, a)) return usage();
+      const auto h = read_household(args[2]);
+      const auto rs = tierline::resolve_rules(args[1], "us-federal", h.tax_year, a);
+      tierline::Trace trace;
+      const auto t = tierline::federal_household_tax(tierline::Rules{rs, trace}, h);
+      const auto line = [](const char* label, tierline::Money m) {
+        std::cout << "  " << label << std::string(34 - std::string(label).size(), ' ') << m.to_string() << '\n';
+      };
+      std::cout << "federal " << h.tax_year << ' ' << tierline::status_key(h.filing.status) << " (rules: "
+                << rs.status();
+      if (rs.projected_from()) std::cout << " from " << *rs.projected_from();
+      std::cout << ")\n";
+      line("income before Social Security", t.income_before_social_security);
+      line("provisional income", t.provisional_income);
+      line("taxable Social Security", t.taxable_social_security);
+      line("AGI", t.agi);
+      line(t.itemized ? "itemized deduction" : "standard deduction", t.deduction);
+      line("senior deduction", t.senior_deduction);
+      line("taxable income", t.taxable_income);
+      line("federal income tax", t.federal_income_tax);
+      line("IRMAA MAGI (sets tier 2 years on)", t.irmaa_magi);
+      std::cout << "  state tax: not computed yet\n";
+      for (const auto& use : trace.uses()) {
+        std::cout << "  used " << use.rule_id << " (" << use.kind << ", " << use.rules_tax_year
+                  << (use.stale ? ", STALE" : "") << ")\n";
+        if (!use.method.empty()) std::cout << "      " << use.method << '\n';
+      }
       return 0;
     }
     if (args[0] == "tax" && args.size() == 4) {
