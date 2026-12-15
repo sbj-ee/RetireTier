@@ -1,0 +1,22 @@
+# Build output
+/build/
+/build-*/
+/out/
+CMakeUserPresets.json
+compile_commands.json
+
+# IDE and OS files
+.vscode/
+.idea/
+*.user
+.DS_Store
+
+# Python caches (test tooling)
+__pycache__/
+*.pyc
+
+# Never commit plan files or secrets
+*.tierline
+*.key
+*.minisign
+.env
