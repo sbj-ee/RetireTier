@@ -36,7 +36,8 @@ Money bracket_base_amount(const Schedule& schedule, std::size_t i);
 Money tax_table_amount(Money taxable_income, const Schedule& schedule);
 
 // Regular federal income tax on ordinary taxable income using
-// fed.brackets.<status>. (No preferential capital-gain rates yet.)
+// fed.brackets.<status>. Ordinary rates only: federal_household_tax applies
+// the capital gain rates to qualified dividends and long-term gains.
 // Throws std::invalid_argument if taxable_income is negative: callers must
 // clamp at zero themselves, so a negative value is never silently taxed as $0.
 Money federal_income_tax(Rules rules, FilingStatus status, Money taxable_income);

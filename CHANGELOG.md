@@ -8,6 +8,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Investment income in federal_household_tax: ordinary and qualified dividends and net long-term and short-term gains. Regular tax follows the Qualified Dividends and Capital Gain Tax Worksheet (0/15/20%); the net investment income tax (3.8%, IRC 1411) is reported separately (HouseholdTax::niit, total_federal_tax()). Rules fed.capital_gains.* (2026 Rev. Proc. 2025-32 sec. 4.03; 2027 Rev. Proc. 2026-35 sec. 3.03; indexed by chained CPI-U, down to $50, IRC 1(j)(5)(C)) and niit.* (statutory, not indexed).
+- Wisconsin: the 30% long-term capital gain subtraction, s. 71.05(6)(b)9. (rule wi.capital_gain_exclusion.rate).
+- Plans: a brokerage account (`brokerage`): dividends paid in cash, sales with average-cost basis and long-term gain, basis step-up at a death (half, full or none, required with a death_date), and `withdrawal_order` (brokerage_first or traditional_first). Bracket-filling conversions now fill ordinary taxable income, with qualified dividends and gains stacked above. `ending_capital_gains_tax_rate` values the account after tax in comparisons. Example: docs/example-brokerage.json.
+- Golden case investment-income-2026 (four household scenarios) and golden plan brokerage-2026-2028, both checked against an independent calculation that stacks gains by band rather than following the worksheet.
+
+### Changed
+
+- Plan totals and each year's federal tax now include the net investment income tax. In docs/example-compare.json the two fill-22% strategies pay $684 more federal tax over ten years ($114 a year in 2027-2032, when AGI exceeds $250,000 and the $3,000 of interest becomes subject to NIIT).
+- The 2027 head-of-household standard deduction ($24,925) was checked against Rev. Proc. 2026-35 sec. 3.15(1): correct as published.
+
 - Plans: a spouse's death (`death_date`): joint return in the year of death, IRMAA through the month of death, then survivor filing (single, or qualifying surviving spouse for two years), both accounts held by the survivor, and the larger Social Security benefit.
 - Plans: spending and a cash account. Each year funds spending, taxes and IRMAA from income, the cash account, then the smallest grossed-up traditional withdrawal, then Roth; surpluses go to cash; shortfalls are reported as unfunded.
 - Plans: qualified charitable distributions, with the 70½ age test and the annual limit, counted toward RMDs. Rules qcd.annual_limit (2026 $111,000, IRS Notice 2025-67; 2027 $114,000, Notice 2026-66; indexed by chained CPI-U, nearest $1,000, IRC 408(d)(8)(G)) and qcd.minimum_age.

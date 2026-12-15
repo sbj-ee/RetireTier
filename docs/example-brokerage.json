@@ -1,0 +1,32 @@
+{
+  "description": "Example for retiretier-cli compare: a Wisconsin couple with a brokerage account, comparing which account funds spending first, with and without filling the 12% bracket with Roth conversions. Pat dies in 2033; the account is Wisconsin marital property, so its whole basis steps up.",
+  "name": "brokerage first",
+  "start_year": 2026,
+  "end_year": 2035,
+  "filing_status": "mfj",
+  "state": "us-wi",
+  "people": [
+    {"name": "Pat", "birth_date": "1955-03-15", "traditional_balance": "700000", "social_security_annual": "34000",
+     "social_security_start_year": 2025, "death_date": "2033-06-30"},
+    {"name": "Lee", "birth_date": "1957-08-20", "traditional_balance": "250000", "roth_balance": "50000",
+     "social_security_annual": "22000", "social_security_start_year": 2024}
+  ],
+  "magi_history": {"2024": {"magi": "140000", "filing_status": "mfj"}, "2025": {"magi": "140000", "filing_status": "mfj"}},
+  "investment_return": "0.05",
+  "ss_cola": "0.025",
+  "rules_growth": {"cpi_u": "0.025", "chained_cpi_u": "0.023", "part_b_premium": "0.05", "awi": "0.035"},
+  "spending": "110000",
+  "spending_growth": "0.025",
+  "cash_balance": "40000",
+  "cash_return": "0.035",
+  "brokerage": {"balance": "500000", "basis": "250000", "dividend_yield": "0.018", "qualified_share": "0.95",
+                "price_return": "0.05", "step_up_at_death": "full"},
+  "withdrawal_order": "brokerage_first",
+  "ending_traditional_tax_rate": "0.24",
+  "variants": [
+    {"name": "traditional first", "patch": {"withdrawal_order": "traditional_first"}},
+    {"name": "brokerage first, fill 12%", "patch": {"conversions": {"strategy": "fill_bracket", "fill_rate": "0.12"}}},
+    {"name": "traditional first, fill 12%",
+     "patch": {"withdrawal_order": "traditional_first", "conversions": {"strategy": "fill_bracket", "fill_rate": "0.12"}}}
+  ]
+}

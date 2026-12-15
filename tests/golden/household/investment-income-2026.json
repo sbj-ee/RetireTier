@@ -1,0 +1,148 @@
+{
+  "case_id": "investment-income-2026",
+  "kind": "constructed",
+  "summary": "Qualified dividends and long-term gains at 0/15/20%, the net investment income tax, and Wisconsin's 30% long-term gain subtraction, for 2026 joint and single returns.",
+  "federal_rules_file": "rules/us-federal/2026.json",
+  "wisconsin_rules_file": "rules/us-wi/2026.json",
+  "assumptions": [
+    "Constructed test, not a published case. Expected values come from an independent script that stacks qualified dividends and net long-term gain above ordinary taxable income and taxes each slice by band (IRC 1(h), 1(j)(5); Rev. Proc. 2025-32 section 4.03), a different route from the Form 1040 Qualified Dividends and Capital Gain Tax Worksheet the engine follows; NIIT per IRC 1411; Wisconsin per s. 71.05(6)(b)9. and the 2026 rules used by wisconsin-2026-mfj.json.",
+    "Dividends and gains count in provisional income for Social Security. Short-term gains are ordinary income but net investment income. IRA distributions and Roth conversions are not investment income; they count toward Wisconsin's 67+ retirement subtraction (conversions under the default reading).",
+    "Ages: births are January 1 of the year given (both spouses 67+ in 2026 in the joint cases; the single filer is 66: 65+ federally, not 67 for Wisconsin)."
+  ],
+  "scenarios": [
+    {
+      "name": "joint 67+, dividends and gains inside the 0% band",
+      "filing_status": "mfj",
+      "births": [
+        "1958-01-01",
+        "1959-01-01"
+      ],
+      "income": {
+        "social_security_benefits": "50000",
+        "ira_distributions": "40000",
+        "ordinary_dividends": "10000",
+        "qualified_dividends": "8000",
+        "long_term_capital_gains": "20000"
+      },
+      "expected": {
+        "agi": "112500.00",
+        "taxable_social_security": "42500.00",
+        "taxable_income": "65000.00",
+        "ordinary_taxable_income": "37000.00",
+        "taxed_at_0": "28000.00",
+        "taxed_at_15": "0.00",
+        "taxed_at_20": "0.00",
+        "federal_income_tax": "3944.00",
+        "net_investment_income": "30000.00",
+        "niit": "0.00",
+        "wi_capital_gain_subtraction": "6000.00",
+        "wi_retirement_subtraction": "40000.00",
+        "wisconsin_income": "24000.00",
+        "wi_standard_deduction": "25840.00",
+        "wi_taxable_income": "0.00",
+        "wi_tax": "0.00"
+      }
+    },
+    {
+      "name": "joint 67+, a 60,000 conversion pushes all of the gains into 15%",
+      "filing_status": "mfj",
+      "births": [
+        "1958-01-01",
+        "1959-01-01"
+      ],
+      "income": {
+        "social_security_benefits": "50000",
+        "ira_distributions": "40000",
+        "ordinary_dividends": "10000",
+        "qualified_dividends": "8000",
+        "long_term_capital_gains": "20000",
+        "roth_conversions": "60000"
+      },
+      "expected": {
+        "agi": "172500.00",
+        "taxable_social_security": "42500.00",
+        "taxable_income": "127700.00",
+        "ordinary_taxable_income": "99700.00",
+        "taxed_at_0": "0.00",
+        "taxed_at_15": "28000.00",
+        "taxed_at_20": "0.00",
+        "federal_income_tax": "15668.00",
+        "net_investment_income": "30000.00",
+        "niit": "0.00",
+        "wi_capital_gain_subtraction": "6000.00",
+        "wi_retirement_subtraction": "48000.00",
+        "wisconsin_income": "76000.00",
+        "wi_standard_deduction": "16552.25",
+        "wi_taxable_income": "57547.75",
+        "wi_tax": "2350.75"
+      }
+    },
+    {
+      "name": "joint 67+, a 40,000 conversion pushes part of the gains into 15%",
+      "filing_status": "mfj",
+      "births": [
+        "1958-01-01",
+        "1959-01-01"
+      ],
+      "income": {
+        "social_security_benefits": "50000",
+        "ira_distributions": "40000",
+        "ordinary_dividends": "10000",
+        "qualified_dividends": "8000",
+        "long_term_capital_gains": "20000",
+        "roth_conversions": "40000"
+      },
+      "expected": {
+        "agi": "152500.00",
+        "taxable_social_security": "42500.00",
+        "taxable_income": "105300.00",
+        "ordinary_taxable_income": "77300.00",
+        "taxed_at_0": "21600.00",
+        "taxed_at_15": "6400.00",
+        "taxed_at_20": "0.00",
+        "federal_income_tax": "9740.00",
+        "net_investment_income": "30000.00",
+        "niit": "0.00",
+        "wi_capital_gain_subtraction": "6000.00",
+        "wi_retirement_subtraction": "48000.00",
+        "wisconsin_income": "56000.00",
+        "wi_standard_deduction": "20507.85",
+        "wi_taxable_income": "33592.15",
+        "wi_tax": "1296.70"
+      }
+    },
+    {
+      "name": "single, large gains through the 20% band, with NIIT",
+      "filing_status": "single",
+      "births": [
+        "1960-01-01"
+      ],
+      "income": {
+        "ira_distributions": "100000",
+        "taxable_interest": "5000",
+        "ordinary_dividends": "30000",
+        "qualified_dividends": "25000",
+        "long_term_capital_gains": "500000",
+        "short_term_capital_gains": "10000"
+      },
+      "expected": {
+        "agi": "645000.00",
+        "taxable_social_security": "0.00",
+        "taxable_income": "626850.00",
+        "ordinary_taxable_income": "101850.00",
+        "taxed_at_0": "0.00",
+        "taxed_at_15": "443650.00",
+        "taxed_at_20": "81350.00",
+        "federal_income_tax": "99936.50",
+        "net_investment_income": "545000.00",
+        "niit": "16910.00",
+        "wi_capital_gain_subtraction": "150000.00",
+        "wi_retirement_subtraction": "0.00",
+        "wisconsin_income": "495000.00",
+        "wi_standard_deduction": "0.00",
+        "wi_taxable_income": "494050.00",
+        "wi_tax": "29372.37"
+      }
+    }
+  ]
+}

@@ -182,3 +182,15 @@ TEST_CASE("Wisconsin 2027 is projected from 2026 and traced", "[wisconsin][proje
   CHECK(t.subtraction_retirement == Money::dollars(24000));
   CHECK(trace.any_projected());
 }
+
+TEST_CASE("Wisconsin subtracts 30% of long-term gain, none of short-term", "[wisconsin][gains]") {
+  auto h = single_2026(Date{1980, 1, 1});
+  h.income.wages = Money::dollars(40000);
+  h.income.long_term_capital_gains = Money::dollars(10000);
+  h.income.short_term_capital_gains = Money::dollars(5000);
+  h.income.ordinary_dividends = Money::dollars(2000);
+  h.income.qualified_dividends = Money::dollars(2000);
+  const auto w = both(h);
+  CHECK(w.subtraction_capital_gain == Money::dollars(3000));
+  CHECK(w.wisconsin_income == Money::dollars(54000));  // 57,000 - 3,000; dividends fully taxed
+}

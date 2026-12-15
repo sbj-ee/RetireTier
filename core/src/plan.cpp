@@ -5,6 +5,7 @@
 #include <string>
 
 #include "retiretier/federal_tax.hpp"
+#include "retiretier/int128.hpp"
 
 namespace retiretier {
 namespace {
@@ -40,6 +41,38 @@ Money largest_fitting(Money upper, Fits fits) {
     }
   }
   return Money::dollars(lo);
+}
+
+// Smallest whole-dollar amount in [0, upper] (or upper itself, if it is not
+// whole dollars) for which funded(amount) holds, given funded is monotone
+// (false, then true) and funded(upper) holds.
+template <typename Funded>
+Money smallest_funding(Money upper, Funded funded) {
+  std::int64_t lo = 0;
+  std::int64_t hi = (upper.cents() + 99) / 100;
+  while (lo < hi) {
+    const std::int64_t mid = lo + (hi - lo) / 2;
+    if (funded(min(Money::dollars(mid), upper))) {
+      hi = mid;
+    } else {
+      lo = mid + 1;
+    }
+  }
+  return min(Money::dollars(lo), upper);
+}
+
+// The basis share of a sale of `sale` from an account worth `value` with
+// total basis `basis` (average cost), rounded to the cent.
+Money basis_of_sale(Money sale, Money value, Money basis) {
+  if (value <= Money{}) return Money{};
+  if (sale >= value) return basis;
+  const detail::i128 n = static_cast<detail::i128>(basis.cents()) * sale.cents();
+  return Money::from_cents(detail::to_i64(detail::round_div(n, value.cents())));
+}
+
+Decimal require_rate(const std::string& name, const Decimal& r) {
+  if (r < Decimal{} || Decimal::parse("1") < r) throw std::invalid_argument(name + ": between 0 and 1");
+  return r;
 }
 
 // Top of the federal bracket taxed at `rate` for this status; nullopt for
@@ -159,9 +192,21 @@ void validate_plan(const Plan& p) {
     throw std::invalid_argument("cash_balance, cash_return and spending_growth need spending (use \"0\" for none)");
   }
   require_non_negative("cash_balance", p.cash_balance);
-  if (p.ending_traditional_tax_rate &&
-      (*p.ending_traditional_tax_rate < Decimal{} || Decimal::parse("1") < *p.ending_traditional_tax_rate)) {
-    throw std::invalid_argument("ending_traditional_tax_rate: between 0 and 1");
+  if (p.ending_traditional_tax_rate) require_rate("ending_traditional_tax_rate", *p.ending_traditional_tax_rate);
+  require_rate("ending_capital_gains_tax_rate", p.ending_capital_gains_tax_rate);
+  if (p.brokerage) {
+    const Brokerage& b = *p.brokerage;
+    if (!p.spending) throw std::invalid_argument("brokerage needs spending (use \"0\" for none)");
+    require_non_negative("brokerage.balance", b.balance);
+    require_non_negative("brokerage.basis", b.basis);
+    if (b.dividend_yield < Decimal{}) throw std::invalid_argument("brokerage.dividend_yield must not be negative");
+    require_rate("brokerage.qualified_share", b.qualified_share);
+    if (!(Decimal::parse("-1") < b.price_return)) throw std::invalid_argument("brokerage.price_return must be above -1");
+    if (deaths > 0 && b.balance > Money{} && !b.step_up_at_death) {
+      throw std::invalid_argument(
+          "brokerage.step_up_at_death is required with a death_date: half (joint tenancy), full (community or "
+          "Wisconsin marital property) or none");
+    }
   }
 }
 
@@ -185,6 +230,8 @@ PlanResult run_plan(const Plan& plan, const std::filesystem::path& rules_dir, Tr
   std::map<int, MagiRecord> magi = plan.magi_history;
   Money cash = plan.cash_balance;
   Money spending = plan.spending.value_or(Money{});
+  Money brokerage = plan.brokerage ? plan.brokerage->balance : Money{};
+  Money basis = plan.brokerage ? plan.brokerage->basis : Money{};
 
   for (int year = plan.start_year; year <= plan.end_year; ++year) {
     PlanYear out;
@@ -248,12 +295,19 @@ PlanResult run_plan(const Plan& plan, const std::filesystem::path& rules_dir, Tr
       out.spending = spending;
       h0.income.taxable_interest += out.cash_interest;
     }
+    if (plan.brokerage) {
+      out.brokerage_start = brokerage;
+      out.dividends = multiply(brokerage, plan.brokerage->dividend_yield);
+      h0.income.ordinary_dividends += out.dividends;
+      h0.income.qualified_dividends += multiply(out.dividends, plan.brokerage->qualified_share);
+    }
 
     // Per person: RMD, QCD, withdrawal, Social Security.
     const Money qcd_limit = fed.has("qcd.annual_limit") ? fed.money("qcd.annual_limit") : Money{};
-    Money cash_in = out.cash_interest + plan.recurring.wages + plan.recurring.taxable_interest +
+    Money cash_in = out.cash_interest + out.dividends + plan.recurring.wages + plan.recurring.taxable_interest +
                     plan.recurring.tax_exempt_interest + plan.recurring.pensions_annuities +
-                    plan.recurring.other_ordinary_income;
+                    plan.recurring.other_ordinary_income + plan.recurring.ordinary_dividends +
+                    plan.recurring.long_term_capital_gains + plan.recurring.short_term_capital_gains;
     std::vector<Money> room(n);  // traditional left after this year's base withdrawals
     for (std::size_t i = 0; i < n; ++i) {
       const PlanPerson& person = plan.people[i];
@@ -343,12 +397,16 @@ PlanResult run_plan(const Plan& plan, const std::filesystem::path& rules_dir, Tr
     }
     const Money room_total = sum(room);
 
-    // Taxes, given an extra (spending) withdrawal; the conversion is
-    // recomputed for it.
-    const auto evaluate = [&](Money extra, bool traced) {
+    // Long-term gain realized by a brokerage sale (0 for a loss).
+    const auto gain_of = [&](Money sale) { return max(sale - basis_of_sale(sale, brokerage, basis), Money{}); };
+
+    // Taxes, given an extra (spending) traditional withdrawal and brokerage
+    // sale; the conversion is recomputed for them.
+    const auto evaluate = [&](Money extra, Money sale, bool traced) {
       Evaluation e;
       e.household = h0;
       e.household.income.ira_distributions += extra;
+      e.household.income.long_term_capital_gains += gain_of(sale);
       const Money available = room_total - extra;
       if (in_window && c.kind == ConversionStrategy::Kind::Fixed) {
         if (auto it = c.fixed_by_year.find(year); it != c.fixed_by_year.end()) e.conversion = min(it->second, available);
@@ -360,7 +418,7 @@ PlanResult run_plan(const Plan& plan, const std::filesystem::path& rules_dir, Tr
         };
         const auto fits = [&](Money amount) {
           const HouseholdTax t = taxes_with(amount);
-          if (top && t.taxable_income > *top) return false;
+          if (top && t.ordinary_taxable_income > *top) return false;
           if (out.irmaa_magi_cap && t.irmaa_magi > *out.irmaa_magi_cap) return false;
           return true;
         };
@@ -369,12 +427,12 @@ PlanResult run_plan(const Plan& plan, const std::filesystem::path& rules_dir, Tr
           e.stopped_by = "balance";
         } else {
           const HouseholdTax t = taxes_with(e.conversion + Money::dollars(1));
-          e.stopped_by = top && t.taxable_income > *top ? "bracket" : "irmaa";
+          e.stopped_by = top && t.ordinary_taxable_income > *top ? "bracket" : "irmaa";
         }
       }
       e.household.income.roth_conversions = e.conversion;
       e.federal = federal_household_tax(traced ? fed : Rules::untraced(fed_set), e.household);
-      e.tax = e.federal.federal_income_tax;
+      e.tax = e.federal.total_federal_tax();
       if (state_set) {
         // Wisconsin has no qualifying surviving spouse status: such a
         // survivor files the state return as single.
@@ -387,33 +445,33 @@ PlanResult run_plan(const Plan& plan, const std::filesystem::path& rules_dir, Tr
       return e;
     };
     // Cash left after spending and tax, before the cash account.
-    const auto net = [&](Money extra, const Evaluation& e) {
-      return cash_in + extra - spending - e.tax - out.irmaa_surcharge;
+    const auto net = [&](Money extra, Money sale, const Evaluation& e) {
+      return cash_in + extra + sale - spending - e.tax - out.irmaa_surcharge;
     };
 
+    // Funding: each source in order, at its maximum until one suffices,
+    // then sized to the smallest whole-dollar amount that funds the year.
     Money extra;
+    Money sale;
     if (plan.spending) {
-      if (net(Money{}, evaluate(Money{}, false)) + cash < Money{}) {
-        const auto funded = [&](Money x) { return net(x, evaluate(x, false)) + cash >= Money{}; };
-        if (!funded(room_total)) {
-          extra = room_total;
-        } else {
-          // Smallest whole-dollar extra that funds the year.
-          std::int64_t lo = 0;
-          std::int64_t hi = (room_total.cents() + 99) / 100;
-          while (lo < hi) {
-            const std::int64_t mid = lo + (hi - lo) / 2;
-            if (funded(min(Money::dollars(mid), room_total))) {
-              hi = mid;
-            } else {
-              lo = mid + 1;
-            }
+      const auto funded = [&](Money x, Money s) { return net(x, s, evaluate(x, s, false)) + cash >= Money{}; };
+      if (!funded(Money{}, Money{})) {
+        const bool brokerage_first = plan.withdrawal_order == WithdrawalOrder::BrokerageFirst;
+        for (int k = 0; k < 2; ++k) {
+          const bool is_sale = (k == 0) == brokerage_first;
+          Money& amount = is_sale ? sale : extra;
+          const Money upper = is_sale ? brokerage : room_total;
+          if (upper == Money{}) continue;
+          const auto with = [&](Money a) { return is_sale ? funded(extra, a) : funded(a, sale); };
+          if (with(upper)) {
+            amount = smallest_funding(upper, with);
+            break;
           }
-          extra = min(Money::dollars(lo), room_total);
+          amount = upper;
         }
       }
     }
-    const Evaluation e = evaluate(extra, true);
+    const Evaluation e = evaluate(extra, sale, true);
     out.conversion_stopped_by = e.stopped_by;
     out.household = e.household;
     out.federal = e.federal;
@@ -434,7 +492,7 @@ PlanResult run_plan(const Plan& plan, const std::filesystem::path& rules_dir, Tr
       if (out.people[i].alive) roth_room[i] = roth[i] + conversion_from[i];
     }
     if (plan.spending) {
-      Money left = net(extra, e) + cash;
+      Money left = net(extra, sale, e) + cash;
       if (left < Money{}) {
         const std::vector<Money> roth_from = take_in_order(-left, roth_room, order);
         for (std::size_t i = 0; i < n; ++i) out.people[i].roth_withdrawal = roth_from[i];
@@ -447,6 +505,36 @@ PlanResult run_plan(const Plan& plan, const std::filesystem::path& rules_dir, Tr
       }
       cash = left;
       out.cash_end = cash;
+    }
+
+    // Brokerage: the sale's basis leaves; the rest grows.
+    if (plan.brokerage) {
+      const Money sold_basis = basis_of_sale(sale, brokerage, basis);
+      out.brokerage_sale = sale;
+      out.realized_gain = gain_of(sale);
+      if (sale > Money{} && sale < sold_basis) {
+        out.notes.push_back("brokerage sale realizes a loss of " + (sold_basis - sale).to_string() +
+                            " (capital losses are not modeled; not deducted)");
+      }
+      basis -= sold_basis;
+      brokerage = grow(brokerage - sale, plan.brokerage->price_return);
+      if (deceased && year == death_year && brokerage > Money{}) {
+        const auto step = *plan.brokerage->step_up_at_death;
+        if (step == Brokerage::StepUp::Full) {
+          basis = brokerage;
+        } else if (step == Brokerage::StepUp::Half) {
+          // The decedent's half takes its year-end value; the survivor's half keeps its basis.
+          basis = Money::from_cents(detail::to_i64(detail::round_div(
+              static_cast<detail::i128>(basis.cents()) + brokerage.cents(), 2)));
+        }
+        if (step != Brokerage::StepUp::None) {
+          out.notes.push_back(std::string("brokerage basis stepped up (") +
+                              (step == Brokerage::StepUp::Full ? "full" : "half") + ") to " + basis.to_string() +
+                              " at year-end value");
+        }
+      }
+      out.brokerage_end = brokerage;
+      out.brokerage_basis_end = basis;
     }
 
     // Balances; after the year of death the survivor holds both accounts.
@@ -468,8 +556,8 @@ PlanResult run_plan(const Plan& plan, const std::filesystem::path& rules_dir, Tr
     }
 
     const Money state_tax = out.state ? out.state->tax : Money{};
-    out.total_tax = out.federal.federal_income_tax + state_tax + out.irmaa_surcharge;
-    result.total_federal += out.federal.federal_income_tax;
+    out.total_tax = out.federal.total_federal_tax() + state_tax + out.irmaa_surcharge;
+    result.total_federal += out.federal.total_federal_tax();
     result.total_state += state_tax;
     result.total_irmaa += out.irmaa_surcharge;
     result.total += out.total_tax;
@@ -480,9 +568,13 @@ PlanResult run_plan(const Plan& plan, const std::filesystem::path& rules_dir, Tr
   result.ending_traditional = sum(traditional);
   result.ending_roth = sum(roth);
   result.ending_cash = cash;
+  result.ending_brokerage = brokerage;
+  result.ending_brokerage_basis = basis;
   if (plan.ending_traditional_tax_rate) {
+    const Money unrealized = max(brokerage - basis, Money{});
     result.ending_after_tax = result.ending_cash + result.ending_roth + result.ending_traditional -
-                              multiply(result.ending_traditional, *plan.ending_traditional_tax_rate);
+                              multiply(result.ending_traditional, *plan.ending_traditional_tax_rate) + brokerage -
+                              multiply(unrealized, plan.ending_capital_gains_tax_rate);
   }
   return result;
 }
@@ -546,7 +638,8 @@ Plan plan_from_json(const json& doc) {
              {"name", "description", "variants", "start_year", "end_year", "filing_status", "lived_with_spouse", "people",
               "survivor_filing_status", "recurring_income", "state", "wisconsin_exclude_conversions", "conversions",
               "magi_history", "investment_return", "ss_cola", "rules_growth", "spending", "spending_growth",
-              "cash_balance", "cash_return", "ending_traditional_tax_rate"},
+              "cash_balance", "cash_return", "ending_traditional_tax_rate", "brokerage", "withdrawal_order",
+              "ending_capital_gains_tax_rate"},
              "plan");
   Plan p;
   p.start_year = doc.at("start_year").get<int>();
@@ -579,7 +672,8 @@ Plan plan_from_json(const json& doc) {
     const auto& r = doc.at("recurring_income");
     check_keys(r,
                {"wages", "taxable_interest", "us_government_interest", "tax_exempt_interest",
-                "tax_exempt_interest_wi_exempt", "pensions_annuities", "other_ordinary_income", "adjustments"},
+                "tax_exempt_interest_wi_exempt", "pensions_annuities", "other_ordinary_income", "adjustments",
+                "ordinary_dividends", "qualified_dividends", "long_term_capital_gains", "short_term_capital_gains"},
                "recurring_income");
     const std::string w = "recurring_income.";
     p.recurring.wages = money_field(r, "wages", w);
@@ -590,6 +684,10 @@ Plan plan_from_json(const json& doc) {
     p.recurring.pensions_annuities = money_field(r, "pensions_annuities", w);
     p.recurring.other_ordinary_income = money_field(r, "other_ordinary_income", w);
     p.recurring.adjustments = money_field(r, "adjustments", w);
+    p.recurring.ordinary_dividends = money_field(r, "ordinary_dividends", w);
+    p.recurring.qualified_dividends = money_field(r, "qualified_dividends", w);
+    p.recurring.long_term_capital_gains = money_field(r, "long_term_capital_gains", w);
+    p.recurring.short_term_capital_gains = money_field(r, "short_term_capital_gains", w);
   }
   if (doc.contains("state") && !doc.at("state").is_null()) p.state = doc.at("state").get<std::string>();
   p.wisconsin.roth_conversions_qualify_for_retirement_subtraction = !doc.value("wisconsin_exclude_conversions", false);
@@ -639,6 +737,42 @@ Plan plan_from_json(const json& doc) {
   p.cash_balance = money_field(doc, "cash_balance", "");
   p.cash_return = rate_field(doc, "cash_return", "");
   if (doc.contains("ending_traditional_tax_rate")) p.ending_traditional_tax_rate = rate_field(doc, "ending_traditional_tax_rate", "");
+  p.ending_capital_gains_tax_rate = rate_field(doc, "ending_capital_gains_tax_rate", "");
+  if (doc.contains("brokerage")) {
+    const auto& b = doc.at("brokerage");
+    check_keys(b, {"balance", "basis", "dividend_yield", "qualified_share", "price_return", "step_up_at_death"},
+               "brokerage");
+    Brokerage br;
+    const std::string w = "brokerage.";
+    br.balance = money_field(b, "balance", w);
+    br.basis = money_field(b, "basis", w);
+    br.dividend_yield = rate_field(b, "dividend_yield", w);
+    if (b.contains("qualified_share")) br.qualified_share = rate_field(b, "qualified_share", w);
+    br.price_return = rate_field(b, "price_return", w);
+    if (b.contains("step_up_at_death")) {
+      const std::string v = b.at("step_up_at_death").get<std::string>();
+      if (v == "half") {
+        br.step_up_at_death = Brokerage::StepUp::Half;
+      } else if (v == "full") {
+        br.step_up_at_death = Brokerage::StepUp::Full;
+      } else if (v == "none") {
+        br.step_up_at_death = Brokerage::StepUp::None;
+      } else {
+        throw std::invalid_argument("brokerage.step_up_at_death: \"" + v + "\" (expected half, full or none)");
+      }
+    }
+    p.brokerage = br;
+  }
+  if (doc.contains("withdrawal_order")) {
+    const std::string v = doc.at("withdrawal_order").get<std::string>();
+    if (v == "brokerage_first") {
+      p.withdrawal_order = WithdrawalOrder::BrokerageFirst;
+    } else if (v == "traditional_first") {
+      p.withdrawal_order = WithdrawalOrder::TraditionalFirst;
+    } else {
+      throw std::invalid_argument("withdrawal_order: \"" + v + "\" (expected brokerage_first or traditional_first)");
+    }
+  }
   validate_plan(p);
   return p;
 }

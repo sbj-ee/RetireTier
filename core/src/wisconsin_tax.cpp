@@ -64,6 +64,10 @@ WisconsinTax wisconsin_household_tax(Rules rules, const HouseholdYear& h, const 
   // Subtractions.
   out.subtraction_social_security = federal.taxable_social_security;
   out.subtraction_us_government_interest = in.us_government_interest;
+  if (in.long_term_capital_gains > Money{}) {
+    out.subtraction_capital_gain =
+        multiply(in.long_term_capital_gains, rules.decimal("wi.capital_gain_exclusion.rate"));
+  }
 
   const std::int64_t age67 = rules.integer("wi.retirement_subtraction.age");
   const bool primary67 = at_least_age_by_dec_31(h.primary.birth, age67, h.tax_year);
@@ -84,7 +88,8 @@ WisconsinTax wisconsin_household_tax(Rules rules, const HouseholdYear& h, const 
                                  in.roth_conversions > Money{} && out.retirement_subtraction_limit > Money{};
 
   out.wisconsin_income = federal.agi + out.addition_state_municipal_interest - out.subtraction_social_security -
-                         out.subtraction_us_government_interest - out.subtraction_retirement;
+                         out.subtraction_us_government_interest - out.subtraction_capital_gain -
+                         out.subtraction_retirement;
 
   // Standard deduction and exemptions.
   out.standard_deduction = wisconsin_standard_deduction(rules, h.filing.status, clamp_zero(out.wisconsin_income));

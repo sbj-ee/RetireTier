@@ -101,6 +101,10 @@ retiretier::HouseholdYear read_household(const std::string& path) {
       {"qualified_charitable_distributions", &retiretier::HouseholdIncome::qualified_charitable_distributions},
       {"roth_conversions", &retiretier::HouseholdIncome::roth_conversions},
       {"other_ordinary_income", &retiretier::HouseholdIncome::other_ordinary_income},
+      {"ordinary_dividends", &retiretier::HouseholdIncome::ordinary_dividends},
+      {"qualified_dividends", &retiretier::HouseholdIncome::qualified_dividends},
+      {"long_term_capital_gains", &retiretier::HouseholdIncome::long_term_capital_gains},
+      {"short_term_capital_gains", &retiretier::HouseholdIncome::short_term_capital_gains},
       {"social_security_benefits", &retiretier::HouseholdIncome::social_security_benefits},
       {"adjustments", &retiretier::HouseholdIncome::adjustments}};
   const json income = j.value("income", json::object());
@@ -181,7 +185,17 @@ int main(int argc, char** argv) {
       line(t.itemized ? "itemized deduction" : "standard deduction", t.deduction);
       line("senior deduction", t.senior_deduction);
       line("taxable income", t.taxable_income);
+      if (t.preferential_income > retiretier::Money{}) {
+        line("  ordinary taxable income", t.ordinary_taxable_income);
+        line("  qual. dividends + LT gain at 0%", t.taxed_at_0);
+        line("  at 15%", t.taxed_at_15);
+        line("  at 20%", t.taxed_at_20);
+      }
       line("federal income tax", t.federal_income_tax);
+      if (t.net_investment_income > retiretier::Money{}) {
+        line("net investment income", t.net_investment_income);
+        line("net investment income tax", t.niit);
+      }
       line("IRMAA MAGI (sets tier 2 years on)", t.irmaa_magi);
 
       const auto wi_rules = retiretier::resolve_rules(args[1], "us-wi", h.tax_year, a);
@@ -193,6 +207,7 @@ int main(int argc, char** argv) {
       line("+ state/municipal interest", w.addition_state_municipal_interest);
       line("- taxable Social Security", w.subtraction_social_security);
       line("- U.S. government interest", w.subtraction_us_government_interest);
+      if (w.subtraction_capital_gain > retiretier::Money{}) line("- 30% of long-term gain", w.subtraction_capital_gain);
       line("- retirement subtraction (67+)", w.subtraction_retirement);
       line("Wisconsin income", w.wisconsin_income);
       line("standard deduction", w.standard_deduction);
@@ -204,7 +219,7 @@ int main(int argc, char** argv) {
         std::cout << "  note: Roth conversions counted toward the 67+ subtraction (plain reading of\n"
                      "        s. 71.05(6)(b)54m.; --wi-exclude-conversions for the conservative reading)\n";
       }
-      line("total federal + Wisconsin", t.federal_income_tax + w.tax);
+      line("total federal + Wisconsin", t.total_federal_tax() + w.tax);
       for (const auto& use : trace.uses()) {
         std::cout << "  used " << use.rule_id << " (" << use.kind << ", " << use.jurisdiction << ' ' << use.rules_tax_year
                   << (use.stale ? ", STALE" : "") << ")\n";
@@ -228,14 +243,14 @@ int main(int argc, char** argv) {
         for (const auto& np : plans) width = std::max(width, np.name.size());
         std::cout << "compare " << plans[0].plan.start_year << "-" << plans[0].plan.end_year << "  (whole dollars)\n";
         std::cout << "  " << std::left << std::setw(static_cast<int>(width)) << "plan" << std::right
-                  << "    federal      state      IRMAA  total tax   unfunded  trad. end   Roth end   cash end  after tax\n";
+                  << "    federal      state      IRMAA  total tax   unfunded  trad. end   Roth end   cash end  brokerage  after tax\n";
         bool unknown = false;
         bool no_rate = false;
         for (const auto& np : plans) {
           const auto r = retiretier::run_plan(np.plan, args[1]);
           std::cout << "  " << std::left << std::setw(static_cast<int>(width)) << np.name << std::right << ' ';
           for (auto m : {r.total_federal, r.total_state, r.total_irmaa, r.total, r.total_unfunded, r.ending_traditional,
-                         r.ending_roth, r.ending_cash}) {
+                         r.ending_roth, r.ending_cash, r.ending_brokerage}) {
             cell(m);
           }
           if (r.ending_after_tax) {
@@ -253,6 +268,10 @@ int main(int argc, char** argv) {
                        "        do not reflect them; add spending (\"0\" is fine) for a fair comparison\n";
         }
         if (no_rate) std::cout << "  note: set ending_traditional_tax_rate to value traditional money after tax\n";
+        if (plans[0].plan.brokerage) {
+          std::cout << "  note: after tax counts unrealized brokerage gain at ending_capital_gains_tax_rate (default 0:\n"
+                       "        heirs get a step-up in basis)\n";
+        }
         if (unknown) std::cout << "  note: totals leave out IRMAA for years with no MAGI on record\n";
         return 0;
       }
@@ -264,6 +283,8 @@ int main(int argc, char** argv) {
       std::cout << "  year filing       RMDs       QCDs  withdrawn  converted    Soc.Sec        AGI    federal"
                    "      state      IRMAA  total tax";
       if (cash_flow) std::cout << "   spending   cash end   unfunded";
+      const bool brokerage = plan.brokerage.has_value();
+      if (brokerage) std::cout << "  dividends       sold    LT gain  brok. end";
       std::cout << "  trad. end   Roth end  rules\n";
       for (const auto& y : r.years) {
         retiretier::Money rmd, qcd, withdrawn, converted, ss, trad, roth;
@@ -278,7 +299,7 @@ int main(int argc, char** argv) {
         }
         std::cout << "  " << y.year << ' ' << std::left << std::setw(6) << retiretier::status_key(y.filing.status)
                   << std::right << ' ';
-        for (auto m : {rmd, qcd, withdrawn, converted, ss, y.federal.agi, y.federal.federal_income_tax,
+        for (auto m : {rmd, qcd, withdrawn, converted, ss, y.federal.agi, y.federal.total_federal_tax(),
                        y.state ? y.state->tax : retiretier::Money{}}) {
           cell(m);
         }
@@ -291,6 +312,9 @@ int main(int argc, char** argv) {
         if (cash_flow) {
           for (auto m : {y.spending, y.cash_end, y.unfunded}) cell(m);
         }
+        if (brokerage) {
+          for (auto m : {y.dividends, y.brokerage_sale, y.realized_gain, y.brokerage_end}) cell(m);
+        }
         cell(trad);
         cell(roth);
         std::cout << ' ' << y.federal_rules;
@@ -302,6 +326,10 @@ int main(int argc, char** argv) {
       std::cout << "  ending balances: traditional " << r.ending_traditional.to_string() << ", Roth "
                 << r.ending_roth.to_string();
       if (cash_flow) std::cout << ", cash " << r.ending_cash.to_string();
+      if (brokerage) {
+        std::cout << ", brokerage " << r.ending_brokerage.to_string() << " (basis " << r.ending_brokerage_basis.to_string()
+                  << ")";
+      }
       std::cout << '\n';
       if (r.ending_after_tax) std::cout << "  ending value after tax: " << r.ending_after_tax->to_string() << '\n';
       if (cash_flow && r.total_unfunded > retiretier::Money{}) {

@@ -324,3 +324,104 @@ TEST_CASE("plan: survivor and cash-flow input checks", "[plan]") {
   doc["ending_traditional_tax_rate"] = "1.5";
   CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("between 0 and 1"));
 }
+
+TEST_CASE("plan: brokerage sale order, losses and after-tax value", "[plan][brokerage]") {
+  auto doc = single_doc();
+  doc["end_year"] = 2026;
+  doc["spending"] = "60000";
+  doc["brokerage"] = {{"balance", "100000"}, {"basis", "50000"}, {"price_return", "0.05"}};
+  auto r = run(doc);
+  auto y = r.years[0];
+  // Brokerage first: income (SS 30,000 + RMD 16,260.16 + interest 1,000) falls short.
+  CHECK(y.brokerage_sale > Money{});
+  CHECK(y.people[0].spending_withdrawal == Money{});
+  CHECK(y.realized_gain == y.brokerage_sale - multiply(y.brokerage_sale, Decimal::parse("0.5")));
+  CHECK(y.brokerage_basis_end == Money::dollars(50000) - (y.brokerage_sale - y.realized_gain));
+  CHECK(y.brokerage_end == multiply(Money::dollars(100000) - y.brokerage_sale, Decimal::parse("1.05")));
+  CHECK(y.cash_end < Money::dollars(1));
+
+  doc["withdrawal_order"] = "traditional_first";
+  r = run(doc);
+  y = r.years[0];
+  CHECK(y.brokerage_sale == Money{});
+  CHECK(y.people[0].spending_withdrawal > Money{});
+  CHECK(y.brokerage_end == Money::dollars(105000));
+
+  // A sale below basis: no gain, no deduction, and a note.
+  doc["withdrawal_order"] = "brokerage_first";
+  doc["brokerage"]["basis"] = "150000";
+  r = run(doc);
+  y = r.years[0];
+  CHECK(y.brokerage_sale > Money{});
+  CHECK(y.realized_gain == Money{});
+  CHECK(y.household.income.long_term_capital_gains == Money{});
+  REQUIRE_FALSE(y.notes.empty());
+  CHECK_THAT(y.notes.back(), ContainsSubstring("realizes a loss"));
+
+  // After tax: brokerage less its unrealized gain at the given rate.
+  doc["brokerage"]["basis"] = "50000";
+  doc["ending_traditional_tax_rate"] = "0.2";
+  doc["ending_capital_gains_tax_rate"] = "0.15";
+  r = run(doc);
+  REQUIRE(r.ending_after_tax);
+  CHECK(*r.ending_after_tax == r.ending_cash + r.ending_roth + r.ending_traditional -
+                                   multiply(r.ending_traditional, Decimal::parse("0.2")) + r.ending_brokerage -
+                                   multiply(r.ending_brokerage - r.ending_brokerage_basis, Decimal::parse("0.15")));
+}
+
+TEST_CASE("plan: brokerage dividends are income and cash", "[plan][brokerage]") {
+  auto doc = single_doc();
+  doc["end_year"] = 2026;
+  doc["spending"] = "0";
+  doc["brokerage"] = {{"balance", "200000"}, {"basis", "200000"}, {"dividend_yield", "0.03"},
+                      {"qualified_share", "0.5"}};
+  const auto r = run(doc);
+  const auto& y = r.years[0];
+  CHECK(y.dividends == Money::dollars(6000));
+  CHECK(y.household.income.ordinary_dividends == Money::dollars(6000));
+  CHECK(y.household.income.qualified_dividends == Money::dollars(3000));
+  CHECK(y.brokerage_sale == Money{});
+  CHECK(y.brokerage_end == Money::dollars(200000));  // price_return 0: dividends are paid out
+  CHECK(y.cash_end == Money::dollars(37000) + y.people[0].withdrawal - y.total_tax);
+}
+
+TEST_CASE("plan: brokerage basis steps up at a death", "[plan][brokerage][survivor]") {
+  auto doc = couple_doc();
+  doc["end_year"] = 2027;
+  doc["spending"] = "0";
+  doc["brokerage"] = {{"balance", "100000"}, {"basis", "40000"}, {"price_return", "0.10"}};
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("step_up_at_death is required"));
+  const auto basis_after = [&](const char* step) {
+    doc["brokerage"]["step_up_at_death"] = step;
+    const auto r = run(doc);
+    CHECK(r.years[0].brokerage_end == Money::dollars(110000));
+    return r.years[0].brokerage_basis_end;
+  };
+  CHECK(basis_after("full") == Money::dollars(110000));
+  CHECK(basis_after("half") == Money::dollars(75000));  // (40,000 + 110,000) / 2
+  CHECK(basis_after("none") == Money::dollars(40000));
+}
+
+TEST_CASE("plan: brokerage input checks", "[plan][brokerage]") {
+  auto doc = single_doc();
+  doc["brokerage"] = {{"balance", "1000"}};
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("brokerage needs spending"));
+  doc["spending"] = "0";
+  doc["brokerage"]["qualified_share"] = "1.5";
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("brokerage.qualified_share"));
+  doc["brokerage"].erase("qualified_share");
+  doc["brokerage"]["price_return"] = "-1";
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("brokerage.price_return"));
+  doc["brokerage"].erase("price_return");
+  doc["brokerage"]["step_up_at_death"] = "most";
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("half, full or none"));
+  doc["brokerage"].erase("step_up_at_death");
+  doc["brokerage"]["cost"] = "1";
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("unknown field \"cost\""));
+  doc["brokerage"].erase("cost");
+  doc["withdrawal_order"] = "roth_first";
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("brokerage_first or traditional_first"));
+  doc["withdrawal_order"] = "traditional_first";
+  doc["ending_capital_gains_tax_rate"] = "-0.1";
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("between 0 and 1"));
+}
