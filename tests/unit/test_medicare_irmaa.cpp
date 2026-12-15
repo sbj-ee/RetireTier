@@ -10,7 +10,6 @@
 #include "tierline/medicare.hpp"
 
 using tierline::Date;
-using tierline::IrmaaFiling;
 using tierline::IrmaaStatus;
 using tierline::Money;
 using tierline::YearMonth;
@@ -26,31 +25,31 @@ TEST_CASE("Medicare starts the 65th-birthday month, or the month before on the 1
 
 TEST_CASE("IRMAA tier edges follow the CMS wording", "[irmaa]") {
   const auto rs = tierline::Rules::untraced(tierline::test::federal_2027());
-  const auto tier = [&](IrmaaFiling f, std::int64_t magi) { return tierline::irmaa_tier(rs, f, Money::dollars(magi)).tier; };
-  CHECK(tier(IrmaaFiling::Joint, 224000) == 0);
-  CHECK(tier(IrmaaFiling::Joint, 224001) == 1);
-  CHECK(tier(IrmaaFiling::Joint, 424000) == 3);
-  CHECK(tier(IrmaaFiling::Joint, 749999) == 4);
-  CHECK(tier(IrmaaFiling::Joint, 750000) == 5);
-  CHECK(tier(IrmaaFiling::Individual, 499999) == 4);
-  CHECK(tier(IrmaaFiling::Individual, 500000) == 5);
-  CHECK(tier(IrmaaFiling::SeparateLivedWithSpouse, 112001) == 4);
-  CHECK(tier(IrmaaFiling::SeparateLivedWithSpouse, 388000) == 5);
+  const auto tier = [&](const tierline::Filing& f, std::int64_t magi) { return tierline::irmaa_tier(rs, f, Money::dollars(magi)).tier; };
+  CHECK(tier(tierline::test::kJoint, 224000) == 0);
+  CHECK(tier(tierline::test::kJoint, 224001) == 1);
+  CHECK(tier(tierline::test::kJoint, 424000) == 3);
+  CHECK(tier(tierline::test::kJoint, 749999) == 4);
+  CHECK(tier(tierline::test::kJoint, 750000) == 5);
+  CHECK(tier(tierline::test::kIndividual, 499999) == 4);
+  CHECK(tier(tierline::test::kIndividual, 500000) == 5);
+  CHECK(tier(tierline::test::kMfsTogether, 112001) == 4);
+  CHECK(tier(tierline::test::kMfsTogether, 388000) == 5);
   // One cent over a "less than or equal to" bound moves up a tier.
-  CHECK(tierline::irmaa_tier(rs, IrmaaFiling::Individual, Money::parse("112000.01")).tier == 1);
+  CHECK(tierline::irmaa_tier(rs, tierline::test::kIndividual, Money::parse("112000.01")).tier == 1);
 }
 
 TEST_CASE("IRMAA uses the two-year lookback, three years as fallback", "[irmaa]") {
   const auto rs = tierline::Rules::untraced(tierline::test::federal_2027());
   const tierline::Person p{"P", Date{1960, 3, 10}};  // Medicare from March 2025
   std::map<int, tierline::MagiRecord> magi;
-  magi[2024] = {Money::dollars(300000), IrmaaFiling::Joint};
+  magi[2024] = {Money::dollars(300000), tierline::test::kJoint};
   auto r = tierline::irmaa_for_person(rs, p, 2027, magi);
   REQUIRE(r.computed());
   CHECK(r.year().lookback_tax_year == 2024);
   CHECK(r.year().used_fallback);
   CHECK(tierline::irmaa_for_person(rs, p, 2027, magi, false).status == IrmaaStatus::MissingMagi);
-  magi[2025] = {Money::dollars(100000), IrmaaFiling::Joint};
+  magi[2025] = {Money::dollars(100000), tierline::test::kJoint};
   r = tierline::irmaa_for_person(rs, p, 2027, magi);
   REQUIRE(r.computed());
   CHECK(r.year().lookback_tax_year == 2025);
@@ -90,11 +89,11 @@ TEST_CASE("IRMAA tells 'not on Medicare' apart from 'MAGI missing'", "[irmaa]") 
 
   // MAGI for an unrelated year does not satisfy the lookback.
   std::map<int, tierline::MagiRecord> other;
-  other[2030] = {Money::dollars(50000), IrmaaFiling::Joint};
+  other[2030] = {Money::dollars(50000), tierline::test::kJoint};
   CHECK(tierline::irmaa_for_person(rs, young, 2034, other).status == IrmaaStatus::MissingMagi);
 
   // With the lookback year present the result is computed.
-  other[2032] = {Money::dollars(50000), IrmaaFiling::Joint};
+  other[2032] = {Money::dollars(50000), tierline::test::kJoint};
   const auto ok = tierline::irmaa_for_person(rs, young, 2034, other);
   REQUIRE(ok.computed());
   CHECK(ok.year().tier == 0);
@@ -105,15 +104,15 @@ TEST_CASE("IRMAA tells 'not on Medicare' apart from 'MAGI missing'", "[irmaa]") 
 TEST_CASE("2026 rules: IRMAA and Part B premium", "[irmaa][2026]") {
   const auto rs = tierline::Rules::untraced(tierline::test::federal_2026());
   CHECK(rs.money("medicare.partb.standard_premium") == Money::parse("202.90"));
-  CHECK(tierline::irmaa_tier(rs, IrmaaFiling::Joint, Money::dollars(218000)).tier == 0);
-  CHECK(tierline::irmaa_tier(rs, IrmaaFiling::Joint, Money::dollars(218001)).tier == 1);
-  CHECK(tierline::irmaa_tier(rs, IrmaaFiling::Individual, Money::dollars(499999)).tier == 4);
-  CHECK(tierline::irmaa_tier(rs, IrmaaFiling::Individual, Money::dollars(500000)).tier == 5);
-  CHECK(tierline::irmaa_tier(rs, IrmaaFiling::SeparateLivedWithSpouse, Money::dollars(391000)).tier == 5);
+  CHECK(tierline::irmaa_tier(rs, tierline::test::kJoint, Money::dollars(218000)).tier == 0);
+  CHECK(tierline::irmaa_tier(rs, tierline::test::kJoint, Money::dollars(218001)).tier == 1);
+  CHECK(tierline::irmaa_tier(rs, tierline::test::kIndividual, Money::dollars(499999)).tier == 4);
+  CHECK(tierline::irmaa_tier(rs, tierline::test::kIndividual, Money::dollars(500000)).tier == 5);
+  CHECK(tierline::irmaa_tier(rs, tierline::test::kMfsTogether, Money::dollars(391000)).tier == 5);
   // A person already on Medicare for all of 2026: 2024 MAGI sets the tier.
   const tierline::Person p{"P", Date{1960, 3, 10}};
   std::map<int, tierline::MagiRecord> magi;
-  magi[2024] = {Money::dollars(274001), IrmaaFiling::Joint};  // joint tier 2
+  magi[2024] = {Money::dollars(274001), tierline::test::kJoint};  // joint tier 2
   const auto r = tierline::irmaa_for_person(rs, p, 2026, magi);
   REQUIRE(r.computed());
   CHECK(r.year().tier == 2);
@@ -125,7 +124,7 @@ TEST_CASE("2026 rules: IRMAA and Part B premium", "[irmaa][2026]") {
 TEST_CASE("an IRMAA result's trace names every rule behind it", "[irmaa][trace]") {
   const auto& rs = tierline::test::federal_2027();
   tierline::Trace trace;
-  const std::map<int, tierline::MagiRecord> magi{{2025, {Money::dollars(300000), IrmaaFiling::Joint}}};
+  const std::map<int, tierline::MagiRecord> magi{{2025, {Money::dollars(300000), tierline::test::kJoint}}};
   const auto r = tierline::irmaa_for_person(tierline::Rules{rs, trace}, {"A", Date{1960, 3, 15}}, 2027, magi);
   REQUIRE(r.computed());
   std::vector<std::string> ids;

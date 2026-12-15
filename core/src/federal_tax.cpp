@@ -20,22 +20,8 @@ detail::i128 rate_nano(const Decimal& rate) {
 }
 }  // namespace
 
-std::string status_key(FilingStatus s) {
-  switch (s) {
-    case FilingStatus::Single: return "single";
-    case FilingStatus::MarriedJoint: return "mfj";
-    case FilingStatus::MarriedSeparate: return "mfs";
-    case FilingStatus::HeadOfHousehold: return "hoh";
-  }
-  throw std::logic_error("unknown filing status");
-}
-
-FilingStatus parse_filing_status(const std::string& key) {
-  if (key == "single") return FilingStatus::Single;
-  if (key == "mfj") return FilingStatus::MarriedJoint;
-  if (key == "mfs") return FilingStatus::MarriedSeparate;
-  if (key == "hoh") return FilingStatus::HeadOfHousehold;
-  throw std::invalid_argument("unknown filing status '" + key + "'");
+std::string federal_status_key(FilingStatus s) {
+  return s == FilingStatus::QualifyingSurvivingSpouse ? "mfj" : status_key(s);
 }
 
 Schedule schedule_from_rule(Rules rules, const std::string& rule_id) {
@@ -102,19 +88,19 @@ void require_non_negative(Money taxable_income) {
 
 Money federal_income_tax(Rules rules, FilingStatus status, Money taxable_income) {
   require_non_negative(taxable_income);
-  return tax_from_schedule(taxable_income, schedule_from_rule(rules, "fed.brackets." + status_key(status)));
+  return tax_from_schedule(taxable_income, schedule_from_rule(rules, "fed.brackets." + federal_status_key(status)));
 }
 
 Money standard_deduction(Rules rules, FilingStatus status, int aged_or_blind_boxes) {
   // Unmarried filers have only their own two boxes (65+, blind); married
   // filers can also count their spouse's.
   const bool unmarried = status == FilingStatus::Single || status == FilingStatus::HeadOfHousehold;
-  const int max_boxes = unmarried ? 2 : 4;
+  const int max_boxes = is_married(status) ? 4 : 2;
   if (aged_or_blind_boxes < 0 || aged_or_blind_boxes > max_boxes) {
     throw std::invalid_argument("aged_or_blind_boxes must be 0-" + std::to_string(max_boxes) + " for " +
                                 status_key(status));
   }
-  Money total = rules.money("fed.standard_deduction." + status_key(status));
+  Money total = rules.money("fed.standard_deduction." + federal_status_key(status));
   if (aged_or_blind_boxes > 0) {
     const Money extra = rules.money(unmarried ? "fed.additional_standard_deduction.unmarried"
                                               : "fed.additional_standard_deduction.married");
@@ -130,8 +116,13 @@ Money state_tax_from_rule(Rules rules, const std::string& rule_id, Money taxable
 
 std::string bracket_rule_id(Rules rules, FilingStatus status) {
   const std::string& j = rules.jurisdiction();
-  if (j == "us-federal") return "fed.brackets." + status_key(status);
-  if (j == "us-wi") return "wi.brackets." + status_key(status);
+  if (j == "us-federal") return "fed.brackets." + federal_status_key(status);
+  if (j == "us-wi") {
+    if (status == FilingStatus::QualifyingSurvivingSpouse) {
+      throw RulesError("Wisconsin has no qualifying surviving spouse status; file as single or head of household");
+    }
+    return "wi.brackets." + status_key(status);
+  }
   throw RulesError("no income tax rate schedule is defined for jurisdiction '" + j + "'");
 }
 

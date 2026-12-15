@@ -39,20 +39,6 @@ bool within(Money got, Money want, std::int64_t tolerance_cents) {
   return std::llabs(got.cents() - want.cents()) <= tolerance_cents;
 }
 
-SsFiling ss_filing(const std::string& s) {
-  if (s == "individual") return SsFiling::Individual;
-  if (s == "joint") return SsFiling::Joint;
-  if (s == "mfs_lived_with_spouse") return SsFiling::SeparateLivedWithSpouse;
-  throw std::invalid_argument("bad filing " + s);
-}
-
-IrmaaFiling irmaa_filing(const std::string& s) {
-  if (s == "individual") return IrmaaFiling::Individual;
-  if (s == "joint") return IrmaaFiling::Joint;
-  if (s == "mfs_lived_with_spouse") return IrmaaFiling::SeparateLivedWithSpouse;
-  throw std::invalid_argument("bad filing " + s);
-}
-
 std::string str(const json& j) { return j.get<std::string>(); }
 
 void run_case(const json& c) {
@@ -78,7 +64,7 @@ void run_case(const json& c) {
     CHECK(required_beginning_date(birth, *age).to_string() == str(exp["required_beginning_date"]));
   } else if (calc == "ss_taxable") {
     const SsTaxInput input{Money::parse(str(in["net_benefits"])), Money::parse(str(in["other_income"])),
-                           Money::parse(str(in["adjustments"])), ss_filing(str(in["filing"]))};
+                           Money::parse(str(in["adjustments"])), test::filing_for_column(str(in["filing"]))};
     const auto got = taxable_social_security(rules, input);
     INFO("taxable " << got.taxable_benefits.to_string() << " provisional " << got.provisional_income.to_string());
     CHECK(within(got.taxable_benefits, Money::parse(str(exp["taxable_benefits"])), tol));
@@ -135,7 +121,7 @@ void run_case(const json& c) {
   } else if (calc == "irmaa_table") {
     const Money standard = rules.money("medicare.partb.standard_premium");
     for (const auto& l : exp["lookups"]) {
-      const auto t = irmaa_tier(rules, irmaa_filing(str(l["filing"])), Money::parse(str(l["magi"])));
+      const auto t = irmaa_tier(rules, test::filing_for_column(str(l["filing"])), Money::parse(str(l["magi"])));
       INFO(str(l["filing"]) << " MAGI " << str(l["magi"]));
       CHECK(t.tier == l["tier"].get<int>());
       CHECK(t.part_b_monthly_addon == Money::parse(str(l["monthly_addon"])));
@@ -146,7 +132,7 @@ void run_case(const json& c) {
   } else if (calc == "irmaa_lookback") {
     std::map<int, MagiRecord> magi;
     for (const auto& [y, rec] : in["magi"].items()) {
-      magi[std::stoi(y)] = MagiRecord{Money::parse(str(rec["magi"])), irmaa_filing(str(rec["filing"]))};
+      magi[std::stoi(y)] = MagiRecord{Money::parse(str(rec["magi"])), test::filing_for_column(str(rec["filing"]))};
     }
     const Person p{"case", Date::parse(str(in["birth_date"]))};
     const auto got = irmaa_for_person(rules, p, in["premium_year"].get<int>(), magi);

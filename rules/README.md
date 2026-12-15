@@ -47,6 +47,6 @@ The growth rates themselves (cpi_u, chained_cpi_u, part_b_premium, awi) are scen
 
 Known simplifications: indexing compounds the last published amount rather than re-deriving from each statute's original base and index month, so projections can differ from the eventual published figure by a rounding step. The $500k/$750k IRMAA top-tier bounds are indexed only from 2028 under the statute; projecting from 2027 indexes them like the others.
 
-A rule with an "effective_through" year (a sunset) is dropped from projected years after it.
+A rule with an "effective_through" year (a sunset) is dropped from projected years after it, and a published file may not list it for a later year. Calculations tell "expired" (the provision is no longer law: for example, the senior deduction is $0 from 2029) apart from "missing" (an error).
 
 Inspect any year with: tierline-cli resolve rules us-federal 2030 --chained-cpi-u 0.025 --cpi-u 0.025 --part-b 0.05

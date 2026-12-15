@@ -1,7 +1,7 @@
 // tierline-cli: small developer tool for the 0.1.0 engine scaffold.
 //   tierline-cli --version
 //   tierline-cli validate <rules.json>...
-//   tierline-cli tax <rules.json> <single|mfj|mfs|hoh> <taxable-income>
+//   tierline-cli tax <rules.json> <single|mfj|mfs|hoh|qss> <taxable-income>
 //   tierline-cli resolve <rules-dir> <jurisdiction> <year> [--cpi-u R] [--chained-cpi-u R]
 //                        [--part-b R] [--awi R]
 //     Shows the rules for any year: a published file, or a projection from
@@ -22,7 +22,7 @@ int usage() {
   std::cerr << "usage:\n"
                "  tierline-cli --version\n"
                "  tierline-cli validate <rules.json>...\n"
-               "  tierline-cli tax <rules.json> <single|mfj|mfs|hoh> <taxable-income>\n"
+               "  tierline-cli tax <rules.json> <single|mfj|mfs|hoh|qss> <taxable-income>\n"
                "  tierline-cli resolve <rules-dir> <jurisdiction> <year> [--cpi-u R] [--chained-cpi-u R]\n"
                "                       [--part-b R] [--awi R]\n";
   return 2;

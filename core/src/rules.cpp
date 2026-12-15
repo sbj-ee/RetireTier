@@ -416,6 +416,17 @@ std::vector<std::string> validate_rules_json(const json& doc) {
     std::set<std::string> seen;
     std::size_t i = 0;
     for (const auto& rule : doc["rules"]) validate_rule(rule, i++, refs, seen, out);
+    if (doc.contains("tax_year") && doc["tax_year"].is_number_integer()) {
+      const int year = doc["tax_year"].get<int>();
+      for (const auto& rule : doc["rules"]) {
+        if (rule.is_object() && rule.contains("effective_through") && rule["effective_through"].is_number_integer() &&
+            rule["effective_through"].get<int>() < year) {
+          out.push_back("rule '" + rule.value("rule_id", std::string("?")) + "': expired (effective_through " +
+                        std::to_string(rule["effective_through"].get<int>()) + ") but listed for tax year " +
+                        std::to_string(year));
+        }
+      }
+    }
   }
   return out;
 }

@@ -119,6 +119,7 @@ RuleSet project_rules(const RuleSet& base, int year, const ProjectionAssumptions
   for (const auto& [id, rule] : base.rules_) {
     if (rule.effective_through && *rule.effective_through < year) {
       out.omitted_[id] = "expired after tax year " + std::to_string(*rule.effective_through);
+      out.expired_.insert(id);
       continue;
     }
     if (rule.indexing == "none") {

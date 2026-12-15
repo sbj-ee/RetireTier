@@ -5,29 +5,24 @@
 #include <vector>
 
 #include "tierline/date.hpp"
+#include "tierline/filing.hpp"
 #include "tierline/money.hpp"
 #include "tierline/rules.hpp"
 
 namespace tierline {
-
-// IRMAA threshold columns. "Individual" covers single, head of household,
-// qualifying surviving spouse, and married filing separately who lived
-// apart from their spouse all year.
-enum class IrmaaFiling { Individual, Joint, SeparateLivedWithSpouse };
-
-std::string irmaa_key(IrmaaFiling f);  // "individual" | "joint" | "mfs_lived_with_spouse"
 
 struct IrmaaTier {
   int tier = 0;               // 0 = no adjustment
   Money part_b_monthly_addon;  // per person, per month
 };
 
-IrmaaTier irmaa_tier(Rules rules, IrmaaFiling filing, Money magi);
+// Tier from irmaa.partb.tiers.<threshold_column(filing)>.
+IrmaaTier irmaa_tier(Rules rules, const Filing& filing, Money magi);
 
 // Household MAGI as reported on the tax return for one tax year.
 struct MagiRecord {
   Money magi;  // AGI + tax-exempt interest
-  IrmaaFiling filing = IrmaaFiling::Joint;
+  Filing filing;
 };
 
 struct Person {

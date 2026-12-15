@@ -8,12 +8,19 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Qualifying surviving spouse filing status ("qss"): joint brackets and standard deduction, the married additional amount, the individual Social Security and IRMAA columns. Wisconsin has no such status, so qss there is an error naming the choices.
+- Temporary senior deduction, IRC 151(d)(5)(C) (P.L. 119-21 sec. 70103), 2025-2028: $6,000 per qualified individual, each reduced by 6% of MAGI over $75,000 ($150,000 joint); married filing separately gets $0. Rules in us-federal/2026.json and 2027.json, cited to the enacted text, with effective_through 2028; $0 in projected years after the sunset.
+- attained_age_by_year_end: the federal "day before the birthday" age rule.
+- The loader rejects a published file that lists a rule after its effective_through year.
+
 - Rules for future years. Every rule now declares indexing: "none" (fixed in law, carried forward), "not_projected" (absent in projected years), or an index spec naming the index (cpi_u, chained_cpi_u, part_b_premium, awi) and the statutory rounding. Rules may set effective_through (a sunset). The schema and loader require and check these fields.
 - project_rules / resolve_rules (tierline/projection.hpp): build the rule set for any year from the latest published one, using ProjectionAssumptions (annual growth rates; all zero = constant dollars, an exact identity). Projected values have kind "projected", keep their references and record their method; lookups of omitted rules say why.
 - tierline-cli resolve <rules-dir> <jurisdiction> <year> [--cpi-u R] [--chained-cpi-u R] [--part-b R] [--awi R].
 - The staggered-Medicare household golden test also checks that resolving each premium year in constant dollars gives the same IRMAA results.
 
 ### Changed
+
+- **Breaking (engine API):** one `Filing` (a `FilingStatus` plus `lived_with_spouse`, meaningful only for married filing separately) replaces `IrmaaFiling` and `SsFiling`. `threshold_column(filing)` gives the shared Social Security / IRMAA column; `FilingStatus` and its helpers moved to tierline/filing.hpp; `federal_status_key` maps qss to mfj.
 
 - **Breaking (engine API):** calculations take a `Rules` view (an immutable `RuleSet` plus a per-calculation `Trace`) instead of `const RuleSet&`. `RuleSet` no longer records lookups (`uses()` / `clear_uses()` and its `get` / `money` / `decimal` / `integer` / `table` are gone; `find()` is an untraced lookup for tooling), so one loaded rule set can be shared across years, scenarios and threads. `Rules::untraced(set)` makes an explicitly untraced view; a view over a temporary `RuleSet` does not compile.
 - Each `RuleUse` now carries the rule's kind, method, effective year, and the jurisdiction, tax year and stale flag of the rule set it came from. A trace keeps each rule once per rule set; `Trace::any_stale()` / `any_projected()` summarize it.

@@ -6,17 +6,9 @@
 
 namespace tierline {
 
-std::string irmaa_key(IrmaaFiling f) {
-  switch (f) {
-    case IrmaaFiling::Individual: return "individual";
-    case IrmaaFiling::Joint: return "joint";
-    case IrmaaFiling::SeparateLivedWithSpouse: return "mfs_lived_with_spouse";
-  }
-  throw std::logic_error("unknown IRMAA filing");
-}
-
-IrmaaTier irmaa_tier(Rules rules, IrmaaFiling filing, Money magi) {
-  const auto& table = rules.table("irmaa.partb.tiers." + irmaa_key(filing));
+IrmaaTier irmaa_tier(Rules rules, const Filing& filing, Money magi) {
+  const std::string column = threshold_column(filing);
+  const auto& table = rules.table("irmaa.partb.tiers." + column);
   for (const auto& row : table) {
     const auto& max = row.at("magi_max");
     bool fits = max.is_null();
@@ -28,7 +20,7 @@ IrmaaTier irmaa_tier(Rules rules, IrmaaFiling filing, Money magi) {
       return IrmaaTier{row.at("tier").get<int>(), Money::parse(row.at("monthly_addon").get<std::string>())};
     }
   }
-  throw RulesError("IRMAA table for " + irmaa_key(filing) + " has no open-ended top tier");
+  throw RulesError("IRMAA table for " + column + " has no open-ended top tier");
 }
 
 const IrmaaYear& IrmaaResult::year() const {
