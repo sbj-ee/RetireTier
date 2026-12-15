@@ -48,7 +48,7 @@ ctest --test-dir build --output-on-failure
 ./build/cli/retiretier-cli household rules tests/golden/household/example-household.json
 ```
 
-The Qt 6 shell is a placeholder behind -DRETIERTIER_BUILD_QT=ON.
+The Qt 6 shell is a placeholder behind -DRETIRETIER_BUILD_QT=ON.
 
 ## License
 

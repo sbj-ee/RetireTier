@@ -58,7 +58,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- Renamed the product from Tierline to RetireTier (decided by Stephen on December 15, 2026). The rename covers the README, security policy, docs, CMake project and options (RETIERTIER_*), targets (retiretier-core, retiretier-cli and the test targets), the header directory (core/include/retiretier, include as retiretier/...), the C++ namespace (retiretier), the generated version header, CI, tests, tools and the rules schema title and id. Older entries below were renamed to match. The logo is unchanged.
+- Renamed the product from Tierline to RetireTier (decided by Stephen on December 15, 2026). The rename covers the README, security policy, docs, CMake project and options (RETIRETIER_*), targets (retiretier-core, retiretier-cli and the test targets), the header directory (core/include/retiretier, include as retiretier/...), the C++ namespace (retiretier), the generated version header, CI, tests, tools and the rules schema title and id. Older entries below were renamed to match. The logo is unchanged.
 - Version 0.1.1 (CMake project version).
 
 ## [0.1.0] - not yet released

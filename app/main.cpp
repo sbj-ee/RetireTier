@@ -1,4 +1,4 @@
-// Placeholder Qt shell (RETIERTIER_BUILD_QT=ON). The real UI lands after the
+// Placeholder Qt shell (RETIRETIER_BUILD_QT=ON). The real UI lands after the
 // engine; this only proves the core library links into a Qt app.
 #include <QApplication>
 #include <QLabel>

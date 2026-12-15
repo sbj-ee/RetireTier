@@ -12,7 +12,7 @@
 
 namespace retiretier::test {
 
-inline std::filesystem::path source_dir() { return RETIERTIER_SOURCE_DIR; }
+inline std::filesystem::path source_dir() { return RETIRETIER_SOURCE_DIR; }
 inline std::filesystem::path rules_dir() { return source_dir() / "rules"; }
 
 inline const RuleSet& federal_2026() {

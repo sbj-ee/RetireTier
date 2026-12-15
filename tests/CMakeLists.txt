@@ -2,7 +2,7 @@ include(Catch)
 
 add_library(retiretier-test-support INTERFACE)
 target_compile_definitions(retiretier-test-support INTERFACE
-  RETIERTIER_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+  RETIRETIER_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 target_link_libraries(retiretier-test-support INTERFACE retiretier::core Catch2::Catch2WithMain)
 
 add_executable(retiretier-unit-tests
@@ -30,9 +30,9 @@ target_link_libraries(retiretier-golden-tests PRIVATE retiretier-test-support)
 retiretier_set_warnings(retiretier-golden-tests)
 catch_discover_tests(retiretier-golden-tests TEST_PREFIX "golden:")
 
-if(RETIERTIER_BUILD_CLI)
-  file(GLOB RETIERTIER_RULE_FILES CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/rules/us-*/*.json)
-  add_test(NAME cli:validate-rules COMMAND retiretier-cli validate ${RETIERTIER_RULE_FILES})
+if(RETIRETIER_BUILD_CLI)
+  file(GLOB RETIRETIER_RULE_FILES CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/rules/us-*/*.json)
+  add_test(NAME cli:validate-rules COMMAND retiretier-cli validate ${RETIRETIER_RULE_FILES})
 
   # "tax" uses the schedule that belongs to the rules file's jurisdiction.
   add_test(NAME cli:tax-federal COMMAND retiretier-cli tax
