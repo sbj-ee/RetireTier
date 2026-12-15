@@ -10,7 +10,8 @@ add_library(tierline-core
   src/social_security_tax.cpp
   src/projection.cpp
   src/filing.cpp
-  src/senior_deduction.cpp)
+  src/senior_deduction.cpp
+  src/household_tax.cpp)
 add_library(tierline::core ALIAS tierline-core)
 
 target_include_directories(tierline-core

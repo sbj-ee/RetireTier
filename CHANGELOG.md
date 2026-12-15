@@ -8,6 +8,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- federal_household_tax (tierline/household_tax.hpp): one household year from income to federal tax, as on Form 1040: ordinary income (QCDs excluded), taxable Social Security, AGI, standard (65+/blind) or itemized deduction, senior deduction, taxable income, tax, and the IRMAA MAGI that sets the tier two years later (irmaa_record()). Not yet: preferential capital-gain/qualified-dividend rates, credits, AMT, NIIT, QCD limit and age test, IRA basis, state tax.
+- tierline-cli household <rules-dir> <household.json> [rate flags]: prints every step and the rules used, for any year (projected years included).
+- Golden case roth-conversion-2027-mfj: a 66/66 joint couple at four conversion/QCD levels, worked by hand (shows a 30,000 conversion costing 17.7% in the 12% bracket because of Social Security inclusion, and the senior-deduction phase-out).
+- us-federal/2026.json now carries the statutory Social Security taxation rules (IRC 86; Pub. 915 (2026)), so 2026 households can be computed.
+
 - Qualifying surviving spouse filing status ("qss"): joint brackets and standard deduction, the married additional amount, the individual Social Security and IRMAA columns. Wisconsin has no such status, so qss there is an error naming the choices.
 - Temporary senior deduction, IRC 151(d)(5)(C) (P.L. 119-21 sec. 70103), 2025-2028: $6,000 per qualified individual, each reduced by 6% of MAGI over $75,000 ($150,000 joint); married filing separately gets $0. Rules in us-federal/2026.json and 2027.json, cited to the enacted text, with effective_through 2028; $0 in projected years after the sunset.
 - attained_age_by_year_end: the federal "day before the birthday" age rule.
