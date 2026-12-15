@@ -103,4 +103,20 @@ StressResult run_stress(const std::vector<NamedPlan>& plans, const ReturnHistory
 // with at least p% of the values at or below it.
 Money percentile(std::vector<Money> values, int p);
 
+// One plan's runs, summarized. Ending values are after tax, in start-year
+// dollars (StressRun::ending_after_tax_real).
+struct StressPlanSummary {
+  std::string name;
+  std::size_t runs = 0;
+  std::size_t funded = 0;  // runs with nothing unfunded
+  // Runs that end above the first plan on the same returns; none for the
+  // first plan itself.
+  std::optional<std::size_t> beats_base;
+  Money p10, p25, p50, p75, p90;  // ending value percentiles
+  Money median_tax;               // lifetime tax, nominal
+  std::size_t worst = 0;  // the run with the lowest ending value (then the most unfunded)
+  std::vector<std::size_t> short_runs;  // runs with an unfunded year, in order
+};
+std::vector<StressPlanSummary> summarize_stress(const StressResult& result);
+
 }  // namespace retiretier

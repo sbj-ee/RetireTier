@@ -236,4 +236,40 @@ Money percentile(std::vector<Money> values, int p) {
   return values[rank - 1];
 }
 
+std::vector<StressPlanSummary> summarize_stress(const StressResult& result) {
+  std::vector<StressPlanSummary> out;
+  const std::size_t runs = result.sequences.size();
+  if (result.plans.empty() || runs == 0) return out;
+  const auto& base_runs = result.plans[0].runs;
+  for (const auto& pr : result.plans) {
+    StressPlanSummary s;
+    s.name = pr.name;
+    s.runs = runs;
+    std::vector<Money> ending, tax;
+    std::size_t beats = 0;
+    for (std::size_t i = 0; i < runs; ++i) {
+      const auto& run = pr.runs.at(i);
+      ending.push_back(run.ending_after_tax_real);
+      tax.push_back(run.total_tax);
+      if (run.funded()) ++s.funded;
+      if (run.ending_after_tax_real > base_runs.at(i).ending_after_tax_real) ++beats;
+      if (run.first_unfunded_year) s.short_runs.push_back(i);
+      const auto& w = pr.runs[s.worst];
+      if (run.ending_after_tax_real < w.ending_after_tax_real ||
+          (run.ending_after_tax_real == w.ending_after_tax_real && run.total_unfunded > w.total_unfunded)) {
+        s.worst = i;
+      }
+    }
+    if (&pr != &result.plans[0]) s.beats_base = beats;
+    s.p10 = percentile(ending, 10);
+    s.p25 = percentile(ending, 25);
+    s.p50 = percentile(ending, 50);
+    s.p75 = percentile(ending, 75);
+    s.p90 = percentile(ending, 90);
+    s.median_tax = percentile(tax, 50);
+    out.push_back(std::move(s));
+  }
+  return out;
+}
+
 }  // namespace retiretier

@@ -43,11 +43,42 @@
 #include "retiretier/plan.hpp"
 #include "retiretier/wisconsin_tax.hpp"
 #include "retiretier/projection.hpp"
+#include "retiretier/report.hpp"
 #include "retiretier/stress.hpp"
 #include "retiretier/rules.hpp"
 #include "retiretier/version.hpp"
 
 namespace {
+// A stress-test flag shared by stress and report. False if it is not one.
+bool stress_flag(const std::string& flag, const std::string& v, retiretier::StressSpec& spec, bool& have_stocks,
+                 bool& have_inflation) {
+  const auto count = [&](const std::string& what) {
+    std::size_t used = 0;
+    const unsigned long long n = std::stoull(v, &used);
+    if (used != v.size()) throw std::invalid_argument(what + ": a whole number");
+    return n;
+  };
+  if (flag == "--stocks") {
+    spec.stock_share = retiretier::Decimal::parse(v);
+    have_stocks = true;
+  } else if (flag == "--inflation") {
+    spec.inflation = retiretier::Decimal::parse(v);
+    have_inflation = true;
+  } else if (flag == "--bootstrap") {
+    spec.method = retiretier::StressSpec::Method::Bootstrap;
+    const auto n = count("--bootstrap");
+    if (n < 1 || n > 100000) throw std::invalid_argument("--bootstrap: 1 to 100000 runs");
+    spec.runs = static_cast<int>(n);
+  } else if (flag == "--seed") {
+    spec.seed = count("--seed");
+  } else if (flag == "--threads") {
+    spec.threads = static_cast<unsigned>(std::min<unsigned long long>(count("--threads"), 1024));
+  } else {
+    return false;
+  }
+  return true;
+}
+
 int usage() {
   std::cerr << "usage:\n"
                "  retiretier-cli --version\n"
@@ -60,7 +91,10 @@ int usage() {
                "  retiretier-cli plan <rules-dir> <plan.json>\n"
                "  retiretier-cli compare <rules-dir> <plan.json>\n"
                "  retiretier-cli stress <rules-dir> <returns.json> <plan.json> --stocks S --inflation R\n"
-               "                      [--bootstrap N] [--seed N] [--threads N] [--show RUN]\n";
+               "                      [--bootstrap N] [--seed N] [--threads N] [--show RUN]\n"
+               "  retiretier-cli report <rules-dir> <plan.json> -o <report.html>\n"
+               "                      [--returns <returns.json> --stocks S --inflation R\n"
+               "                       [--bootstrap N] [--seed N] [--threads N]]\n";
   return 2;
 }
 
@@ -382,6 +416,57 @@ int main(int argc, char** argv) {
       }
       return 0;
     }
+    if (args[0] == "report" && args.size() >= 3) {
+      std::optional<std::string> out_path, returns_path;
+      retiretier::StressSpec spec;
+      bool have_stocks = false, have_inflation = false, stress_flags = false;
+      for (std::size_t i = 3; i < args.size(); i += 2) {
+        if (i + 1 >= args.size()) return usage();
+        if (args[i] == "-o" || args[i] == "--out") {
+          out_path = args[i + 1];
+        } else if (args[i] == "--returns") {
+          returns_path = args[i + 1];
+        } else if (stress_flag(args[i], args[i + 1], spec, have_stocks, have_inflation)) {
+          stress_flags = true;
+        } else {
+          return usage();
+        }
+      }
+      if (!out_path) {
+        std::cerr << "error: report needs -o <report.html>\n";
+        return 2;
+      }
+      if (returns_path && (!have_stocks || !have_inflation)) {
+        std::cerr << "error: a stress test (--returns) needs --stocks and --inflation\n";
+        return 2;
+      }
+      if (!returns_path && stress_flags) {
+        std::cerr << "error: stress-test flags need --returns <returns.json>\n";
+        return 2;
+      }
+      std::ifstream in(args[2]);
+      if (!in) throw std::runtime_error("cannot open " + args[2]);
+      const auto plans = retiretier::plans_from_json(nlohmann::json::parse(in));
+      retiretier::RulesCache cache(args[1]);
+      std::vector<retiretier::PlanResult> results;
+      for (const auto& np : plans) results.push_back(retiretier::run_plan(np.plan, cache));
+      std::optional<retiretier::ReportStress> stress;
+      if (returns_path) {
+        const auto history = retiretier::load_return_history(*returns_path);
+        stress = retiretier::ReportStress{spec, history.years.front().year, history.years.back().year,
+                                          retiretier::run_stress(plans, history, spec, args[1])};
+      }
+      const auto html = retiretier::report_html(retiretier::report_data(plans, results, stress ? &*stress : nullptr));
+      std::ofstream out(*out_path, std::ios::binary | std::ios::trunc);
+      if (!out) throw std::runtime_error("cannot write " + *out_path);
+      out << html;
+      out.close();
+      if (!out) throw std::runtime_error("cannot write " + *out_path);
+      std::cout << "wrote " << *out_path << " (" << plans.size() << (plans.size() == 1 ? " plan" : " plans");
+      if (stress) std::cout << ", " << stress->result.sequences.size() << " stress runs";
+      std::cout << "); open it in a browser\n";
+      return 0;
+    }
     if ((args[0] == "plan" || args[0] == "compare") && args.size() == 3) {
       std::ifstream in(args[2]);
       if (!in) throw std::runtime_error("cannot open " + args[2]);
@@ -435,32 +520,9 @@ int main(int argc, char** argv) {
       bool have_stocks = false, have_inflation = false;
       for (std::size_t i = 4; i < args.size(); i += 2) {
         if (i + 1 >= args.size()) return usage();
-        const std::string& flag = args[i];
-        const std::string& v = args[i + 1];
-        const auto count = [&](const std::string& what) {
-          std::size_t used = 0;
-          const unsigned long long n = std::stoull(v, &used);
-          if (used != v.size()) throw std::invalid_argument(what + ": a whole number");
-          return n;
-        };
-        if (flag == "--stocks") {
-          spec.stock_share = retiretier::Decimal::parse(v);
-          have_stocks = true;
-        } else if (flag == "--inflation") {
-          spec.inflation = retiretier::Decimal::parse(v);
-          have_inflation = true;
-        } else if (flag == "--bootstrap") {
-          spec.method = retiretier::StressSpec::Method::Bootstrap;
-          const auto n = count("--bootstrap");
-          if (n < 1 || n > 100000) throw std::invalid_argument("--bootstrap: 1 to 100000 runs");
-          spec.runs = static_cast<int>(n);
-        } else if (flag == "--seed") {
-          spec.seed = count("--seed");
-        } else if (flag == "--threads") {
-          spec.threads = static_cast<unsigned>(std::min<unsigned long long>(count("--threads"), 1024));
-        } else if (flag == "--show") {
-          show = v;
-        } else {
+        if (args[i] == "--show") {
+          show = args[i + 1];
+        } else if (!stress_flag(args[i], args[i + 1], spec, have_stocks, have_inflation)) {
           return usage();
         }
       }
@@ -514,29 +576,16 @@ int main(int argc, char** argv) {
                 << "   funded     10th   median     90th  median tax  worst run";
       if (plans.size() > 1) std::cout << "                beats base";
       std::cout << '\n';
-      const auto& base_runs = result.plans[0].runs;
-      for (const auto& pr : result.plans) {
-        std::vector<retiretier::Money> ending, tax;
-        std::size_t funded = 0, beats = 0, worst = 0;
-        for (std::size_t i = 0; i < runs; ++i) {
-          const auto& run = pr.runs[i];
-          ending.push_back(run.ending_after_tax_real);
-          tax.push_back(run.total_tax);
-          if (run.funded()) ++funded;
-          if (run.ending_after_tax_real > base_runs[i].ending_after_tax_real) ++beats;
-          const auto& w = pr.runs[worst];
-          if (run.ending_after_tax_real < w.ending_after_tax_real ||
-              (run.ending_after_tax_real == w.ending_after_tax_real && run.total_unfunded > w.total_unfunded)) {
-            worst = i;
-          }
-        }
-        std::cout << "  " << std::left << std::setw(static_cast<int>(width)) << pr.name << std::right << ' '
-                  << std::setw(8) << share(funded, runs) << ' ';
-        for (int p : {10, 50, 90}) std::cout << std::setw(8) << whole_dollars(retiretier::percentile(ending, p)) << ' ';
-        std::cout << std::setw(11) << whole_dollars(retiretier::percentile(tax, 50)) << "  " << std::left
-                  << std::setw(10) << result.sequences[worst].label << std::right << std::setw(9)
-                  << whole_dollars(pr.runs[worst].ending_after_tax_real);
-        if (plans.size() > 1 && &pr != &result.plans[0]) std::cout << std::setw(14) << share(beats, runs);
+      const auto summary = retiretier::summarize_stress(result);
+      for (std::size_t k = 0; k < summary.size(); ++k) {
+        const auto& s = summary[k];
+        std::cout << "  " << std::left << std::setw(static_cast<int>(width)) << s.name << std::right << ' '
+                  << std::setw(8) << share(s.funded, runs) << ' ';
+        for (auto m : {s.p10, s.p50, s.p90}) std::cout << std::setw(8) << whole_dollars(m) << ' ';
+        std::cout << std::setw(11) << whole_dollars(s.median_tax) << "  " << std::left << std::setw(10)
+                  << result.sequences[s.worst].label << std::right << std::setw(9)
+                  << whole_dollars(result.plans[k].runs[s.worst].ending_after_tax_real);
+        if (s.beats_base) std::cout << std::setw(14) << share(*s.beats_base, runs);
         std::cout << '\n';
       }
       for (const auto& pr : result.plans) {

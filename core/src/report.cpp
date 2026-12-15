@@ -1,0 +1,177 @@
+#include "retiretier/report.hpp"
+
+#include <stdexcept>
+#include <string_view>
+
+#include "retiretier/report_template.hpp"
+#include "retiretier/version.hpp"
+
+namespace retiretier {
+namespace {
+
+using nlohmann::json;
+
+json cents(Money m) { return m.cents(); }
+
+json year_json(const PlanYear& y) {
+  Money rmd, qcd, withdrawn, converted, ss, trad, roth;
+  json people = json::array();
+  for (const auto& p : y.people) {
+    rmd += p.rmd;
+    qcd += p.qcd;
+    withdrawn += p.withdrawal;
+    converted += p.conversion;
+    ss += p.social_security;
+    trad += p.traditional_end;
+    roth += p.roth_end;
+    people.push_back({{"name", p.name}, {"age", p.age}, {"alive", p.alive}});
+  }
+  json j{{"year", y.year},
+         {"filing", status_key(y.filing.status)},
+         {"people", people},
+         {"investment_return", y.investment_return.to_string()},
+         {"rmd", cents(rmd)},
+         {"qcd", cents(qcd)},
+         {"withdrawn", cents(withdrawn)},
+         {"converted", cents(converted)},
+         {"social_security", cents(ss)},
+         {"agi", cents(y.federal.agi)},
+         {"federal", cents(y.federal.total_federal_tax())},
+         {"state", cents(y.state ? y.state->tax : Money{})},
+         {"irmaa", cents(y.irmaa_surcharge)},
+         {"irmaa_unknown", y.irmaa_unknown},
+         {"total_tax", cents(y.total_tax)},
+         {"spending", cents(y.spending)},
+         {"cash_end", cents(y.cash_end)},
+         {"unfunded", cents(y.unfunded)},
+         {"dividends", cents(y.dividends)},
+         {"brokerage_sale", cents(y.brokerage_sale)},
+         {"realized_gain", cents(y.realized_gain)},
+         {"capital_loss_carryover",
+          cents(y.capital_loss_carryover_next.short_term + y.capital_loss_carryover_next.long_term)},
+         {"brokerage_end", cents(y.brokerage_end)},
+         {"traditional_end", cents(trad)},
+         {"roth_end", cents(roth)},
+         {"federal_rules", y.federal_rules},
+         {"state_rules", y.state_rules},
+         {"notes", y.notes}};
+  return j;
+}
+
+json plan_json(const NamedPlan& np, const PlanResult& r) {
+  const Plan& p = np.plan;
+  json people = json::array();
+  for (const auto& person : p.people) {
+    json j{{"name", person.name}, {"birth_year", person.birth.year}};
+    if (person.death_date) j["death_date"] = person.death_date->to_string();
+    people.push_back(j);
+  }
+  json years = json::array();
+  for (const auto& y : r.years) years.push_back(year_json(y));
+  json j{{"name", np.name},
+         {"start_year", p.start_year},
+         {"end_year", p.end_year},
+         {"filing", status_key(p.filing.status)},
+         {"state", p.state ? json(*p.state) : json(nullptr)},
+         {"people", people},
+         {"has_spending", p.spending.has_value()},
+         {"has_brokerage", p.brokerage.has_value()},
+         {"totals",
+          {{"federal", cents(r.total_federal)},
+           {"state", cents(r.total_state)},
+           {"irmaa", cents(r.total_irmaa)},
+           {"tax", cents(r.total)},
+           {"unfunded", cents(r.total_unfunded)}}},
+         {"irmaa_unknown", r.irmaa_unknown},
+         {"any_projected_rules", r.any_projected_rules},
+         {"ending",
+          {{"traditional", cents(r.ending_traditional)},
+           {"roth", cents(r.ending_roth)},
+           {"cash", cents(r.ending_cash)},
+           {"brokerage", cents(r.ending_brokerage)},
+           {"after_tax", r.ending_after_tax ? cents(*r.ending_after_tax) : json(nullptr)}}},
+         {"ending_traditional_tax_rate",
+          p.ending_traditional_tax_rate ? json(p.ending_traditional_tax_rate->to_string()) : json(nullptr)},
+         {"years", years}};
+  if (r.any_projected_rules) {
+    j["rules_growth"] = {{"cpi_u", p.rules_growth.cpi_u.to_string()},
+                         {"chained_cpi_u", p.rules_growth.chained_cpi_u.to_string()},
+                         {"part_b_premium", p.rules_growth.part_b_premium.to_string()},
+                         {"awi", p.rules_growth.awi.to_string()}};
+  }
+  return j;
+}
+
+json stress_json(const ReportStress& s) {
+  const auto summary = summarize_stress(s.result);
+  json plans = json::array();
+  for (std::size_t k = 0; k < summary.size(); ++k) {
+    const auto& p = summary[k];
+    json short_runs = json::array();
+    for (std::size_t i : p.short_runs) {
+      short_runs.push_back({{"run", s.result.sequences[i].label},
+                            {"first_unfunded_year", *s.result.plans[k].runs[i].first_unfunded_year}});
+    }
+    plans.push_back({{"name", p.name},
+                     {"funded", p.funded},
+                     {"beats_base", p.beats_base ? json(*p.beats_base) : json(nullptr)},
+                     {"p10", cents(p.p10)},
+                     {"p25", cents(p.p25)},
+                     {"p50", cents(p.p50)},
+                     {"p75", cents(p.p75)},
+                     {"p90", cents(p.p90)},
+                     {"median_tax", cents(p.median_tax)},
+                     {"worst_run", s.result.sequences[p.worst].label},
+                     {"worst_ending", cents(s.result.plans[k].runs[p.worst].ending_after_tax_real)},
+                     {"short_runs", short_runs}});
+  }
+  const bool bootstrap = s.spec.method == StressSpec::Method::Bootstrap;
+  json j{{"method", bootstrap ? "bootstrap" : "historical"},
+         {"runs", s.result.sequences.size()},
+         {"stock_share", s.spec.stock_share.to_string()},
+         {"inflation", s.spec.inflation.to_string()},
+         {"history_first_year", s.history_first_year},
+         {"history_last_year", s.history_last_year},
+         {"plans", plans}};
+  if (bootstrap) j["seed"] = s.spec.seed;
+  return j;
+}
+
+}  // namespace
+
+json report_data(const std::vector<NamedPlan>& plans, const std::vector<PlanResult>& results,
+                 const ReportStress* stress) {
+  if (plans.empty() || plans.size() != results.size()) throw std::invalid_argument("report: one result per plan");
+  json j{{"format", 1}, {"generator", std::string("RetireTier ") + kVersion}};
+  json ps = json::array();
+  for (std::size_t i = 0; i < plans.size(); ++i) ps.push_back(plan_json(plans[i], results[i]));
+  j["plans"] = ps;
+  j["stress"] = stress ? stress_json(*stress) : json(nullptr);
+  return j;
+}
+
+std::string report_html(const json& data) {
+  // '<' only appears inside JSON strings, where < means the same thing.
+  std::string text;
+  for (char c : data.dump()) {
+    if (c == '<') {
+      text += "\\u003c";
+    } else {
+      text += c;
+    }
+  }
+  const std::string_view page(detail::kReportTemplate, sizeof(detail::kReportTemplate) - 1);
+  constexpr std::string_view marker = "\"__RETIRETIER_DATA__\"";
+  const auto at = page.find(marker);
+  if (at == std::string_view::npos || page.find(marker, at + 1) != std::string_view::npos) {
+    throw std::logic_error("report template: data marker missing or repeated");
+  }
+  std::string out;
+  out.reserve(page.size() + text.size());
+  out.append(page.substr(0, at));
+  out.append(text);
+  out.append(page.substr(at + marker.size()));
+  return out;
+}
+
+}  // namespace retiretier

@@ -1,0 +1,808 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<title>Retirement plan report</title>
+<style>
+/* RetireTier report. One file: no fonts, scripts or images are loaded from
+   anywhere (the Content-Security-Policy above forbids it). Colors are the
+   validated default chart palette; dark values are their own steps. */
+.viz-root {
+  color-scheme: light;
+  --page: #f9f9f9;
+  --surface-1: #ffffff;
+  --text-primary: #191919;
+  --text-secondary: #666666;
+  --grid: #e7e7e7;
+  --axis: #c2c2c2;
+  --border: rgba(11, 11, 11, 0.10);
+  --muted-mark: #c2c2c2;
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
+  --good: #0aac23;
+  --critical: #dc3c3d;
+  --delta-up: #006c10;
+  --hover: rgba(11, 11, 11, 0.04);
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --page: #0b0b0b;
+    --surface-1: #191919;
+    --text-primary: #efefef;
+    --text-secondary: #9c9c9c;
+    --grid: #303030;
+    --axis: #474747;
+    --border: rgba(255, 255, 255, 0.10);
+    --muted-mark: #555555;
+    --series-1: #338ced;
+    --series-2: #e76624;
+    --series-3: #00a888;
+    --series-4: #d28e05;
+    --good: #0aac23;
+    --critical: #dc3c3d;
+    --delta-up: #53c556;
+    --hover: rgba(255, 255, 255, 0.05);
+  }
+}
+:root[data-theme="dark"] .viz-root {
+  color-scheme: dark;
+  --page: #0b0b0b;
+  --surface-1: #191919;
+  --text-primary: #efefef;
+  --text-secondary: #9c9c9c;
+  --grid: #303030;
+  --axis: #474747;
+  --border: rgba(255, 255, 255, 0.10);
+  --muted-mark: #555555;
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
+  --series-4: #d28e05;
+  --good: #0aac23;
+  --critical: #dc3c3d;
+  --delta-up: #53c556;
+  --hover: rgba(255, 255, 255, 0.05);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body.viz-root {
+  background: var(--page);
+  color: var(--text-primary);
+  font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+main { max-width: 1120px; margin: 0 auto; padding: 28px 20px 48px; }
+header.top { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+h1 { font-size: 26px; font-weight: 600; margin: 0 0 4px; }
+h2 { font-size: 18px; font-weight: 600; margin: 0 0 2px; }
+h3 { font-size: 15px; font-weight: 600; margin: 0 0 2px; }
+.sub { color: var(--text-secondary); margin: 0; }
+.small { font-size: 13px; }
+button, select {
+  white-space: nowrap;
+  font: inherit; color: var(--text-primary); background: var(--surface-1);
+  border: 1px solid var(--border); border-radius: 8px; padding: 5px 10px; cursor: pointer;
+}
+button:hover, select:hover { background: var(--hover); }
+button:focus-visible, select:focus-visible, svg:focus-visible, [tabindex]:focus-visible {
+  outline: 2px solid var(--series-1); outline-offset: 2px;
+}
+.filters { display: flex; gap: 12px; align-items: center; margin: 20px 0 4px; flex-wrap: wrap; }
+.filters label { color: var(--text-secondary); }
+section { margin-top: 28px; }
+.section-head { margin-bottom: 12px; }
+.card {
+  background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px;
+  padding: 16px 18px; position: relative;
+}
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 16px; }
+.stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.card, .chart { min-width: 0; }
+.tiles { display: flex; flex-wrap: wrap; gap: 16px; }
+.tiles > .tile { flex: 1 1 190px; }
+.tiles > .tile.hero { flex: 1.7 1 300px; }
+.tile .label { color: var(--text-secondary); font-size: 13px; }
+.tile .value { font-size: 28px; font-weight: 600; margin: 2px 0; }
+.tile.hero .value { font-size: 48px; line-height: 1.1; }
+.tile .detail { color: var(--text-secondary); font-size: 13px; }
+.delta { font-size: 14px; font-weight: 600; }
+.delta.up { color: var(--delta-up); }
+.delta.down { color: var(--critical); }
+.status { display: flex; gap: 8px; align-items: center; font-weight: 600; white-space: nowrap; }
+.tile .value.status { font-size: 22px; }
+.status .icon {
+  display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%;
+  color: #ffffff; font-size: 13px; line-height: 1;
+}
+.status.good .icon { background: var(--good); }
+.status.critical .icon { background: var(--critical); }
+.chart-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.chart { position: relative; margin-top: 8px; }
+.chart svg { display: block; overflow: visible; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; color: var(--text-secondary); font-size: 13px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.key-rect { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.key-line { width: 14px; height: 2px; border-radius: 1px; display: inline-block; }
+.tooltip {
+  position: absolute; pointer-events: none; z-index: 5; min-width: 150px;
+  background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px;
+  padding: 8px 10px; font-size: 13px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+}
+.tooltip .t-title { color: var(--text-secondary); margin-bottom: 4px; }
+.tooltip .t-row { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.tooltip .t-row strong { font-variant-numeric: tabular-nums; }
+.tooltip .t-row .t-name { color: var(--text-secondary); }
+.table-wrap { overflow-x: auto; margin-top: 10px; }
+table { border-collapse: collapse; font-size: 13px; width: 100%; }
+th, td { padding: 5px 8px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--grid); }
+th { color: var(--text-secondary); font-weight: 600; position: sticky; top: 0; background: var(--surface-1); }
+th:first-child, td:first-child { text-align: left; }
+td { font-variant-numeric: tabular-nums; }
+td.text, th.text { text-align: left; }
+tr.event td { background: var(--hover); }
+.notes { margin: 12px 0 0; padding-left: 18px; color: var(--text-secondary); font-size: 13px; }
+.notes li { margin: 2px 0; }
+.empty { color: var(--text-secondary); padding: 40px 0; text-align: center; }
+footer { margin-top: 36px; color: var(--text-secondary); font-size: 13px; }
+footer p { margin: 4px 0; }
+[hidden] { display: none !important; }
+@media print {
+  .no-print, .tooltip { display: none !important; }
+  .card { break-inside: avoid; }
+  body.viz-root { background: #ffffff; }
+}
+</style>
+</head>
+<body class="viz-root">
+<main id="app"><p class="empty">Loading the report…</p></main>
+<script id="report-data" type="application/json">"__RETIRETIER_DATA__"</script>
+<script>
+"use strict";
+(function () {
+  const SVG = "http://www.w3.org/2000/svg";
+  const app = document.getElementById("app");
+  let data;
+  try {
+    data = JSON.parse(document.getElementById("report-data").textContent);
+  } catch (e) {
+    data = null;
+  }
+  if (!data || typeof data !== "object" || !Array.isArray(data.plans) || data.plans.length === 0) {
+    app.textContent = "";
+    el("p", { class: "empty" }, app, "This is the report template with no plan in it. Make a report with: retiretier-cli report <rules-dir> <plan.json> -o report.html");
+    return;
+  }
+
+  // ---------- small helpers ----------
+  function el(tag, attrs, parent, text) {
+    const e = document.createElement(tag);
+    for (const k in attrs || {}) e.setAttribute(k, attrs[k]);
+    if (text !== undefined) e.textContent = text;
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+  function svgEl(tag, attrs, parent) {
+    const e = document.createElementNS(SVG, tag);
+    for (const k in attrs || {}) e.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+  function svgText(parent, x, y, text, attrs) {
+    const t = svgEl("text", Object.assign({ x: x, y: y }, attrs || {}), parent);
+    t.textContent = text;
+    return t;
+  }
+  const MINUS = "−";
+  // Money arrives in whole cents. Shown as whole dollars.
+  function dollars(c) {
+    const d = Math.round(Math.abs(c) / 100);
+    return (c < 0 && d !== 0 ? MINUS : "") + "$" + d.toLocaleString("en-US");
+  }
+  function compact(c) {
+    const v = c / 100, a = Math.abs(v), sign = v < 0 ? MINUS : "";
+    const trim = (x) => String(Math.round(x * 10) / 10);
+    if (a >= 1e6) return sign + "$" + trim(a / 1e6) + "M";
+    if (a >= 1e4) return sign + "$" + trim(a / 1e3) + "K";
+    return sign + "$" + Math.round(a).toLocaleString("en-US");
+  }
+  // Three significant figures, for labels that must tell close values apart.
+  function sig3(c) {
+    const v = c / 100, a = Math.abs(v), sign = v < 0 ? MINUS : "";
+    const fmt = (x, unit) => sign + "$" + x.toPrecision(3) + unit;
+    if (a >= 999.5e6) return sign + "$" + (a / 1e9).toLocaleString("en-US", { maximumFractionDigits: 2 }) + "B";
+    if (a >= 999500) return fmt(a / 1e6, "M");
+    if (a >= 9995) return fmt(a / 1e3, "K");
+    return sign + "$" + Math.round(a).toLocaleString("en-US");
+  }
+  function pct(fraction) { return (Math.round(fraction * 1000) / 10).toLocaleString("en-US") + "%"; }
+  const STATUS = { single: "single", mfj: "married filing jointly", mfs: "married filing separately", hoh: "head of household", qss: "qualifying surviving spouse" };
+  const STATES = { "us-wi": "Wisconsin" };
+  function niceTicks(min, max, count) {
+    if (max <= min) max = min + 100;
+    const raw = (max - min) / count;
+    const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    const n = raw / mag;
+    const step = (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * mag;
+    const lo = Math.floor(min / step) * step, hi = Math.ceil(max / step) * step;
+    const out = [];
+    for (let v = lo; v <= hi + step / 2; v += step) out.push(Math.round(v));
+    return out;
+  }
+  function css(name) { return "var(--" + name + ")"; }
+
+  // ---------- shared chart pieces ----------
+  // A tooltip inside a chart box: rows of [value, name, key color, key kind].
+  function makeTooltip(box) {
+    const tip = el("div", { class: "tooltip", role: "status" }, box);
+    tip.hidden = true;
+    return {
+      show(title, rows, x, y) {
+        tip.textContent = "";
+        el("div", { class: "t-title" }, tip, title);
+        for (const r of rows) {
+          const row = el("div", { class: "t-row" }, tip);
+          if (r.color) {
+            const k = el("span", { class: r.kind === "rect" ? "key-rect" : "key-line" }, row);
+            k.style.background = r.color;
+          }
+          el("strong", {}, row, r.value);
+          el("span", { class: "t-name" }, row, r.name);
+        }
+        tip.hidden = false;
+        const bw = box.clientWidth, tw = tip.offsetWidth;
+        let left = x + 14;
+        if (left + tw > bw) left = Math.max(0, x - tw - 14);
+        tip.style.left = left + "px";
+        tip.style.top = Math.max(0, y - 10) + "px";
+      },
+      hide() { tip.hidden = true; },
+    };
+  }
+  function legend(parent, items) {
+    const lg = el("div", { class: "legend" }, parent);
+    for (const it of items) {
+      const s = el("span", {}, lg);
+      const k = el("span", { class: it.kind === "line" ? "key-line" : "key-rect" }, s);
+      k.style.background = it.color;
+      s.appendChild(document.createTextNode(it.name));
+    }
+    return lg;
+  }
+  // A card with a title, an optional caption, a chart box and a table twin.
+  function chartCard(parent, title, caption) {
+    const card = el("div", { class: "card" }, parent);
+    const head = el("div", { class: "chart-head" }, card);
+    const t = el("div", {}, head);
+    el("h3", {}, t, title);
+    if (caption) el("p", { class: "sub small" }, t, caption);
+    const toggle = el("button", { type: "button", class: "no-print", "aria-expanded": "false" }, head, "Table");
+    const box = el("div", { class: "chart" }, card);
+    const tableWrap = el("div", { class: "table-wrap" }, card);
+    tableWrap.hidden = true;
+    toggle.addEventListener("click", () => {
+      tableWrap.hidden = !tableWrap.hidden;
+      toggle.setAttribute("aria-expanded", String(!tableWrap.hidden));
+      toggle.textContent = tableWrap.hidden ? "Table" : "Hide table";
+    });
+    return { card, box, tableWrap };
+  }
+  function table(parent, columns, rows, rowClass) {
+    parent.textContent = "";
+    const tb = el("table", {}, parent);
+    const hr = el("tr", {}, el("thead", {}, tb));
+    for (const c of columns) el("th", { scope: "col", class: c.text ? "text" : "" }, hr, c.label);
+    const body = el("tbody", {}, tb);
+    for (const r of rows) {
+      const tr = el("tr", rowClass ? { class: rowClass(r) } : {}, body);
+      for (const c of columns) el("td", { class: c.text ? "text" : "" }, tr, c.get(r));
+    }
+    return tb;
+  }
+  function yAxis(g, ticks, y, x0, x1, fmt) {
+    for (const v of ticks) {
+      const yy = y(v);
+      svgEl("line", { x1: x0, x2: x1, y1: yy, y2: yy, stroke: v === 0 ? css("axis") : css("grid"), "stroke-width": 1, "shape-rendering": "crispEdges" }, g);
+      svgText(g, x0 - 8, yy + 4, fmt(v), { "text-anchor": "end", fill: css("text-secondary"), "font-size": 12, "font-variant-numeric": "tabular-nums" });
+    }
+  }
+  function xYearLabels(g, years, x, yPos, width) {
+    const every = Math.max(1, Math.ceil(years.length / Math.max(1, Math.floor(width / 46))));
+    years.forEach((yr, i) => {
+      if (i % every !== 0 && i !== years.length - 1) return;
+      if (i !== years.length - 1 && years.length - 1 - i < every && i % every === 0 && i !== 0) return;
+      svgText(g, x(i), yPos, String(yr), { "text-anchor": "middle", fill: css("text-secondary"), "font-size": 12 });
+    });
+  }
+  // Events (a death) drawn as dashed reference lines with their name.
+  function eventLines(g, events, x, top, bottom) {
+    for (const ev of events) {
+      const xx = x(ev.index);
+      svgEl("line", { x1: xx, x2: xx, y1: top - 4, y2: bottom, stroke: css("text-secondary"), "stroke-width": 1.5, "stroke-dasharray": "6 4" }, g);
+      svgText(g, xx + 5, top + 6, ev.label, { fill: css("text-secondary"), "font-size": 12 });
+    }
+  }
+
+  // ---------- line chart: values over years ----------
+  function lineChart(box, spec) {
+    box.textContent = "";
+    const W = box.clientWidth, H = 280;
+    const all = spec.series.flatMap((s) => s.values);
+    const ticks = niceTicks(Math.min(0, ...all), Math.max(...all), 5);
+    const m = { l: 64, r: 120, t: 22, b: 28 };
+    const pw = W - m.l - m.r, ph = H - m.t - m.b;
+    const n = spec.years.length;
+    const x = (i) => m.l + (n === 1 ? pw / 2 : (i * pw) / (n - 1));
+    const y = (v) => m.t + ph - ((v - ticks[0]) / (ticks[ticks.length - 1] - ticks[0])) * ph;
+    const svg = svgEl("svg", { width: W, height: H, role: "img", tabindex: 0, "aria-label": spec.label }, box);
+    yAxis(svg, ticks, y, m.l, m.l + pw, compact);
+    xYearLabels(svg, spec.years, x, H - 8, pw);
+    eventLines(svg, spec.events || [], x, m.t, m.t + ph);
+    for (const s of spec.series) {
+      const d = s.values.map((v, i) => (i ? "L" : "M") + x(i).toFixed(1) + " " + y(v).toFixed(1)).join(" ");
+      svgEl("path", { d: d, fill: "none", stroke: s.color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
+    }
+    // End dots, then end labels in a column with leader lines where they would collide.
+    const ends = spec.series.map((s) => ({ s: s, y: y(s.values[n - 1]) }));
+    for (const e of ends) {
+      svgEl("circle", { cx: x(n - 1), cy: e.y, r: 4, fill: e.s.color, stroke: css("surface-1"), "stroke-width": 2 }, svg);
+    }
+    const sorted = ends.slice().sort((a, b) => a.y - b.y);
+    const gap = 30;
+    let last = -Infinity;
+    for (const e of sorted) { e.ly = Math.max(e.y, last + gap); last = e.ly; }
+    const over = last + 14 - (m.t + ph);  // the value line sits below the name
+    if (over > 0) for (const e of sorted) e.ly -= over;
+    for (let i = 1; i < sorted.length; i++) sorted[i].ly = Math.max(sorted[i].ly, sorted[i - 1].ly + gap);
+    const lx = x(n - 1) + 18;
+    for (const e of sorted) {
+      if (Math.abs(e.ly - e.y) > 1) {
+        svgEl("path", { d: "M" + (x(n - 1) + 6) + " " + e.y + " L" + (lx - 4) + " " + e.ly, stroke: css("axis"), "stroke-width": 1, fill: "none" }, svg);
+      }
+      svgText(svg, lx, e.ly - 2, e.s.name, { fill: css("text-secondary"), "font-size": 12 });
+      svgText(svg, lx, e.ly + 12, sig3(e.s.values[n - 1]), { fill: css("text-primary"), "font-size": 12, "font-weight": 600 });
+    }
+    crosshair(box, svg, spec, x, m, ph, (i) => {
+      const rows = spec.series.map((s) => ({ value: dollars(s.values[i]), name: s.name, color: s.color, kind: "line" }));
+      if (spec.total) rows.push({ value: dollars(spec.series.reduce((a, s) => a + s.values[i], 0)), name: spec.total });
+      return rows;
+    });
+  }
+
+  // ---------- stacked columns: parts of a yearly total ----------
+  function stackedColumns(box, spec) {
+    box.textContent = "";
+    const W = box.clientWidth, H = 260;
+    const n = spec.years.length;
+    const totals = spec.years.map((_, i) => spec.series.reduce((a, s) => a + Math.max(0, s.values[i]), 0));
+    const ticks = niceTicks(0, Math.max(...totals, 1), 5);
+    const m = { l: 64, r: 16, t: 22, b: 28 };
+    const pw = W - m.l - m.r, ph = H - m.t - m.b;
+    const band = pw / n;
+    const bw = Math.max(3, Math.min(24, band - 2));
+    const x = (i) => m.l + band * (i + 0.5);
+    const y = (v) => m.t + ph - (v / ticks[ticks.length - 1]) * ph;
+    const svg = svgEl("svg", { width: W, height: H, role: "img", tabindex: 0, "aria-label": spec.label }, box);
+    yAxis(svg, ticks, y, m.l, m.l + pw, compact);
+    xYearLabels(svg, spec.years, x, H - 8, pw);
+    for (let i = 0; i < n; i++) {
+      let base = 0;
+      const parts = spec.series.map((s) => ({ s: s, v: Math.max(0, s.values[i]) })).filter((p) => p.v > 0);
+      parts.forEach((p, k) => {
+        const y0 = y(base), y1 = y(base + p.v);
+        const top = k === parts.length - 1;
+        // 2px surface gap between segments: each segment above the first starts 2px higher.
+        const bottom = k === 0 ? y0 : y0 - 2;
+        const h = bottom - y1;
+        if (h > 0.5) {
+          const x0 = x(i) - bw / 2, r = top ? Math.min(4, h, bw / 2) : 0;
+          const d = "M" + x0 + " " + bottom + " V" + (y1 + r) + (r ? " Q" + x0 + " " + y1 + " " + (x0 + r) + " " + y1 : "") +
+            " H" + (x0 + bw - r) + (r ? " Q" + (x0 + bw) + " " + y1 + " " + (x0 + bw) + " " + (y1 + r) : "") + " V" + bottom + " Z";
+          svgEl("path", { d: d, fill: p.s.color }, svg);
+        }
+        base += p.v;
+      });
+    }
+    eventLines(svg, spec.events || [], x, m.t, m.t + ph);
+    crosshair(box, svg, spec, x, m, ph, (i) => {
+      const rows = spec.series.map((s) => ({ value: dollars(s.values[i]), name: s.name, color: s.color, kind: "rect" }));
+      rows.push({ value: dollars(totals[i]), name: "total" });
+      return rows;
+    });
+  }
+
+  // The crosshair finds the year; arrow keys move it when the chart has focus.
+  function crosshair(box, svg, spec, x, m, ph, rowsAt) {
+    const n = spec.years.length;
+    const line = svgEl("line", { y1: m.t, y2: m.t + ph, stroke: css("axis"), "stroke-width": 1, visibility: "hidden" }, svg);
+    const hit = svgEl("rect", { x: m.l - 10, y: m.t, width: x(n - 1) - m.l + 20 + (x(0) - m.l), height: ph, fill: "transparent" }, svg);
+    const tip = makeTooltip(box);
+    let current = -1;
+    function show(i) {
+      current = Math.max(0, Math.min(n - 1, i));
+      const xx = x(current);
+      line.setAttribute("x1", xx); line.setAttribute("x2", xx); line.setAttribute("visibility", "visible");
+      tip.show(String(spec.years[current]) + (spec.titleAt ? spec.titleAt(current) : ""), rowsAt(current), xx, m.t);
+    }
+    function nearest(evt) {
+      const r = svg.getBoundingClientRect();
+      const px = evt.clientX - r.left;
+      let best = 0;
+      for (let i = 1; i < n; i++) if (Math.abs(x(i) - px) < Math.abs(x(best) - px)) best = i;
+      return best;
+    }
+    hit.addEventListener("pointermove", (e) => show(nearest(e)));
+    hit.addEventListener("pointerleave", () => { line.setAttribute("visibility", "hidden"); tip.hide(); });
+    svg.addEventListener("focus", () => show(current < 0 ? n - 1 : current));
+    svg.addEventListener("blur", () => { line.setAttribute("visibility", "hidden"); tip.hide(); });
+    svg.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowLeft") { show(current - 1); e.preventDefault(); }
+      if (e.key === "ArrowRight") { show(current + 1); e.preventDefault(); }
+      if (e.key === "Home") { show(0); e.preventDefault(); }
+      if (e.key === "End") { show(n - 1); e.preventDefault(); }
+    });
+  }
+
+  // ---------- horizontal rows: one bar or range per plan ----------
+  // Each row: name above, mark below. rows: {name, emphasized, ...}; draw(g, row, x, yMid)
+  function rowChart(box, spec) {
+    box.textContent = "";
+    const W = box.clientWidth, rowH = 46;
+    const m = { l: 4, r: 84, t: 4, b: 26 };
+    const H = m.t + rowH * spec.rows.length + m.b;
+    const pw = W - m.l - m.r;
+    const ticks = niceTicks(Math.min(0, spec.min), spec.max, Math.max(2, Math.min(5, Math.floor(pw / 90))));
+    const lo = ticks[0], hi = ticks[ticks.length - 1];
+    const x = (v) => m.l + ((v - lo) / (hi - lo)) * pw;
+    const svg = svgEl("svg", { width: W, height: H, role: "img", "aria-label": spec.label }, box);
+    for (const v of ticks) {
+      const xx = x(v);
+      svgEl("line", { x1: xx, x2: xx, y1: m.t, y2: H - m.b, stroke: v === 0 ? css("axis") : css("grid"), "stroke-width": 1, "shape-rendering": "crispEdges" }, svg);
+      svgText(svg, xx, H - 8, compact(v), { "text-anchor": "middle", fill: css("text-secondary"), "font-size": 12, "font-variant-numeric": "tabular-nums" });
+    }
+    const tip = makeTooltip(box);
+    spec.rows.forEach((row, k) => {
+      const top = m.t + k * rowH;
+      const g = svgEl("g", { tabindex: 0, role: "img", "aria-label": spec.aria(row) }, svg);
+      svgEl("rect", { x: 0, y: top, width: W, height: rowH, fill: "transparent" }, g);
+      svgText(g, m.l, top + 15, row.name, { fill: row.emphasized ? css("text-primary") : css("text-secondary"), "font-size": 13, "font-weight": row.emphasized ? 600 : 400 });
+      spec.draw(g, row, x, top + 31);
+      const on = () => {
+        g.style.opacity = "1";
+        tip.show(row.name, spec.tooltip(row), Math.min(W - 160, x(spec.tipAt(row))), top + 24);
+      };
+      g.addEventListener("pointermove", on);
+      g.addEventListener("focus", on);
+      g.addEventListener("pointerleave", () => tip.hide());
+      g.addEventListener("blur", () => tip.hide());
+    });
+  }
+  function hbar(g, x, yMid, value, color) {
+    const x0 = x(0), x1 = x(value), h = 14, r = Math.min(4, Math.abs(x1 - x0));
+    const y0 = yMid - h / 2;
+    let d;
+    if (x1 >= x0) {
+      d = "M" + x0 + " " + y0 + " H" + (x1 - r) + " Q" + x1 + " " + y0 + " " + x1 + " " + (y0 + r) + " V" + (y0 + h - r) +
+        " Q" + x1 + " " + (y0 + h) + " " + (x1 - r) + " " + (y0 + h) + " H" + x0 + " Z";
+    } else {
+      d = "M" + x0 + " " + y0 + " H" + (x1 + r) + " Q" + x1 + " " + y0 + " " + x1 + " " + (y0 + r) + " V" + (y0 + h - r) +
+        " Q" + x1 + " " + (y0 + h) + " " + (x1 + r) + " " + (y0 + h) + " H" + x0 + " Z";
+    }
+    svgEl("path", { d: d, fill: color }, g);
+    svgText(g, Math.max(x0, x1) + 6, yMid + 4, sig3(value), { fill: css("text-primary"), "font-size": 12, "font-weight": 600 });
+  }
+
+  // ---------- the page ----------
+  const plans = data.plans;
+  const stress = data.stress;
+  let selected = 0;
+  const base = plans[0];
+
+  function describe(p) {
+    const bits = [p.start_year + "–" + p.end_year, STATUS[p.filing] || p.filing];
+    if (p.state) bits.push(STATES[p.state] || p.state);
+    bits.push(p.people.map((q) => q.name + " (born " + q.birth_year + ")").join(", "));
+    return bits.join(" · ");
+  }
+  function endingValue(p) {
+    if (p.ending.after_tax !== null) return p.ending.after_tax;
+    return p.ending.traditional + p.ending.roth + p.ending.cash + p.ending.brokerage;
+  }
+  function deathEvents(p) {
+    const out = [];
+    for (const q of p.people) {
+      if (!q.death_date) continue;
+      const yr = Number(q.death_date.slice(0, 4));
+      const i = p.years.findIndex((y) => y.year === yr);
+      if (i >= 0) out.push({ index: i, label: q.name + " dies" });
+    }
+    return out;
+  }
+
+  app.textContent = "";
+  const head = el("header", { class: "top" }, app);
+  const ht = el("div", {}, head);
+  el("h1", {}, ht, "Retirement plan report");
+  el("p", { class: "sub" }, ht, describe(base));
+  const themeBtn = el("button", { type: "button", class: "no-print", "aria-label": "Switch between light and dark" }, head, "Light / dark");
+  themeBtn.addEventListener("click", () => {
+    const root = document.documentElement;
+    const dark = root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+    root.dataset.theme = dark ? "light" : "dark";
+    renderCharts();
+  });
+
+  let planSelect = null;
+  if (plans.length > 1) {
+    const f = el("div", { class: "filters no-print" }, app);
+    el("label", { for: "plan-select" }, f, "Plan");
+    planSelect = el("select", { id: "plan-select" }, f);
+    plans.forEach((p, i) => { const o = el("option", { value: String(i) }, planSelect, p.name); if (i === 0) o.selected = true; });
+    el("span", { class: "sub small" }, f, "The summary and year-by-year sections show this plan; the comparisons highlight it.");
+  }
+
+  const summary = el("section", {}, app);
+  const compare = plans.length > 1 ? el("section", {}, app) : null;
+  const stressSec = stress ? el("section", {}, app) : null;
+  const yearly = el("section", {}, app);
+  const foot = el("footer", {}, app);
+
+  // Charts are drawn at the box's width; redraw on resize and theme change.
+  const drawers = [];
+  function renderCharts() { for (const d of drawers) d(); }
+
+  function renderSummary() {
+    const p = plans[selected];
+    summary.textContent = "";
+    const sh = el("div", { class: "section-head" }, summary);
+    el("h2", {}, sh, plans.length > 1 ? "Summary: " + p.name : "Summary");
+    const tiles = el("div", { class: "tiles" }, summary);
+
+    const hero = el("div", { class: "card tile hero" }, tiles);
+    const afterTax = p.ending.after_tax !== null;
+    el("div", { class: "label" }, hero, afterTax ? "Ending value after tax" : "Ending balances");
+    el("div", { class: "value" }, hero, dollars(endingValue(p)));
+    if (p !== base) {
+      const diff = endingValue(p) - endingValue(base);
+      el("div", { class: "delta " + (diff >= 0 ? "up" : "down") }, hero, (diff >= 0 ? "▲ +" : "▼ " + MINUS) + dollars(Math.abs(diff)) + " vs " + base.name);
+    }
+    let detail = "At the end of " + p.end_year + ", in that year's dollars.";
+    if (afterTax) detail += " Traditional money counted after " + pct(Number(p.ending_traditional_tax_rate)) + " tax.";
+    el("div", { class: "detail" }, hero, detail);
+
+    const tax = el("div", { class: "card tile" }, tiles);
+    el("div", { class: "label" }, tax, "Lifetime tax");
+    el("div", { class: "value" }, tax, dollars(p.totals.tax));
+    el("div", { class: "detail" }, tax, "Federal " + dollars(p.totals.federal) + " · state " + dollars(p.totals.state) + " · IRMAA " + dollars(p.totals.irmaa));
+    if (p.irmaa_unknown) el("div", { class: "detail" }, tax, "Some IRMAA is unknown: no MAGI on record for an early year.");
+
+    if (p.has_spending) {
+      const sp = el("div", { class: "card tile" }, tiles);
+      el("div", { class: "label" }, sp, "Spending");
+      const ok = p.totals.unfunded === 0;
+      const st = el("div", { class: "value status " + (ok ? "good" : "critical") }, sp);
+      el("span", { class: "icon", "aria-hidden": "true" }, st, ok ? "✓" : "!");
+      st.appendChild(document.createTextNode(ok ? "Fully funded" : dollars(p.totals.unfunded) + " short"));
+      const firstShort = p.years.find((y) => y.unfunded > 0);
+      el("div", { class: "detail" }, sp, ok ? "Every year's spending and tax is paid." : "First short in " + firstShort.year + ".");
+    }
+
+    const bal = el("div", { class: "card tile" }, tiles);
+    el("div", { class: "label" }, bal, "Ending balances");
+    el("div", { class: "value" }, bal, dollars(p.ending.traditional + p.ending.roth + p.ending.cash + p.ending.brokerage));
+    const parts = balanceSeries(p).map((s) => ({ name: s.name, color: s.color, value: Math.max(0, p.ending[s.key]) }));
+    const totalParts = parts.reduce((a, q) => a + q.value, 0);
+    const bar = el("div", { role: "img", "aria-label": parts.map((q) => q.name + " " + dollars(q.value)).join(", ") }, bal);
+    bar.style.cssText = "display:flex;gap:2px;height:8px;margin:8px 0 4px";
+    for (const q of parts) {
+      if (q.value <= 0 || totalParts <= 0) continue;
+      const seg = el("div", { title: q.name + " " + dollars(q.value) }, bar);
+      seg.style.cssText = "border-radius:4px;flex:" + q.value / totalParts + " 0 0;background:" + q.color;
+    }
+    const lg = legend(bal, parts.map((q) => ({ name: q.name + " " + sig3(q.value), color: q.color })));
+    lg.style.marginTop = "4px";
+  }
+
+  function balanceSeries(p) {
+    const s = [{ key: "traditional", field: "traditional_end", name: "Traditional", color: css("series-1") },
+               { key: "roth", field: "roth_end", name: "Roth", color: css("series-2") }];
+    if (p.has_brokerage) s.push({ key: "brokerage", field: "brokerage_end", name: "Brokerage", color: css("series-3") });
+    if (p.has_spending) s.push({ key: "cash", field: "cash_end", name: "Cash", color: css("series-4") });
+    return s;
+  }
+
+  function renderCompare() {
+    if (!compare) return;
+    compare.textContent = "";
+    const sh = el("div", { class: "section-head" }, compare);
+    el("h2", {}, sh, "Strategies compared");
+    el("p", { class: "sub" }, sh, "Same household and returns; only the strategy differs.");
+    const grid = el("div", { class: "grid2" }, compare);
+    const rows = plans.map((p, i) => ({ name: p.name, emphasized: i === selected, ending: endingValue(p), tax: p.totals.tax, plan: p }));
+    const afterTax = base.ending.after_tax !== null;
+    const a = chartCard(grid, afterTax ? "Ending value after tax" : "Ending balances", "At the end of " + base.end_year + ". Higher is better.");
+    const b = chartCard(grid, "Lifetime tax", "Federal, state and IRMAA, " + base.start_year + "–" + base.end_year + ".");
+    const draw = (card, key) => () => rowChart(card.box, {
+      rows: rows, label: card.card.querySelector("h3").textContent,
+      min: Math.min(...rows.map((r) => r[key])), max: Math.max(...rows.map((r) => r[key])),
+      draw: (g, r, x, yMid) => hbar(g, x, yMid, r[key], r.emphasized ? css("series-1") : css("muted-mark")),
+      tipAt: (r) => r[key],
+      aria: (r) => r.name + ": " + dollars(r[key]),
+      tooltip: (r) => [
+        { value: dollars(r.ending), name: afterTax ? "ending after tax" : "ending balances" },
+        { value: dollars(r.tax), name: "lifetime tax" },
+        { value: dollars(r.plan.totals.unfunded), name: "unfunded" }],
+    });
+    drawers.push(draw(a, "ending"), draw(b, "tax"));
+    const cols = [{ label: "Plan", text: true, get: (r) => r.name },
+                  { label: afterTax ? "Ending after tax" : "Ending balances", get: (r) => dollars(r.ending) },
+                  { label: "Federal", get: (r) => dollars(r.plan.totals.federal) },
+                  { label: "State", get: (r) => dollars(r.plan.totals.state) },
+                  { label: "IRMAA", get: (r) => dollars(r.plan.totals.irmaa) },
+                  { label: "Lifetime tax", get: (r) => dollars(r.tax) },
+                  { label: "Unfunded", get: (r) => dollars(r.plan.totals.unfunded) }];
+    table(a.tableWrap, cols, rows);
+    table(b.tableWrap, cols, rows);
+  }
+
+  function renderStress() {
+    if (!stressSec) return;
+    stressSec.textContent = "";
+    const s = stress;
+    const sh = el("div", { class: "section-head" }, stressSec);
+    el("h2", {}, sh, "Stress test: past market returns");
+    const len = base.end_year - base.start_year + 1;
+    const how = s.method === "historical"
+      ? s.runs + " runs: every " + len + "-year window of returns in " + s.history_first_year + "–" + s.history_last_year + "."
+      : s.runs + " runs of " + len + " years, each year drawn at random from " + s.history_first_year + "–" + s.history_last_year + " (seed " + s.seed + ").";
+    el("p", { class: "sub" }, sh, how + " " + pct(Number(s.stock_share)) + " stocks (S&P 500), the rest 10-year Treasuries, rebalanced yearly. Returns are net of each year's inflation, then put on " + pct(Number(s.inflation)) + " assumed inflation.");
+    const c = chartCard(stressSec, "Ending value after tax, in " + base.start_year + " dollars",
+      "Dot: median run. Bar: middle half of runs (25th to 75th percentile). Line: 10th to 90th percentile.");
+    const rows = s.plans.map((p, i) => Object.assign({ emphasized: i === selected }, p));
+    drawers.push(() => rowChart(c.box, {
+      rows: rows, label: "Ending value after tax by plan, percentiles across runs",
+      min: Math.min(...rows.map((r) => r.p10)), max: Math.max(...rows.map((r) => r.p90)),
+      draw: (g, r, x, yMid) => {
+        const color = r.emphasized ? css("series-1") : css("muted-mark");
+        svgEl("line", { x1: x(r.p10), x2: x(r.p90), y1: yMid, y2: yMid, stroke: color, "stroke-width": 2, "stroke-linecap": "round" }, g);
+        const x25 = x(r.p25), x75 = x(r.p75);
+        svgEl("rect", { x: x25, y: yMid - 5, width: Math.max(2, x75 - x25), height: 10, rx: 4, fill: color }, g);
+        svgEl("circle", { cx: x(r.p50), cy: yMid, r: 5, fill: r.emphasized ? css("text-primary") : css("text-secondary"), stroke: css("surface-1"), "stroke-width": 2 }, g);
+        const funded = r.funded / s.runs;
+        svgText(g, x(r.p90) + 8, yMid + 4, "funded " + pct(funded), { fill: funded < 1 ? css("text-primary") : css("text-secondary"), "font-size": 12, "font-weight": funded < 1 ? 600 : 400 });
+      },
+      tipAt: (r) => r.p90,
+      aria: (r) => r.name + ": median " + dollars(r.p50) + ", 10th percentile " + dollars(r.p10) + ", 90th " + dollars(r.p90) + ", funded in " + pct(r.funded / s.runs) + " of runs",
+      tooltip: (r) => {
+        const t = [{ value: dollars(r.p90), name: "90th percentile" }, { value: dollars(r.p75), name: "75th" },
+                   { value: dollars(r.p50), name: "median" }, { value: dollars(r.p25), name: "25th" },
+                   { value: dollars(r.p10), name: "10th" }, { value: pct(r.funded / s.runs), name: "of runs fully funded" },
+                   { value: dollars(r.median_tax), name: "median lifetime tax (nominal)" },
+                   { value: r.worst_run, name: "worst run, " + dollars(r.worst_ending) }];
+        if (r.beats_base !== null) t.push({ value: pct(r.beats_base / s.runs), name: "of runs above " + base.name });
+        return t;
+      },
+    }));
+    const cols = [{ label: "Plan", text: true, get: (r) => r.name },
+                  { label: "Funded", get: (r) => pct(r.funded / s.runs) },
+                  { label: "10th", get: (r) => dollars(r.p10) }, { label: "25th", get: (r) => dollars(r.p25) },
+                  { label: "Median", get: (r) => dollars(r.p50) }, { label: "75th", get: (r) => dollars(r.p75) },
+                  { label: "90th", get: (r) => dollars(r.p90) }, { label: "Median tax", get: (r) => dollars(r.median_tax) },
+                  { label: "Worst run", text: true, get: (r) => r.worst_run + " (" + dollars(r.worst_ending) + ")" }];
+    if (plans.length > 1) cols.push({ label: "Above " + base.name, get: (r) => (r.beats_base === null ? "—" : pct(r.beats_base / s.runs)) });
+    table(c.tableWrap, cols, rows);
+    const shortList = rows.filter((r) => r.short_runs.length);
+    if (shortList.length) {
+      const ul = el("ul", { class: "notes" }, c.card);
+      for (const r of shortList) {
+        const shown = r.short_runs.slice(0, 8).map((q) => q.run + " (" + q.first_unfunded_year + ")").join(", ");
+        const more = r.short_runs.length > 8 ? ", and " + (r.short_runs.length - 8) + " more" : "";
+        el("li", {}, ul, r.name + " runs short of money in: " + shown + more + " (first unfunded year).");
+      }
+    }
+  }
+
+  function renderYearly() {
+    const p = plans[selected];
+    yearly.textContent = "";
+    const sh = el("div", { class: "section-head" }, yearly);
+    el("h2", {}, sh, "Year by year" + (plans.length > 1 ? ": " + p.name : ""));
+    el("p", { class: "sub" }, sh, "Nominal dollars. Hover over a chart or focus it and use the arrow keys to read a year.");
+    const years = p.years.map((y) => y.year);
+    const events = deathEvents(p);
+    const grid = el("div", { class: "stack" }, yearly);
+    const ages = (i) => " · " + p.years[i].people.filter((q) => q.alive).map((q) => q.name + " " + q.age).join(", ");
+
+    const bc = chartCard(grid, "Balances at year end", null);
+    const bs = balanceSeries(p).map((s) => Object.assign({}, s, { values: p.years.map((y) => y[s.field]) }));
+    bc.card.insertBefore(legend(bc.card, bs.map((s) => ({ name: s.name, color: s.color, kind: "line" }))), bc.box);
+    drawers.push(() => lineChart(bc.box, { years: years, series: bs, events: events, total: "total", titleAt: ages, label: "Balances at year end by account" }));
+    table(bc.tableWrap, [{ label: "Year", get: (y) => String(y.year) }].concat(bs.map((s) => ({ label: s.name, get: (y) => dollars(y[s.field]) }))), p.years);
+
+    const tc = chartCard(grid, "Tax by year", null);
+    const ts = [{ field: "federal", name: "Federal", color: css("series-1") },
+                { field: "state", name: "State", color: css("series-2") },
+                { field: "irmaa", name: "IRMAA", color: css("series-3") }]
+      .filter((s) => s.field !== "state" || p.state)
+      .map((s) => Object.assign({}, s, { values: p.years.map((y) => y[s.field]) }));
+    tc.card.insertBefore(legend(tc.card, ts.map((s) => ({ name: s.name, color: s.color }))), tc.box);
+    drawers.push(() => stackedColumns(tc.box, { years: years, series: ts, events: events, titleAt: ages, label: "Tax by year: federal, state and IRMAA" }));
+    table(tc.tableWrap, [{ label: "Year", get: (y) => String(y.year) }].concat(ts.map((s) => ({ label: s.name, get: (y) => dollars(y[s.field]) })),
+      [{ label: "Total", get: (y) => dollars(y.total_tax) }]), p.years);
+
+    const full = el("div", { class: "card" }, grid);
+    el("h3", {}, full, "All figures");
+    const cols = [{ label: "Year", get: (y) => String(y.year) },
+                  { label: "Filing", text: true, get: (y) => y.filing },
+                  { label: "Ages", text: true, get: (y) => y.people.filter((q) => q.alive).map((q) => q.age).join(", ") },
+                  { label: "RMDs", get: (y) => dollars(y.rmd) }, { label: "QCDs", get: (y) => dollars(y.qcd) },
+                  { label: "Withdrawn", get: (y) => dollars(y.withdrawn) }, { label: "Converted", get: (y) => dollars(y.converted) },
+                  { label: "Social Security", get: (y) => dollars(y.social_security) }, { label: "AGI", get: (y) => dollars(y.agi) },
+                  { label: "Federal", get: (y) => dollars(y.federal) }];
+    if (p.state) cols.push({ label: "State", get: (y) => dollars(y.state) });
+    cols.push({ label: "IRMAA", get: (y) => (y.irmaa_unknown ? "unknown" : dollars(y.irmaa)) },
+              { label: "Total tax", get: (y) => dollars(y.total_tax) });
+    if (p.has_spending) cols.push({ label: "Spending", get: (y) => dollars(y.spending) }, { label: "Cash end", get: (y) => dollars(y.cash_end) },
+                                  { label: "Unfunded", get: (y) => dollars(y.unfunded) });
+    if (p.has_brokerage) cols.push({ label: "Dividends", get: (y) => dollars(y.dividends) }, { label: "Sold", get: (y) => dollars(y.brokerage_sale) },
+                                   { label: "Gain/loss", get: (y) => dollars(y.realized_gain) }, { label: "Loss carryover", get: (y) => dollars(y.capital_loss_carryover) },
+                                   { label: "Brokerage end", get: (y) => dollars(y.brokerage_end) });
+    cols.push({ label: "Traditional end", get: (y) => dollars(y.traditional_end) }, { label: "Roth end", get: (y) => dollars(y.roth_end) },
+              { label: "Federal rules", text: true, get: (y) => y.federal_rules });
+    const tw = el("div", { class: "table-wrap" }, full);
+    table(tw, cols, p.years, (y) => (y.notes.length ? "event" : ""));
+    const noted = p.years.filter((y) => y.notes.length);
+    if (noted.length) {
+      el("h3", { style: "margin-top:14px" }, full, "Notes");
+      const ul = el("ul", { class: "notes" }, full);
+      for (const y of noted) for (const n of y.notes) el("li", {}, ul, y.year + ": " + n);
+    }
+  }
+
+  function renderFooter() {
+    foot.textContent = "";
+    const p = plans[selected];
+    if (p.any_projected_rules && p.rules_growth) {
+      const g = p.rules_growth;
+      el("p", {}, foot, "Some years use projected tax rules, indexed at CPI-U " + pct(Number(g.cpi_u)) + ", chained CPI-U " + pct(Number(g.chained_cpi_u)) +
+        ", Part B premium " + pct(Number(g.part_b_premium)) + " and wage index " + pct(Number(g.awi)) + " a year. The all-figures table says which.");
+    }
+    el("p", {}, foot, "Made by " + data.generator + ". Everything here was computed on your computer; this file loads nothing from the internet.");
+    el("p", {}, foot, "A planning estimate, not tax advice. Check the year-by-year figures before acting on them.");
+  }
+
+  function renderAll() {
+    drawers.length = 0;
+    renderSummary();
+    renderCompare();
+    renderStress();
+    renderYearly();
+    renderFooter();
+    renderCharts();
+  }
+  const fromHash = /(?:^#|&)plan=(\d+)/.exec(location.hash);
+  if (fromHash && Number(fromHash[1]) >= 1 && Number(fromHash[1]) <= plans.length) {
+    selected = Number(fromHash[1]) - 1;
+    if (planSelect) planSelect.value = String(selected);
+  }
+  if (planSelect) planSelect.addEventListener("change", () => {
+    selected = Number(planSelect.value);
+    history.replaceState(null, "", "#plan=" + (selected + 1));
+    renderAll();
+  });
+  renderAll();
+  let pending = false;
+  let lastWidth = app.clientWidth;
+  new ResizeObserver(() => {
+    if (pending || app.clientWidth === lastWidth) return;
+    pending = true;
+    requestAnimationFrame(() => { pending = false; lastWidth = app.clientWidth; renderCharts(); });
+  }).observe(app);
+})();
+</script>
+</body>
+</html>

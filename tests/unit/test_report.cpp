@@ -1,0 +1,163 @@
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
+
+#include <string>
+
+#include "../test_support.hpp"
+#include "retiretier/report.hpp"
+
+using namespace retiretier;
+using Catch::Matchers::ContainsSubstring;
+
+namespace {
+
+nlohmann::json plan_doc() {
+  return nlohmann::json::parse(R"({
+    "start_year": 2026, "end_year": 2028, "filing_status": "mfj", "state": "us-wi",
+    "people": [
+      {"name": "Ash", "birth_date": "1952-02-01", "traditional_balance": "300000", "roth_balance": "50000",
+       "social_security_annual": "30000", "social_security_start_year": 2018, "death_date": "2027-05-01"},
+      {"name": "Kit", "birth_date": "1954-07-01", "traditional_balance": "100000",
+       "social_security_annual": "12000", "social_security_start_year": 2020}],
+    "magi_history": {"2024": {"magi": "90000", "filing_status": "mfj"},
+                     "2025": {"magi": "90000", "filing_status": "mfj"}},
+    "investment_return": "0.05", "ss_cola": "0.02",
+    "spending": "70000", "cash_balance": "10000", "cash_return": "0.03",
+    "ending_traditional_tax_rate": "0.2",
+    "brokerage": {"balance": "200000", "basis": "150000", "dividend_yield": "0.02", "price_return": "0.04",
+                  "step_up_at_death": "half"},
+    "variants": [{"name": "fill 12% </script><b>", "patch": {"conversions": {"strategy": "fill_bracket", "fill_rate": "0.12"}}}]
+  })");
+}
+
+// The JSON embedded in a report page.
+nlohmann::json embedded(const std::string& html) {
+  const std::string open = "<script id=\"report-data\" type=\"application/json\">";
+  const auto a = html.find(open);
+  REQUIRE(a != std::string::npos);
+  const auto b = html.find("</script>", a);
+  REQUIRE(b != std::string::npos);
+  return nlohmann::json::parse(html.substr(a + open.size(), b - a - open.size()));
+}
+
+}  // namespace
+
+TEST_CASE("report: data for each plan, year by year", "[report]") {
+  const auto plans = plans_from_json(plan_doc());
+  REQUIRE(plans.size() == 2);
+  std::vector<PlanResult> results;
+  for (const auto& np : plans) results.push_back(run_plan(np.plan, test::rules_dir()));
+  const auto data = report_data(plans, results);
+
+  CHECK(data["format"] == 1);
+  CHECK(data["stress"].is_null());
+  REQUIRE(data["plans"].size() == 2);
+  for (std::size_t k = 0; k < 2; ++k) {
+    const auto& p = data["plans"][k];
+    const auto& r = results[k];
+    INFO(p["name"].get<std::string>());
+    CHECK(p["name"] == plans[k].name);
+    CHECK(p["filing"] == "mfj");
+    CHECK(p["state"] == "us-wi");
+    CHECK(p["people"][0]["death_date"] == "2027-05-01");
+    CHECK_FALSE(p["people"][1].contains("death_date"));
+    CHECK(p["has_brokerage"] == true);
+    CHECK(p["totals"]["tax"] == r.total.cents());
+    CHECK(p["totals"]["federal"] == r.total_federal.cents());
+    CHECK(p["ending"]["after_tax"] == r.ending_after_tax->cents());
+    CHECK(p["ending"]["brokerage"] == r.ending_brokerage.cents());
+    REQUIRE(p["years"].size() == r.years.size());
+    for (std::size_t i = 0; i < r.years.size(); ++i) {
+      const auto& y = r.years[i];
+      const auto& j = p["years"][i];
+      Money trad, converted;
+      for (const auto& py : y.people) {
+        trad += py.traditional_end;
+        converted += py.conversion;
+      }
+      CHECK(j["year"] == y.year);
+      CHECK(j["total_tax"] == y.total_tax.cents());
+      CHECK(j["federal"] == y.federal.total_federal_tax().cents());
+      CHECK(j["state"] == y.state->tax.cents());
+      CHECK(j["agi"] == y.federal.agi.cents());
+      CHECK(j["traditional_end"] == trad.cents());
+      CHECK(j["converted"] == converted.cents());
+      CHECK(j["cash_end"] == y.cash_end.cents());
+      CHECK(j["notes"].size() == y.notes.size());
+    }
+    // After the death the survivor alone is listed as alive.
+    CHECK(p["years"][2]["filing"] == "single");
+    CHECK(p["years"][2]["people"][0]["alive"] == false);
+  }
+  CHECK_THROWS(report_data(plans, {}));
+}
+
+TEST_CASE("report: the page embeds the data safely", "[report]") {
+  const auto plans = plans_from_json(plan_doc());
+  std::vector<PlanResult> results;
+  for (const auto& np : plans) results.push_back(run_plan(np.plan, test::rules_dir()));
+  const auto data = report_data(plans, results);
+  const auto html = report_html(data);
+
+  CHECK(html.rfind("<!DOCTYPE html>", 0) == 0);
+  CHECK_THAT(html, !ContainsSubstring("__RETIRETIER_DATA__"));
+  // The plan name holds "</script>": it must not end the data element early.
+  CHECK_THAT(html, !ContainsSubstring("fill 12% </script>"));
+  CHECK_THAT(html, ContainsSubstring("fill 12% \\u003c/script>"));
+  CHECK(embedded(html) == data);
+  // Nothing is fetched: the policy forbids it, and no element points anywhere.
+  CHECK_THAT(html, ContainsSubstring("default-src 'none'"));
+  CHECK_THAT(html, !ContainsSubstring("src=\""));
+  CHECK_THAT(html, !ContainsSubstring("href=\""));
+}
+
+TEST_CASE("report: stress summary", "[report][stress]") {
+  StressResult r;
+  for (const char* label : {"a", "b", "c", "d"}) r.sequences.push_back({label, {}});
+  const auto run = [](std::int64_t end, std::int64_t tax, std::int64_t unfunded, std::optional<int> first = {}) {
+    StressRun x;
+    x.ending_after_tax_real = Money::dollars(end);
+    x.total_tax = Money::dollars(tax);
+    x.total_unfunded = Money::dollars(unfunded);
+    x.first_unfunded_year = first;
+    return x;
+  };
+  r.plans.push_back({"base", {run(100, 10, 0), run(300, 30, 0), run(200, 20, 0), run(400, 40, 0)}});
+  r.plans.push_back({"other", {run(150, 5, 0), run(0, 7, 50, 2030), run(0, 6, 80, 2029), run(500, 8, 0)}});
+  const auto s = summarize_stress(r);
+  REQUIRE(s.size() == 2);
+  CHECK(s[0].name == "base");
+  CHECK(s[0].runs == 4);
+  CHECK(s[0].funded == 4);
+  CHECK_FALSE(s[0].beats_base);
+  CHECK(s[0].p10 == Money::dollars(100));  // nearest rank: ceil(0.1 x 4) = 1st
+  CHECK(s[0].p25 == Money::dollars(100));
+  CHECK(s[0].p50 == Money::dollars(200));
+  CHECK(s[0].p75 == Money::dollars(300));
+  CHECK(s[0].p90 == Money::dollars(400));
+  CHECK(s[0].median_tax == Money::dollars(20));
+  CHECK(s[0].worst == 0);
+  CHECK(s[1].funded == 2);
+  CHECK(s[1].beats_base == 2u);
+  CHECK(s[1].worst == 2);  // tied at 0: the more unfunded
+  CHECK(s[1].short_runs == std::vector<std::size_t>{1, 2});
+
+  ReportStress rs{StressSpec{}, 1928, 2025, r};
+  rs.spec.method = StressSpec::Method::Bootstrap;
+  rs.spec.seed = 7;
+  const auto plans = plans_from_json(plan_doc());
+  std::vector<PlanResult> results;
+  for (const auto& np : plans) results.push_back(run_plan(np.plan, test::rules_dir()));
+  const auto data = report_data(plans, results, &rs);
+  const auto& st = data["stress"];
+  CHECK(st["method"] == "bootstrap");
+  CHECK(st["seed"] == 7);
+  CHECK(st["runs"] == 4);
+  CHECK(st["history_first_year"] == 1928);
+  CHECK(st["plans"][1]["worst_run"] == "c");
+  CHECK(st["plans"][1]["beats_base"] == 2);
+  CHECK(st["plans"][0]["beats_base"].is_null());
+  CHECK(st["plans"][1]["short_runs"][0]["run"] == "b");
+  CHECK(st["plans"][1]["short_runs"][0]["first_unfunded_year"] == 2030);
+  CHECK(st["plans"][1]["p50"] == Money::dollars(0).cents());
+}
