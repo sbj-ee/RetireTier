@@ -1,5 +1,29 @@
-# Qt 6 Widgets desktop shell. Placeholder in 0.1.0: the engine comes first.
-find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets)
-qt_standard_project_setup()
-qt_add_executable(retiretier main.cpp)
-target_link_libraries(retiretier PRIVATE retiretier::core Qt6::Widgets)
+# Qt 6 Widgets desktop app. Qt 6.2 is the oldest supported (Ubuntu 22.04).
+find_package(Qt6 6.2 REQUIRED COMPONENTS Widgets Concurrent)
+
+set(CMAKE_AUTOMOC ON)
+
+add_library(retiretier-app-lib STATIC
+  src/format.cpp
+  src/models.cpp
+  src/plan_session.cpp
+  src/main_window.cpp)
+target_include_directories(retiretier-app-lib PUBLIC src)
+target_link_libraries(retiretier-app-lib PUBLIC retiretier::core Qt6::Widgets Qt6::Concurrent)
+# A development build finds the source tree's rules/ when nothing else is set.
+target_compile_definitions(retiretier-app-lib PRIVATE RETIRETIER_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+retiretier_set_warnings(retiretier-app-lib)
+
+add_executable(retiretier main.cpp)
+target_link_libraries(retiretier PRIVATE retiretier-app-lib)
+retiretier_set_warnings(retiretier)
+
+if(RETIRETIER_BUILD_TESTS)
+  find_package(Qt6 6.2 REQUIRED COMPONENTS Test)
+  add_executable(retiretier-app-tests tests/test_app.cpp)
+  target_link_libraries(retiretier-app-tests PRIVATE retiretier-app-lib Qt6::Test)
+  target_compile_definitions(retiretier-app-tests PRIVATE RETIRETIER_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+  retiretier_set_warnings(retiretier-app-tests)
+  add_test(NAME app:tests COMMAND retiretier-app-tests)
+  set_tests_properties(app:tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+endif()

@@ -1,0 +1,77 @@
+#pragma once
+
+#include <QAbstractTableModel>
+#include <QString>
+#include <functional>
+#include <vector>
+
+#include "retiretier/plan.hpp"
+
+namespace retiretier::app {
+
+// The role holding a cell's raw value for sorting and tests: cents
+// (qlonglong) for money, the year (int), or the text.
+inline constexpr int kRawRole = Qt::UserRole + 1;
+
+// One plan's years, one row each. Columns follow the plan: Marketplace,
+// cash-flow and brokerage columns only when the plan has them.
+class YearTableModel : public QAbstractTableModel {
+  Q_OBJECT
+
+ public:
+  using QAbstractTableModel::QAbstractTableModel;
+
+  void set_plan(const Plan& plan, const PlanResult& result);
+  void clear();
+
+  int rowCount(const QModelIndex& parent = {}) const override;
+  int columnCount(const QModelIndex& parent = {}) const override;
+  QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const override;
+  QVariant headerData(int section, Qt::Orientation orientation, int role = Qt::DisplayRole) const override;
+
+  // Column of a header, or -1 (for tests and callers).
+  int column(const QString& header) const;
+
+ private:
+  struct Column {
+    QString header;
+    QString tip;
+    std::function<Money(const PlanYear&)> money;  // or, unset:
+    std::function<QString(const PlanYear&)> text;
+  };
+  std::vector<Column> columns_;
+  std::vector<PlanYear> years_;
+};
+
+// Every plan in a file, one row each: totals and ending balances.
+class CompareModel : public QAbstractTableModel {
+  Q_OBJECT
+
+ public:
+  using QAbstractTableModel::QAbstractTableModel;
+
+  void set_plans(const std::vector<NamedPlan>& plans, const std::vector<PlanResult>& results);
+
+  int rowCount(const QModelIndex& parent = {}) const override;
+  int columnCount(const QModelIndex& parent = {}) const override;
+  QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const override;
+  QVariant headerData(int section, Qt::Orientation orientation, int role = Qt::DisplayRole) const override;
+
+  static QStringList headers();
+  // The value column ("After tax" or "Balances").
+  static constexpr int kValueColumn = 10;
+
+ private:
+  struct Row {
+    QString name;
+    std::vector<Money> values;  // in headers() order, after the name
+    bool has_after_tax = false;
+  };
+  std::vector<Row> rows_;
+};
+
+// The ending value used to compare plans: after tax when the plan has an
+// ending_traditional_tax_rate, otherwise the total of the balances.
+Money ending_value(const PlanResult& r);
+
+}  // namespace retiretier::app

@@ -12,7 +12,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(RETIRETIER_BUILD_TESTS "Build unit and golden tests" ON)
 option(RETIRETIER_BUILD_CLI "Build the retiretier-cli tool" ON)
-option(RETIRETIER_BUILD_QT "Build the Qt 6 desktop shell (stub; not part of 0.1.0)" OFF)
+option(RETIRETIER_BUILD_QT "Build the Qt 6 desktop app (needs Qt 6.2 or later)" OFF)
 option(RETIRETIER_WERROR "Treat compiler warnings as errors" OFF)
 
 include(cmake/Dependencies.cmake)
@@ -20,6 +20,10 @@ include(cmake/Warnings.cmake)
 
 configure_file(core/include/retiretier/version.hpp.in
   ${CMAKE_CURRENT_BINARY_DIR}/generated/retiretier/version.hpp @ONLY)
+
+if(RETIRETIER_BUILD_TESTS)
+  enable_testing()
+endif()
 
 add_subdirectory(core)
 
@@ -32,6 +36,5 @@ if(RETIRETIER_BUILD_QT)
 endif()
 
 if(RETIRETIER_BUILD_TESTS)
-  enable_testing()
   add_subdirectory(tests)
 endif()
