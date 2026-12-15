@@ -8,6 +8,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Multi-year plans (tierline/plan.hpp, `tierline-cli plan`): year by year, rules (published or projected), RMDs, planned withdrawals, Social Security with the published COLA or an assumed one, Roth conversions (fixed amounts, or fill a federal bracket with an optional IRMAA tier ceiling two years on), federal and Wisconsin tax, IRMAA from the plan's own MAGI two years back (unknown, not zero, when no MAGI is on record), and account balances. Each year says which limit stopped a bracket-filling conversion. Format: docs/plan-format.md.
+- us-federal/2026.json: the statutory RMD rules (applicable age, Uniform Lifetime Table), so plans can start in 2026.
+- Golden plan wisconsin-couple-2026-2028: three years checked line by line against an independent reference calculation.
+
 - Wisconsin income tax for full-year residents (tierline/wisconsin_tax.hpp): Wisconsin income from federal AGI (+ federally tax-exempt bond interest Wisconsin taxes, - taxable Social Security, - U.S. government interest, - the 67+ retirement subtraction of up to $24,000 / $48,000 joint under s. 71.05(6)(b)54m.), the 2026 sliding-scale standard deduction, $700 + $250 (65+) exemptions, and the rate schedules. Claiming the subtraction is reported as barring all Wisconsin credits. Roth conversions count toward the subtraction by the statute's plain reading, switchable to the conservative reading (WisconsinOptions, --wi-exclude-conversions).
 - us-wi/2026.json: standard deduction tables, exemptions and retirement subtraction rules, cited to the 2026 Form 1-ES instructions, 2025 Wis. Act 15 s. 220 and DOR Pub. 126 (1/26).
 - HouseholdIncome: us_government_interest and tax_exempt_interest_wi_exempt (parts of the existing interest amounts).

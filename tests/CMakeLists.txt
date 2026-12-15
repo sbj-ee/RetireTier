@@ -16,13 +16,15 @@ add_executable(tierline-unit-tests
   unit/test_projection.cpp
   unit/test_filing_and_senior.cpp
   unit/test_household_tax.cpp
-  unit/test_wisconsin_tax.cpp)
+  unit/test_wisconsin_tax.cpp
+  unit/test_plan.cpp)
 target_link_libraries(tierline-unit-tests PRIVATE tierline-test-support)
 tierline_set_warnings(tierline-unit-tests)
 catch_discover_tests(tierline-unit-tests TEST_PREFIX "unit:")
 
 add_executable(tierline-golden-tests
   golden/test_household.cpp
+  golden/test_plan.cpp
   golden/test_real_world.cpp)
 target_link_libraries(tierline-golden-tests PRIVATE tierline-test-support)
 tierline_set_warnings(tierline-golden-tests)
@@ -59,6 +61,9 @@ if(TIERLINE_BUILD_CLI)
     ${PROJECT_SOURCE_DIR}/tests/golden/household/example-household.json)
   set_tests_properties(cli:household PROPERTIES PASS_REGULAR_EXPRESSION
     "federal income tax +10940.00.*Wisconsin tax \\(before credits\\) +1217.65")
+  add_test(NAME cli:plan COMMAND tierline-cli plan ${PROJECT_SOURCE_DIR}/rules
+    ${PROJECT_SOURCE_DIR}/docs/example-plan.json)
+  set_tests_properties(cli:plan PROPERTIES PASS_REGULAR_EXPRESSION "all 41424.07")
   add_test(NAME cli:household-wi-conservative COMMAND tierline-cli household ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/tests/golden/household/example-household.json --wi-exclude-conversions)
   set_tests_properties(cli:household-wi-conservative PROPERTIES PASS_REGULAR_EXPRESSION

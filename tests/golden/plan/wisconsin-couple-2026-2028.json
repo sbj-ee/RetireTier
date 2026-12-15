@@ -1,0 +1,166 @@
+{
+  "case_id": "wisconsin-couple-2026-2028",
+  "kind": "constructed",
+  "summary": "A Wisconsin couple, both past 70, filling the federal 12% bracket with Roth conversions while staying out of IRMAA, for 2026-2028: RMDs (the spouse's first in 2028), Social Security with the published 2027 COLA and an assumed 2028 one, federal and Wisconsin tax, IRMAA from two years back, and account balances.",
+  "assumptions": [
+    "Constructed test, not a published case. Expected values come from reference code independent of the engine (a separate Python script written from the documents) that reads only rule values from the rules files: Pub. 915 Worksheet 1, Pub. 590-B Uniform Lifetime Table, IRC 63 and 151(d)(5)(C), Rev. Proc. 2025-32 and 2026-35, CMS 2026 and 2027 IRMAA tables, 2026 Wisconsin Form 1-ES instructions and s. 71.05(6)(b)54m.",
+    "Constant dollars: 2028 federal rules (and the 2029/2030 IRMAA tables the conversion cap looks at) equal 2027's; Wisconsin 2027 and 2028 equal 2026's.",
+    "Withdrawals and conversions happen at the start of the year; both accounts earn 5%. Taxes are not taken from the accounts.",
+    "Conversion each year: the largest whole-dollar amount that keeps federal taxable income at or under the top of the 12% bracket and IRMAA MAGI within tier 0 for the premium year two years on.",
+    "Pat (born 1952) is in RMDs from the start (divisor at 74: 25.5). Lee (born 1955) reaches 73 in 2028 and takes a first RMD then (divisor 26.5; the April 1 deferral is not used)."
+  ],
+  "plan": {
+    "start_year": 2026,
+    "end_year": 2028,
+    "filing_status": "mfj",
+    "state": "us-wi",
+    "people": [
+      {
+        "name": "Pat",
+        "birth_date": "1952-03-15",
+        "traditional_balance": "600000",
+        "social_security_annual": "36000",
+        "social_security_start_year": 2020
+      },
+      {
+        "name": "Lee",
+        "birth_date": "1955-08-20",
+        "traditional_balance": "300000",
+        "roth_balance": "50000",
+        "social_security_annual": "20000",
+        "social_security_start_year": 2022
+      }
+    ],
+    "recurring_income": {
+      "taxable_interest": "4000",
+      "tax_exempt_interest": "2000"
+    },
+    "conversions": {
+      "strategy": "fill_bracket",
+      "fill_rate": "0.12",
+      "max_irmaa_tier": 0
+    },
+    "magi_history": {
+      "2024": {
+        "magi": "190000",
+        "filing_status": "mfj"
+      },
+      "2025": {
+        "magi": "240000",
+        "filing_status": "mfj"
+      }
+    },
+    "investment_return": "0.05",
+    "ss_cola": "0.025"
+  },
+  "expected": {
+    "years": [
+      {
+        "year": 2026,
+        "ss": {
+          "Pat": "36000",
+          "Lee": "20000"
+        },
+        "rmd": {
+          "Pat": "23529.41",
+          "Lee": "0"
+        },
+        "conversion": "73170",
+        "conversion_from": {
+          "Pat": "73170",
+          "Lee": "0"
+        },
+        "taxable_ss": "47600.00",
+        "agi": "148299.41",
+        "federal_taxable_income": "100799.41",
+        "federal_tax": "11599.93",
+        "irmaa_magi": "150299.41",
+        "wi_income": "54699.41",
+        "wi_standard_deduction": "20765.08",
+        "wi_tax": "1228.16",
+        "irmaa_tier": 0,
+        "irmaa_surcharge": "0.00",
+        "total_tax": "12828.09",
+        "traditional_end": {
+          "Pat": "528465.62",
+          "Lee": "315000.00"
+        },
+        "roth_end": {
+          "Pat": "76828.50",
+          "Lee": "52500.00"
+        }
+      },
+      {
+        "year": 2027,
+        "ss": {
+          "Pat": "37296.00",
+          "Lee": "20720.00"
+        },
+        "rmd": {
+          "Pat": "21482.34",
+          "Lee": "0"
+        },
+        "conversion": "77570",
+        "conversion_from": {
+          "Pat": "77570",
+          "Lee": "0"
+        },
+        "taxable_ss": "49313.60",
+        "agi": "152365.94",
+        "federal_taxable_income": "104049.86",
+        "federal_tax": "11973.98",
+        "irmaa_magi": "154365.94",
+        "wi_income": "57052.34",
+        "wi_standard_deduction": "20299.72",
+        "wi_tax": "1352.17",
+        "irmaa_tier": 1,
+        "irmaa_surcharge": "2008.80",
+        "total_tax": "15334.95",
+        "traditional_end": {
+          "Pat": "450883.94",
+          "Lee": "330750.00"
+        },
+        "roth_end": {
+          "Pat": "162118.43",
+          "Lee": "55125.00"
+        }
+      },
+      {
+        "year": 2028,
+        "ss": {
+          "Pat": "38228.40",
+          "Lee": "21238.00"
+        },
+        "rmd": {
+          "Pat": "19024.64",
+          "Lee": "12481.13"
+        },
+        "conversion": "66313",
+        "conversion_from": {
+          "Pat": "66313",
+          "Lee": "0"
+        },
+        "taxable_ss": "50546.44",
+        "agi": "152365.21",
+        "federal_taxable_income": "104049.03",
+        "federal_tax": "11973.88",
+        "irmaa_magi": "154365.21",
+        "wi_income": "55818.77",
+        "wi_standard_deduction": "20543.69",
+        "wi_tax": "1287.15",
+        "irmaa_tier": 0,
+        "irmaa_surcharge": "0.00",
+        "total_tax": "13261.03",
+        "traditional_end": {
+          "Pat": "383823.62",
+          "Lee": "334182.31"
+        },
+        "roth_end": {
+          "Pat": "239853.00",
+          "Lee": "57881.25"
+        }
+      }
+    ],
+    "total_tax": "41424.07"
+  }
+}

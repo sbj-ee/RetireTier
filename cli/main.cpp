@@ -10,12 +10,18 @@
 //                          [--wi-exclude-conversions]
 //     Federal and Wisconsin tax for one household year, every step from
 //     income to tax, plus the rules used. See tests/golden/household/example-household.json.
+//   tierline-cli plan <rules-dir> <plan.json>
+//     Runs a multi-year plan (RMDs, Social Security, Roth conversions,
+//     federal and state tax, IRMAA, balances) and prints a row per year.
+//     Format: docs/plan-format.md.
 // "tax" uses the rate schedule for the rules file's own jurisdiction
 // (federal or Wisconsin). Negative taxable income is an error.
 #include <algorithm>
 #include <fstream>
+#include <iomanip>
 #include <iostream>
 #include <map>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -23,6 +29,7 @@
 
 #include "tierline/federal_tax.hpp"
 #include "tierline/household_tax.hpp"
+#include "tierline/plan.hpp"
 #include "tierline/wisconsin_tax.hpp"
 #include "tierline/projection.hpp"
 #include "tierline/rules.hpp"
@@ -37,7 +44,8 @@ int usage() {
                "  tierline-cli resolve <rules-dir> <jurisdiction> <year> [--cpi-u R] [--chained-cpi-u R]\n"
                "                       [--part-b R] [--awi R]\n"
                "  tierline-cli household <rules-dir> <household.json> [rate flags as for resolve]\n"
-               "                         [--wi-exclude-conversions]\n";
+               "                         [--wi-exclude-conversions]\n"
+               "  tierline-cli plan <rules-dir> <plan.json>\n";
   return 2;
 }
 
@@ -197,6 +205,75 @@ int main(int argc, char** argv) {
         std::cout << "  used " << use.rule_id << " (" << use.kind << ", " << use.jurisdiction << ' ' << use.rules_tax_year
                   << (use.stale ? ", STALE" : "") << ")\n";
         if (!use.method.empty()) std::cout << "      " << use.method << '\n';
+      }
+      return 0;
+    }
+    if (args[0] == "plan" && args.size() == 3) {
+      std::ifstream in(args[2]);
+      if (!in) throw std::runtime_error("cannot open " + args[2]);
+      const auto plan = tierline::plan_from_json(nlohmann::json::parse(in));
+      const auto r = tierline::run_plan(plan, args[1]);
+      const auto cell = [](tierline::Money m) {
+        // Whole dollars keep the table narrow; every figure is exact to the cent underneath.
+        const std::int64_t c = m.cents();
+        const std::int64_t d = (c >= 0 ? c + 50 : c - 50) / 100;
+        std::cout << std::setw(10) << d;
+      };
+      std::cout << "plan " << plan.start_year << "-" << plan.end_year << ' ' << tierline::status_key(plan.filing.status)
+                << (plan.state ? " + " + *plan.state : std::string()) << "  (whole dollars)\n";
+      std::cout << "  year       RMDs  withdrawn  converted   Soc.Sec        AGI    federal      state      IRMAA"
+                   "  total tax  trad. end   Roth end  rules\n";
+      for (const auto& y : r.years) {
+        tierline::Money rmd, withdrawn, converted, ss, trad, roth;
+        for (const auto& p : y.people) {
+          rmd += p.rmd;
+          withdrawn += p.withdrawal;
+          converted += p.conversion;
+          ss += p.social_security;
+          trad += p.traditional_end;
+          roth += p.roth_end;
+        }
+        std::cout << "  " << y.year << ' ';
+        for (auto m : {rmd, withdrawn, converted, ss, y.federal.agi, y.federal.federal_income_tax,
+                       y.state ? y.state->tax : tierline::Money{}}) {
+          cell(m);
+          std::cout << ' ';
+        }
+        if (y.irmaa_unknown) {
+          std::cout << std::setw(10) << "unknown";
+        } else {
+          cell(y.irmaa_surcharge);
+        }
+        std::cout << ' ';
+        for (auto m : {y.total_tax, trad, roth}) {
+          cell(m);
+          std::cout << ' ';
+        }
+        std::cout << ' ' << y.federal_rules;
+        if (!y.ss_cola_published && y.year > plan.start_year) std::cout << ", assumed COLA";
+        std::cout << '\n';
+      }
+      std::cout << "  totals: federal " << r.total_federal.to_string() << ", state " << r.total_state.to_string()
+                << ", IRMAA " << r.total_irmaa.to_string() << ", all " << r.total.to_string() << '\n';
+      std::cout << "  ending balances: traditional " << r.ending_traditional.to_string() << ", Roth "
+                << r.ending_roth.to_string() << '\n';
+      if (r.irmaa_unknown) {
+        std::cout << "  note: IRMAA is unknown where no MAGI is on record for the lookback year (add magi_history);\n"
+                     "        the totals leave those years' IRMAA out\n";
+      }
+      if (r.any_projected_rules) {
+        std::cout << "  note: some years use projected rules (" << plan.rules_growth.describe() << ")\n";
+      }
+      for (const auto& y : r.years) {
+        if (y.conversion_stopped_by == "irmaa") {
+          std::cout << "  " << y.year << ": conversion stopped at the IRMAA tier " << *plan.conversions.max_irmaa_tier
+                    << " ceiling for " << y.year + 2 << " (MAGI " << y.irmaa_magi_cap->to_string() << ")\n";
+        } else if (y.conversion_stopped_by == "bracket") {
+          std::cout << "  " << y.year << ": conversion stopped at the top of the "
+                    << y.conversion_limit_rate->to_string() << " federal bracket\n";
+        } else if (y.conversion_stopped_by == "balance") {
+          std::cout << "  " << y.year << ": converted the whole remaining traditional balance\n";
+        }
       }
       return 0;
     }
