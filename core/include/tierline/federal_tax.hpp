@@ -22,7 +22,7 @@ struct Bracket {
 using Schedule = std::vector<Bracket>;
 
 // Reads a bracket table rule: [{"over": "0", "rate": "0.10"}, ...].
-Schedule schedule_from_rule(const RuleSet& rules, const std::string& rule_id);
+Schedule schedule_from_rule(Rules rules, const std::string& rule_id);
 
 // Exact tax from a rate schedule, rounded once to the cent.
 Money tax_from_schedule(Money taxable_income, const Schedule& schedule);
@@ -39,25 +39,25 @@ Money tax_table_amount(Money taxable_income, const Schedule& schedule);
 // fed.brackets.<status>. (No preferential capital-gain rates yet.)
 // Throws std::invalid_argument if taxable_income is negative: callers must
 // clamp at zero themselves, so a negative value is never silently taxed as $0.
-Money federal_income_tax(const RuleSet& rules, FilingStatus status, Money taxable_income);
+Money federal_income_tax(Rules rules, FilingStatus status, Money taxable_income);
 
 // Basic standard deduction plus the additional amount for each spouse/
 // filer who is 65+ or blind (count of such boxes checked: at most 2 for
 // single / head of household, 4 for married statuses).
-Money standard_deduction(const RuleSet& rules, FilingStatus status, int aged_or_blind_boxes);
+Money standard_deduction(Rules rules, FilingStatus status, int aged_or_blind_boxes);
 
 // Generic state bracket tax (Wisconsin uses this with wi.brackets.*).
 // Throws std::invalid_argument if taxable_income is negative.
-Money state_tax_from_rule(const RuleSet& rules, const std::string& rule_id, Money taxable_income);
+Money state_tax_from_rule(Rules rules, const std::string& rule_id, Money taxable_income);
 
 // Rule id of the rate schedule for a jurisdiction and filing status:
 // "fed.brackets.<status>" for us-federal, "wi.brackets.<status>" for us-wi.
 // Throws RulesError for a jurisdiction with no known schedule prefix.
-std::string bracket_rule_id(const RuleSet& rules, FilingStatus status);
+std::string bracket_rule_id(Rules rules, FilingStatus status);
 
 // Income tax from the rate schedule that belongs to the rule set's own
 // jurisdiction (federal or Wisconsin). Throws std::invalid_argument for
 // negative taxable income and RulesError for an unsupported jurisdiction.
-Money income_tax(const RuleSet& rules, FilingStatus status, Money taxable_income);
+Money income_tax(Rules rules, FilingStatus status, Money taxable_income);
 
 }  // namespace tierline

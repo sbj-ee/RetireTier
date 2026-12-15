@@ -5,7 +5,7 @@
 
 namespace tierline {
 
-std::optional<ApplicableAge> rmd_applicable_age(const RuleSet& rules, const Date& birth) {
+std::optional<ApplicableAge> rmd_applicable_age(Rules rules, const Date& birth) {
   const auto& table = rules.table("rmd.applicable_age");
   for (const auto& row : table) {
     if (row.contains("born_on_or_after") && birth < Date::parse(row["born_on_or_after"].get<std::string>())) continue;
@@ -29,7 +29,7 @@ Date required_beginning_date(const Date& birth, const ApplicableAge& age) {
   return Date{first_rmd_year(birth, age) + 1, 4, 1};
 }
 
-Decimal uniform_lifetime_divisor(const RuleSet& rules, int age) {
+Decimal uniform_lifetime_divisor(Rules rules, int age) {
   const auto& table = rules.table("rmd.uniform_lifetime");
   const int max_age = table.at("max_age").get<int>();
   const auto& divisors = table.at("divisors");

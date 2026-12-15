@@ -8,6 +8,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **Breaking (engine API):** calculations take a `Rules` view (an immutable `RuleSet` plus a per-calculation `Trace`) instead of `const RuleSet&`. `RuleSet` no longer records lookups (`uses()` / `clear_uses()` and its `get` / `money` / `decimal` / `integer` / `table` are gone; `find()` is an untraced lookup for tooling), so one loaded rule set can be shared across years, scenarios and threads. `Rules::untraced(set)` makes an explicitly untraced view; a view over a temporary `RuleSet` does not compile.
+- Each `RuleUse` now carries the rule's kind, effective year, and the jurisdiction, tax year and stale flag of the rule set it came from. A trace keeps each rule once per rule set; `Trace::any_stale()` / `any_projected()` summarize it.
+- tierline-cli tax prints each rule's kind and year, and STALE for fallback values.
+
 - The rules loader now checks the shape of every table the engine reads (rate schedules, IRMAA tiers, RMD applicable age, Uniform Lifetime): missing fields, rates outside 0-1, non-ascending rows and a missing open-ended IRMAA top tier are load-time validation errors.
 - RuleSet::load_for_year refuses a file whose jurisdiction or tax_year disagrees with its path, a fallback year that is not earlier, and a fallback that is itself pending. RuleSet exposes status_note.
 - Money arithmetic and 128-bit narrowing throw std::overflow_error instead of overflowing.

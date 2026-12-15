@@ -437,35 +437,61 @@ RuleSet RuleSet::load_for_year(const std::filesystem::path& rules_dir, const std
 
 bool RuleSet::has(const std::string& rule_id) const { return rules_.count(rule_id) != 0; }
 
-const Rule& RuleSet::get(const std::string& rule_id) const {
+const Rule* RuleSet::find(const std::string& rule_id) const {
   const auto it = rules_.find(rule_id);
-  if (it == rules_.end()) {
-    throw RulesError(origin_ + ": no rule '" + rule_id + "' for " + jurisdiction_ + " " +
-                     std::to_string(tax_year_));
-  }
-  uses_.push_back(RuleUse{rule_id, it->second.refs});
-  return it->second;
+  return it == rules_.end() ? nullptr : &it->second;
 }
 
-Money RuleSet::money(const std::string& rule_id) const {
+void Trace::record(RuleUse use) {
+  if (!seen_.emplace(use.jurisdiction, use.rules_tax_year, use.rule_id).second) return;
+  uses_.push_back(std::move(use));
+}
+
+bool Trace::any_stale() const {
+  return std::any_of(uses_.begin(), uses_.end(), [](const RuleUse& u) { return u.stale; });
+}
+
+bool Trace::any_projected() const {
+  return std::any_of(uses_.begin(), uses_.end(), [](const RuleUse& u) { return u.kind == "projected"; });
+}
+
+void Trace::clear() {
+  uses_.clear();
+  seen_.clear();
+}
+
+const Rule& Rules::get(const std::string& rule_id) const {
+  const Rule* r = set_->find(rule_id);
+  if (r == nullptr) {
+    throw RulesError(set_->origin() + ": no rule '" + rule_id + "' for " + set_->jurisdiction() + " " +
+                     std::to_string(set_->tax_year()));
+  }
+  if (trace_ != nullptr) {
+    trace_->record(RuleUse{rule_id, r->refs, r->kind, r->effective_year, set_->jurisdiction(), set_->tax_year(),
+                           set_->stale()});
+  }
+  return *r;
+}
+
+Money Rules::money(const std::string& rule_id) const {
   const Rule& r = get(rule_id);
   if (r.unit != "usd") throw RulesError("rule '" + rule_id + "' is not a usd value");
   return Money::parse(r.value.get<std::string>());
 }
 
-Decimal RuleSet::decimal(const std::string& rule_id) const {
+Decimal Rules::decimal(const std::string& rule_id) const {
   const Rule& r = get(rule_id);
   if (!r.value.is_string()) throw RulesError("rule '" + rule_id + "' is not a scalar");
   return Decimal::parse(r.value.get<std::string>());
 }
 
-std::int64_t RuleSet::integer(const std::string& rule_id) const {
+std::int64_t Rules::integer(const std::string& rule_id) const {
   const Decimal d = decimal(rule_id);
   if (d.scale() != 0) throw RulesError("rule '" + rule_id + "' is not an integer");
   return d.units();
 }
 
-const nlohmann::json& RuleSet::table(const std::string& rule_id) const {
+const nlohmann::json& Rules::table(const std::string& rule_id) const {
   const Rule& r = get(rule_id);
   if (r.unit != "table") throw RulesError("rule '" + rule_id + "' is not a table");
   return r.value;

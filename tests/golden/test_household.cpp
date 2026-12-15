@@ -22,7 +22,8 @@ IrmaaFiling parse_irmaa_filing(const std::string& s) {
 
 TEST_CASE("staggered-Medicare joint couple", "[golden][household][irmaa]") {
   const auto doc = test::read_json(test::source_dir() / "tests/golden/household/staggered-medicare-joint-couple.json");
-  const auto rules = RuleSet::load_file(test::source_dir() / doc["rules_file"].get<std::string>());
+  const auto rule_set = RuleSet::load_file(test::source_dir() / doc["rules_file"].get<std::string>());
+  const auto rules = Rules::untraced(rule_set);
 
   std::map<std::string, Person> people;
   for (const auto& p : doc["people"]) {

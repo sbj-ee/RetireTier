@@ -20,6 +20,6 @@ struct SsTaxResult {
   Money taxable_benefits;    // line 19
 };
 
-SsTaxResult taxable_social_security(const RuleSet& rules, const SsTaxInput& in);
+SsTaxResult taxable_social_security(Rules rules, const SsTaxInput& in);
 
 }  // namespace tierline
