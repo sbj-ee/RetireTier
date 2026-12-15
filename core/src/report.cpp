@@ -146,6 +146,23 @@ json stress_json(const ReportStress& s) {
   return j;
 }
 
+json search_run_json(const SearchRun& r) {
+  json alike = json::array();
+  for (const auto& s : r.alike) alike.push_back(s.label());
+  return {{"strategy", r.strategy.label()}, {"alike", alike},      {"value", cents(r.value)},
+          {"tax", cents(r.tax)},            {"unfunded", cents(r.unfunded)}, {"roth_years", r.roth_years}};
+}
+
+json search_json(const SearchResult& s) {
+  json runs = json::array();
+  for (const auto& r : s.runs) runs.push_back(search_run_json(r));
+  return {{"after_tax", s.after_tax},
+          {"combinations", s.combinations},
+          {"runs", runs},
+          {"as_written", search_run_json(s.as_written)},
+          {"as_written_rank", s.as_written_rank}};
+}
+
 json claiming_json(const Plan& plan, const ReportClaiming& c) {
   json people = json::array();
   for (std::size_t i = 0; i < plan.people.size(); ++i) {
@@ -177,7 +194,8 @@ json claiming_json(const Plan& plan, const ReportClaiming& c) {
 }  // namespace
 
 json report_data(const std::vector<NamedPlan>& plans, const std::vector<PlanResult>& results,
-                 const ReportStress* stress, const ReportClaiming* claiming, const std::optional<Decimal>& inflation) {
+                 const ReportStress* stress, const ReportClaiming* claiming, const std::optional<Decimal>& inflation,
+                 const ReportSearch* search) {
   if (plans.empty() || plans.size() != results.size()) throw std::invalid_argument("report: one result per plan");
   json j{{"format", 1}, {"generator", std::string("RetireTier ") + kVersion}};
   json ps = json::array();
@@ -185,6 +203,7 @@ json report_data(const std::vector<NamedPlan>& plans, const std::vector<PlanResu
   j["plans"] = ps;
   j["stress"] = stress ? stress_json(*stress) : json(nullptr);
   j["claiming"] = claiming ? claiming_json(plans[0].plan, *claiming) : json(nullptr);
+  j["search"] = search ? search_json(search->result) : json(nullptr);
   j["real"] = nullptr;
   if (inflation && !inflation->is_zero()) {
     json real_plans = json::array();
@@ -198,7 +217,8 @@ json report_data(const std::vector<NamedPlan>& plans, const std::vector<PlanResu
     j["real"] = {{"inflation", inflation->to_string()},
                  {"start_year", plans[0].plan.start_year},
                  {"plans", real_plans},
-                 {"claiming", real_claiming}};
+                 {"claiming", real_claiming},
+                 {"search", search && search->real_result ? search_json(*search->real_result) : json(nullptr)}};
   }
   return j;
 }

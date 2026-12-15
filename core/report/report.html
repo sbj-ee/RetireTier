@@ -581,6 +581,7 @@ table.heat td.short { background: var(--muted-mark); color: var(--text-primary);
     plans = showReal ? real.plans : data.plans;
     base = plans[0];
     claiming = showReal ? real.claiming : data.claiming;
+    search = showReal && real.search ? real.search : data.search;
     unitButtons.forEach((b, i) => b.setAttribute("aria-pressed", String((i === 1) === showReal)));
     unitsLine.textContent = showReal
       ? "In " + real.start_year + " dollars: each year's amounts are divided by " + pct(Number(real.inflation)) +
@@ -606,6 +607,8 @@ table.heat td.short { background: var(--muted-mark); color: var(--text-primary);
 
   const summary = el("section", {}, app);
   const compare = plans.length > 1 ? el("section", {}, app) : null;
+  let search = data.search;
+  const searchSec = search ? el("section", {}, app) : null;
   const stressSec = stress ? el("section", {}, app) : null;
   let claiming = data.claiming;
   const claimSec = claiming ? el("section", {}, app) : null;
@@ -713,6 +716,56 @@ table.heat td.short { background: var(--muted-mark); color: var(--text-primary);
                   { label: "Unfunded", get: (r) => dollars(r.plan.totals.unfunded) }];
     table(a.tableWrap, cols, rows);
     table(b.tableWrap, cols, rows);
+  }
+
+  function renderSearch() {
+    if (!searchSec) return;
+    searchSec.textContent = "";
+    const s = search;
+    const sh = el("div", { class: "section-head" }, searchSec);
+    el("h2", {}, sh, "Strategy search");
+    el("p", { class: "sub" }, sh, "The plan" + (plans.length > 1 ? " (" + base.name + ")" : "") + " run with " + s.combinations +
+      " combinations of Roth conversions (how far to fill, and under which caps), withdrawal limits and withdrawal order: " +
+      s.runs.length + " different results. Best only under the plan's assumptions; results close to the top are about as good.");
+    const best = s.runs[0].value;
+    const valueName = s.after_tax ? "ending value after tax" : "ending balances";
+    const shown = s.runs.slice(0, 10).map((r, k) => ({ name: (k + 1) + ". " + r.strategy, rank: k + 1, run: r, emphasized: false }));
+    const asWritten = { name: s.as_written_rank + ". The plan as written", rank: s.as_written_rank, run: s.as_written, emphasized: true };
+    const rows = shown.concat([asWritten]);
+    const c = chartCard(searchSec, (s.after_tax ? "Ending value after tax" : "Ending balances") + ", the best " + shown.length + " and the plan as written",
+      "At the end of " + base.end_year + ". Higher is better; a result that leaves spending unfunded ranks below every one that funds it.");
+    const tooltip = (r) => {
+      const t = [{ value: dollars(r.run.value), name: valueName },
+                 { value: dollars(best - r.run.value), name: "behind the best" },
+                 { value: dollars(r.run.tax), name: "lifetime tax" },
+                 { value: dollars(r.run.unfunded), name: "unfunded" },
+                 { value: String(r.run.roth_years), name: "years Roth paid to stay under a limit" }];
+      if (r.run.alike.length) t.push({ value: String(r.run.alike.length), name: "other combinations with the same result" });
+      return t;
+    };
+    drawers.push(() => rowChart(c.box, {
+      rows: rows, label: c.card.querySelector("h3").textContent,
+      min: Math.min(...rows.map((r) => r.run.value)), max: Math.max(...rows.map((r) => r.run.value)),
+      draw: (g, r, x, yMid) => hbar(g, x, yMid, r.run.value, r.emphasized ? css("series-1") : css("muted-mark")),
+      tipAt: (r) => r.run.value,
+      aria: (r) => r.name + ": " + dollars(r.run.value) + ", " + dollars(best - r.run.value) + " behind the best",
+      tooltip: tooltip,
+    }));
+    const all = s.runs.map((r, k) => ({ rank: k + 1, name: r.strategy, run: r }));
+    const cols = [{ label: "Rank", get: (r) => String(r.rank) },
+                  { label: "Strategy", text: true, get: (r) => r.name },
+                  { label: s.after_tax ? "After tax" : "Balances", get: (r) => dollars(r.run.value) },
+                  { label: "Behind", get: (r) => dollars(best - r.run.value) },
+                  { label: "Lifetime tax", get: (r) => dollars(r.run.tax) },
+                  { label: "Unfunded", get: (r) => dollars(r.run.unfunded) },
+                  { label: "Roth years", get: (r) => String(r.run.roth_years) },
+                  { label: "Same result", text: true, get: (r) => r.run.alike.join("; ") || "—" }];
+    table(c.tableWrap, cols, all.concat([{ rank: s.as_written_rank, name: "The plan as written", run: s.as_written }]));
+    const ul = el("ul", { class: "notes" }, c.card);
+    if (s.runs[0].alike.length) el("li", {}, ul, "The same result as the best: " + s.runs[0].alike.join("; ") + ".");
+    if (!s.after_tax) el("li", {}, ul, "Without ending_traditional_tax_rate, traditional money counts in full, which makes conversions look worse than they are.");
+    if (s.runs[0].unfunded > 0) el("li", {}, ul, "No combination funds every year; the least unfunded ranks first.");
+    if (!ul.childNodes.length) ul.remove();
   }
 
   function renderStress() {
@@ -959,6 +1012,7 @@ table.heat td.short { background: var(--muted-mark); color: var(--text-primary);
     drawers.length = 0;
     renderSummary();
     renderCompare();
+    renderSearch();
     renderStress();
     renderClaiming();
     renderYearly();

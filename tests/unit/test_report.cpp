@@ -236,3 +236,32 @@ TEST_CASE("report: start-year dollars for the toggle", "[report][real]") {
   // The page gets it too.
   CHECK(embedded(report_html(data))["real"] == real);
 }
+
+TEST_CASE("report: strategy search", "[report][search]") {
+  auto doc = plan_doc();
+  doc.erase("variants");
+  const auto plans = plans_from_json(doc);
+  std::vector<PlanResult> results{run_plan(plans[0].plan, test::rules_dir())};
+  RulesCache cache(test::rules_dir());
+  SearchSpec spec;
+  spec.fill_rates = {std::nullopt, Decimal::parse("0.12")};
+  spec.irmaa_tiers = {std::nullopt, 0};
+  ReportSearch s{search_strategies(plans[0].plan, spec, cache), std::nullopt};
+  spec.inflation = Decimal::parse("0.03");
+  s.real_result = search_strategies(plans[0].plan, spec, cache);
+
+  CHECK(report_data(plans, results)["search"].is_null());
+  const auto data = report_data(plans, results, nullptr, nullptr, Decimal::parse("0.03"), &s);
+  const auto& j = data["search"];
+  CHECK(j["after_tax"] == true);
+  CHECK(j["combinations"] == s.result.combinations);
+  REQUIRE(j["runs"].size() == s.result.runs.size());
+  CHECK(j["runs"][0]["strategy"] == s.result.runs[0].strategy.label());
+  CHECK(j["runs"][0]["value"] == s.result.runs[0].value.cents());
+  CHECK(j["runs"][0]["alike"].size() == s.result.runs[0].alike.size());
+  CHECK(j["as_written"]["value"] == s.result.as_written.value.cents());
+  CHECK(j["as_written_rank"] == s.result.as_written_rank);
+  const auto& real = data["real"]["search"];
+  CHECK(real["runs"][0]["value"] == s.real_result->runs[0].value.cents());
+  CHECK(embedded(report_html(data))["search"] == j);
+}

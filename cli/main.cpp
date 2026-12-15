@@ -40,6 +40,7 @@
 
 #include "retiretier/claiming.hpp"
 #include "retiretier/real_dollars.hpp"
+#include "retiretier/strategy_search.hpp"
 #include "retiretier/federal_tax.hpp"
 #include "retiretier/household_tax.hpp"
 #include "retiretier/plan.hpp"
@@ -96,10 +97,15 @@ int usage() {
                "                      [--bootstrap N] [--seed N] [--threads N] [--show RUN]\n"
                "  retiretier-cli claiming <rules-dir> <plan.json> [--ages A,B,...] [--horizons Y,Y,...]\n"
                "                        [--threads N] [--real]\n"
+               "  retiretier-cli search <rules-dir> <plan.json> [--fill-rates none,0.12,...] [--irmaa none,0,...]\n"
+               "                      [--aca none,400] [--limit-withdrawals no,yes]\n"
+               "                      [--orders brokerage_first,traditional_first] [--top N] [--threads N] [--nominal]\n"
                "  retiretier-cli report <rules-dir> <plan.json> -o <report.html>\n"
                "                      [--returns <returns.json> --stocks S --inflation R\n"
                "                       [--bootstrap N] [--seed N] [--threads N]]\n"
-               "                      [--claiming all|A,B,... [--claiming-horizons Y,Y,...]]\n";
+               "                      [--claiming all|A,B,... [--claiming-horizons Y,Y,...]]\n"
+               "                      [--search [--fill-rates ...] [--irmaa ...] [--aca ...]\n"
+               "                       [--limit-withdrawals ...] [--orders ...]]\n";
   return 2;
 }
 
@@ -224,6 +230,44 @@ std::string thousands(retiretier::Money m) {
   return (k < 0 ? "-" : "") + digits;
 }
 
+// One of search's dimension flags into spec; false if `flag` is not one.
+bool search_flag(const std::string& flag, const std::string& value, retiretier::SearchSpec& spec) {
+  const auto opt_int = [&](const std::string& item) -> std::optional<int> {
+    if (item == "none") return std::nullopt;
+    std::size_t used = 0;
+    const int n = std::stoi(item, &used);
+    if (used != item.size()) throw std::invalid_argument(flag + ": whole numbers or none, e.g. none,0,1");
+    return n;
+  };
+  if (flag == "--fill-rates") {
+    for (const auto& r : split_list(value)) {
+      spec.fill_rates.push_back(r == "none" ? std::nullopt : std::optional(retiretier::Decimal::parse(r)));
+    }
+  } else if (flag == "--irmaa") {
+    for (const auto& t : split_list(value)) spec.irmaa_tiers.push_back(opt_int(t));
+  } else if (flag == "--aca") {
+    for (const auto& t : split_list(value)) spec.aca_percents.push_back(opt_int(t));
+  } else if (flag == "--limit-withdrawals") {
+    for (const auto& t : split_list(value)) {
+      if (t != "no" && t != "yes") throw std::invalid_argument("--limit-withdrawals: no, yes or no,yes");
+      spec.limit_withdrawals.push_back(t == "yes");
+    }
+  } else if (flag == "--orders") {
+    for (const auto& t : split_list(value)) {
+      if (t == "brokerage_first") {
+        spec.withdrawal_orders.push_back(retiretier::WithdrawalOrder::BrokerageFirst);
+      } else if (t == "traditional_first") {
+        spec.withdrawal_orders.push_back(retiretier::WithdrawalOrder::TraditionalFirst);
+      } else {
+        throw std::invalid_argument("--orders: brokerage_first and/or traditional_first");
+      }
+    }
+  } else {
+    return false;
+  }
+  return true;
+}
+
 // The claiming comparison: a grid per horizon (one row for a single person).
 void print_claiming(const retiretier::Plan& plan, const retiretier::ClaimingSpec& spec,
                     const retiretier::ClaimingResult& r, const retiretier::Rules& rules) {
@@ -326,6 +370,53 @@ retiretier::Decimal real_inflation(const retiretier::Plan& plan) {
 std::string units_label(int start_year, const std::optional<retiretier::Decimal>& inflation) {
   if (!inflation) return "whole dollars";
   return "whole " + std::to_string(start_year) + " dollars at " + percent(*inflation) + " inflation";
+}
+
+// The strategy search: the best `top` combinations and the plan as written.
+void print_search(const retiretier::Plan& plan, const retiretier::SearchSpec& spec,
+                  const retiretier::SearchResult& r, std::size_t top) {
+  std::cout << "search " << plan.start_year << "-" << plan.end_year << ": " << r.combinations << " combinations, "
+            << r.runs.size() << " different results  (" << units_label(plan.start_year, spec.inflation) << ")\n";
+  const std::size_t shown = std::min(top, r.runs.size());
+  std::size_t width = 8;
+  for (std::size_t k = 0; k < shown; ++k) width = std::max(width, r.runs[k].strategy.label().size());
+  std::cout << "  rank  " << std::left << std::setw(static_cast<int>(width)) << "strategy" << std::right
+            << (r.after_tax ? "  after tax" : "   balances") << "     behind   lifetime tax   unfunded  Roth yrs\n";
+  const retiretier::Money best = r.runs.front().value;
+  const auto row = [&](const std::string& rank, const std::string& label, const retiretier::SearchRun& run) {
+    std::cout << "  " << std::setw(4) << rank << "  " << std::left << std::setw(static_cast<int>(width)) << label
+              << std::right << ' ';
+    cell(run.value);
+    cell(best - run.value);
+    std::cout << "    ";
+    cell(run.tax);
+    cell(run.unfunded);
+    std::cout << std::setw(8) << run.roth_years << '\n';
+  };
+  for (std::size_t k = 0; k < shown; ++k) {
+    const auto& run = r.runs[k];
+    row(std::to_string(k + 1), run.strategy.label(), run);
+    if (!run.alike.empty()) {
+      std::cout << "        " << (run.alike.size() == 1 ? "the same: " : "the same (" + std::to_string(run.alike.size()) + "): ");
+      for (std::size_t i = 0; i < run.alike.size() && i < 2; ++i) {
+        std::cout << (i ? "; " : "") << run.alike[i].label();
+      }
+      if (run.alike.size() > 2) std::cout << "; ...";
+      std::cout << '\n';
+    }
+  }
+  std::cout << "  the plan as written ranks " << r.as_written_rank << " of " << r.runs.size() << ":\n";
+  row(std::to_string(r.as_written_rank), "as written", r.as_written);
+  if (r.runs.front().unfunded != retiretier::Money{}) {
+    std::cout << "  note: no combination funds every year; the ranking puts the least unfunded first\n";
+  }
+  if (!r.after_tax) {
+    std::cout << "  note: without ending_traditional_tax_rate, traditional money counts in full; set it to compare\n"
+                 "        after tax, or conversions look worse than they are\n";
+  }
+  std::cout << "  note: the best of a search is best only under the plan's assumptions (returns, inflation,\n"
+               "        tax law); results close to the top are about as good. A stress test of the leaders\n"
+               "        shows how they hold up.\n";
 }
 
 void print_plan(const retiretier::Plan& plan, const retiretier::PlanResult& r,
@@ -609,14 +700,56 @@ int main(int argc, char** argv) {
       print_claiming(plan, spec, result, retiretier::Rules::untraced(rules_set));
       return 0;
     }
+    if (args[0] == "search" && args.size() >= 3) {
+      std::ifstream in(args[2]);
+      if (!in) throw std::runtime_error("cannot open " + args[2]);
+      const auto plans = retiretier::plans_from_json(nlohmann::json::parse(in));
+      const retiretier::Plan& plan = plans[0].plan;  // variants are set by hand; the search replaces them
+      retiretier::SearchSpec spec;
+      std::size_t top = 10;
+      bool nominal = false;
+      for (std::size_t i = 3; i < args.size(); i += 2) {
+        if (args[i] == "--nominal") {
+          nominal = true;
+          --i;  // takes no value
+          continue;
+        }
+        if (i + 1 >= args.size()) return usage();
+        if (search_flag(args[i], args[i + 1], spec)) continue;
+        if (args[i] == "--top") {
+          top = std::stoul(args[i + 1]);
+        } else if (args[i] == "--threads") {
+          spec.threads = static_cast<unsigned>(std::stoul(args[i + 1]));
+        } else {
+          return usage();
+        }
+      }
+      const retiretier::Decimal inflation = retiretier::plan_inflation(plan);
+      if (!nominal && !inflation.is_zero()) spec.inflation = inflation;
+      retiretier::RulesCache cache(args[1]);
+      print_search(plan, spec, retiretier::search_strategies(plan, spec, cache), top);
+      if (plans.size() > 1) std::cout << "  note: searched the base plan; its variants were not used\n";
+      return 0;
+    }
     if (args[0] == "report" && args.size() >= 3) {
       std::optional<std::string> out_path, returns_path;
       std::optional<std::vector<retiretier::AgeYM>> claiming_ages;
       std::vector<int> claiming_horizons;
       retiretier::StressSpec spec;
       bool have_stocks = false, have_inflation = false, stress_flags = false;
+      bool search = false, search_flags = false;
+      retiretier::SearchSpec search_spec;
       for (std::size_t i = 3; i < args.size(); i += 2) {
+        if (args[i] == "--search") {
+          search = true;
+          --i;  // takes no value
+          continue;
+        }
         if (i + 1 >= args.size()) return usage();
+        if (search_flag(args[i], args[i + 1], search_spec)) {
+          search_flags = true;
+          continue;
+        }
         if (args[i] == "-o" || args[i] == "--out") {
           out_path = args[i + 1];
         } else if (args[i] == "--returns") {
@@ -642,6 +775,10 @@ int main(int argc, char** argv) {
       }
       if (!out_path) {
         std::cerr << "error: report needs -o <report.html>\n";
+        return 2;
+      }
+      if (search_flags && !search) {
+        std::cerr << "error: search flags need --search\n";
         return 2;
       }
       if (returns_path && (!have_stocks || !have_inflation)) {
@@ -682,8 +819,17 @@ int main(int argc, char** argv) {
         cs.inflation = inflation;
         claiming->real_result = retiretier::compare_claiming(plans[0].plan, cs, cache);
       }
-      const auto html = retiretier::report_html(retiretier::report_data(
-          plans, results, stress ? &*stress : nullptr, claiming ? &*claiming : nullptr, inflation));
+      std::optional<retiretier::ReportSearch> searched;
+      if (search) {
+        searched = retiretier::ReportSearch{retiretier::search_strategies(plans[0].plan, search_spec, cache), std::nullopt};
+        if (!inflation.is_zero()) {
+          search_spec.inflation = inflation;
+          searched->real_result = retiretier::search_strategies(plans[0].plan, search_spec, cache);
+        }
+      }
+      const auto html = retiretier::report_html(
+          retiretier::report_data(plans, results, stress ? &*stress : nullptr, claiming ? &*claiming : nullptr,
+                                  inflation, searched ? &*searched : nullptr));
       std::ofstream out(*out_path, std::ios::binary | std::ios::trunc);
       if (!out) throw std::runtime_error("cannot write " + *out_path);
       out << html;
@@ -692,6 +838,7 @@ int main(int argc, char** argv) {
       std::cout << "wrote " << *out_path << " (" << plans.size() << (plans.size() == 1 ? " plan" : " plans");
       if (stress) std::cout << ", " << stress->result.sequences.size() << " stress runs";
       if (claiming) std::cout << ", " << claiming->result.runs.size() << " claiming combinations";
+      if (searched) std::cout << ", " << searched->result.combinations << " strategies searched";
       std::cout << "); open it in a browser\n";
       return 0;
     }
