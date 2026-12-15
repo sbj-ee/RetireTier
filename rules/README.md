@@ -14,6 +14,39 @@ rules/
 
 Every rule cites at least one entry in the file's references table. Each reference records source type, document ID, publisher, https URL, effective tax year, retrieved date and the exact locator (section, table or example). The loader (core/src/rules.cpp) refuses any file where a rule has no reference, cites an unknown one, or a reference is missing a required field.
 
-kind is published (a number printed by the agency for that year), statutory (fixed in law or regulation, not indexed) or projected (estimated by Tierline; must state its method; none exist yet).
+kind is published (a number printed by the agency for that year), statutory (fixed in law or regulation, not indexed) or projected (estimated by Tierline; must state its method). Files never contain projected values: projections are built in memory (see below).
 
 Do not add a value without an official source. If a year is not published yet, add a pending file with a status_note and fallback_tax_year instead of guessing.
+
+## Future years: indexing
+
+Every rule declares how the law moves it from year to year, so the engine can build rules for years with no published file (core/src/projection.cpp, resolve_rules):
+
+| indexing | meaning | examples |
+|---|---|---|
+| "none" | fixed in law; carried forward unchanged | SS base amounts ($25k/$32k), 50%/85% inclusion rates, IRMAA lookback, RMD tables, bracket rates |
+| "not_projected" | a published outcome with no projection rule; absent in projected years, and looking it up says why | ss.cola, ss.max_benefit_at_fra_monthly |
+| index spec | grown by a scenario assumption, then rounded as the statute says | below |
+
+An index spec is {"index", "round", "to"}, plus "fields" for a table (the usd columns to index; other columns, such as rates, are untouched). A table can have several specs, one per index:
+
+| rule | index | rounding | basis |
+|---|---|---|---|
+| fed.brackets.* (over) | chained_cpi_u | down to $25 | IRC 1(f)(7) |
+| fed.standard_deduction.*, fed.additional_standard_deduction.* | chained_cpi_u | down to $50 | IRC 63(c)(7), 63(f) |
+| irmaa.partb.tiers.* (magi_max) | cpi_u | nearest $1,000 | SSA 1839(i)(5) |
+| irmaa.partb.tiers.* (monthly_addon) | part_b_premium | nearest $0.10 | add-ons are fixed shares of program cost |
+| medicare.partb.standard_premium | part_b_premium | nearest $0.10 | SSA 1839(a)(3) |
+| medicare.partb.deductible | part_b_premium | nearest $1 | SSA 1833(b) |
+| ss.max_taxable_earnings | awi | nearest $300 | SSA 230(b) |
+| ss.quarter_of_coverage | awi | nearest $10 | SSA 213(d) |
+| ss.earnings_test.* | awi | nearest $120 (monthly $10) | SSA 203(f)(8) |
+| wi.brackets.* (over) | cpi_u | nearest $10 | Wis. Stat. 71.06(2e) |
+
+The growth rates themselves (cpi_u, chained_cpi_u, part_b_premium, awi) are scenario assumptions, never rules data. All zero is "constant dollars" and reproduces the last published values exactly. A projected value has kind "projected", keeps the base value's references, and records its method ("projected from 2027 over 2 years (chained_cpi_u 3%/yr, rounded down to $50.00)"); a calculation's Trace reports it.
+
+Known simplifications: indexing compounds the last published amount rather than re-deriving from each statute's original base and index month, so projections can differ from the eventual published figure by a rounding step. The $500k/$750k IRMAA top-tier bounds are indexed only from 2028 under the statute; projecting from 2027 indexes them like the others.
+
+A rule with an "effective_through" year (a sunset) is dropped from projected years after it.
+
+Inspect any year with: tierline-cli resolve rules us-federal 2030 --chained-cpi-u 0.025 --cpi-u 0.025 --part-b 0.05

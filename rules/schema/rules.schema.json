@@ -201,7 +201,8 @@
         "unit",
         "effective_year",
         "kind",
-        "refs"
+        "refs",
+        "indexing"
       ],
       "additionalProperties": false,
       "properties": {
@@ -247,6 +248,31 @@
             "projected"
           ]
         },
+        "indexing": {
+          "description": "How the value moves in years with no published file. none: carried forward unchanged (fixed in law). not_projected: absent in projected years. Otherwise one spec (or several, each with its own fields) naming the index and the statutory rounding.",
+          "anyOf": [
+            {
+              "enum": [
+                "none",
+                "not_projected"
+              ]
+            },
+            {
+              "$ref": "#/definitions/indexing_spec"
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/definitions/indexing_spec"
+              }
+            }
+          ]
+        },
+        "effective_through": {
+          "description": "Last tax year the rule applies (a sunset). Projection drops the rule after this year.",
+          "type": "integer"
+        },
         "method": {
           "type": "string"
         },
@@ -276,6 +302,43 @@
         "required": [
           "method"
         ]
+      }
+    },
+    "indexing_spec": {
+      "type": "object",
+      "required": [
+        "index",
+        "round",
+        "to"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "index": {
+          "enum": [
+            "cpi_u",
+            "chained_cpi_u",
+            "part_b_premium",
+            "awi"
+          ]
+        },
+        "round": {
+          "enum": [
+            "down",
+            "up",
+            "nearest"
+          ]
+        },
+        "to": {
+          "$ref": "#/definitions/decimal"
+        },
+        "fields": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
       }
     }
   }

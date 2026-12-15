@@ -19,6 +19,8 @@ class Decimal {
   constexpr Decimal() = default;
   static Decimal parse(std::string_view text);
   static Decimal from_int(std::int64_t v) { return Decimal(v, 0); }
+  // units / 10^scale. Throws std::invalid_argument if scale is outside 0..kMaxScale.
+  static Decimal from_units(std::int64_t units, int scale);
 
   std::int64_t units() const { return units_; }
   int scale() const { return scale_; }

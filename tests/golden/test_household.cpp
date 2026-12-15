@@ -7,6 +7,7 @@
 #include "../test_support.hpp"
 #include "tierline/irmaa.hpp"
 #include "tierline/medicare.hpp"
+#include "tierline/projection.hpp"
 #include "tierline/rmd.hpp"
 
 using namespace tierline;
@@ -65,5 +66,17 @@ TEST_CASE("staggered-Medicare joint couple", "[golden][household][irmaa]") {
     CHECK(got.year().annual_addon.to_string() == e["annual_addon"].get<std::string>());
     CHECK(got.year().annual_part_b_premium.to_string() == e["annual_part_b_premium"].get<std::string>());
     CHECK(got.year().used_fallback == e["used_fallback"].get<bool>());
+
+    // The fixture applies 2027 values to later years by hand. Resolving
+    // that premium year in constant dollars must give the same answer, and
+    // the trace must say the tier table was projected.
+    const auto year_rules = resolve_rules(test::rules_dir(), "us-federal", year,
+                                          ProjectionAssumptions::constant_dollars());
+    Trace trace;
+    const auto resolved = irmaa_for_person(Rules{year_rules, trace}, people.at(who), year, magi);
+    REQUIRE(resolved.computed());
+    CHECK(resolved.year().tier == got.year().tier);
+    CHECK(resolved.year().annual_part_b_premium == got.year().annual_part_b_premium);
+    CHECK(trace.any_projected() == (year > 2027));
   }
 }
