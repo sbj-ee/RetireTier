@@ -12,14 +12,6 @@
 
 using namespace tierline;
 
-namespace {
-IrmaaFiling parse_irmaa_filing(const std::string& s) {
-  if (s == "joint") return IrmaaFiling::Joint;
-  if (s == "individual") return IrmaaFiling::Individual;
-  if (s == "mfs_lived_with_spouse") return IrmaaFiling::SeparateLivedWithSpouse;
-  throw std::invalid_argument("bad filing " + s);
-}
-}  // namespace
 
 TEST_CASE("staggered-Medicare joint couple", "[golden][household][irmaa]") {
   const auto doc = test::read_json(test::source_dir() / "tests/golden/household/staggered-medicare-joint-couple.json");
@@ -33,7 +25,7 @@ TEST_CASE("staggered-Medicare joint couple", "[golden][household][irmaa]") {
   std::map<int, MagiRecord> magi;
   for (const auto& [year, rec] : doc["magi"].items()) {
     magi[std::stoi(year)] = MagiRecord{Money::parse(rec["magi"].get<std::string>()),
-                                       parse_irmaa_filing(rec["filing"].get<std::string>())};
+                                       test::filing_for_column(rec["filing"].get<std::string>())};
   }
   const auto& exp = doc["expected"];
 

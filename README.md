@@ -22,7 +22,8 @@ claiming, RMDs and QCDs, year by year, with side-by-side scenarios.
 - tierline-core: a Qt-free C++20 library.
   - Integer-cent money and exact decimal rates (no floating point).
   - A rules loader that rejects any value without a source.
-  - Federal bracket tax, the IRS Tax Table method, and standard deduction.
+  - Federal bracket tax, the IRS Tax Table method, and standard deduction, for all five filing statuses including qualifying surviving spouse.
+  - The 2025-2028 senior deduction ($6,000 per person 65+, phased out by MAGI).
   - Wisconsin rate schedules.
   - Medicare start month and per-spouse Part B IRMAA with the two-year lookback (three-year fallback).
   - RMD applicable age, first year, required beginning date, and Uniform Lifetime amounts.

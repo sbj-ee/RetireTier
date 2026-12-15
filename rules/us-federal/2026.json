@@ -62,6 +62,18 @@
       "effective_tax_year": 2026,
       "retrieved": "2026-12-15",
       "locator": "Section A: MAGI = AGI plus tax-exempt interest"
+    },
+    "pl-119-21-sec-70103": {
+      "ref_id": "pl-119-21-sec-70103",
+      "source_type": "irc_section",
+      "title": "An act to provide for reconciliation pursuant to title II of H. Con. Res. 14 (P.L. 119-21), sec. 70103: Termination of deduction for personal exemptions other than temporary senior deduction",
+      "document_id": "P.L. 119-21 sec. 70103 (IRC 151(d)(5)(C))",
+      "publisher": "U.S. Congress",
+      "url": "https://www.congress.gov/119/bills/hr1/generated/BILLS-119hr1enr.html",
+      "effective_tax_year": 2025,
+      "published": "2025-07-04",
+      "retrieved": "2026-12-15",
+      "locator": "Sec. 70103(a)(3), new IRC 151(d)(5)(C)(i)-(v); sec. 70103(c) effective date"
     }
   },
   "rules": [
@@ -606,6 +618,62 @@
         "cms-2026-partb"
       ],
       "locator": "Table: married, lived with spouse, filing separately"
+    },
+    {
+      "rule_id": "fed.senior_deduction.amount",
+      "value": "6000",
+      "unit": "usd",
+      "effective_year": 2025,
+      "kind": "statutory",
+      "indexing": "none",
+      "effective_through": 2028,
+      "refs": [
+        "pl-119-21-sec-70103"
+      ],
+      "locator": "IRC 151(d)(5)(C)(i)",
+      "note": "Per qualified individual (taxpayer, and spouse on a joint return, 65 before year end); taxable years beginning before 2029. Not indexed."
+    },
+    {
+      "rule_id": "fed.senior_deduction.phaseout_threshold.joint",
+      "value": "150000",
+      "unit": "usd",
+      "effective_year": 2025,
+      "kind": "statutory",
+      "indexing": "none",
+      "effective_through": 2028,
+      "refs": [
+        "pl-119-21-sec-70103"
+      ],
+      "locator": "IRC 151(d)(5)(C)(iii)(I)",
+      "note": "MAGI (AGI + IRC 911/931/933 exclusions) above which each $6,000 amount is reduced. Not indexed."
+    },
+    {
+      "rule_id": "fed.senior_deduction.phaseout_threshold.other",
+      "value": "75000",
+      "unit": "usd",
+      "effective_year": 2025,
+      "kind": "statutory",
+      "indexing": "none",
+      "effective_through": 2028,
+      "refs": [
+        "pl-119-21-sec-70103"
+      ],
+      "locator": "IRC 151(d)(5)(C)(iii)(I)",
+      "note": "Non-joint returns. Married filing separately cannot claim the deduction (151(d)(5)(C)(v)). Not indexed."
+    },
+    {
+      "rule_id": "fed.senior_deduction.phaseout_rate",
+      "value": "0.06",
+      "unit": "rate",
+      "effective_year": 2025,
+      "kind": "statutory",
+      "indexing": "none",
+      "effective_through": 2028,
+      "refs": [
+        "pl-119-21-sec-70103"
+      ],
+      "locator": "IRC 151(d)(5)(C)(iii)(I)",
+      "note": "Each $6,000 amount is reduced (not below zero) by 6% of MAGI over the threshold."
     }
   ]
 }
