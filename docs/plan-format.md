@@ -1,13 +1,17 @@
 # Plan file format
 
-`tierline-cli plan <rules-dir> <plan.json>` runs a plan year by year. Amounts
-and rates are JSON strings (`"1234.56"`, `"0.05"`), so they stay exact.
-Unknown fields are errors. A complete example: [example-plan.json](example-plan.json).
+`tierline-cli plan <rules-dir> <plan.json>` runs a plan year by year.
+`tierline-cli compare <rules-dir> <plan.json>` runs it and its variants side
+by side. Amounts and rates are JSON strings (`"1234.56"`, `"0.05"`), so they
+stay exact. Unknown fields are errors. Examples:
+[example-plan.json](example-plan.json) (taxes only) and
+[example-compare.json](example-compare.json) (spending and variants).
 
 | Field | Meaning |
 |---|---|
 | `start_year`, `end_year` | First and last plan year (inclusive). Federal rules exist from 2026 (RMD and Social Security rules); Wisconsin from 2026. |
-| `filing_status` | `single`, `mfj`, `mfs`, `hoh` or `qss`; the same every year. `lived_with_spouse` for `mfs`. |
+| `filing_status` | `single`, `mfj`, `mfs`, `hoh` or `qss`; the same every year until a death. `lived_with_spouse` for `mfs`. |
+| `survivor_filing_status` | After a death: `single` (default) or `qss` (only with a dependent child; used for the two years after the year of death, then `single`). |
 | `people` | One person, or two for `mfj` (primary first). |
 | `recurring_income` | The same every year (not grown): `wages`, `taxable_interest`, `us_government_interest`, `tax_exempt_interest`, `tax_exempt_interest_wi_exempt`, `pensions_annuities`, `other_ordinary_income`, `adjustments`. |
 | `state` | `"us-wi"` or omitted. `wisconsin_exclude_conversions: true` takes the conservative reading of the 67+ subtraction. |
@@ -16,6 +20,11 @@ Unknown fields are errors. A complete example: [example-plan.json](example-plan.
 | `investment_return` | Annual return on both accounts. |
 | `ss_cola` | Assumed Social Security COLA for years with no published `ss.cola` rule. |
 | `rules_growth` | `cpi_u`, `chained_cpi_u`, `part_b_premium`, `awi`: growth used to project rules for years with no published file. Omitted = constant dollars. |
+| `spending` | After-tax spending in `start_year` dollars. Turns on the cash-flow model (below); `"0"` pays taxes only. Without it, taxes are only reported. |
+| `spending_growth` | Annual growth of spending. |
+| `cash_balance`, `cash_return` | A cash / taxable account and its interest rate; the interest is taxable each year. |
+| `ending_traditional_tax_rate` | Tax rate assumed on traditional money left at the end, for the after-tax ending value. |
+| `name`, `variants` | For `compare`: the base plan's name, and `[{"name": ..., "patch": {...}}]`. Each variant is the base with the patch applied as a JSON merge patch (RFC 7386): objects merge, `null` removes a field. |
 
 Each person:
 
@@ -26,6 +35,8 @@ Each person:
 | `social_security_annual`, `social_security_start_year` | Net annual benefit in `start_year` dollars, received from that year on (whole years). |
 | `planned_withdrawals` | `{"2027": "40000"}`: gross withdrawal wanted; the RMD is taken regardless, so the larger of the two. |
 | `rmd_applicable_age` | Only needed when the rules leave it unresolved (born in 1959): `73` or `75`. |
+| `qcd_annual`, `qcds` | Qualified charitable distributions: every year, or `{"2027": "5000"}` by year (wins). Only from the year the person reaches 70½ by December 31, at most `qcd.annual_limit` (per person), counted toward the RMD, not taxable. |
+| `death_date` | Joint plans, one person at most. |
 
 Conversion strategies:
 
@@ -41,12 +52,30 @@ from the primary's traditional account first, after that year's withdrawals.
 ## How a year runs
 
 1. Rules for the year: published, or projected from the latest published year.
-2. Social Security grows by the published COLA for the year if there is one, otherwise `ss_cola`.
-3. RMD: prior year-end balance / Uniform Lifetime divisor for the age reached that year, from the first RMD year. The first-year deferral to April 1 is not used.
-4. Roth conversion, per the strategy.
-5. Federal tax, state tax, and IRMAA (each person on Medicare, tier from the household MAGI two years back).
-6. Balances: withdrawals and conversions at the start of the year, then growth.
+2. Filing status: the plan's, or after the year of a death the survivor's.
+3. Social Security grows by the published COLA for the year if there is one, otherwise `ss_cola`; spending grows by `spending_growth`.
+4. Per person: RMD (prior year-end balance / Uniform Lifetime divisor for the age reached that year, from the first RMD year; the first-year deferral to April 1 is not used), QCD, and withdrawal = max(RMD, planned + QCD).
+5. With `spending`: the smallest extra traditional withdrawal (whole dollars) that funds the year, after the cash account; its own tax is included, and the conversion is recomputed for each candidate.
+6. Roth conversion, per the strategy, from what is left.
+7. Federal tax, state tax, and IRMAA (each person on Medicare, tier from the household MAGI two years back).
+8. Cash: income + withdrawals (less QCDs) - spending - taxes - IRMAA. A surplus goes to the cash account; a shortfall the cash account and traditional accounts cannot cover comes from Roth, then is reported as unfunded.
+9. Balances: flows at the start of the year, then growth.
 
-Taxes are reported, not paid from the accounts. Not modeled yet: death and
-survivor filing, QCDs, spending needs, taxable brokerage accounts, IRMAA
-appeals, Part D IRMAA.
+## A death
+
+- The year of death: the joint return is still filed; the deceased's RMD and QCD are taken; their IRMAA runs through the month of death.
+- From the next year: the survivor files as `survivor_filing_status` (Wisconsin has no qualifying surviving spouse status, so the state return is single), holds both accounts as their own (spousal rollover: RMDs follow the survivor's age), and receives the larger of the two Social Security benefits.
+- IRMAA for the next two years still comes from the joint returns. SSA can redetermine it after a death (a life-changing event, Form SSA-44); that appeal is not modeled.
+- Not modeled: the survivor benefit reduction for claiming before full retirement age, the deceased's own planned withdrawals after death.
+
+## Comparing strategies
+
+`compare` prints each plan's totals: federal, state, IRMAA, unfunded
+spending, ending traditional, Roth and cash, and the after-tax ending value
+(cash + Roth + traditional x (1 - `ending_traditional_tax_rate`)). Compare
+with `spending` set, so the taxes each strategy pays come out of its own
+accounts. No discounting: a dollar of tax in the last year counts the same as
+one in the first.
+
+Not modeled yet: taxable account gains and dividends (the cash account earns
+interest only), IRMAA appeals, Part D IRMAA.

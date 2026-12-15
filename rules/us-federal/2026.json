@@ -118,6 +118,29 @@
       "effective_tax_year": 2025,
       "retrieved": "2026-12-14",
       "locator": "Appendix B, Table III (Uniform Lifetime); chapter 1 required beginning date"
+    },
+    "irs-notice-2025-67": {
+      "ref_id": "irs-notice-2025-67",
+      "source_type": "irs_bulletin",
+      "title": "IRS Notice 2025-67: 2026 limitations adjusted as provided in section 415(d), etc.",
+      "document_id": "Notice 2025-67",
+      "publisher": "Internal Revenue Service",
+      "url": "https://www.irs.gov/pub/irs-drop/n-25-67.pdf",
+      "effective_tax_year": 2026,
+      "retrieved": "2026-12-15",
+      "locator": "Paragraph on section 408(d)(8)(A) qualified charitable distributions",
+      "content_sha256": "1eea8f141b0cddd182f9f09b3bc8ffad683d27ceb806dfc6da126811dc0a1f8d"
+    },
+    "usc-26-408": {
+      "ref_id": "usc-26-408",
+      "source_type": "irc_section",
+      "title": "26 U.S.C. 408(d)(8): distributions for charitable purposes",
+      "document_id": "IRC 408(d)(8)",
+      "publisher": "Office of the Law Revision Counsel (via Cornell LII)",
+      "url": "https://www.law.cornell.edu/uscode/text/26/408",
+      "effective_tax_year": 2024,
+      "retrieved": "2026-12-15",
+      "locator": "408(d)(8)(B)(ii) age 70 1/2; (G) inflation adjustment by the section 1(f)(3) cost-of-living adjustment (chained CPI-U), rounded to the nearest $1,000"
     }
   },
   "rules": [
@@ -919,6 +942,37 @@
       ],
       "locator": "Appendix B, Table III (Uniform Lifetime)",
       "note": "Tables apply to distribution calendar years beginning on or after January 1, 2022"
+    },
+    {
+      "rule_id": "qcd.annual_limit",
+      "value": "111000",
+      "unit": "usd",
+      "effective_year": 2026,
+      "kind": "published",
+      "indexing": {
+        "index": "chained_cpi_u",
+        "round": "nearest",
+        "to": "1000"
+      },
+      "refs": [
+        "irs-notice-2025-67",
+        "usc-26-408"
+      ],
+      "locator": "Notice 2025-67: increased from $108,000 to $111,000",
+      "note": "Per person: each spouse has their own limit. Projection grows the latest published amount; the statute indexes the original $100,000 from 2022, so projected limits are approximate."
+    },
+    {
+      "rule_id": "qcd.minimum_age",
+      "value": "70.5",
+      "unit": "age",
+      "effective_year": 2024,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-408"
+      ],
+      "locator": "408(d)(8)(B)(ii)",
+      "note": "Distributions made on or after the date the owner attains age 70 1/2."
     }
   ]
 }

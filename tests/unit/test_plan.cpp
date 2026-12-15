@@ -183,3 +183,144 @@ TEST_CASE("plan: invalid plans are rejected with the field", "[plan]") {
   p.recurring.roth_conversions = Money::dollars(1);
   CHECK_THROWS_WITH(validate_plan(p), ContainsSubstring("the plan computes those"));
 }
+
+namespace {
+// A joint couple, both on Medicare, with a high 2024 MAGI (IRMAA tier in 2026).
+nlohmann::json couple_doc() {
+  return nlohmann::json::parse(R"({
+    "start_year": 2026, "end_year": 2030, "filing_status": "mfj",
+    "people": [
+      {"name": "Ash", "birth_date": "1950-02-01", "traditional_balance": "300000",
+       "social_security_annual": "30000", "social_security_start_year": 2016, "death_date": "2026-04-20"},
+      {"name": "Kit", "birth_date": "1953-07-01", "traditional_balance": "100000",
+       "social_security_annual": "12000", "social_security_start_year": 2019}],
+    "magi_history": {"2024": {"magi": "300000", "filing_status": "mfj"},
+                     "2025": {"magi": "100000", "filing_status": "mfj"}},
+    "investment_return": "0.05", "ss_cola": "0.02"
+  })");
+}
+}  // namespace
+
+TEST_CASE("plan: death year, survivor filing and inherited accounts", "[plan][survivor]") {
+  auto doc = couple_doc();
+  auto r = run(doc);
+  const auto& y26 = r.years[0];
+  CHECK(y26.filing.status == FilingStatus::MarriedJoint);
+  // IRMAA: Ash pays January-April only.
+  const auto& ash = y26.people[0].irmaa.year();
+  const auto& kit = y26.people[1].irmaa.year();
+  REQUIRE(ash.tier > 0);
+  CHECK(y26.irmaa_surcharge == ash.monthly_addon * 4 + kit.monthly_addon * 12);
+  // From 2027: Kit files single, holds both accounts, takes Ash's benefit.
+  const auto& y27 = r.years[1];
+  CHECK(y27.filing.status == FilingStatus::Single);
+  CHECK_FALSE(y27.people[0].alive);
+  CHECK(y27.people[0].traditional_start == Money{});
+  CHECK(y27.people[1].traditional_start == y26.people[0].traditional_end + y26.people[1].traditional_end);
+  CHECK(y26.people[0].traditional_end == Money{});  // moved at the end of the year of death
+  CHECK(y27.people[1].social_security == Money::dollars(31080));  // 30,000 x 1.036
+  CHECK(y27.household.spouse == std::nullopt);
+  CHECK_FALSE(y27.notes.empty());
+
+  // Qualifying surviving spouse: the two years after the year of death, then single.
+  doc["survivor_filing_status"] = "qss";
+  doc["state"] = "us-wi";
+  r = run(doc);
+  CHECK(r.years[1].filing.status == FilingStatus::QualifyingSurvivingSpouse);
+  CHECK(r.years[2].filing.status == FilingStatus::QualifyingSurvivingSpouse);
+  CHECK(r.years[3].filing.status == FilingStatus::Single);
+  REQUIRE(r.years[1].state);  // Wisconsin: filed as single
+  CHECK(r.years[1].state->exemptions == Money::dollars(950));
+}
+
+TEST_CASE("plan: QCD age and limit", "[plan][qcd]") {
+  auto doc = single_doc();
+  doc["people"][0]["birth_date"] = "1956-08-01";  // 70 1/2 on 2027-02-01
+  doc["people"][0]["qcd_annual"] = "200000";
+  doc["end_year"] = 2027;
+  const auto r = run(doc);
+  CHECK(r.years[0].people[0].qcd == Money{});
+  CHECK_FALSE(r.years[0].notes.empty());
+  CHECK(r.years[1].people[0].qcd == Money::dollars(114000));  // 2027 limit
+  CHECK(r.years[1].household.income.qualified_charitable_distributions == Money::dollars(114000));
+  CHECK(r.years[1].people[0].withdrawal >= Money::dollars(114000));
+}
+
+TEST_CASE("plan: spending runs through cash, IRA, Roth, then unfunded", "[plan][spending]") {
+  auto doc = single_doc();
+  doc["people"][0]["traditional_balance"] = "20000";
+  doc["people"][0]["roth_balance"] = "10000";
+  doc["spending"] = "80000";
+  doc["cash_balance"] = "5000";
+  doc["end_year"] = 2026;
+  const auto r = run(doc);
+  const auto& y = r.years[0];
+  const auto& p = y.people[0];
+  CHECK(p.withdrawal == Money::dollars(20000));  // everything
+  CHECK(p.roth_withdrawal == Money::dollars(10000));
+  CHECK(y.cash_end == Money{});
+  CHECK(y.unfunded > Money{});
+  CHECK(r.total_unfunded == y.unfunded);
+  // cash in = SS 30,000 + interest 1,000 + IRA 20,000; cash 5,000 (no cash_return); Roth 10,000
+  CHECK(y.unfunded == Money::dollars(80000) + y.total_tax - Money::dollars(66000));
+}
+
+TEST_CASE("plan: a surplus goes to the cash account", "[plan][spending]") {
+  auto doc = single_doc();
+  doc["spending"] = "10000";
+  doc["end_year"] = 2026;
+  const auto r = run(doc);
+  const auto& y = r.years[0];
+  CHECK(y.people[0].spending_withdrawal == Money{});
+  CHECK(y.cash_end == Money::dollars(31000) + y.people[0].withdrawal - Money::dollars(10000) - y.total_tax);
+}
+
+TEST_CASE("plan: variants and after-tax ending value", "[plan][compare]") {
+  auto doc = single_doc();
+  doc["name"] = "no conversions";
+  doc["spending"] = "30000";
+  doc["ending_traditional_tax_rate"] = "0.22";
+  doc["variants"] = nlohmann::json::parse(R"([
+    {"name": "fill 12%", "patch": {"conversions": {"strategy": "fill_bracket", "fill_rate": "0.12"}}},
+    {"name": "no Wisconsin", "patch": {"state": null}}])");
+  doc["state"] = "us-wi";
+  const auto plans = plans_from_json(doc);
+  REQUIRE(plans.size() == 3);
+  CHECK(plans[0].name == "no conversions");
+  CHECK(plans[1].plan.conversions.kind == ConversionStrategy::Kind::FillBracket);
+  CHECK(plans[1].plan.state == std::optional<std::string>("us-wi"));  // patch keeps the rest
+  CHECK_FALSE(plans[2].plan.state);
+  const auto r = run_plan(plans[0].plan, test::rules_dir());
+  REQUIRE(r.ending_after_tax);
+  CHECK(*r.ending_after_tax ==
+        r.ending_cash + r.ending_roth + r.ending_traditional - multiply(r.ending_traditional, Decimal::parse("0.22")));
+
+  doc["variants"] = nlohmann::json::parse(R"([{"name": "bad", "patch": {"conversions": {"strategy": "x"}}}])");
+  CHECK_THROWS_WITH(plans_from_json(doc), ContainsSubstring("variant \"bad\""));
+}
+
+TEST_CASE("plan: survivor and cash-flow input checks", "[plan]") {
+  auto doc = single_doc();
+  doc["people"][0]["death_date"] = "2027-01-01";
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("only for a joint plan"));
+
+  doc = couple_doc();
+  doc["people"][1]["death_date"] = "2028-01-01";
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("at most one person"));
+
+  doc = couple_doc();
+  doc["people"][0]["death_date"] = "2025-06-01";
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("before start_year"));
+
+  doc = couple_doc();
+  doc["survivor_filing_status"] = "hoh";
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("single or qss"));
+
+  doc = single_doc();
+  doc["cash_balance"] = "1000";
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("need spending"));
+
+  doc = single_doc();
+  doc["ending_traditional_tax_rate"] = "1.5";
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("between 0 and 1"));
+}

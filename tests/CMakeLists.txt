@@ -64,6 +64,10 @@ if(TIERLINE_BUILD_CLI)
   add_test(NAME cli:plan COMMAND tierline-cli plan ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/docs/example-plan.json)
   set_tests_properties(cli:plan PROPERTIES PASS_REGULAR_EXPRESSION "all 41424.07")
+  add_test(NAME cli:compare COMMAND tierline-cli compare ${PROJECT_SOURCE_DIR}/rules
+    ${PROJECT_SOURCE_DIR}/docs/example-compare.json)
+  set_tests_properties(cli:compare PROPERTIES PASS_REGULAR_EXPRESSION
+    "no conversions +64375 .*fill 12% bracket +129822 .*fill 22% bracket +273212")
   add_test(NAME cli:household-wi-conservative COMMAND tierline-cli household ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/tests/golden/household/example-household.json --wi-exclude-conversions)
   set_tests_properties(cli:household-wi-conservative PROPERTIES PASS_REGULAR_EXPRESSION

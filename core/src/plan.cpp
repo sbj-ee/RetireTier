@@ -1,5 +1,6 @@
 #include "tierline/plan.hpp"
 
+#include <algorithm>
 #include <stdexcept>
 #include <string>
 
@@ -71,6 +72,40 @@ std::optional<Money> irmaa_tier_ceiling(Rules rules, const Filing& filing, int t
 
 int age_by_dec_31(const Date& birth, int year) { return year - birth.year; }
 
+// Takes up to `amount` from `room`, person by person in `order`; returns
+// what was taken from each.
+std::vector<Money> take_in_order(Money amount, const std::vector<Money>& room, const std::vector<std::size_t>& order) {
+  std::vector<Money> taken(room.size());
+  for (std::size_t i : order) {
+    const Money t = min(amount, room[i]);
+    taken[i] = t;
+    amount -= t;
+  }
+  return taken;
+}
+
+Money sum(const std::vector<Money>& v) {
+  Money s;
+  for (Money m : v) s += m;
+  return s;
+}
+
+// True if the person reaches `age` (whole or half years) by December 31.
+bool reaches_age_by_dec_31(const Date& birth, const Decimal& age, int year) {
+  const std::int64_t half_years = age.units() * 2 / age.denominator();
+  const std::int64_t month_index = std::int64_t{birth.year} * 12 + (birth.month - 1) + half_years * 6;
+  return month_index / 12 <= year;
+}
+
+struct Evaluation {
+  HouseholdYear household;
+  HouseholdTax federal;
+  std::optional<WisconsinTax> state;
+  Money tax;  // federal + state
+  Money conversion;
+  std::string stopped_by;
+};
+
 }  // namespace
 
 void validate_plan(const Plan& p) {
@@ -80,14 +115,29 @@ void validate_plan(const Plan& p) {
   if (p.people.size() != (joint ? 2u : 1u)) {
     throw std::invalid_argument(joint ? "a joint plan needs two people" : "a plan not filed jointly has one person");
   }
+  int deaths = 0;
   for (const auto& person : p.people) {
     require_non_negative(person.name + ".traditional_balance", person.traditional_balance);
     require_non_negative(person.name + ".roth_balance", person.roth_balance);
     require_non_negative(person.name + ".social_security_annual", person.social_security_annual);
+    require_non_negative(person.name + ".qcd_annual", person.qcd_annual);
     for (const auto& [y, m] : person.planned_withdrawals) require_non_negative(person.name + ".planned_withdrawals", m);
+    for (const auto& [y, m] : person.qcds) require_non_negative(person.name + ".qcds", m);
     if (person.social_security_annual > Money{} && !person.social_security_start_year) {
       throw std::invalid_argument(person.name + ": social_security_start_year is required with a benefit");
     }
+    if (person.death_date) {
+      ++deaths;
+      if (!joint) throw std::invalid_argument(person.name + ".death_date: only for a joint plan (end a single plan with end_year)");
+      if (person.death_date->year < p.start_year) {
+        throw std::invalid_argument(person.name + ".death_date: before start_year (start the plan as the survivor)");
+      }
+    }
+  }
+  if (deaths > 1) throw std::invalid_argument("death_date: at most one person (end the plan with end_year)");
+  if (p.survivor_filing_status != FilingStatus::Single &&
+      p.survivor_filing_status != FilingStatus::QualifyingSurvivingSpouse) {
+    throw std::invalid_argument("survivor_filing_status: single or qss");
   }
   const auto& r = p.recurring;
   if (r.ira_distributions != Money{} || r.qualified_charitable_distributions != Money{} ||
@@ -103,18 +153,38 @@ void validate_plan(const Plan& p) {
   }
   for (const auto& [y, m] : c.fixed_by_year) require_non_negative("conversions.fixed_by_year", m);
   if (c.max_irmaa_tier && *c.max_irmaa_tier < 0) throw std::invalid_argument("conversions.max_irmaa_tier < 0");
+  if (p.spending) {
+    require_non_negative("spending", *p.spending);
+  } else if (p.cash_balance != Money{} || !p.cash_return.is_zero() || !p.spending_growth.is_zero()) {
+    throw std::invalid_argument("cash_balance, cash_return and spending_growth need spending (use \"0\" for none)");
+  }
+  require_non_negative("cash_balance", p.cash_balance);
+  if (p.ending_traditional_tax_rate &&
+      (*p.ending_traditional_tax_rate < Decimal{} || Decimal::parse("1") < *p.ending_traditional_tax_rate)) {
+    throw std::invalid_argument("ending_traditional_tax_rate: between 0 and 1");
+  }
 }
 
 PlanResult run_plan(const Plan& plan, const std::filesystem::path& rules_dir, Trace* trace) {
   validate_plan(plan);
+  const std::size_t n = plan.people.size();
   PlanResult result;
   std::vector<Money> traditional, roth, ss;
-  for (const auto& p : plan.people) {
+  std::optional<std::size_t> deceased;
+  int death_year = 0;
+  for (std::size_t i = 0; i < n; ++i) {
+    const auto& p = plan.people[i];
     traditional.push_back(p.traditional_balance);
     roth.push_back(p.roth_balance);
     ss.push_back(p.social_security_annual);
+    if (p.death_date) {
+      deceased = i;
+      death_year = p.death_date->year;
+    }
   }
   std::map<int, MagiRecord> magi = plan.magi_history;
+  Money cash = plan.cash_balance;
+  Money spending = plan.spending.value_or(Money{});
 
   for (int year = plan.start_year; year <= plan.end_year; ++year) {
     PlanYear out;
@@ -123,32 +193,80 @@ PlanResult run_plan(const Plan& plan, const std::filesystem::path& rules_dir, Tr
     const Rules fed = view(fed_set, trace);
     out.federal_rules = rules_label(fed_set);
     result.any_projected_rules = result.any_projected_rules || fed_set.projected_from().has_value();
+    std::optional<RuleSet> state_set;
+    if (plan.state) {
+      state_set = resolve_rules(rules_dir, *plan.state, year, plan.rules_growth);
+      out.state_rules = rules_label(*state_set);
+      result.any_projected_rules = result.any_projected_rules || state_set->projected_from().has_value();
+    }
 
-    // Social Security: COLA from the second plan year on.
-    Decimal cola = plan.ss_cola;
+    // Social Security (every benefit keeps its COLAs, so a survivor can
+    // step up to the deceased's) and spending, from the second year on.
     if (year > plan.start_year) {
+      Decimal cola = plan.ss_cola;
       if (fed_set.has("ss.cola")) {
         cola = fed.decimal("ss.cola");
         out.ss_cola_published = true;
       }
       for (auto& s : ss) s = grow(s, cola);
+      spending = grow(spending, plan.spending_growth);
     }
 
-    HouseholdYear h;
-    h.tax_year = year;
-    h.filing = plan.filing;
-    h.primary = Filer{plan.people[0].birth, plan.people[0].blind};
-    if (plan.people.size() == 2) h.spouse = Filer{plan.people[1].birth, plan.people[1].blind};
-    h.income = plan.recurring;
+    // Who is filing, and how.
+    const bool widowed = deceased && year > death_year;
+    std::vector<std::size_t> order;  // living people, primary (or survivor) first
+    for (std::size_t i = 0; i < n; ++i) {
+      if (!(widowed && i == *deceased)) order.push_back(i);
+    }
+    Filing filing = plan.filing;
+    if (widowed) {
+      FilingStatus st = plan.survivor_filing_status;
+      if (st == FilingStatus::QualifyingSurvivingSpouse && year > death_year + 2) st = FilingStatus::Single;
+      filing = Filing{st, false};
+    }
+    out.filing = filing;
+    if (deceased && year == death_year) {
+      out.notes.push_back(plan.people[*deceased].name + " dies " + plan.people[*deceased].death_date->to_string() +
+                          "; joint return for this year");
+    }
+    if (deceased && year == death_year + 1) {
+      out.notes.push_back(plan.people[order[0]].name + " files as " + status_key(filing.status) +
+                          " and holds both accounts");
+    }
 
-    // RMDs, withdrawals, Social Security.
-    for (std::size_t i = 0; i < plan.people.size(); ++i) {
+    HouseholdYear h0;
+    h0.tax_year = year;
+    h0.filing = filing;
+    h0.primary = Filer{plan.people[order[0]].birth, plan.people[order[0]].blind};
+    if (filing.status == FilingStatus::MarriedJoint) {
+      h0.spouse = Filer{plan.people[order[1]].birth, plan.people[order[1]].blind};
+    }
+    h0.income = plan.recurring;
+    if (plan.spending) {
+      out.cash_start = cash;
+      out.cash_interest = multiply(cash, plan.cash_return);
+      out.spending = spending;
+      h0.income.taxable_interest += out.cash_interest;
+    }
+
+    // Per person: RMD, QCD, withdrawal, Social Security.
+    const Money qcd_limit = fed.has("qcd.annual_limit") ? fed.money("qcd.annual_limit") : Money{};
+    Money cash_in = out.cash_interest + plan.recurring.wages + plan.recurring.taxable_interest +
+                    plan.recurring.tax_exempt_interest + plan.recurring.pensions_annuities +
+                    plan.recurring.other_ordinary_income;
+    std::vector<Money> room(n);  // traditional left after this year's base withdrawals
+    for (std::size_t i = 0; i < n; ++i) {
       const PlanPerson& person = plan.people[i];
       PlanPersonYear py;
       py.name = person.name;
+      py.alive = !(widowed && i == *deceased);
       py.age = age_by_dec_31(person.birth, year);
       py.traditional_start = traditional[i];
       py.roth_start = roth[i];
+      if (!py.alive) {
+        out.people.push_back(py);
+        continue;
+      }
       std::optional<ApplicableAge> applicable = rmd_applicable_age(fed, person.birth);
       if (!applicable) applicable = person.rmd_applicable_age;
       if (!applicable) {
@@ -159,88 +277,194 @@ PlanResult run_plan(const Plan& plan, const std::filesystem::path& rules_dir, Tr
       if (year >= first_rmd_year(person.birth, *applicable) && traditional[i] > Money{}) {
         py.rmd = min(rmd_amount(traditional[i], uniform_lifetime_divisor(fed, py.age)), traditional[i]);
       }
+      Money qcd_wanted = person.qcd_annual;
+      if (auto it = person.qcds.find(year); it != person.qcds.end()) qcd_wanted = it->second;
+      if (qcd_wanted > Money{}) {
+        if (!reaches_age_by_dec_31(person.birth, fed.decimal("qcd.minimum_age"), year)) {
+          out.notes.push_back(person.name + ": no QCD, not 70 1/2 by year end");
+        } else {
+          py.qcd = min(min(qcd_wanted, qcd_limit), traditional[i]);
+          if (qcd_wanted > qcd_limit) {
+            out.notes.push_back(person.name + ": QCD limited to " + qcd_limit.to_string());
+          }
+        }
+      }
       Money planned;
       if (auto it = person.planned_withdrawals.find(year); it != person.planned_withdrawals.end()) planned = it->second;
-      py.withdrawal = min(max(py.rmd, planned), traditional[i]);
-      if (person.social_security_start_year && year >= *person.social_security_start_year) py.social_security = ss[i];
-      h.income.ira_distributions += py.withdrawal;
-      h.income.social_security_benefits += py.social_security;
+      py.withdrawal = min(max(py.rmd, planned + py.qcd), traditional[i]);
+      room[i] = traditional[i] - py.withdrawal;
+
+      const bool claimed = person.social_security_start_year && year >= *person.social_security_start_year;
+      Money benefit = claimed ? ss[i] : Money{};
+      if (widowed) {
+        const PlanPerson& d = plan.people[*deceased];
+        const bool d_claimed = d.social_security_start_year && *d.social_security_start_year <= death_year;
+        if (d_claimed && ss[*deceased] > benefit) {
+          benefit = ss[*deceased];
+          if (year == death_year + 1) out.notes.push_back(person.name + " takes the larger survivor benefit");
+        }
+      }
+      py.social_security = benefit;
+      h0.income.ira_distributions += py.withdrawal;
+      h0.income.qualified_charitable_distributions += py.qcd;
+      h0.income.social_security_benefits += py.social_security;
+      cash_in += py.withdrawal - py.qcd + py.social_security;
       out.people.push_back(py);
     }
 
-    // Roth conversion.
-    Money available;
-    for (std::size_t i = 0; i < plan.people.size(); ++i) available += traditional[i] - out.people[i].withdrawal;
-    const auto& c = plan.conversions;
-    const bool in_window =
-        (!c.first_year || year >= *c.first_year) && (!c.last_year || year <= *c.last_year);
-    Money conversion;
-    if (in_window && c.kind == ConversionStrategy::Kind::Fixed) {
-      if (auto it = c.fixed_by_year.find(year); it != c.fixed_by_year.end()) conversion = min(it->second, available);
-    } else if (in_window && c.kind == ConversionStrategy::Kind::FillBracket) {
-      const std::optional<Money> top = bracket_top(fed, plan.filing.status, c.fill_rate);
-      out.conversion_limit_rate = c.fill_rate;
-      std::optional<RuleSet> premium_set;
-      if (c.max_irmaa_tier) {
-        const int lookback = static_cast<int>(fed.integer("irmaa.lookback_years"));
-        premium_set = resolve_rules(rules_dir, "us-federal", year + lookback, plan.rules_growth);
-        out.irmaa_magi_cap = irmaa_tier_ceiling(view(*premium_set, trace), plan.filing, *c.max_irmaa_tier);
-      }
-      const auto fits = [&](Money amount) {
-        HouseholdYear trial = h;
-        trial.income.roth_conversions = amount;
-        const HouseholdTax t = federal_household_tax(Rules::untraced(fed_set), trial);
-        if (top && t.taxable_income > *top) return false;
-        if (out.irmaa_magi_cap && t.irmaa_magi > *out.irmaa_magi_cap) return false;
-        return true;
-      };
-      conversion = largest_fitting(available, fits);
-      if (conversion == available) {
-        out.conversion_stopped_by = "balance";
-      } else {
-        HouseholdYear trial = h;
-        trial.income.roth_conversions = conversion + Money::dollars(1);
-        const HouseholdTax t = federal_household_tax(Rules::untraced(fed_set), trial);
-        out.conversion_stopped_by = top && t.taxable_income > *top ? "bracket" : "irmaa";
-      }
-    }
-    h.income.roth_conversions = conversion;
-    Money left = conversion;
-    for (std::size_t i = 0; i < plan.people.size(); ++i) {
-      const Money from_this = min(left, traditional[i] - out.people[i].withdrawal);
-      out.people[i].conversion = from_this;
-      left -= from_this;
-    }
-
-    // Taxes.
-    out.household = h;
-    out.federal = federal_household_tax(fed, h);
-    if (plan.state) {
-      const RuleSet state_set = resolve_rules(rules_dir, *plan.state, year, plan.rules_growth);
-      out.state_rules = rules_label(state_set);
-      result.any_projected_rules = result.any_projected_rules || state_set.projected_from().has_value();
-      out.state = wisconsin_household_tax(view(state_set, trace), h, out.federal, plan.wisconsin);
-    }
-    magi[year] = out.federal.irmaa_record();
-
-    // IRMAA for this premium year.
-    for (std::size_t i = 0; i < plan.people.size(); ++i) {
+    // IRMAA for this premium year (depends only on MAGI already on record).
+    for (std::size_t i = 0; i < n; ++i) {
       auto& py = out.people[i];
+      if (!py.alive) continue;
       py.irmaa = irmaa_for_person(fed, Person{py.name, plan.people[i].birth}, year, magi);
       if (py.irmaa.computed()) {
-        out.irmaa_surcharge += py.irmaa.year().annual_addon;
+        int months = py.irmaa.year().months_on_medicare;
+        if (deceased && i == *deceased && year == death_year) {
+          months = std::min(months, plan.people[i].death_date->month);
+        }
+        out.irmaa_surcharge += py.irmaa.year().monthly_addon * months;
       } else if (py.irmaa.on_medicare()) {
         out.irmaa_unknown = true;
       }
     }
 
-    // Balances.
-    for (std::size_t i = 0; i < plan.people.size(); ++i) {
+    // Conversion limits for the year.
+    const auto& c = plan.conversions;
+    const bool in_window = (!c.first_year || year >= *c.first_year) && (!c.last_year || year <= *c.last_year);
+    std::optional<Money> top;
+    if (in_window && c.kind == ConversionStrategy::Kind::FillBracket) {
+      top = bracket_top(fed, filing.status, c.fill_rate);
+      out.conversion_limit_rate = c.fill_rate;
+      if (c.max_irmaa_tier) {
+        const int lookback = static_cast<int>(fed.integer("irmaa.lookback_years"));
+        const RuleSet premium_set = resolve_rules(rules_dir, "us-federal", year + lookback, plan.rules_growth);
+        out.irmaa_magi_cap = irmaa_tier_ceiling(view(premium_set, trace), filing, *c.max_irmaa_tier);
+      }
+    }
+    const Money room_total = sum(room);
+
+    // Taxes, given an extra (spending) withdrawal; the conversion is
+    // recomputed for it.
+    const auto evaluate = [&](Money extra, bool traced) {
+      Evaluation e;
+      e.household = h0;
+      e.household.income.ira_distributions += extra;
+      const Money available = room_total - extra;
+      if (in_window && c.kind == ConversionStrategy::Kind::Fixed) {
+        if (auto it = c.fixed_by_year.find(year); it != c.fixed_by_year.end()) e.conversion = min(it->second, available);
+      } else if (in_window && c.kind == ConversionStrategy::Kind::FillBracket) {
+        const auto taxes_with = [&](Money amount) {
+          HouseholdYear trial = e.household;
+          trial.income.roth_conversions = amount;
+          return federal_household_tax(Rules::untraced(fed_set), trial);
+        };
+        const auto fits = [&](Money amount) {
+          const HouseholdTax t = taxes_with(amount);
+          if (top && t.taxable_income > *top) return false;
+          if (out.irmaa_magi_cap && t.irmaa_magi > *out.irmaa_magi_cap) return false;
+          return true;
+        };
+        e.conversion = largest_fitting(available, fits);
+        if (e.conversion == available) {
+          e.stopped_by = "balance";
+        } else {
+          const HouseholdTax t = taxes_with(e.conversion + Money::dollars(1));
+          e.stopped_by = top && t.taxable_income > *top ? "bracket" : "irmaa";
+        }
+      }
+      e.household.income.roth_conversions = e.conversion;
+      e.federal = federal_household_tax(traced ? fed : Rules::untraced(fed_set), e.household);
+      e.tax = e.federal.federal_income_tax;
+      if (state_set) {
+        // Wisconsin has no qualifying surviving spouse status: such a
+        // survivor files the state return as single.
+        HouseholdYear state_household = e.household;
+        if (filing.status == FilingStatus::QualifyingSurvivingSpouse) state_household.filing = Filing{FilingStatus::Single, false};
+        e.state = wisconsin_household_tax(traced ? view(*state_set, trace) : Rules::untraced(*state_set),
+                                          state_household, e.federal, plan.wisconsin);
+        e.tax += e.state->tax;
+      }
+      return e;
+    };
+    // Cash left after spending and tax, before the cash account.
+    const auto net = [&](Money extra, const Evaluation& e) {
+      return cash_in + extra - spending - e.tax - out.irmaa_surcharge;
+    };
+
+    Money extra;
+    if (plan.spending) {
+      if (net(Money{}, evaluate(Money{}, false)) + cash < Money{}) {
+        const auto funded = [&](Money x) { return net(x, evaluate(x, false)) + cash >= Money{}; };
+        if (!funded(room_total)) {
+          extra = room_total;
+        } else {
+          // Smallest whole-dollar extra that funds the year.
+          std::int64_t lo = 0;
+          std::int64_t hi = (room_total.cents() + 99) / 100;
+          while (lo < hi) {
+            const std::int64_t mid = lo + (hi - lo) / 2;
+            if (funded(min(Money::dollars(mid), room_total))) {
+              hi = mid;
+            } else {
+              lo = mid + 1;
+            }
+          }
+          extra = min(Money::dollars(lo), room_total);
+        }
+      }
+    }
+    const Evaluation e = evaluate(extra, true);
+    out.conversion_stopped_by = e.stopped_by;
+    out.household = e.household;
+    out.federal = e.federal;
+    out.state = e.state;
+    magi[year] = out.federal.irmaa_record();
+
+    // Who the extra withdrawal, the conversion and any Roth withdrawal come from.
+    const std::vector<Money> extra_from = take_in_order(extra, room, order);
+    for (std::size_t i = 0; i < n; ++i) {
+      out.people[i].spending_withdrawal = extra_from[i];
+      out.people[i].withdrawal += extra_from[i];
+      room[i] -= extra_from[i];
+    }
+    const std::vector<Money> conversion_from = take_in_order(e.conversion, room, order);
+    std::vector<Money> roth_room(n);
+    for (std::size_t i = 0; i < n; ++i) {
+      out.people[i].conversion = conversion_from[i];
+      if (out.people[i].alive) roth_room[i] = roth[i] + conversion_from[i];
+    }
+    if (plan.spending) {
+      Money left = net(extra, e) + cash;
+      if (left < Money{}) {
+        const std::vector<Money> roth_from = take_in_order(-left, roth_room, order);
+        for (std::size_t i = 0; i < n; ++i) out.people[i].roth_withdrawal = roth_from[i];
+        left += sum(roth_from);
+        if (left < Money{}) {
+          out.unfunded = -left;
+          out.notes.push_back("unfunded " + out.unfunded.to_string() + ": every account is empty");
+          left = Money{};
+        }
+      }
+      cash = left;
+      out.cash_end = cash;
+    }
+
+    // Balances; after the year of death the survivor holds both accounts.
+    for (std::size_t i = 0; i < n; ++i) {
       auto& py = out.people[i];
       traditional[i] = grow(traditional[i] - py.withdrawal - py.conversion, plan.investment_return);
-      roth[i] = grow(roth[i] + py.conversion, plan.investment_return);
-      py.traditional_end = traditional[i];
-      py.roth_end = roth[i];
+      roth[i] = grow(roth[i] + py.conversion - py.roth_withdrawal, plan.investment_return);
+    }
+    if (deceased && year == death_year) {
+      const std::size_t s = *deceased == 0 ? 1 : 0;
+      traditional[s] += traditional[*deceased];
+      roth[s] += roth[*deceased];
+      traditional[*deceased] = Money{};
+      roth[*deceased] = Money{};
+    }
+    for (std::size_t i = 0; i < n; ++i) {
+      out.people[i].traditional_end = traditional[i];
+      out.people[i].roth_end = roth[i];
     }
 
     const Money state_tax = out.state ? out.state->tax : Money{};
@@ -249,12 +473,16 @@ PlanResult run_plan(const Plan& plan, const std::filesystem::path& rules_dir, Tr
     result.total_state += state_tax;
     result.total_irmaa += out.irmaa_surcharge;
     result.total += out.total_tax;
+    result.total_unfunded += out.unfunded;
     result.irmaa_unknown = result.irmaa_unknown || out.irmaa_unknown;
     result.years.push_back(std::move(out));
   }
-  for (std::size_t i = 0; i < plan.people.size(); ++i) {
-    result.ending_traditional += traditional[i];
-    result.ending_roth += roth[i];
+  result.ending_traditional = sum(traditional);
+  result.ending_roth = sum(roth);
+  result.ending_cash = cash;
+  if (plan.ending_traditional_tax_rate) {
+    result.ending_after_tax = result.ending_cash + result.ending_roth + result.ending_traditional -
+                              multiply(result.ending_traditional, *plan.ending_traditional_tax_rate);
   }
   return result;
 }
@@ -315,9 +543,10 @@ void check_keys(const json& j, std::initializer_list<const char*> allowed, const
 
 Plan plan_from_json(const json& doc) {
   check_keys(doc,
-             {"description", "start_year", "end_year", "filing_status", "lived_with_spouse", "people", "recurring_income",
-              "state", "wisconsin_exclude_conversions", "conversions", "magi_history", "investment_return", "ss_cola",
-              "rules_growth"},
+             {"name", "description", "variants", "start_year", "end_year", "filing_status", "lived_with_spouse", "people",
+              "survivor_filing_status", "recurring_income", "state", "wisconsin_exclude_conversions", "conversions",
+              "magi_history", "investment_return", "ss_cola", "rules_growth", "spending", "spending_growth",
+              "cash_balance", "cash_return", "ending_traditional_tax_rate"},
              "plan");
   Plan p;
   p.start_year = doc.at("start_year").get<int>();
@@ -327,7 +556,8 @@ Plan plan_from_json(const json& doc) {
   for (const auto& j : doc.at("people")) {
     check_keys(j,
                {"name", "birth_date", "blind", "traditional_balance", "roth_balance", "social_security_annual",
-                "social_security_start_year", "planned_withdrawals", "rmd_applicable_age"},
+                "social_security_start_year", "planned_withdrawals", "rmd_applicable_age", "qcd_annual", "qcds",
+                "death_date"},
                "people[]");
     PlanPerson person;
     person.name = j.value("name", p.people.empty() ? std::string("primary") : std::string("spouse"));
@@ -340,6 +570,9 @@ Plan plan_from_json(const json& doc) {
     if (j.contains("social_security_start_year")) person.social_security_start_year = j.at("social_security_start_year").get<int>();
     person.planned_withdrawals = by_year(j, "planned_withdrawals", where);
     if (j.contains("rmd_applicable_age")) person.rmd_applicable_age = ApplicableAge{j.at("rmd_applicable_age").get<int>(), 0};
+    person.qcd_annual = money_field(j, "qcd_annual", where);
+    person.qcds = by_year(j, "qcds", where);
+    if (j.contains("death_date")) person.death_date = Date::parse(j.at("death_date").get<std::string>());
     p.people.push_back(person);
   }
   if (doc.contains("recurring_income")) {
@@ -398,8 +631,36 @@ Plan plan_from_json(const json& doc) {
     p.rules_growth.part_b_premium = rate_field(g, "part_b_premium", "rules_growth.");
     p.rules_growth.awi = rate_field(g, "awi", "rules_growth.");
   }
+  if (doc.contains("survivor_filing_status")) {
+    p.survivor_filing_status = parse_filing_status(doc.at("survivor_filing_status").get<std::string>());
+  }
+  if (doc.contains("spending")) p.spending = money_field(doc, "spending", "");
+  p.spending_growth = rate_field(doc, "spending_growth", "");
+  p.cash_balance = money_field(doc, "cash_balance", "");
+  p.cash_return = rate_field(doc, "cash_return", "");
+  if (doc.contains("ending_traditional_tax_rate")) p.ending_traditional_tax_rate = rate_field(doc, "ending_traditional_tax_rate", "");
   validate_plan(p);
   return p;
+}
+
+std::vector<NamedPlan> plans_from_json(const json& doc) {
+  std::vector<NamedPlan> out;
+  json base = doc;
+  base.erase("variants");
+  out.push_back({doc.value("name", std::string("base")), plan_from_json(base)});
+  if (!doc.contains("variants")) return out;
+  for (const auto& v : doc.at("variants")) {
+    check_keys(v, {"name", "patch"}, "variants[]");
+    const std::string name = v.at("name").get<std::string>();
+    json variant = base;
+    variant.merge_patch(v.value("patch", json::object()));
+    try {
+      out.push_back({name, plan_from_json(variant)});
+    } catch (const std::invalid_argument& e) {
+      throw std::invalid_argument("variant \"" + name + "\": " + e.what());
+    }
+  }
+  return out;
 }
 
 }  // namespace tierline
