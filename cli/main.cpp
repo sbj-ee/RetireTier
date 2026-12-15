@@ -39,6 +39,7 @@
 #include <nlohmann/json.hpp>
 
 #include "retiretier/claiming.hpp"
+#include "retiretier/real_dollars.hpp"
 #include "retiretier/federal_tax.hpp"
 #include "retiretier/household_tax.hpp"
 #include "retiretier/plan.hpp"
@@ -89,12 +90,12 @@ int usage() {
                "                       [--part-b R] [--awi R]\n"
                "  retiretier-cli household <rules-dir> <household.json> [rate flags as for resolve]\n"
                "                         [--wi-exclude-conversions]\n"
-               "  retiretier-cli plan <rules-dir> <plan.json>\n"
-               "  retiretier-cli compare <rules-dir> <plan.json>\n"
+               "  retiretier-cli plan <rules-dir> <plan.json> [--real]\n"
+               "  retiretier-cli compare <rules-dir> <plan.json> [--real]\n"
                "  retiretier-cli stress <rules-dir> <returns.json> <plan.json> --stocks S --inflation R\n"
                "                      [--bootstrap N] [--seed N] [--threads N] [--show RUN]\n"
                "  retiretier-cli claiming <rules-dir> <plan.json> [--ages A,B,...] [--horizons Y,Y,...]\n"
-               "                        [--threads N]\n"
+               "                        [--threads N] [--real]\n"
                "  retiretier-cli report <rules-dir> <plan.json> -o <report.html>\n"
                "                      [--returns <returns.json> --stocks S --inflation R\n"
                "                       [--bootstrap N] [--seed N] [--threads N]]\n"
@@ -261,7 +262,10 @@ void print_claiming(const retiretier::Plan& plan, const retiretier::ClaimingSpec
       if (!best || net(run) > net(r.runs[*best])) best = k;
     }
     std::cout << "\n" << (r.after_tax ? "after-tax value" : "balances") << " at the end of " << r.horizons[h]
-              << " (thousands of dollars)";
+              << " (thousands of "
+              << (spec.inflation ? std::to_string(plan.start_year) + " dollars at " + percent(*spec.inflation) + " inflation"
+                                 : std::string("dollars"))
+              << ")";
     const std::size_t cols = spec.ages.back().size();
     if (people.size() == 2) std::cout << "; rows " << people[0].name << ", columns " << people[1].name;
     std::cout << "\n  " << std::string(10, ' ');
@@ -303,14 +307,33 @@ void print_claiming(const retiretier::Plan& plan, const retiretier::ClaimingSpec
                 << whole_dollars(net(b) - net(p)) << " less (" << describe(p) << ")\n";
     }
   }
-  std::cout << "\nSocial Security and tax are totals to the end of each year, in nominal dollars.\n";
+  std::cout << "\nSocial Security and tax are totals to the end of each year, in "
+            << (spec.inflation ? std::to_string(plan.start_year) + " dollars" : std::string("nominal dollars")) << ".\n";
 }
 
 // The year-by-year table for one plan run.
-void print_plan(const retiretier::Plan& plan, const retiretier::PlanResult& r) {
+// --real: the plan's inflation, with a warning when it is zero.
+retiretier::Decimal real_inflation(const retiretier::Plan& plan) {
+  const retiretier::Decimal i = retiretier::plan_inflation(plan);
+  if (i.is_zero()) {
+    std::cerr << "warning: --real with no inflation (set \"inflation\" or rules_growth.cpi_u in the plan): "
+                 "figures are nominal\n";
+  }
+  return i;
+}
+
+// "whole dollars", or "whole 2026 dollars at 2.50% inflation".
+std::string units_label(int start_year, const std::optional<retiretier::Decimal>& inflation) {
+  if (!inflation) return "whole dollars";
+  return "whole " + std::to_string(start_year) + " dollars at " + percent(*inflation) + " inflation";
+}
+
+void print_plan(const retiretier::Plan& plan, const retiretier::PlanResult& r,
+                const std::optional<retiretier::Decimal>& inflation = std::nullopt) {
   const bool cash_flow = plan.spending.has_value();
   std::cout << "plan " << plan.start_year << "-" << plan.end_year << ' ' << retiretier::status_key(plan.filing.status)
-            << (plan.state ? " + " + *plan.state : std::string()) << "  (whole dollars)\n";
+            << (plan.state ? " + " + *plan.state : std::string()) << "  (" << units_label(plan.start_year, inflation)
+            << ")\n";
   const bool returns = !plan.returns_by_year.empty();
   std::cout << "  year filing ";
   if (returns) std::cout << "  return ";
@@ -416,6 +439,7 @@ void print_plan(const retiretier::Plan& plan, const retiretier::PlanResult& r) {
     }
     for (const auto& note : y.notes) std::cout << "  " << y.year << ": " << note << '\n';
   }
+  if (inflation) std::cout << "  note: the notes quote nominal amounts\n";
 }
 }  // namespace
 
@@ -557,6 +581,11 @@ int main(int argc, char** argv) {
       retiretier::ClaimingSpec spec;
       std::vector<retiretier::AgeYM> ages = retiretier::whole_claiming_ages();
       for (std::size_t i = 3; i < args.size(); i += 2) {
+        if (args[i] == "--real") {
+          spec.inflation = real_inflation(plan);
+          --i;  // takes no value
+          continue;
+        }
         if (i + 1 >= args.size()) return usage();
         if (args[i] == "--ages") {
           ages.clear();
@@ -644,10 +673,17 @@ int main(int argc, char** argv) {
         retiretier::ClaimingSpec cs;
         cs.ages.assign(plans[0].plan.people.size(), *claiming_ages);
         cs.horizons = claiming_horizons;
-        claiming = retiretier::ReportClaiming{cs, retiretier::compare_claiming(plans[0].plan, cs, cache)};
+        claiming = retiretier::ReportClaiming{cs, retiretier::compare_claiming(plans[0].plan, cs, cache), std::nullopt};
       }
-      const auto html = retiretier::report_html(
-          retiretier::report_data(plans, results, stress ? &*stress : nullptr, claiming ? &*claiming : nullptr));
+      // Start-year dollars for the page's toggle, at the base plan's inflation.
+      const retiretier::Decimal inflation = retiretier::plan_inflation(plans[0].plan);
+      if (claiming && !inflation.is_zero()) {
+        retiretier::ClaimingSpec cs = claiming->spec;
+        cs.inflation = inflation;
+        claiming->real_result = retiretier::compare_claiming(plans[0].plan, cs, cache);
+      }
+      const auto html = retiretier::report_html(retiretier::report_data(
+          plans, results, stress ? &*stress : nullptr, claiming ? &*claiming : nullptr, inflation));
       std::ofstream out(*out_path, std::ios::binary | std::ios::trunc);
       if (!out) throw std::runtime_error("cannot write " + *out_path);
       out << html;
@@ -659,7 +695,8 @@ int main(int argc, char** argv) {
       std::cout << "); open it in a browser\n";
       return 0;
     }
-    if ((args[0] == "plan" || args[0] == "compare") && args.size() == 3) {
+    if ((args[0] == "plan" || args[0] == "compare") && (args.size() == 3 || (args.size() == 4 && args[3] == "--real"))) {
+      const bool real = args.size() == 4;
       std::ifstream in(args[2]);
       if (!in) throw std::runtime_error("cannot open " + args[2]);
       const auto doc = nlohmann::json::parse(in);
@@ -667,13 +704,17 @@ int main(int argc, char** argv) {
         const auto plans = retiretier::plans_from_json(doc);
         std::size_t width = 8;
         for (const auto& np : plans) width = std::max(width, np.name.size());
-        std::cout << "compare " << plans[0].plan.start_year << "-" << plans[0].plan.end_year << "  (whole dollars)\n";
+        std::optional<retiretier::Decimal> inflation;
+        if (real) inflation = real_inflation(plans[0].plan);
+        std::cout << "compare " << plans[0].plan.start_year << "-" << plans[0].plan.end_year << "  ("
+                  << units_label(plans[0].plan.start_year, inflation) << ")\n";
         std::cout << "  " << std::left << std::setw(static_cast<int>(width)) << "plan" << std::right
                   << "    federal      state      IRMAA  total tax   unfunded  trad. end   Roth end   cash end  brokerage  after tax\n";
         bool unknown = false;
         bool no_rate = false;
         for (const auto& np : plans) {
-          const auto r = retiretier::run_plan(np.plan, args[1]);
+          auto r = retiretier::run_plan(np.plan, args[1]);
+          if (inflation) r = retiretier::to_start_year_dollars(np.plan, r, *inflation);
           std::cout << "  " << std::left << std::setw(static_cast<int>(width)) << np.name << std::right << ' ';
           for (auto m : {r.total_federal, r.total_state, r.total_irmaa, r.total, r.total_unfunded, r.ending_traditional,
                          r.ending_roth, r.ending_cash, r.ending_brokerage}) {
@@ -702,8 +743,13 @@ int main(int argc, char** argv) {
         return 0;
       }
       const auto plan = retiretier::plan_from_json(doc);
-      const auto r = retiretier::run_plan(plan, args[1]);
-      print_plan(plan, r);
+      auto r = retiretier::run_plan(plan, args[1]);
+      std::optional<retiretier::Decimal> inflation;
+      if (real) {
+        inflation = real_inflation(plan);
+        r = retiretier::to_start_year_dollars(plan, r, *inflation);
+      }
+      print_plan(plan, r, inflation);
       return 0;
     }
     if (args[0] == "stress" && args.size() >= 4) {

@@ -85,6 +85,7 @@ before about 80 and wins after, so try more than one.
 | `--ages A,B,...` | Claiming ages to try, for each person (default: 62 to 70 in whole years). |
 | `--horizons Y,Y,...` | Years at whose end to measure (default: `end_year`). |
 | `--threads N` | Threads to use (default: all cores). |
+| `--real` | Show values, Social Security and tax in start-year dollars (see [plan-format.md](plan-format.md#start-year-dollars)). |
 
 For each horizon it prints a grid (rows the first person's age, columns the
 second's) of the after-tax value at the end of that year, in thousands of

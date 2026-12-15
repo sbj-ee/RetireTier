@@ -19,6 +19,7 @@ add_library(retiretier-core
   src/ss_benefits.cpp
   src/claiming.cpp
   src/aca.cpp
+  src/real_dollars.cpp
   ${PROJECT_BINARY_DIR}/generated/retiretier/report_template.hpp)
 add_library(retiretier::core ALIAS retiretier-core)
 

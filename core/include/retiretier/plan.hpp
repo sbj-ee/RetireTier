@@ -224,6 +224,9 @@ struct Plan {
   // anyone has marketplace_benchmark_premium). Premiums less the premium
   // tax credit are paid like spending, but are not part of `spending`.
   std::optional<Decimal> health_premium_growth;
+  // For results in start-year dollars (real_dollars.hpp): the annual
+  // inflation to take out. Unset: rules_growth.cpi_u.
+  std::optional<Decimal> inflation;
 };
 
 struct PlanPersonYear {

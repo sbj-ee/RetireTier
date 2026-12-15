@@ -177,6 +177,8 @@ table.heat td.best.choice { outline: none; }
 table.heat td.short { background: var(--muted-mark); color: var(--text-primary); }
 .segmented { display: inline-flex; gap: 4px; flex-wrap: wrap; }
 .segmented button[aria-pressed="true"] { background: var(--text-primary); color: var(--surface-1); }
+.controls { display: flex; gap: 8px; flex: none; justify-content: flex-end; align-items: center; }
+@media (max-width: 640px) { header.top { flex-wrap: wrap; } }
 .scale { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: var(--text-secondary); font-size: 13px; flex-wrap: wrap; }
 .scale .steps { display: inline-flex; gap: 2px; }
 .scale .steps span { width: 18px; height: 10px; border-radius: 2px; display: inline-block; }
@@ -529,10 +531,13 @@ table.heat td.short { background: var(--muted-mark); color: var(--text-primary);
   }
 
   // ---------- the page ----------
-  const plans = data.plans;
+  // The page shows data.plans (nominal) or data.real.plans (start-year dollars).
+  const real = data.real || null;
+  let showReal = false;
+  let plans = data.plans;
   const stress = data.stress;
   let selected = 0;
-  const base = plans[0];
+  let base = plans[0];
 
   function describe(p) {
     const bits = [p.start_year + "–" + p.end_year, STATUS[p.filing] || p.filing];
@@ -560,7 +565,29 @@ table.heat td.short { background: var(--muted-mark); color: var(--text-primary);
   const ht = el("div", {}, head);
   el("h1", {}, ht, "Retirement plan report");
   el("p", { class: "sub" }, ht, describe(base));
-  const themeBtn = el("button", { type: "button", class: "no-print", "aria-label": "Switch between light and dark" }, head, "Light / dark");
+  const unitsLine = el("p", { class: "sub small" }, ht, "");
+  const controls = el("div", { class: "controls no-print" }, head);
+  let unitButtons = [];
+  if (real) {
+    const seg = el("div", { class: "segmented", role: "group", "aria-label": "Dollars shown" }, controls);
+    unitButtons = [
+      el("button", { type: "button", "aria-pressed": "true" }, seg, "Nominal"),
+      el("button", { type: "button", "aria-pressed": "false" }, seg, real.start_year + " dollars"),
+    ];
+    unitButtons.forEach((b, i) => b.addEventListener("click", () => { if ((i === 1) !== showReal) { setReal(i === 1); updateHash(); } }));
+  }
+  function setReal(on) {
+    showReal = on && !!real;
+    plans = showReal ? real.plans : data.plans;
+    base = plans[0];
+    claiming = showReal ? real.claiming : data.claiming;
+    unitButtons.forEach((b, i) => b.setAttribute("aria-pressed", String((i === 1) === showReal)));
+    unitsLine.textContent = showReal
+      ? "In " + real.start_year + " dollars: each year's amounts are divided by " + pct(Number(real.inflation)) +
+        " inflation a year since " + real.start_year + "; balances at a year's end count that year too. The notes quote nominal amounts."
+      : "In nominal dollars: the dollars of each year." + (real ? " Switch to " + real.start_year + " dollars to compare years." : "");
+  }
+  const themeBtn = el("button", { type: "button", class: "no-print", "aria-label": "Switch between light and dark" }, controls, "Light / dark");
   themeBtn.addEventListener("click", () => {
     const root = document.documentElement;
     const dark = root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
@@ -580,7 +607,7 @@ table.heat td.short { background: var(--muted-mark); color: var(--text-primary);
   const summary = el("section", {}, app);
   const compare = plans.length > 1 ? el("section", {}, app) : null;
   const stressSec = stress ? el("section", {}, app) : null;
-  const claiming = data.claiming;
+  let claiming = data.claiming;
   const claimSec = claiming ? el("section", {}, app) : null;
   let horizonIndex = claiming ? claiming.horizons.length - 1 : 0;
   const yearly = el("section", {}, app);
@@ -605,7 +632,7 @@ table.heat td.short { background: var(--muted-mark); color: var(--text-primary);
       const diff = endingValue(p) - endingValue(base);
       el("div", { class: "delta " + (diff >= 0 ? "up" : "down") }, hero, (diff >= 0 ? "▲ +" : "▼ " + MINUS) + dollars(Math.abs(diff)) + " vs " + base.name);
     }
-    let detail = "At the end of " + p.end_year + ", in that year's dollars.";
+    let detail = "At the end of " + p.end_year + ", in " + (showReal ? real.start_year + " dollars." : "that year's dollars.");
     if (afterTax) detail += " Traditional money counted after " + pct(Number(p.ending_traditional_tax_rate)) + " tax.";
     el("div", { class: "detail" }, hero, detail);
 
@@ -759,7 +786,7 @@ table.heat td.short { background: var(--muted-mark); color: var(--text-primary);
     const t = el("div", {}, head);
     const h = horizonIndex;
     const year = c.horizons[h];
-    el("h3", {}, t, (c.after_tax ? "After-tax value" : "Balances") + " at the end of " + year + ", thousands of dollars");
+    el("h3", {}, t, (c.after_tax ? "After-tax value" : "Balances") + " at the end of " + year + ", thousands of " + (showReal ? real.start_year + " dollars" : "dollars"));
     el("p", { class: "sub small" }, t, people.length === 2
       ? "Rows: " + people[0].name + "'s claiming age. Columns: " + people[1].name + "'s."
       : "Columns: " + people[0].name + "'s claiming age.");
@@ -938,15 +965,19 @@ table.heat td.short { background: var(--muted-mark); color: var(--text-primary);
     renderFooter();
     renderCharts();
   }
+  function updateHash() {
+    history.replaceState(null, "", "#plan=" + (selected + 1) + (showReal ? "&real=1" : ""));
+    renderAll();
+  }
   const fromHash = /(?:^#|&)plan=(\d+)/.exec(location.hash);
   if (fromHash && Number(fromHash[1]) >= 1 && Number(fromHash[1]) <= plans.length) {
     selected = Number(fromHash[1]) - 1;
     if (planSelect) planSelect.value = String(selected);
   }
+  setReal(/(?:^#|&)real=1(?:&|$)/.test(location.hash));
   if (planSelect) planSelect.addEventListener("change", () => {
     selected = Number(planSelect.value);
-    history.replaceState(null, "", "#plan=" + (selected + 1));
-    renderAll();
+    updateHash();
   });
   renderAll();
   let pending = false;

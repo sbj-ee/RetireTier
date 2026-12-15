@@ -22,7 +22,8 @@ add_executable(retiretier-unit-tests
   unit/test_report.cpp
   unit/test_ss_benefits.cpp
   unit/test_claiming.cpp
-  unit/test_aca.cpp)
+  unit/test_aca.cpp
+  unit/test_real_dollars.cpp)
 target_link_libraries(retiretier-unit-tests PRIVATE retiretier-test-support)
 retiretier_set_warnings(retiretier-unit-tests)
 catch_discover_tests(retiretier-unit-tests TEST_PREFIX "unit:")
@@ -120,6 +121,18 @@ if(RETIRETIER_BUILD_CLI)
     ${PROJECT_SOURCE_DIR}/docs/example-aca.json)
   set_tests_properties(cli:compare-aca PROPERTIES PASS_REGULAR_EXPRESSION
     "fill 12%, no ACA cap +143579 .* 883643 .*fill 12%, keep the credit \\(400%\\) +148888 .* 951803 .*fill 12%, keep the credit, spending too +129593 .* 1116265")
+  add_test(NAME cli:compare-real COMMAND retiretier-cli compare ${PROJECT_SOURCE_DIR}/rules
+    ${PROJECT_SOURCE_DIR}/docs/example-aca.json --real)
+  set_tests_properties(cli:compare-real PROPERTIES PASS_REGULAR_EXPRESSION
+    "whole 2026 dollars at 2.50% inflation.*fill 12%, keep the credit, spending too +106088 .* 770743")
+  add_test(NAME cli:plan-real COMMAND retiretier-cli plan ${PROJECT_SOURCE_DIR}/rules
+    ${PROJECT_SOURCE_DIR}/docs/example-aca.json --real)
+  set_tests_properties(cli:plan-real PROPERTIES PASS_REGULAR_EXPRESSION
+    "whole 2026 dollars at 2.50% inflation.*note: the notes quote nominal amounts")
+  add_test(NAME cli:plan-real-no-inflation COMMAND retiretier-cli plan ${PROJECT_SOURCE_DIR}/rules
+    ${PROJECT_SOURCE_DIR}/docs/example-plan.json --real)
+  set_tests_properties(cli:plan-real-no-inflation PROPERTIES PASS_REGULAR_EXPRESSION
+    "warning: --real with no inflation")
   add_test(NAME cli:plan-aca COMMAND retiretier-cli plan ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/docs/example-aca.json)
   set_tests_properties(cli:plan-aca PROPERTIES PASS_REGULAR_EXPRESSION

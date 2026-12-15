@@ -24,14 +24,18 @@ struct ReportStress {
 struct ReportClaiming {
   ClaimingSpec spec;
   ClaimingResult result;
+  std::optional<ClaimingResult> real_result;  // the same in start-year dollars, for the report's toggle
 };
 
 // Everything a report shows, as JSON: the plans (the first is the base) with
 // their year-by-year results, and the stress test and claiming comparison if
-// run. Money is in whole cents (integers), so nothing is rounded twice. See
-// docs/report.md.
+// run. Money is in whole cents (integers), so nothing is rounded twice. With
+// a non-zero inflation, "real" holds the plans (and the claiming comparison,
+// if it has a real_result) again in start-year dollars (real_dollars.hpp).
+// See docs/report.md.
 nlohmann::json report_data(const std::vector<NamedPlan>& plans, const std::vector<PlanResult>& results,
-                           const ReportStress* stress = nullptr, const ReportClaiming* claiming = nullptr);
+                           const ReportStress* stress = nullptr, const ReportClaiming* claiming = nullptr,
+                           const std::optional<Decimal>& inflation = std::nullopt);
 
 // One self-contained HTML page showing the data: no network access, no
 // external files. The data is embedded as JSON with every '<' escaped, so
