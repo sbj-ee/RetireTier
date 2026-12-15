@@ -69,9 +69,11 @@ TEST_CASE("search: the ACA example", "[search]") {
   spec.inflation = inflation;
   const SearchResult r = search_strategies(plan, spec, cache);
 
-  // 5 fill rates; caps: none, IRMAA 0/1, ACA 400 and both (6); limits only with a cap;
-  // caps only with something to cap. No brokerage: one order.
-  CHECK(r.combinations == 50);
+  // Per window: 5 fill rates; caps: none, IRMAA 0/1, ACA 400 and both (6); limits only
+  // with a cap; caps only with something to cap. No brokerage: one order. Windows: the
+  // plan's own, until Social Security, before Medicare, after Marketplace (until RMDs is
+  // the whole plan here): 4 x 4 x 11 with conversions, and 6 without.
+  CHECK(r.combinations == 182);
   std::size_t counted = 0;
   for (const auto& run : r.runs) counted += 1 + run.alike.size();
   CHECK(counted == r.combinations);
@@ -116,6 +118,7 @@ TEST_CASE("search: dimensions, defaults and errors", "[search]") {
   SearchSpec spec;
   spec.fill_rates = {std::nullopt, Decimal::parse("0.12")};
   spec.irmaa_tiers = {std::nullopt, 0};
+  spec.window_names = {"plan"};
   const SearchResult r = search_strategies(plan, spec, cache);
   // No Marketplace: no ACA cap. A brokerage account: both orders.
   // none: 1 + (limited, IRMAA 0) 1; fill 12%: 2 + 1. Times 2 orders.
@@ -154,4 +157,61 @@ TEST_CASE("search: years left unfunded rank last", "[search]") {
   cheaper.tax = Money::dollars(-1);
   CHECK(ranks_ahead(cheaper, funded));
   CHECK_FALSE(ranks_ahead(funded, funded));
+}
+
+TEST_CASE("search: conversion windows from the plan's milestones", "[search][windows]") {
+  const Plan plan = aca_plans()[0].plan;  // Pat 1966-05 and Lee 1968-02, both claiming at 67, Marketplace before Medicare
+  RulesCache cache(test::rules_dir());
+  const auto w = conversion_windows(plan, cache);
+  REQUIRE(w.size() == 4);
+  CHECK(w[0].name.empty());  // the plan's own years
+  CHECK(w[0].first_year == 2026);
+  CHECK(w[0].last_year == 2040);
+  CHECK(w[0].label().empty());
+  // Pat reaches 67 in May 2033: Social Security from 2033.
+  CHECK(w[1].label() == "until Social Security (2026-2032)");
+  // Pat reaches 65 in May 2031.
+  CHECK(w[2].label() == "before Medicare (2026-2030)");
+  // Lee's Medicare starts February 2033, so Marketplace coverage runs into 2033: the first clear year is 2034.
+  CHECK(w[3].name == "after Marketplace");
+  CHECK(w[3].first_year == 2034);
+  CHECK(w[3].last_year == 2040);
+
+  // By name; a range; until RMDs here is the whole plan (Pat's first RMD year is 2041).
+  const auto named = conversion_windows(plan, cache, {"rmd", "2027-2030", "2038-2050"});
+  REQUIRE(named.size() == 3);
+  CHECK(named[0].label() == "until RMDs (2026-2040)");
+  CHECK(named[1].label() == "in 2027-2030");
+  CHECK(named[2].first_year == 2038);
+  CHECK(named[2].last_year == 2040);  // clipped to the plan
+  CHECK_THROWS_WITH(conversion_windows(plan, cache, {"2041-2045"}), ContainsSubstring("leaves no plan years"));
+  CHECK_THROWS_WITH(conversion_windows(plan, cache, {"soon"}), ContainsSubstring("not \"soon\""));
+  CHECK_THROWS_WITH(conversion_windows(plan, cache, {"2030"}), ContainsSubstring("YYYY-YYYY"));
+
+  // Applied: the window sets the conversion years; the plan's own keeps them.
+  Strategy s;
+  s.fill_rate = Decimal::parse("0.12");
+  s.window = w[1];
+  const Plan p = apply_strategy(plan, s);
+  CHECK(p.conversions.first_year == 2026);
+  CHECK(p.conversions.last_year == 2032);
+  CHECK(s.label() == "fill 12% until Social Security (2026-2032)");
+  const PlanResult r = run_plan(p, cache);
+  for (const auto& y : r.years) {
+    INFO(y.year);
+    if (y.year > 2032) CHECK(y.people[0].conversion + y.people[1].conversion == Money{});
+  }
+  s.window = w[0];
+  CHECK_FALSE(apply_strategy(plan, s).conversions.last_year);
+
+  // A plan whose Social Security has started: no window before it.
+  Plan started = plan;
+  for (auto& person : started.people) {
+    person.social_security_pia.reset();
+    person.social_security_claim_age.reset();
+    person.social_security_annual = Money::dollars(20000);
+    person.social_security_start_year = 2020;
+  }
+  for (const auto& x : conversion_windows(started, cache)) CHECK(x.name != "until Social Security");
+  CHECK_THROWS_WITH(conversion_windows(started, cache, {"ss"}), ContainsSubstring("leaves no plan years"));
 }

@@ -231,6 +231,19 @@ table.heat td.short { background: var(--muted-mark); color: var(--text-primary);
     t.textContent = text;
     return t;
   }
+  // Shortens an SVG text element to fit `width` pixels, ending it with "…".
+  // The full text stays in the row's tooltip and aria-label.
+  function fitText(t, width) {
+    const full = t.textContent;
+    if (width <= 0 || t.getComputedTextLength() <= width) return;
+    let lo = 0, hi = full.length;
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      t.textContent = full.slice(0, mid).trimEnd() + "…";
+      if (t.getComputedTextLength() <= width) lo = mid; else hi = mid - 1;
+    }
+    t.textContent = full.slice(0, lo).trimEnd() + "…";
+  }
   const MINUS = "−";
   // Money arrives in whole cents. Shown as whole dollars.
   function dollars(c) {
@@ -503,7 +516,8 @@ table.heat td.short { background: var(--muted-mark); color: var(--text-primary);
       const top = m.t + k * rowH;
       const g = svgEl("g", { tabindex: 0, role: "img", "aria-label": spec.aria(row) }, svg);
       svgEl("rect", { x: 0, y: top, width: W, height: rowH, fill: "transparent" }, g);
-      svgText(g, m.l, top + 15, row.name, { fill: row.emphasized ? css("text-primary") : css("text-secondary"), "font-size": 13, "font-weight": row.emphasized ? 600 : 400 });
+      const name = svgText(g, m.l, top + 15, row.name, { fill: row.emphasized ? css("text-primary") : css("text-secondary"), "font-size": 13, "font-weight": row.emphasized ? 600 : 400 });
+      fitText(name, W - m.l - 4);
       spec.draw(g, row, x, top + 31);
       const on = () => {
         g.style.opacity = "1";
@@ -725,7 +739,7 @@ table.heat td.short { background: var(--muted-mark); color: var(--text-primary);
     const sh = el("div", { class: "section-head" }, searchSec);
     el("h2", {}, sh, "Strategy search");
     el("p", { class: "sub" }, sh, "The plan" + (plans.length > 1 ? " (" + base.name + ")" : "") + " run with " + s.combinations +
-      " combinations of Roth conversions (how far to fill, and under which caps), withdrawal limits and withdrawal order: " +
+      " combinations of Roth conversions (how far to fill, in which years, and under which caps), withdrawal limits and withdrawal order: " +
       s.runs.length + " different results. Best only under the plan's assumptions; results close to the top are about as good.");
     const best = s.runs[0].value;
     const valueName = s.after_tax ? "ending value after tax" : "ending balances";
