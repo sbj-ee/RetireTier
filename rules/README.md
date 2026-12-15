@@ -35,6 +35,7 @@ An index spec is {"index", "round", "to"}, plus "fields" for a table (the usd co
 | fed.brackets.* (over) | chained_cpi_u | down to $25 | IRC 1(f)(7) |
 | fed.standard_deduction.*, fed.additional_standard_deduction.* | chained_cpi_u | down to $50 | IRC 63(c)(7), 63(f) |
 | irmaa.partb.tiers.* (magi_max) | cpi_u | nearest $1,000 | SSA 1839(i)(5) |
+| qcd.annual_limit | chained_cpi_u | nearest $1,000 | IRC 408(d)(8)(G); statute indexes from the 2022 $100,000, so projections from the latest amount are approximate |
 | irmaa.partb.tiers.* (monthly_addon) | part_b_premium | nearest $0.10 | add-ons are fixed shares of program cost |
 | medicare.partb.standard_premium | part_b_premium | nearest $0.10 | SSA 1839(a)(3) |
 | medicare.partb.deductible | part_b_premium | nearest $1 | SSA 1833(b) |

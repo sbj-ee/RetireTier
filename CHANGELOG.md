@@ -8,6 +8,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Plans: a spouse's death (`death_date`): joint return in the year of death, IRMAA through the month of death, then survivor filing (single, or qualifying surviving spouse for two years), both accounts held by the survivor, and the larger Social Security benefit.
+- Plans: spending and a cash account. Each year funds spending, taxes and IRMAA from income, the cash account, then the smallest grossed-up traditional withdrawal, then Roth; surpluses go to cash; shortfalls are reported as unfunded.
+- Plans: qualified charitable distributions, with the 70½ age test and the annual limit, counted toward RMDs. Rules qcd.annual_limit (2026 $111,000, IRS Notice 2025-67; 2027 $114,000, Notice 2026-66; indexed by chained CPI-U, nearest $1,000, IRC 408(d)(8)(G)) and qcd.minimum_age.
+- `tierline-cli compare`: a plan and its variants (JSON merge patches) side by side, with an after-tax ending value. Example: docs/example-compare.json.
+- Golden plan survivor-spending-2026-2028, checked against an independent reference calculation.
+
 - Multi-year plans (tierline/plan.hpp, `tierline-cli plan`): year by year, rules (published or projected), RMDs, planned withdrawals, Social Security with the published COLA or an assumed one, Roth conversions (fixed amounts, or fill a federal bracket with an optional IRMAA tier ceiling two years on), federal and Wisconsin tax, IRMAA from the plan's own MAGI two years back (unknown, not zero, when no MAGI is on record), and account balances. Each year says which limit stopped a bracket-filling conversion. Format: docs/plan-format.md.
 - us-federal/2026.json: the statutory RMD rules (applicable age, Uniform Lifetime Table), so plans can start in 2026.
 - Golden plan wisconsin-couple-2026-2028: three years checked line by line against an independent reference calculation.

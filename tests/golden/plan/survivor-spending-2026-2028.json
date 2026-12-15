@@ -1,0 +1,150 @@
+{
+  "case_id": "survivor-spending-2026-2028",
+  "kind": "constructed",
+  "summary": "A Wisconsin couple where Pat dies in September 2026: joint return that year, then Lee files single, inherits both accounts and steps up to Pat's Social Security. Spending is funded from income, a cash account, then grossed-up IRA withdrawals; both make QCDs; fixed Roth conversions.",
+  "assumptions": [
+    "Constructed test, not a published case. Expected values come from reference code independent of the engine (a separate Python script written from the documents) that reads only rule values from the rules files: Pub. 915 Worksheet 1 (joint and single base amounts), Pub. 590-B Uniform Lifetime Table, IRC 63, 151(d)(5)(C) and 408(d)(8), IRS Notices 2025-67 and 2026-66 (QCD limits), CMS 2026 and 2027 IRMAA tables, 2026 Wisconsin Form 1-ES instructions, s. 71.05(6)(b)54m.",
+    "Constant dollars: 2028 federal rules equal 2027's; Wisconsin 2027 and 2028 equal 2026's.",
+    "Year of death: joint return; Pat's RMD is taken; Pat's IRMAA runs through September. From 2027: Lee files single, holds both accounts as Lee's own (spousal rollover, so no RMD until Lee is 73 in 2028), and receives the larger benefit (Pat's, with its COLAs). IRMAA for 2027 and 2028 uses the joint returns of 2025 and 2026.",
+    "QCDs (Pat 10,000, Lee 5,000; Lee reaches 70 1/2 in February 2026) count toward RMDs and are excluded from AGI and from Wisconsin qualifying retirement income.",
+    "Spending (90,000 in 2026, +3% a year) plus federal tax, Wisconsin tax and IRMAA is funded from Social Security, interest, IRA cash withdrawals and cash-account interest (4%, taxable), then the cash account, then the smallest whole-dollar extra IRA withdrawal that covers the rest including its own tax. Fixed conversions are reduced only if the IRA runs short.",
+    "Flows at the start of each year; IRA and Roth earn 5%."
+  ],
+  "plan": {
+    "start_year": 2026,
+    "end_year": 2028,
+    "filing_status": "mfj",
+    "state": "us-wi",
+    "people": [
+      {
+        "name": "Pat",
+        "birth_date": "1952-03-15",
+        "traditional_balance": "500000",
+        "social_security_annual": "40000",
+        "social_security_start_year": 2020,
+        "qcd_annual": "10000",
+        "death_date": "2026-09-10"
+      },
+      {
+        "name": "Lee",
+        "birth_date": "1955-08-20",
+        "traditional_balance": "200000",
+        "roth_balance": "30000",
+        "social_security_annual": "18000",
+        "social_security_start_year": 2022,
+        "qcd_annual": "5000"
+      }
+    ],
+    "recurring_income": {
+      "taxable_interest": "2000"
+    },
+    "conversions": {
+      "strategy": "fixed",
+      "amounts": {
+        "2026": "20000",
+        "2028": "15000"
+      }
+    },
+    "magi_history": {
+      "2024": {
+        "magi": "180000",
+        "filing_status": "mfj"
+      },
+      "2025": {
+        "magi": "230000",
+        "filing_status": "mfj"
+      }
+    },
+    "investment_return": "0.05",
+    "ss_cola": "0.025",
+    "spending": "90000",
+    "spending_growth": "0.03",
+    "cash_balance": "40000",
+    "cash_return": "0.04"
+  },
+  "expected": {
+    "years": [
+      {
+        "year": 2026,
+        "filing": "mfj",
+        "spending": "90000",
+        "social_security": "58000",
+        "rmd": {
+          "Pat": "19607.84",
+          "Lee": "0"
+        },
+        "qcd": {
+          "Pat": "10000",
+          "Lee": "5000"
+        },
+        "spending_withdrawal": "0",
+        "conversion": "20000",
+        "cash_interest": "1600.00",
+        "agi": "54684.50",
+        "taxable_ss": "21476.66",
+        "federal_taxable_income": "7184.50",
+        "federal_tax": "718.45",
+        "wi_income": "3600.00",
+        "wi_tax": "0.00",
+        "irmaa_surcharge": "0.00",
+        "total_tax": "718.45",
+        "cash_end": "20489.39",
+        "traditional_end": "688161.77",
+        "roth_end": "52500.00"
+      },
+      {
+        "year": 2027,
+        "filing": "single",
+        "spending": "92700.00",
+        "social_security": "41440.00",
+        "rmd": {
+          "Lee": "0"
+        },
+        "qcd": {
+          "Lee": "5000"
+        },
+        "spending_withdrawal": "32837",
+        "conversion": "0",
+        "cash_interest": "819.58",
+        "agi": "59176.67",
+        "taxable_ss": "23520.09",
+        "federal_taxable_income": "34476.67",
+        "federal_tax": "3881.20",
+        "wi_income": "11656.58",
+        "wi_tax": "0.00",
+        "irmaa_surcharge": "1004.40",
+        "total_tax": "4885.60",
+        "cash_end": "0.37",
+        "traditional_end": "682841.01",
+        "roth_end": "55125.00"
+      },
+      {
+        "year": 2028,
+        "filing": "single",
+        "spending": "95481.00",
+        "social_security": "42476.00",
+        "rmd": {
+          "Lee": "25767.59"
+        },
+        "qcd": {
+          "Lee": "5000"
+        },
+        "spending_withdrawal": "49301",
+        "conversion": "15000",
+        "cash_interest": "0.01",
+        "agi": "123173.20",
+        "taxable_ss": "36104.60",
+        "federal_taxable_income": "101363.59",
+        "federal_tax": "16841.49",
+        "wi_income": "63068.60",
+        "wi_tax": "2222.02",
+        "irmaa_surcharge": "0.00",
+        "total_tax": "19063.51",
+        "cash_end": "0.46",
+        "traditional_end": "622411.04",
+        "roth_end": "73631.25"
+      }
+    ],
+    "total_tax": "24667.56"
+  }
+}

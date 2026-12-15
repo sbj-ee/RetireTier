@@ -14,6 +14,9 @@
 //     Runs a multi-year plan (RMDs, Social Security, Roth conversions,
 //     federal and state tax, IRMAA, balances) and prints a row per year.
 //     Format: docs/plan-format.md.
+//   tierline-cli compare <rules-dir> <plan.json>
+//     Runs the plan and each of its "variants" and prints one row per plan:
+//     total taxes, unfunded spending, ending balances and after-tax value.
 // "tax" uses the rate schedule for the rules file's own jurisdiction
 // (federal or Wisconsin). Negative taxable income is an error.
 #include <algorithm>
@@ -45,7 +48,8 @@ int usage() {
                "                       [--part-b R] [--awi R]\n"
                "  tierline-cli household <rules-dir> <household.json> [rate flags as for resolve]\n"
                "                         [--wi-exclude-conversions]\n"
-               "  tierline-cli plan <rules-dir> <plan.json>\n";
+               "  tierline-cli plan <rules-dir> <plan.json>\n"
+               "  tierline-cli compare <rules-dir> <plan.json>\n";
   return 2;
 }
 
@@ -208,47 +212,87 @@ int main(int argc, char** argv) {
       }
       return 0;
     }
-    if (args[0] == "plan" && args.size() == 3) {
+    if ((args[0] == "plan" || args[0] == "compare") && args.size() == 3) {
       std::ifstream in(args[2]);
       if (!in) throw std::runtime_error("cannot open " + args[2]);
-      const auto plan = tierline::plan_from_json(nlohmann::json::parse(in));
-      const auto r = tierline::run_plan(plan, args[1]);
+      const auto doc = nlohmann::json::parse(in);
       const auto cell = [](tierline::Money m) {
         // Whole dollars keep the table narrow; every figure is exact to the cent underneath.
         const std::int64_t c = m.cents();
         const std::int64_t d = (c >= 0 ? c + 50 : c - 50) / 100;
-        std::cout << std::setw(10) << d;
+        std::cout << std::setw(10) << d << ' ';
       };
+      if (args[0] == "compare") {
+        const auto plans = tierline::plans_from_json(doc);
+        std::size_t width = 8;
+        for (const auto& np : plans) width = std::max(width, np.name.size());
+        std::cout << "compare " << plans[0].plan.start_year << "-" << plans[0].plan.end_year << "  (whole dollars)\n";
+        std::cout << "  " << std::left << std::setw(static_cast<int>(width)) << "plan" << std::right
+                  << "    federal      state      IRMAA  total tax   unfunded  trad. end   Roth end   cash end  after tax\n";
+        bool unknown = false;
+        bool no_rate = false;
+        for (const auto& np : plans) {
+          const auto r = tierline::run_plan(np.plan, args[1]);
+          std::cout << "  " << std::left << std::setw(static_cast<int>(width)) << np.name << std::right << ' ';
+          for (auto m : {r.total_federal, r.total_state, r.total_irmaa, r.total, r.total_unfunded, r.ending_traditional,
+                         r.ending_roth, r.ending_cash}) {
+            cell(m);
+          }
+          if (r.ending_after_tax) {
+            cell(*r.ending_after_tax);
+          } else {
+            std::cout << std::setw(10) << "-";
+            no_rate = true;
+          }
+          if (r.irmaa_unknown) std::cout << "  IRMAA partly unknown";
+          unknown = unknown || r.irmaa_unknown;
+          std::cout << '\n';
+        }
+        if (!plans[0].plan.spending) {
+          std::cout << "  note: without spending, taxes are not paid from the accounts, so ending balances\n"
+                       "        do not reflect them; add spending (\"0\" is fine) for a fair comparison\n";
+        }
+        if (no_rate) std::cout << "  note: set ending_traditional_tax_rate to value traditional money after tax\n";
+        if (unknown) std::cout << "  note: totals leave out IRMAA for years with no MAGI on record\n";
+        return 0;
+      }
+      const auto plan = tierline::plan_from_json(doc);
+      const auto r = tierline::run_plan(plan, args[1]);
+      const bool cash_flow = plan.spending.has_value();
       std::cout << "plan " << plan.start_year << "-" << plan.end_year << ' ' << tierline::status_key(plan.filing.status)
                 << (plan.state ? " + " + *plan.state : std::string()) << "  (whole dollars)\n";
-      std::cout << "  year       RMDs  withdrawn  converted   Soc.Sec        AGI    federal      state      IRMAA"
-                   "  total tax  trad. end   Roth end  rules\n";
+      std::cout << "  year filing       RMDs       QCDs  withdrawn  converted    Soc.Sec        AGI    federal"
+                   "      state      IRMAA  total tax";
+      if (cash_flow) std::cout << "   spending   cash end   unfunded";
+      std::cout << "  trad. end   Roth end  rules\n";
       for (const auto& y : r.years) {
-        tierline::Money rmd, withdrawn, converted, ss, trad, roth;
+        tierline::Money rmd, qcd, withdrawn, converted, ss, trad, roth;
         for (const auto& p : y.people) {
           rmd += p.rmd;
+          qcd += p.qcd;
           withdrawn += p.withdrawal;
           converted += p.conversion;
           ss += p.social_security;
           trad += p.traditional_end;
           roth += p.roth_end;
         }
-        std::cout << "  " << y.year << ' ';
-        for (auto m : {rmd, withdrawn, converted, ss, y.federal.agi, y.federal.federal_income_tax,
+        std::cout << "  " << y.year << ' ' << std::left << std::setw(6) << tierline::status_key(y.filing.status)
+                  << std::right << ' ';
+        for (auto m : {rmd, qcd, withdrawn, converted, ss, y.federal.agi, y.federal.federal_income_tax,
                        y.state ? y.state->tax : tierline::Money{}}) {
           cell(m);
-          std::cout << ' ';
         }
         if (y.irmaa_unknown) {
-          std::cout << std::setw(10) << "unknown";
+          std::cout << std::setw(10) << "unknown" << ' ';
         } else {
           cell(y.irmaa_surcharge);
         }
-        std::cout << ' ';
-        for (auto m : {y.total_tax, trad, roth}) {
-          cell(m);
-          std::cout << ' ';
+        cell(y.total_tax);
+        if (cash_flow) {
+          for (auto m : {y.spending, y.cash_end, y.unfunded}) cell(m);
         }
+        cell(trad);
+        cell(roth);
         std::cout << ' ' << y.federal_rules;
         if (!y.ss_cola_published && y.year > plan.start_year) std::cout << ", assumed COLA";
         std::cout << '\n';
@@ -256,7 +300,14 @@ int main(int argc, char** argv) {
       std::cout << "  totals: federal " << r.total_federal.to_string() << ", state " << r.total_state.to_string()
                 << ", IRMAA " << r.total_irmaa.to_string() << ", all " << r.total.to_string() << '\n';
       std::cout << "  ending balances: traditional " << r.ending_traditional.to_string() << ", Roth "
-                << r.ending_roth.to_string() << '\n';
+                << r.ending_roth.to_string();
+      if (cash_flow) std::cout << ", cash " << r.ending_cash.to_string();
+      std::cout << '\n';
+      if (r.ending_after_tax) std::cout << "  ending value after tax: " << r.ending_after_tax->to_string() << '\n';
+      if (cash_flow && r.total_unfunded > tierline::Money{}) {
+        std::cout << "  WARNING: " << r.total_unfunded.to_string() << " of spending and tax could not be funded\n";
+      }
+      if (!cash_flow) std::cout << "  note: no spending given, so taxes are reported, not paid from the accounts\n";
       if (r.irmaa_unknown) {
         std::cout << "  note: IRMAA is unknown where no MAGI is on record for the lookback year (add magi_history);\n"
                      "        the totals leave those years' IRMAA out\n";
@@ -274,6 +325,7 @@ int main(int argc, char** argv) {
         } else if (y.conversion_stopped_by == "balance") {
           std::cout << "  " << y.year << ": converted the whole remaining traditional balance\n";
         }
+        for (const auto& note : y.notes) std::cout << "  " << y.year << ": " << note << '\n';
       }
       return 0;
     }
