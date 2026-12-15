@@ -8,6 +8,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Wisconsin income tax for full-year residents (tierline/wisconsin_tax.hpp): Wisconsin income from federal AGI (+ federally tax-exempt bond interest Wisconsin taxes, - taxable Social Security, - U.S. government interest, - the 67+ retirement subtraction of up to $24,000 / $48,000 joint under s. 71.05(6)(b)54m.), the 2026 sliding-scale standard deduction, $700 + $250 (65+) exemptions, and the rate schedules. Claiming the subtraction is reported as barring all Wisconsin credits. Roth conversions count toward the subtraction by the statute's plain reading, switchable to the conservative reading (WisconsinOptions, --wi-exclude-conversions).
+- us-wi/2026.json: standard deduction tables, exemptions and retirement subtraction rules, cited to the 2026 Form 1-ES instructions, 2025 Wis. Act 15 s. 220 and DOR Pub. 126 (1/26).
+- HouseholdIncome: us_government_interest and tax_exempt_interest_wi_exempt (parts of the existing interest amounts).
+- tierline-cli household prints Wisconsin alongside federal.
+- Golden case wisconsin-2026-mfj: five scenarios (conversion or not, both or one spouse 67+, conversion counted or not), expected values computed independently of the engine.
+
 - federal_household_tax (tierline/household_tax.hpp): one household year from income to federal tax, as on Form 1040: ordinary income (QCDs excluded), taxable Social Security, AGI, standard (65+/blind) or itemized deduction, senior deduction, taxable income, tax, and the IRMAA MAGI that sets the tier two years later (irmaa_record()). Not yet: preferential capital-gain/qualified-dividend rates, credits, AMT, NIIT, QCD limit and age test, IRA basis, state tax.
 - tierline-cli household <rules-dir> <household.json> [rate flags]: prints every step and the rules used, for any year (projected years included).
 - Golden case roth-conversion-2027-mfj: a 66/66 joint couple at four conversion/QCD levels, worked by hand (shows a 30,000 conversion costing 17.7% in the 12% bracket because of Social Security inclusion, and the senior-deduction phase-out).

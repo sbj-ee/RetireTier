@@ -15,7 +15,8 @@ add_executable(tierline-unit-tests
   unit/test_social_security_tax.cpp
   unit/test_projection.cpp
   unit/test_filing_and_senior.cpp
-  unit/test_household_tax.cpp)
+  unit/test_household_tax.cpp
+  unit/test_wisconsin_tax.cpp)
 target_link_libraries(tierline-unit-tests PRIVATE tierline-test-support)
 tierline_set_warnings(tierline-unit-tests)
 catch_discover_tests(tierline-unit-tests TEST_PREFIX "unit:")
@@ -53,10 +54,15 @@ if(TIERLINE_BUILD_CLI)
   add_test(NAME cli:tax-qss COMMAND tierline-cli tax ${PROJECT_SOURCE_DIR}/rules/us-federal/2026.json qss 24800)
   set_tests_properties(cli:tax-qss PROPERTIES PASS_REGULAR_EXPRESSION "tax 2480.00")
 
-  # household: the 2027 golden "convert 30,000" scenario, from a file.
+  # household: the 2026 Wisconsin golden "both 67+, convert 60,000" scenario, from a file.
   add_test(NAME cli:household COMMAND tierline-cli household ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/tests/golden/household/example-household.json)
-  set_tests_properties(cli:household PROPERTIES PASS_REGULAR_EXPRESSION "federal income tax +7192.00")
+  set_tests_properties(cli:household PROPERTIES PASS_REGULAR_EXPRESSION
+    "federal income tax +10940.00.*Wisconsin tax \\(before credits\\) +1217.65")
+  add_test(NAME cli:household-wi-conservative COMMAND tierline-cli household ${PROJECT_SOURCE_DIR}/rules
+    ${PROJECT_SOURCE_DIR}/tests/golden/household/example-household.json --wi-exclude-conversions)
+  set_tests_properties(cli:household-wi-conservative PROPERTIES PASS_REGULAR_EXPRESSION
+    "Wisconsin tax \\(before credits\\) +1639.27")
 
   # Negative taxable income is an error: non-zero exit (WILL_FAIL) ...
   add_test(NAME cli:tax-negative-exit COMMAND tierline-cli tax

@@ -1,13 +1,14 @@
 {
-  "tax_year": 2027,
+  "tax_year": 2026,
   "filing_status": "mfj",
-  "primary": {"birth_date": "1961-03-10"},
-  "spouse": {"birth_date": "1960-07-04"},
+  "primary": {"birth_date": "1958-05-01"},
+  "spouse": {"birth_date": "1959-02-10"},
   "income": {
     "social_security_benefits": "48000",
     "ira_distributions": "40000",
     "taxable_interest": "2000",
+    "us_government_interest": "500",
     "tax_exempt_interest": "1000",
-    "roth_conversions": "30000"
+    "roth_conversions": "60000"
   }
 }

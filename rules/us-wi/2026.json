@@ -4,7 +4,7 @@
   "jurisdiction": "us-wi",
   "tax_year": 2026,
   "status": "published",
-  "description": "Wisconsin 2026 individual income tax rate schedules.",
+  "description": "Wisconsin 2026 individual income tax: rate schedules, sliding-scale standard deduction, exemptions, and the 67+ retirement income subtraction.",
   "references": {
     "wi-dor-taxrates": {
       "ref_id": "wi-dor-taxrates",
@@ -16,6 +16,39 @@
       "effective_tax_year": 2026,
       "retrieved": "2026-12-14",
       "locator": "2026 tax rate schedules for single/head of household, married filing jointly, married filing separately"
+    },
+    "wi-dor-2026-1es": {
+      "ref_id": "wi-dor-2026-1es",
+      "source_type": "wi_dor_document",
+      "title": "2026 Form 1-ES Instructions - Estimated Income Tax for Individuals, Estates, and Trusts",
+      "document_id": "Wisconsin DOR D-101A (R. 1-26)",
+      "publisher": "Wisconsin Department of Revenue",
+      "url": "https://www.revenue.wi.gov/TaxForms2026/2026-Form1-ES-Inst.pdf",
+      "effective_tax_year": 2026,
+      "retrieved": "2026-12-15",
+      "locator": "2026 Estimated Income Tax Worksheet line 2 note (exemptions); 2026 Standard Deduction schedules; 2026 Tax Rate Schedules"
+    },
+    "wi-act-2025-15-s220": {
+      "ref_id": "wi-act-2025-15-s220",
+      "source_type": "other_official",
+      "title": "2025 Wisconsin Act 15, Section 220: creates s. 71.05 (6) (b) 54m., Wis. Stats.",
+      "document_id": "2025 Wis. Act 15 s. 220 (s. 71.05(6)(b)54m.)",
+      "publisher": "Wisconsin State Legislature",
+      "url": "https://docs.legis.wisconsin.gov/document/acts/2025/15,220",
+      "effective_tax_year": 2025,
+      "retrieved": "2026-12-15",
+      "locator": "s. 71.05(6)(b)54m. a.-d.: qualifying distributions, age 67, $24,000 per individual, $48,000 joint when both 67, credit restriction"
+    },
+    "wi-dor-pb126-2026": {
+      "ref_id": "wi-dor-pb126-2026",
+      "source_type": "wi_dor_document",
+      "title": "Publication 126, How Your Retirement Benefits Are Taxed (January 2026)",
+      "document_id": "Wisconsin DOR Pub. 126 (1/26)",
+      "publisher": "Wisconsin Department of Revenue",
+      "url": "https://www.revenue.wi.gov/DOR%20Publications/pb126.pdf",
+      "effective_tax_year": 2026,
+      "retrieved": "2026-12-15",
+      "locator": "Part E(1): $24,000/$48,000 subtraction if 67 or older"
     }
   },
   "rules": [
@@ -162,6 +195,244 @@
         "wi-dor-taxrates"
       ],
       "locator": "Married filing separately schedule"
+    },
+    {
+      "rule_id": "wi.standard_deduction.single",
+      "value": [
+        {
+          "over": "0",
+          "base": "13960",
+          "rate": "0",
+          "minus_over": "0"
+        },
+        {
+          "over": "20119",
+          "base": "13960",
+          "rate": "0.12",
+          "minus_over": "20120"
+        },
+        {
+          "over": "136453",
+          "base": "0",
+          "rate": "0",
+          "minus_over": "0"
+        }
+      ],
+      "unit": "table",
+      "effective_year": 2026,
+      "kind": "published",
+      "indexing": {
+        "index": "cpi_u",
+        "round": "nearest",
+        "to": "10",
+        "fields": [
+          "over",
+          "base",
+          "minus_over"
+        ]
+      },
+      "refs": [
+        "wi-dor-2026-1es"
+      ],
+      "locator": "2026 Standard Deduction, schedule for single taxpayers",
+      "note": "Sliding scale on Wisconsin income: in the row whose 'over' the income exceeds, deduction = base - rate x (income - minus_over), not below 0. Projection indexes the dollar columns; the published phase-out end points are derived, so projected end points are approximate."
+    },
+    {
+      "rule_id": "wi.standard_deduction.mfj",
+      "value": [
+        {
+          "over": "0",
+          "base": "25840",
+          "rate": "0",
+          "minus_over": "0"
+        },
+        {
+          "over": "29039",
+          "base": "25840",
+          "rate": "0.19778",
+          "minus_over": "29040"
+        },
+        {
+          "over": "159690",
+          "base": "0",
+          "rate": "0",
+          "minus_over": "0"
+        }
+      ],
+      "unit": "table",
+      "effective_year": 2026,
+      "kind": "published",
+      "indexing": {
+        "index": "cpi_u",
+        "round": "nearest",
+        "to": "10",
+        "fields": [
+          "over",
+          "base",
+          "minus_over"
+        ]
+      },
+      "refs": [
+        "wi-dor-2026-1es"
+      ],
+      "locator": "2026 Standard Deduction, schedule for married filing jointly",
+      "note": "Sliding scale on Wisconsin income: in the row whose 'over' the income exceeds, deduction = base - rate x (income - minus_over), not below 0. Projection indexes the dollar columns; the published phase-out end points are derived, so projected end points are approximate."
+    },
+    {
+      "rule_id": "wi.standard_deduction.hoh",
+      "value": [
+        {
+          "over": "0",
+          "base": "18030",
+          "rate": "0",
+          "minus_over": "0"
+        },
+        {
+          "over": "20119",
+          "base": "18030",
+          "rate": "0.22515",
+          "minus_over": "20120"
+        },
+        {
+          "over": "58827",
+          "base": "13960",
+          "rate": "0.12",
+          "minus_over": "20120"
+        },
+        {
+          "over": "136453",
+          "base": "0",
+          "rate": "0",
+          "minus_over": "0"
+        }
+      ],
+      "unit": "table",
+      "effective_year": 2026,
+      "kind": "published",
+      "indexing": {
+        "index": "cpi_u",
+        "round": "nearest",
+        "to": "10",
+        "fields": [
+          "over",
+          "base",
+          "minus_over"
+        ]
+      },
+      "refs": [
+        "wi-dor-2026-1es"
+      ],
+      "locator": "2026 Standard Deduction, schedule for head of household",
+      "note": "Sliding scale on Wisconsin income: in the row whose 'over' the income exceeds, deduction = base - rate x (income - minus_over), not below 0. Projection indexes the dollar columns; the published phase-out end points are derived, so projected end points are approximate."
+    },
+    {
+      "rule_id": "wi.standard_deduction.mfs",
+      "value": [
+        {
+          "over": "0",
+          "base": "12280",
+          "rate": "0",
+          "minus_over": "0"
+        },
+        {
+          "over": "13779",
+          "base": "12280",
+          "rate": "0.19778",
+          "minus_over": "13780"
+        },
+        {
+          "over": "75869",
+          "base": "0",
+          "rate": "0",
+          "minus_over": "0"
+        }
+      ],
+      "unit": "table",
+      "effective_year": 2026,
+      "kind": "published",
+      "indexing": {
+        "index": "cpi_u",
+        "round": "nearest",
+        "to": "10",
+        "fields": [
+          "over",
+          "base",
+          "minus_over"
+        ]
+      },
+      "refs": [
+        "wi-dor-2026-1es"
+      ],
+      "locator": "2026 Standard Deduction, schedule for married filing separately",
+      "note": "Sliding scale on Wisconsin income: in the row whose 'over' the income exceeds, deduction = base - rate x (income - minus_over), not below 0. Projection indexes the dollar columns; the published phase-out end points are derived, so projected end points are approximate."
+    },
+    {
+      "rule_id": "wi.exemption.personal",
+      "value": "700",
+      "unit": "usd",
+      "effective_year": 2026,
+      "kind": "published",
+      "indexing": "none",
+      "refs": [
+        "wi-dor-2026-1es"
+      ],
+      "locator": "Worksheet line 2 note",
+      "note": "Per person: yourself, and your spouse on a joint return (dependents not modeled). Not indexed."
+    },
+    {
+      "rule_id": "wi.exemption.age_65",
+      "value": "250",
+      "unit": "usd",
+      "effective_year": 2026,
+      "kind": "published",
+      "indexing": "none",
+      "refs": [
+        "wi-dor-2026-1es"
+      ],
+      "locator": "Worksheet line 2 note",
+      "note": "Added for each of you (and your spouse on a joint return) who is 65 or over. Not indexed."
+    },
+    {
+      "rule_id": "wi.retirement_subtraction.age",
+      "value": "67",
+      "unit": "age",
+      "effective_year": 2025,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "wi-act-2025-15-s220",
+        "wi-dor-pb126-2026"
+      ],
+      "locator": "s. 71.05(6)(b)54m. b.",
+      "note": "At least this age before the close of the taxable year."
+    },
+    {
+      "rule_id": "wi.retirement_subtraction.individual_limit",
+      "value": "24000",
+      "unit": "usd",
+      "effective_year": 2025,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "wi-act-2025-15-s220",
+        "wi-dor-pb126-2026"
+      ],
+      "locator": "s. 71.05(6)(b)54m. b.",
+      "note": "Per qualifying individual. Not indexed."
+    },
+    {
+      "rule_id": "wi.retirement_subtraction.joint_limit",
+      "value": "48000",
+      "unit": "usd",
+      "effective_year": 2025,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "wi-act-2025-15-s220",
+        "wi-dor-pb126-2026"
+      ],
+      "locator": "s. 71.05(6)(b)54m. c.",
+      "note": "Married joint filers when both spouses qualify, regardless of how much each received. Not indexed."
     }
   ]
 }

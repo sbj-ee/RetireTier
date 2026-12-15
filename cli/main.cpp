@@ -7,10 +7,12 @@
 //     Shows the rules for any year: a published file, or a projection from
 //     the latest published year (rates are annual, e.g. 0.025; default 0).
 //   tierline-cli household <rules-dir> <household.json> [same rate flags as resolve]
-//     Federal tax for one household year, every step from income to tax,
-//     plus the rules it used. See tests/golden/household/example-household.json.
+//                          [--wi-exclude-conversions]
+//     Federal and Wisconsin tax for one household year, every step from
+//     income to tax, plus the rules used. See tests/golden/household/example-household.json.
 // "tax" uses the rate schedule for the rules file's own jurisdiction
 // (federal or Wisconsin). Negative taxable income is an error.
+#include <algorithm>
 #include <fstream>
 #include <iostream>
 #include <map>
@@ -21,6 +23,7 @@
 
 #include "tierline/federal_tax.hpp"
 #include "tierline/household_tax.hpp"
+#include "tierline/wisconsin_tax.hpp"
 #include "tierline/projection.hpp"
 #include "tierline/rules.hpp"
 #include "tierline/version.hpp"
@@ -33,7 +36,8 @@ int usage() {
                "  tierline-cli tax <rules.json> <single|mfj|mfs|hoh|qss> <taxable-income>\n"
                "  tierline-cli resolve <rules-dir> <jurisdiction> <year> [--cpi-u R] [--chained-cpi-u R]\n"
                "                       [--part-b R] [--awi R]\n"
-               "  tierline-cli household <rules-dir> <household.json> [rate flags as for resolve]\n";
+               "  tierline-cli household <rules-dir> <household.json> [rate flags as for resolve]\n"
+               "                         [--wi-exclude-conversions]\n";
   return 2;
 }
 
@@ -77,7 +81,9 @@ tierline::HouseholdYear read_household(const std::string& path) {
   const std::map<std::string, tierline::Money tierline::HouseholdIncome::*> slots{
       {"wages", &tierline::HouseholdIncome::wages},
       {"taxable_interest", &tierline::HouseholdIncome::taxable_interest},
+      {"us_government_interest", &tierline::HouseholdIncome::us_government_interest},
       {"tax_exempt_interest", &tierline::HouseholdIncome::tax_exempt_interest},
+      {"tax_exempt_interest_wi_exempt", &tierline::HouseholdIncome::tax_exempt_interest_wi_exempt},
       {"pensions_annuities", &tierline::HouseholdIncome::pensions_annuities},
       {"ira_distributions", &tierline::HouseholdIncome::ira_distributions},
       {"qualified_charitable_distributions", &tierline::HouseholdIncome::qualified_charitable_distributions},
@@ -136,8 +142,15 @@ int main(int argc, char** argv) {
       return 0;
     }
     if (args[0] == "household" && args.size() >= 3) {
+      std::vector<std::string> rest(args.begin(), args.end());
+      tierline::WisconsinOptions wi_options;
+      const auto flag = std::find(rest.begin(), rest.end(), "--wi-exclude-conversions");
+      if (flag != rest.end()) {
+        wi_options.roth_conversions_qualify_for_retirement_subtraction = false;
+        rest.erase(flag);
+      }
       tierline::ProjectionAssumptions a;
-      if (!parse_assumptions(args, 3, a)) return usage();
+      if (!parse_assumptions(rest, 3, a)) return usage();
       const auto h = read_household(args[2]);
       const auto rs = tierline::resolve_rules(args[1], "us-federal", h.tax_year, a);
       tierline::Trace trace;
@@ -158,9 +171,30 @@ int main(int argc, char** argv) {
       line("taxable income", t.taxable_income);
       line("federal income tax", t.federal_income_tax);
       line("IRMAA MAGI (sets tier 2 years on)", t.irmaa_magi);
-      std::cout << "  state tax: not computed yet\n";
+
+      const auto wi_rules = tierline::resolve_rules(args[1], "us-wi", h.tax_year, a);
+      const auto w = tierline::wisconsin_household_tax(tierline::Rules{wi_rules, trace}, h, t, wi_options);
+      std::cout << "wisconsin " << h.tax_year << " (rules: " << wi_rules.status();
+      if (wi_rules.projected_from()) std::cout << " from " << *wi_rules.projected_from();
+      std::cout << ")\n";
+      line("federal AGI", w.federal_agi);
+      line("+ state/municipal interest", w.addition_state_municipal_interest);
+      line("- taxable Social Security", w.subtraction_social_security);
+      line("- U.S. government interest", w.subtraction_us_government_interest);
+      line("- retirement subtraction (67+)", w.subtraction_retirement);
+      line("Wisconsin income", w.wisconsin_income);
+      line("standard deduction", w.standard_deduction);
+      line("exemptions", w.exemptions);
+      line("taxable income", w.taxable_income);
+      line("Wisconsin tax (before credits)", w.tax);
+      if (w.credits_barred) std::cout << "  note: the 67+ subtraction bars all Wisconsin credits this year\n";
+      if (w.roth_conversions_counted) {
+        std::cout << "  note: Roth conversions counted toward the 67+ subtraction (plain reading of\n"
+                     "        s. 71.05(6)(b)54m.; --wi-exclude-conversions for the conservative reading)\n";
+      }
+      line("total federal + Wisconsin", t.federal_income_tax + w.tax);
       for (const auto& use : trace.uses()) {
-        std::cout << "  used " << use.rule_id << " (" << use.kind << ", " << use.rules_tax_year
+        std::cout << "  used " << use.rule_id << " (" << use.kind << ", " << use.jurisdiction << ' ' << use.rules_tax_year
                   << (use.stale ? ", STALE" : "") << ")\n";
         if (!use.method.empty()) std::cout << "      " << use.method << '\n';
       }
