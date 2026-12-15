@@ -127,6 +127,9 @@ class RuleSet {
   // Rules a projected set deliberately left out (expired, or not
   // projectable), with the reason; lookups of these fail with that reason.
   const std::map<std::string, std::string>& omitted() const { return omitted_; }
+  // True if the rule was left out because its effective_through year has
+  // passed: the provision is no longer law, as opposed to missing data.
+  bool expired(const std::string& rule_id) const { return expired_.count(rule_id) != 0; }
 
   const Reference& reference(const std::string& ref_id) const;
   const std::map<std::string, Rule>& rules() const { return rules_; }
@@ -148,6 +151,7 @@ class RuleSet {
   std::optional<int> projected_from_;
   std::map<std::string, Rule> rules_;
   std::map<std::string, std::string> omitted_;
+  std::set<std::string> expired_;
   std::map<std::string, Reference> references_;
 };
 
@@ -173,6 +177,7 @@ class Rules {
   const std::string& jurisdiction() const { return set_->jurisdiction(); }
   int tax_year() const { return set_->tax_year(); }
   bool has(const std::string& rule_id) const { return set_->has(rule_id); }
+  bool expired(const std::string& rule_id) const { return set_->expired(rule_id); }
 
   // Each of these records a RuleUse in the trace (if any). Throws
   // RulesError for a missing rule or a value of the wrong unit.

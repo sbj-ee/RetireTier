@@ -1,18 +1,17 @@
 #pragma once
 
+#include "tierline/filing.hpp"
 #include "tierline/money.hpp"
 #include "tierline/rules.hpp"
 
 namespace tierline {
-
-enum class SsFiling { Individual, Joint, SeparateLivedWithSpouse };
 
 // Inputs follow IRS Pub 915 Worksheet 1.
 struct SsTaxInput {
   Money net_benefits;   // line 1: box 5 of all SSA-1099 / RRB-1099
   Money other_income;   // lines 3 + 4 + 5: other income incl. tax-exempt interest
   Money adjustments;    // line 7: Schedule 1 adjustments
-  SsFiling filing = SsFiling::Joint;
+  Filing filing;         // base amounts from threshold_column(filing)
 };
 
 struct SsTaxResult {

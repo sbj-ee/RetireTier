@@ -13,7 +13,8 @@ add_executable(tierline-unit-tests
   unit/test_medicare_irmaa.cpp
   unit/test_rmd.cpp
   unit/test_social_security_tax.cpp
-  unit/test_projection.cpp)
+  unit/test_projection.cpp
+  unit/test_filing_and_senior.cpp)
 target_link_libraries(tierline-unit-tests PRIVATE tierline-test-support)
 tierline_set_warnings(tierline-unit-tests)
 catch_discover_tests(tierline-unit-tests TEST_PREFIX "unit:")
@@ -47,6 +48,9 @@ if(TIERLINE_BUILD_CLI)
     --chained-cpi-u 0.03)
   set_tests_properties(cli:resolve-projected PROPERTIES PASS_REGULAR_EXPRESSION
     "fed.standard_deduction.mfj = 35200.00 \\(projected\\)")
+
+  add_test(NAME cli:tax-qss COMMAND tierline-cli tax ${PROJECT_SOURCE_DIR}/rules/us-federal/2026.json qss 24800)
+  set_tests_properties(cli:tax-qss PROPERTIES PASS_REGULAR_EXPRESSION "tax 2480.00")
 
   # Negative taxable income is an error: non-zero exit (WILL_FAIL) ...
   add_test(NAME cli:tax-negative-exit COMMAND tierline-cli tax

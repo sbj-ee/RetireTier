@@ -4,16 +4,16 @@
 #include <vector>
 
 #include "tierline/decimal.hpp"
+#include "tierline/filing.hpp"
 #include "tierline/money.hpp"
 #include "tierline/rules.hpp"
 
 namespace tierline {
 
-enum class FilingStatus { Single, MarriedJoint, MarriedSeparate, HeadOfHousehold };
-
-// "single", "mfj", "mfs", "hoh" - the suffix used in rule ids.
-std::string status_key(FilingStatus s);
-FilingStatus parse_filing_status(const std::string& key);
+// The federal rule-id suffix for a filing status. A qualifying surviving
+// spouse uses the married-filing-jointly brackets and standard deduction,
+// so "qss" maps to "mfj"; the others map to themselves.
+std::string federal_status_key(FilingStatus s);
 
 struct Bracket {
   Money start;   // taxable income at which this rate begins
@@ -43,7 +43,9 @@ Money federal_income_tax(Rules rules, FilingStatus status, Money taxable_income)
 
 // Basic standard deduction plus the additional amount for each spouse/
 // filer who is 65+ or blind (count of such boxes checked: at most 2 for
-// single / head of household, 4 for married statuses).
+// single, head of household and qualifying surviving spouse; 4 for married
+// statuses). Single and head of household get the unmarried additional
+// amount; married and qualifying surviving spouse get the married amount.
 Money standard_deduction(Rules rules, FilingStatus status, int aged_or_blind_boxes);
 
 // Generic state bracket tax (Wisconsin uses this with wi.brackets.*).
@@ -51,8 +53,10 @@ Money standard_deduction(Rules rules, FilingStatus status, int aged_or_blind_box
 Money state_tax_from_rule(Rules rules, const std::string& rule_id, Money taxable_income);
 
 // Rule id of the rate schedule for a jurisdiction and filing status:
-// "fed.brackets.<status>" for us-federal, "wi.brackets.<status>" for us-wi.
-// Throws RulesError for a jurisdiction with no known schedule prefix.
+// "fed.brackets.<status>" for us-federal (qss uses mfj), "wi.brackets.<status>"
+// for us-wi. Wisconsin has no qualifying surviving spouse status, so qss is
+// a RulesError there (the household must choose single or head of
+// household). Throws RulesError for a jurisdiction with no known prefix.
 std::string bracket_rule_id(Rules rules, FilingStatus status);
 
 // Income tax from the rate schedule that belongs to the rule set's own
