@@ -1,0 +1,350 @@
+{
+ "case_id": "ss-claiming-2026",
+ "kind": "constructed",
+ "summary": "Social Security received each year by claiming age: early reduction, delayed retirement credits (including credits in the year of filing counting from January), spouse's benefits, survivor benefits (the 82.5% limit, credits up to death, reduction before survivor full retirement age), people already claiming, COLAs and payment timing.",
+ "assumptions": [
+  "Constructed test, not a published case. Expected values come from an independent script written from 20 CFR 404.102, .304, .311, .313, .333, .338, .407, .409, .410, .411 and POMS RS 00615.320, with exact fractions.",
+  "PIAs are monthly, in 2026 dollars; COLAs are the published ss.cola for 2026 and 2027 and ss_cola after.",
+  "A calendar year receives the benefits for December of the year before through November."
+ ],
+ "scenarios": [
+  {
+   "name": "A higher earner waits to 70 and dies at 73; spouse claimed at 62",
+   "filing_status": "mfj",
+   "start_year": 2026,
+   "end_year": 2042,
+   "ss_cola": "0.025",
+   "people": [
+    {
+     "name": "Pat",
+     "birth_date": "1961-04-15",
+     "pia": "3000",
+     "claim_age": "70",
+     "death_date": "2034-08-10"
+    },
+    {
+     "name": "Lee",
+     "birth_date": "1963-09-20",
+     "pia": "1000",
+     "claim_age": "62"
+    }
+   ],
+   "expected": {
+    "Pat": {
+     "2026": "0",
+     "2027": "0",
+     "2028": "0",
+     "2029": "0",
+     "2030": "0",
+     "2031": "34024",
+     "2032": "52320",
+     "2033": "53628",
+     "2034": "36640"
+    },
+    "Lee": {
+     "2026": "8448",
+     "2027": "8748",
+     "2028": "8964",
+     "2029": "9192",
+     "2030": "9420",
+     "2031": "14228",
+     "2032": "16932",
+     "2033": "17340",
+     "2034": "30176",
+     "2035": "56340",
+     "2036": "57744",
+     "2037": "59184",
+     "2038": "60672",
+     "2039": "62184",
+     "2040": "63732",
+     "2041": "65328",
+     "2042": "66960"
+    }
+   }
+  },
+  {
+   "name": "B both at full retirement age; spouse's benefit tops up a small PIA",
+   "filing_status": "mfj",
+   "start_year": 2026,
+   "end_year": 2036,
+   "ss_cola": "0.02",
+   "people": [
+    {
+     "name": "Ash",
+     "birth_date": "1960-01-02",
+     "pia": "2600",
+     "claim_age": "67"
+    },
+    {
+     "name": "Kit",
+     "birth_date": "1962-11-01",
+     "pia": "400",
+     "claim_age": "67"
+    }
+   ],
+   "expected": {
+    "Ash": {
+     "2026": "0",
+     "2027": "29623",
+     "2028": "32964",
+     "2029": "33624",
+     "2030": "34296",
+     "2031": "34980",
+     "2032": "35676",
+     "2033": "36396",
+     "2034": "37116",
+     "2035": "37860",
+     "2036": "38616"
+    },
+    "Kit": {
+     "2026": "0",
+     "2027": "0",
+     "2028": "0",
+     "2029": "2802",
+     "2030": "17136",
+     "2031": "17484",
+     "2032": "17832",
+     "2033": "18192",
+     "2034": "18552",
+     "2035": "18924",
+     "2036": "19296"
+    }
+   }
+  },
+  {
+   "name": "C higher earner claims at 62 and dies at 66; survivor starts at 60 (the 82.5% limit and survivor reduction)",
+   "filing_status": "mfj",
+   "start_year": 2026,
+   "end_year": 2040,
+   "ss_cola": "0.03",
+   "people": [
+    {
+     "name": "Sam",
+     "birth_date": "1964-02-10",
+     "pia": "2800",
+     "claim_age": "62",
+     "death_date": "2030-05-05"
+    },
+    {
+     "name": "Robin",
+     "birth_date": "1969-06-25",
+     "pia": "900",
+     "claim_age": "62"
+    }
+   ],
+   "expected": {
+    "Sam": {
+     "2026": "17739",
+     "2027": "24504",
+     "2028": "25236",
+     "2029": "26004",
+     "2030": "11155"
+    },
+    "Robin": {
+     "2026": "0",
+     "2027": "0",
+     "2028": "0",
+     "2029": "0",
+     "2030": "16688",
+     "2031": "29472",
+     "2032": "30348",
+     "2033": "31260",
+     "2034": "32196",
+     "2035": "33168",
+     "2036": "34164",
+     "2037": "35184",
+     "2038": "36240",
+     "2039": "37332",
+     "2040": "38448"
+    }
+   }
+  },
+  {
+   "name": "D dies at 68 without claiming; survivor waits to 67 for the survivor benefit",
+   "filing_status": "mfj",
+   "start_year": 2026,
+   "end_year": 2042,
+   "ss_cola": "0.025",
+   "people": [
+    {
+     "name": "Jo",
+     "birth_date": "1959-08-12",
+     "pia": "2500",
+     "claim_age": "70",
+     "death_date": "2027-11-20"
+    },
+    {
+     "name": "Max",
+     "birth_date": "1966-03-03",
+     "pia": "1200",
+     "claim_age": "70",
+     "survivor_age": "67"
+    }
+   ],
+   "expected": {
+    "Jo": {
+     "2026": "0",
+     "2027": "0"
+    },
+    "Max": {
+     "2026": "0",
+     "2027": "0",
+     "2028": "0",
+     "2029": "0",
+     "2030": "0",
+     "2031": "0",
+     "2032": "0",
+     "2033": "30087",
+     "2034": "41124",
+     "2035": "42144",
+     "2036": "43200",
+     "2037": "44280",
+     "2038": "45384",
+     "2039": "46524",
+     "2040": "47688",
+     "2041": "48876",
+     "2042": "50100"
+    }
+   }
+  },
+  {
+   "name": "E single, claims at 66y6m, born on the 1st",
+   "filing_status": "single",
+   "start_year": 2026,
+   "end_year": 2034,
+   "ss_cola": "0.025",
+   "people": [
+    {
+     "name": "Dee",
+     "birth_date": "1961-07-01",
+     "pia": "2100",
+     "claim_age": "66y6m"
+    }
+   ],
+   "expected": {
+    "Dee": {
+     "2026": "0",
+     "2027": "0",
+     "2028": "25860",
+     "2029": "26508",
+     "2030": "27168",
+     "2031": "27852",
+     "2032": "28548",
+     "2033": "29256",
+     "2034": "29988"
+    }
+   }
+  },
+  {
+   "name": "F one already claiming; the other claims at 68y6m (credits in the year of filing from January)",
+   "filing_status": "mfj",
+   "start_year": 2026,
+   "end_year": 2034,
+   "ss_cola": "0.025",
+   "people": [
+    {
+     "name": "Val",
+     "birth_date": "1955-03-20",
+     "pia": "2700",
+     "claim_age": "66y2m"
+    },
+    {
+     "name": "Ray",
+     "birth_date": "1960-05-15",
+     "pia": "2000",
+     "claim_age": "68y6m"
+    }
+   ],
+   "expected": {
+    "Val": {
+     "2026": "32400",
+     "2027": "33564",
+     "2028": "34404",
+     "2029": "35256",
+     "2030": "36144",
+     "2031": "37044",
+     "2032": "37968",
+     "2033": "38916",
+     "2034": "39888"
+    },
+    "Ray": {
+     "2026": "0",
+     "2027": "0",
+     "2028": "2237",
+     "2029": "29110",
+     "2030": "29976",
+     "2031": "30732",
+     "2032": "31500",
+     "2033": "32280",
+     "2034": "33096"
+    }
+   }
+  },
+  {
+   "name": "G survivor's own benefit is larger than the survivor benefit",
+   "filing_status": "mfj",
+   "start_year": 2026,
+   "end_year": 2036,
+   "ss_cola": "0.025",
+   "people": [
+    {
+     "name": "Ann",
+     "birth_date": "1960-06-30",
+     "pia": "1500",
+     "claim_age": "62",
+     "death_date": "2028-02-14"
+    },
+    {
+     "name": "Bo",
+     "birth_date": "1959-12-24",
+     "pia": "3200",
+     "claim_age": "70"
+    }
+   ],
+   "expected": {
+    "Ann": {
+     "2026": "12672",
+     "2027": "13128",
+     "2028": "2242"
+    },
+    "Bo": {
+     "2026": "0",
+     "2027": "0",
+     "2028": "13140",
+     "2029": "16152",
+     "2030": "53688",
+     "2031": "55032",
+     "2032": "56400",
+     "2033": "57816",
+     "2034": "59256",
+     "2035": "60732",
+     "2036": "62256"
+    }
+   }
+  },
+  {
+   "name": "H claims at 62, born on the 2nd (62 throughout the birthday month)",
+   "filing_status": "single",
+   "start_year": 2026,
+   "end_year": 2030,
+   "ss_cola": "0.025",
+   "people": [
+    {
+     "name": "Cy",
+     "birth_date": "1964-08-02",
+     "pia": "1800",
+     "claim_age": "62"
+    }
+   ],
+   "expected": {
+    "Cy": {
+     "2026": "5040",
+     "2027": "15660",
+     "2028": "16044",
+     "2029": "16452",
+     "2030": "16860"
+    }
+   }
+  }
+ ]
+}

@@ -13,6 +13,7 @@ retiretier-cli report rules docs/example-stress.json -o report.html \
 | Flag | |
 |---|---|
 | `-o FILE` | Where to write the page (required). An existing file is replaced. |
+| `--claiming all` or `--claiming A,B,...` | Add a Social Security claiming comparison: every combination of these claiming ages (`all`: 62 to 70). The plan needs `social_security_pia`. `--claiming-horizons Y,Y,...` sets the years to measure at, as in [social-security.md](social-security.md). |
 | `--returns FILE` | Add a stress test on this return history. Needs `--stocks` and `--inflation`, and takes `--bootstrap N`, `--seed N` and `--threads N`, as in [stress-test.md](stress-test.md). |
 
 ## What is in it
@@ -26,6 +27,10 @@ retiretier-cli report rules docs/example-stress.json -o report.html \
 - **Stress test** (with `--returns`): for each plan, the median ending value,
   the middle half of runs, the 10th to 90th percentile, the share of runs
   fully funded, and the runs that ran short.
+- **Social Security: when to claim** (with `--claiming`): for the first plan,
+  a grid of the value at the end of a chosen year for each pair of claiming
+  ages, shaded from least to most, with the best and the plan's choice
+  marked. Hover over or tab to a cell for its Social Security and tax.
 - **Year by year** for the selected plan: balances by account, tax by year,
   and a table of every figure with the year's notes (a death, a basis
   step-up, survivor filing). A death is marked on both charts.

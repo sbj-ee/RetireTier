@@ -1,0 +1,124 @@
+# Social Security claiming age
+
+Give each person's primary insurance amount (PIA) and a claiming age, and a
+plan works out the monthly benefit from the regulations: the reduction for
+claiming early, delayed retirement credits for waiting, a spouse's benefit and
+a survivor benefit. `retiretier-cli claiming` runs the plan for every
+combination of claiming ages and shows which leaves the most.
+
+```
+retiretier-cli claiming rules docs/example-claiming.json --horizons 2045,2056
+retiretier-cli claiming rules docs/example-claiming.json --ages 62,66y6m,70
+retiretier-cli report rules docs/example-claiming.json -o report.html --claiming all
+```
+
+## In a plan
+
+| Field (each person) | Meaning |
+|---|---|
+| `social_security_pia` | The PIA a month, in dollars of the plan's `start_year`, as on the person's Social Security statement (a multiple of 10 cents). Replaces `social_security_annual` and `social_security_start_year`. In a joint plan both people need one, or neither. |
+| `social_security_claim_age` | `"62"` to `"70"`, or with months: `"66y6m"`. Required with a PIA. |
+| `survivor_benefit_age` | Joint plans: the age at which to take a survivor benefit after the spouse's death, at least 60. By default it starts at the earliest month: the month of death, or 60. |
+
+Someone already receiving benefits gives the claiming age they started at.
+
+Each plan year reports each person's Social Security received in the year and
+`social_security_monthly`, November's benefit. The notes say when each
+benefit starts and how much it is.
+
+## How the benefit is worked out
+
+References are to 20 CFR part 404 unless marked POMS. Every rate is in the
+rules files (`ss.*` in rules/us-federal), with its source.
+
+- **Age.** A person reaches an age the day before the birthday (404.102), so
+  someone born on the 1st reaches each age in the month before.
+- **Full retirement age** by birth year (404.409(a)): 66 for 1943-1954, then
+  two months more a year to 67 for 1960 and later. Survivors have their own
+  table (404.409(b)): 67 from 1962.
+- **First month.** Benefits start in the month the claiming age is reached.
+  Before full retirement age, a person must be 62 throughout the month
+  (404.311(a)), so most people who claim at 62 start the month after their
+  birthday.
+- **Claiming early** (404.410(a)): 5/9 of 1% for each of the first 36 months
+  before full retirement age, 5/12 of 1% for each month after that. The
+  reduction is rounded up to the dime.
+- **Waiting** (404.313): 2/3 of 1% for each month after full retirement age,
+  up to 70, rounded down to the dime. Credits earned in the year of claiming
+  count from the next January, unless the person claims in the month they
+  turn 70.
+- **Spouse's benefit** (404.333, 404.407, 404.410(b), 404.411(d)): half the
+  other spouse's PIA (rounded down to the dime), from when both have claimed.
+  Only the part above the person's own PIA is paid. If that part starts before
+  full retirement age, it is reduced 25/36 of 1% a month for 36 months, then
+  5/12 of 1%. Someone who claims their own benefit at or after full retirement
+  age gets half the other's PIA less their own benefit, if that is more than 0.
+- **Survivor benefit** (404.338, 404.410(c), POMS RS 00615.320): the deceased's
+  PIA plus any delayed retirement credits up to the month of death. If they
+  claimed before full retirement age, it is limited to the larger of their
+  reduced benefit and 82.5% of their PIA. Taken before the survivor's full
+  retirement age, it is reduced by up to 28.5%, in proportion to the months
+  from 60. The survivor receives the larger of this and their own benefit.
+- **Cost-of-living adjustments** apply to the PIA each year from the plan's
+  second year (the published `ss.cola` where there is one, else `ss_cola`),
+  rounded down to the dime (415(i)). The benefit a month is then rounded down
+  to the dollar (404.304(f)).
+- **Payment timing.** The benefit for a month is paid in the next month, so a
+  calendar year receives December of the year before through November, and
+  that is what is taxed.
+
+These rules were checked against the worked examples in 404.410 and 404.313
+and in POMS RS 00615.320, and a golden test
+(tests/golden/plan/ss-claiming-2026.json) checks eight households year by year
+against an independent calculation.
+
+## The comparison
+
+`retiretier-cli claiming` runs the plan for every combination of claiming
+ages and measures each at one or more horizons: the end of a plan year. A
+horizon is useful as a life-expectancy question. If both of you are gone by
+2045, which claiming ages would have left the most? Waiting usually loses
+before about 80 and wins after, so try more than one.
+
+| Flag | |
+|---|---|
+| `--ages A,B,...` | Claiming ages to try, for each person (default: 62 to 70 in whole years). |
+| `--horizons Y,Y,...` | Years at whose end to measure (default: `end_year`). |
+| `--threads N` | Threads to use (default: all cores). |
+
+For each horizon it prints a grid (rows the first person's age, columns the
+second's) of the after-tax value at the end of that year, in thousands of
+dollars, when `ending_traditional_tax_rate` is set, or of the balances
+otherwise. It marks the best cell `*` and the plan's own choice `<`. A run
+that leaves spending unfunded is marked `!` and shown less its shortfall, and
+it counts as best only if every run falls short. Below each grid are the best
+choice and the plan's choice, with the Social Security received and tax paid
+up to then.
+
+Each cell is a whole plan run, so taxes, IRMAA, RMDs, conversions and the
+order of withdrawals all follow from the claiming ages. Values are in nominal
+dollars. A `death_date` in the plan is the death the comparison assumes.
+
+`retiretier-cli report ... --claiming all` (or a list of ages, as with
+`--ages`) adds the same grid to the HTML report. `--claiming-horizons`
+chooses the horizons there; the report switches between them.
+
+## Not modeled
+
+- The family maximum, and benefits for children or for a child in care.
+- The earnings test: wages before full retirement age do not withhold
+  benefits. A plan with wages and someone claiming early says so in its notes.
+- Divorced spouses and disability benefits. (The windfall elimination
+  provision and the government pension offset no longer apply: the Social
+  Security Fairness Act repealed them for benefits payable after December
+  2023.)
+- Restricted applications: for anyone born after January 1, 1954, filing
+  for one's own or a spouse's benefit files for both (deemed filing), as the
+  rules above assume.
+- Withdrawing an application, or suspending benefits to earn credits.
+- Taking a survivor benefit first and switching to one's own later (or the
+  reverse): survivor benefits are outside deemed filing, so this is allowed,
+  but a plan pays the larger of the two each month from
+  `survivor_benefit_age`.
+- The PIA itself: it comes from the person's earnings record and is not
+  recomputed from wages in the plan.

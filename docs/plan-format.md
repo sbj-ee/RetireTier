@@ -39,6 +39,7 @@ Each person:
 | `name`, `birth_date` | `"YYYY-MM-DD"`. `blind` optional. |
 | `traditional_balance`, `roth_balance` | Balances on December 31 before `start_year`. |
 | `social_security_annual`, `social_security_start_year` | Net annual benefit in `start_year` dollars, received from that year on (whole years). |
+| `social_security_pia`, `social_security_claim_age`, `survivor_benefit_age` | Instead of the two above: the PIA a month and a claiming age (`"62"` to `"70"`, or `"66y6m"`), from which the benefit is worked out month by month, with the spouse's and survivor benefits. Both people or neither. See [social-security.md](social-security.md). |
 | `planned_withdrawals` | `{"2027": "40000"}`: gross withdrawal wanted; the RMD is taken regardless, so the larger of the two. |
 | `rmd_applicable_age` | Only needed when the rules leave it unresolved (born in 1959): `73` or `75`. |
 | `qcd_annual`, `qcds` | Qualified charitable distributions: every year, or `{"2027": "5000"}` by year (wins). Only from the year the person reaches 70½ by December 31, at most `qcd.annual_limit` (per person), counted toward the RMD, not taxable. |
@@ -102,10 +103,10 @@ the conversion's real cost includes that.
 ## A death
 
 - The year of death: the joint return is still filed; the deceased's RMD and QCD are taken; their IRMAA runs through the month of death.
-- From the next year: the survivor files as `survivor_filing_status` (Wisconsin has no qualifying surviving spouse status, so the state return is single), holds both accounts as their own (spousal rollover: RMDs follow the survivor's age), and receives the larger of the two Social Security benefits.
+- From the next year: the survivor files as `survivor_filing_status` (Wisconsin has no qualifying surviving spouse status, so the state return is single), holds both accounts as their own (spousal rollover: RMDs follow the survivor's age), and receives the larger of the two Social Security benefits. With `social_security_pia`, the survivor benefit is worked out from the deceased's record and the survivor's age, from the month of death (see [social-security.md](social-security.md)); with `social_security_annual`, it is the larger annual amount from the next year.
 - IRMAA for the next two years still comes from the joint returns. SSA can redetermine it after a death (a life-changing event, Form SSA-44); that appeal is not modeled.
 - Capital loss carryovers: the brokerage account is joint, so the survivor keeps half of what is left after the year of death (federal and Wisconsin). A decedent's loss is deductible only on the final return, and a joint-return carryover only by the spouse who had the loss (IRS Pub. 550, "Decedent's capital loss" and "Joint and separate returns"; Wisconsin Schedule WD instructions).
-- Not modeled: the survivor benefit reduction for claiming before full retirement age, the deceased's own planned withdrawals after death.
+- Not modeled: the deceased's own planned withdrawals after death; with `social_security_annual`, the survivor benefit reduction for claiming before full retirement age.
 
 ## Comparing strategies
 

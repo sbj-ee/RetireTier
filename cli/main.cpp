@@ -38,6 +38,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "retiretier/claiming.hpp"
 #include "retiretier/federal_tax.hpp"
 #include "retiretier/household_tax.hpp"
 #include "retiretier/plan.hpp"
@@ -92,9 +93,12 @@ int usage() {
                "  retiretier-cli compare <rules-dir> <plan.json>\n"
                "  retiretier-cli stress <rules-dir> <returns.json> <plan.json> --stocks S --inflation R\n"
                "                      [--bootstrap N] [--seed N] [--threads N] [--show RUN]\n"
+               "  retiretier-cli claiming <rules-dir> <plan.json> [--ages A,B,...] [--horizons Y,Y,...]\n"
+               "                        [--threads N]\n"
                "  retiretier-cli report <rules-dir> <plan.json> -o <report.html>\n"
                "                      [--returns <returns.json> --stocks S --inflation R\n"
-               "                       [--bootstrap N] [--seed N] [--threads N]]\n";
+               "                       [--bootstrap N] [--seed N] [--threads N]]\n"
+               "                      [--claiming all|A,B,... [--claiming-horizons Y,Y,...]]\n";
   return 2;
 }
 
@@ -195,6 +199,111 @@ std::string short_percent(const retiretier::Decimal& d) {
 std::string share(std::size_t part, std::size_t whole) {
   const std::size_t tenths = (part * 2000 + whole) / (2 * whole);
   return std::to_string(tenths / 10) + "." + std::to_string(tenths % 10) + "%";
+}
+
+// Comma-separated items.
+std::vector<std::string> split_list(const std::string& s) {
+  std::vector<std::string> out;
+  std::size_t at = 0;
+  while (at <= s.size()) {
+    const std::size_t comma = s.find(',', at);
+    out.push_back(s.substr(at, comma == std::string::npos ? std::string::npos : comma - at));
+    if (comma == std::string::npos) break;
+    at = comma + 1;
+  }
+  return out;
+}
+
+// Whole thousands of dollars with commas: 1234567.89 -> "1,235".
+std::string thousands(retiretier::Money m) {
+  const std::int64_t c = m.cents();
+  const std::int64_t k = (c >= 0 ? c + 50000 : c - 50000) / 100000;
+  std::string digits = std::to_string(k < 0 ? -k : k);
+  for (int i = static_cast<int>(digits.size()) - 3; i > 0; i -= 3) digits.insert(static_cast<std::size_t>(i), ",");
+  return (k < 0 ? "-" : "") + digits;
+}
+
+// The claiming comparison: a grid per horizon (one row for a single person).
+void print_claiming(const retiretier::Plan& plan, const retiretier::ClaimingSpec& spec,
+                    const retiretier::ClaimingResult& r, const retiretier::Rules& rules) {
+  const auto& people = plan.people;
+  std::cout << "claiming ages compared: " << plan.start_year << "-" << plan.end_year << ", "
+            << retiretier::status_key(plan.filing.status) << ", " << r.runs.size() << " combinations\n";
+  for (const auto& p : people) {
+    std::cout << "  " << p.name << ": born " << p.birth.to_string() << ", PIA " << p.social_security_pia->to_string()
+              << " a month, full retirement age " << retiretier::full_retirement_age(rules, p.birth).to_string()
+              << "; the plan claims at " << p.social_security_claim_age->to_string();
+    if (p.death_date) std::cout << "; dies " << p.death_date->to_string();
+    std::cout << '\n';
+  }
+  const auto is_plan_choice = [&](const retiretier::ClaimingRun& run) {
+    for (std::size_t i = 0; i < people.size(); ++i) {
+      if (run.ages[i] != *people[i].social_security_claim_age) return false;
+    }
+    return true;
+  };
+  const auto label = [&](const retiretier::ClaimingRun& run) {
+    std::string s;
+    for (std::size_t i = 0; i < people.size(); ++i) s += (i ? ", " : "") + people[i].name + " " + run.ages[i].to_string();
+    return s;
+  };
+  for (std::size_t h = 0; h < r.horizons.size(); ++h) {
+    // A run that leaves spending unfunded counts the shortfall against its
+    // value. Best: the highest among runs that fund every year (all if none do).
+    const auto net = [&](const retiretier::ClaimingRun& run) { return run.value[h] - run.unfunded[h]; };
+    std::optional<std::size_t> best, plan_run;
+    bool any_funded = false;
+    for (const auto& run : r.runs) any_funded = any_funded || run.unfunded[h] == retiretier::Money{};
+    for (std::size_t k = 0; k < r.runs.size(); ++k) {
+      const auto& run = r.runs[k];
+      if (is_plan_choice(run)) plan_run = k;
+      if (any_funded && run.unfunded[h] != retiretier::Money{}) continue;
+      if (!best || net(run) > net(r.runs[*best])) best = k;
+    }
+    std::cout << "\n" << (r.after_tax ? "after-tax value" : "balances") << " at the end of " << r.horizons[h]
+              << " (thousands of dollars)";
+    const std::size_t cols = spec.ages.back().size();
+    if (people.size() == 2) std::cout << "; rows " << people[0].name << ", columns " << people[1].name;
+    std::cout << "\n  " << std::string(10, ' ');
+    for (const auto& a : spec.ages.back()) std::cout << std::setw(9) << a.to_string();
+    std::cout << '\n';
+    bool marked_unfunded = false;
+    for (std::size_t row = 0; row < r.runs.size() / cols; ++row) {
+      const auto& first = r.runs[row * cols];
+      std::cout << "  " << std::left << std::setw(10)
+                << (people.size() == 2 ? people[0].name + " " + first.ages[0].to_string() : people[0].name) << std::right;
+      for (std::size_t c = 0; c < cols; ++c) {
+        const std::size_t k = row * cols + c;
+        const auto& run = r.runs[k];
+        char mark = ' ';
+        if (run.unfunded[h] != retiretier::Money{}) {
+          mark = '!';
+          marked_unfunded = true;
+        }
+        if (plan_run && k == *plan_run) mark = '<';
+        if (best && k == *best) mark = '*';
+        std::cout << std::setw(8) << thousands(net(run)) << mark;
+      }
+      std::cout << '\n';
+    }
+    std::cout << "  * best   < the plan's choice";
+    if (marked_unfunded) std::cout << "   ! leaves spending unfunded (shown less the shortfall)";
+    std::cout << '\n';
+    const auto describe = [&](const retiretier::ClaimingRun& run) {
+      std::string s = "Social Security " + std::to_string(whole_dollars(run.social_security[h])) + ", tax " +
+                      std::to_string(whole_dollars(run.tax[h]));
+      if (run.unfunded[h] != retiretier::Money{}) s += ", unfunded " + std::to_string(whole_dollars(run.unfunded[h]));
+      return s;
+    };
+    const auto& b = r.runs[*best];
+    std::cout << "  best: " << label(b) << ": " << whole_dollars(net(b)) << " (" << describe(b) << ")\n";
+    if (plan_run && *plan_run != *best) {
+      const auto& p = r.runs[*plan_run];
+      std::cout << "  the plan's choice: " << label(p) << ": " << whole_dollars(net(p)) << ", "
+                << whole_dollars(net(b) - net(p)) << " less (" << describe(p) << ")\n";
+    }
+  }
+  std::cout << "\nSocial Security and tax are totals to the end of each year, in nominal dollars.\n";
 }
 
 // The year-by-year table for one plan run.
@@ -416,8 +525,42 @@ int main(int argc, char** argv) {
       }
       return 0;
     }
+    if (args[0] == "claiming" && args.size() >= 3) {
+      std::ifstream in(args[2]);
+      if (!in) throw std::runtime_error("cannot open " + args[2]);
+      const auto plans = retiretier::plans_from_json(nlohmann::json::parse(in));
+      if (plans.size() != 1) throw std::invalid_argument("claiming: a plan file without variants");
+      const retiretier::Plan& plan = plans[0].plan;
+      retiretier::ClaimingSpec spec;
+      std::vector<retiretier::AgeYM> ages = retiretier::whole_claiming_ages();
+      for (std::size_t i = 3; i < args.size(); i += 2) {
+        if (i + 1 >= args.size()) return usage();
+        if (args[i] == "--ages") {
+          ages.clear();
+          for (const auto& a : split_list(args[i + 1])) ages.push_back(retiretier::parse_age_ym(a));
+        } else if (args[i] == "--horizons") {
+          for (const auto& y : split_list(args[i + 1])) {
+            std::size_t used = 0;
+            spec.horizons.push_back(std::stoi(y, &used));
+            if (used != y.size()) throw std::invalid_argument("--horizons: years, e.g. 2040,2050");
+          }
+        } else if (args[i] == "--threads") {
+          spec.threads = static_cast<unsigned>(std::stoul(args[i + 1]));
+        } else {
+          return usage();
+        }
+      }
+      spec.ages.assign(plan.people.size(), ages);
+      retiretier::RulesCache cache(args[1]);
+      const auto result = retiretier::compare_claiming(plan, spec, cache);
+      const auto& rules_set = cache.get("us-federal", plan.start_year, plan.rules_growth);
+      print_claiming(plan, spec, result, retiretier::Rules::untraced(rules_set));
+      return 0;
+    }
     if (args[0] == "report" && args.size() >= 3) {
       std::optional<std::string> out_path, returns_path;
+      std::optional<std::vector<retiretier::AgeYM>> claiming_ages;
+      std::vector<int> claiming_horizons;
       retiretier::StressSpec spec;
       bool have_stocks = false, have_inflation = false, stress_flags = false;
       for (std::size_t i = 3; i < args.size(); i += 2) {
@@ -426,6 +569,19 @@ int main(int argc, char** argv) {
           out_path = args[i + 1];
         } else if (args[i] == "--returns") {
           returns_path = args[i + 1];
+        } else if (args[i] == "--claiming") {
+          claiming_ages = std::vector<retiretier::AgeYM>{};
+          if (args[i + 1] == "all") {
+            claiming_ages = retiretier::whole_claiming_ages();
+          } else {
+            for (const auto& a : split_list(args[i + 1])) claiming_ages->push_back(retiretier::parse_age_ym(a));
+          }
+        } else if (args[i] == "--claiming-horizons") {
+          for (const auto& y : split_list(args[i + 1])) {
+            std::size_t used = 0;
+            claiming_horizons.push_back(std::stoi(y, &used));
+            if (used != y.size()) throw std::invalid_argument("--claiming-horizons: years, e.g. 2040,2050");
+          }
         } else if (stress_flag(args[i], args[i + 1], spec, have_stocks, have_inflation)) {
           stress_flags = true;
         } else {
@@ -444,6 +600,10 @@ int main(int argc, char** argv) {
         std::cerr << "error: stress-test flags need --returns <returns.json>\n";
         return 2;
       }
+      if (!claiming_ages && !claiming_horizons.empty()) {
+        std::cerr << "error: --claiming-horizons needs --claiming\n";
+        return 2;
+      }
       std::ifstream in(args[2]);
       if (!in) throw std::runtime_error("cannot open " + args[2]);
       const auto plans = retiretier::plans_from_json(nlohmann::json::parse(in));
@@ -456,7 +616,15 @@ int main(int argc, char** argv) {
         stress = retiretier::ReportStress{spec, history.years.front().year, history.years.back().year,
                                           retiretier::run_stress(plans, history, spec, args[1])};
       }
-      const auto html = retiretier::report_html(retiretier::report_data(plans, results, stress ? &*stress : nullptr));
+      std::optional<retiretier::ReportClaiming> claiming;
+      if (claiming_ages) {
+        retiretier::ClaimingSpec cs;
+        cs.ages.assign(plans[0].plan.people.size(), *claiming_ages);
+        cs.horizons = claiming_horizons;
+        claiming = retiretier::ReportClaiming{cs, retiretier::compare_claiming(plans[0].plan, cs, cache)};
+      }
+      const auto html = retiretier::report_html(
+          retiretier::report_data(plans, results, stress ? &*stress : nullptr, claiming ? &*claiming : nullptr));
       std::ofstream out(*out_path, std::ios::binary | std::ios::trunc);
       if (!out) throw std::runtime_error("cannot write " + *out_path);
       out << html;
@@ -464,6 +632,7 @@ int main(int argc, char** argv) {
       if (!out) throw std::runtime_error("cannot write " + *out_path);
       std::cout << "wrote " << *out_path << " (" << plans.size() << (plans.size() == 1 ? " plan" : " plans");
       if (stress) std::cout << ", " << stress->result.sequences.size() << " stress runs";
+      if (claiming) std::cout << ", " << claiming->result.runs.size() << " claiming combinations";
       std::cout << "); open it in a browser\n";
       return 0;
     }

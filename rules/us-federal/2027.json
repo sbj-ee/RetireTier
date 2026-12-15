@@ -230,6 +230,138 @@
       "effective_tax_year": 2025,
       "retrieved": "2026-12-15",
       "locator": "General Instructions, Capital Losses ($3,000 / $1,500); Capital Loss Carryover Worksheet (lines 6 and 14), lines 1-13; line 21"
+    },
+    "ecfr-20-404-409": {
+      "ref_id": "ecfr-20-404-409",
+      "source_type": "cfr",
+      "title": "20 CFR 404.409 - What is full retirement age?",
+      "document_id": "20 CFR 404.409",
+      "publisher": "Electronic Code of Federal Regulations (eCFR API render, current as of 2026-12-11)",
+      "url": "https://www.ecfr.gov/api/renderer/v1/content/enhanced/current/title-20?part=404&section=404.409",
+      "effective_tax_year": 2027,
+      "retrieved": "2026-12-15",
+      "locator": "(a) full retirement age for old-age and spouse's benefits by birth date; (b) for widow(er)'s benefits; (c) earliest ages 62 and 60",
+      "content_sha256": "48d977aa0461bcf1206915050258b9b5ddbb61de1c6fdeee198aa412626f363e"
+    },
+    "ecfr-20-404-410": {
+      "ref_id": "ecfr-20-404-410",
+      "source_type": "cfr",
+      "title": "20 CFR 404.410 - How does SSA reduce my benefits when my entitlement begins before full retirement age?",
+      "document_id": "20 CFR 404.410",
+      "publisher": "Electronic Code of Federal Regulations (eCFR API render, current as of 2026-12-11)",
+      "url": "https://www.ecfr.gov/api/renderer/v1/content/enhanced/current/title-20?part=404&section=404.410",
+      "effective_tax_year": 2027,
+      "retrieved": "2026-12-15",
+      "locator": "(a) old-age: 5/9 of 1% for each of the first 36 months, 5/12 of 1% for each further month, reduction rounded up to the next dime; (b) spouse's: 25/36 of 1% and 5/12 of 1%; (c)(1) widow(er)'s: months early x .285 / months from age 60 to full retirement age",
+      "content_sha256": "ef129501bb65e4caed9a7fb1b34b9c45a861791bce0aedc29462dba4b3093c10"
+    },
+    "ecfr-20-404-313": {
+      "ref_id": "ecfr-20-404-313",
+      "source_type": "cfr",
+      "title": "20 CFR 404.313 - What are delayed retirement credits and how do they increase my old-age benefit amount?",
+      "document_id": "20 CFR 404.313",
+      "publisher": "Electronic Code of Federal Regulations (eCFR API render, current as of 2026-12-11)",
+      "url": "https://www.ecfr.gov/api/renderer/v1/content/enhanced/current/title-20?part=404&section=404.313",
+      "effective_tax_year": 2027,
+      "retrieved": "2026-12-15",
+      "locator": "(a) credits from full retirement age through age 70; (b) increase rounded down to the next dime, 2/3 of 1% a month for births after 1/1/1943; (c)(3) credits in the year of filing added the next January; (e)(1) a surviving spouse gets all credits up to the month of death",
+      "content_sha256": "d695d566e4fd329683b1cda6b3bac198a82bd36aa267f43c6262d6f880deb8ef"
+    },
+    "ecfr-20-404-311": {
+      "ref_id": "ecfr-20-404-311",
+      "source_type": "cfr",
+      "title": "20 CFR 404.311 - When does my entitlement to old-age benefits begin and end?",
+      "document_id": "20 CFR 404.311",
+      "publisher": "Electronic Code of Federal Regulations (eCFR API render, current as of 2026-12-11)",
+      "url": "https://www.ecfr.gov/api/renderer/v1/content/enhanced/current/title-20?part=404&section=404.311",
+      "effective_tax_year": 2027,
+      "retrieved": "2026-12-15",
+      "locator": "(a)(2) before full retirement age, the first month throughout which you are 62; (b) ends with the month before the month of death",
+      "content_sha256": "3b5db91467f8fc590a38aacc5e6a0ecfb94b6ee77991fc8d250a2557676483ea"
+    },
+    "ecfr-20-404-102": {
+      "ref_id": "ecfr-20-404-102",
+      "source_type": "cfr",
+      "title": "20 CFR 404.102 - Definitions",
+      "document_id": "20 CFR 404.102",
+      "publisher": "Electronic Code of Federal Regulations (eCFR API render, current as of 2026-12-11)",
+      "url": "https://www.ecfr.gov/api/renderer/v1/content/enhanced/current/title-20?part=404&section=404.102",
+      "effective_tax_year": 2027,
+      "retrieved": "2026-12-15",
+      "locator": "Age: you reach an age on the day before your birthday",
+      "content_sha256": "e3c12e503e1c3eb7d342bcdcc856e1b1fb457d684c3b1c6123183b64ae0e1b63"
+    },
+    "ecfr-20-404-304": {
+      "ref_id": "ecfr-20-404-304",
+      "source_type": "cfr",
+      "title": "20 CFR 404.304 - What are the general rules on benefit amounts?",
+      "document_id": "20 CFR 404.304",
+      "publisher": "Electronic Code of Federal Regulations (eCFR API render, current as of 2026-12-11)",
+      "url": "https://www.ecfr.gov/api/renderer/v1/content/enhanced/current/title-20?part=404&section=404.304",
+      "effective_tax_year": 2027,
+      "retrieved": "2026-12-15",
+      "locator": "(f) monthly benefit rounded down to a multiple of $1 after all other reductions",
+      "content_sha256": "1e337ec615baea32b6e9e877d4ede3b6b53feb805255cf13eceda015ccb19aef"
+    },
+    "ecfr-20-404-333": {
+      "ref_id": "ecfr-20-404-333",
+      "source_type": "cfr",
+      "title": "20 CFR 404.333 - Wife's and husband's benefit amounts",
+      "document_id": "20 CFR 404.333",
+      "publisher": "Electronic Code of Federal Regulations (eCFR API render, current as of 2026-12-11)",
+      "url": "https://www.ecfr.gov/api/renderer/v1/content/enhanced/current/title-20?part=404&section=404.333",
+      "effective_tax_year": 2027,
+      "retrieved": "2026-12-15",
+      "locator": "one-half the insured person's primary insurance amount",
+      "content_sha256": "01553ed5174373be87fd3889ac52c50df2d311e5ff2f14e205d35c9adbeaa058"
+    },
+    "ecfr-20-404-338": {
+      "ref_id": "ecfr-20-404-338",
+      "source_type": "cfr",
+      "title": "20 CFR 404.338 - Widow's and widower's benefits amounts",
+      "document_id": "20 CFR 404.338",
+      "publisher": "Electronic Code of Federal Regulations (eCFR API render, current as of 2026-12-11)",
+      "url": "https://www.ecfr.gov/api/renderer/v1/content/enhanced/current/title-20?part=404&section=404.338",
+      "effective_tax_year": 2027,
+      "retrieved": "2026-12-15",
+      "locator": "(a) equal to the insured's PIA; (b) increased by delayed retirement credits; (c) if the insured took reduced benefits, limited to the larger of what the insured would receive and 82 1/2 percent of the PIA",
+      "content_sha256": "526d4947665e9cb372fdfc16356915c5259be707bd614827af90811318347fc3"
+    },
+    "ecfr-20-404-407": {
+      "ref_id": "ecfr-20-404-407",
+      "source_type": "cfr",
+      "title": "20 CFR 404.407 - Reduction because of entitlement to other benefits",
+      "document_id": "20 CFR 404.407",
+      "publisher": "Electronic Code of Federal Regulations (eCFR API render, current as of 2026-12-11)",
+      "url": "https://www.ecfr.gov/api/renderer/v1/content/enhanced/current/title-20?part=404&section=404.407",
+      "effective_tax_year": 2027,
+      "retrieved": "2026-12-15",
+      "locator": "(a) a second benefit is reduced by the old-age benefit, so the larger is paid",
+      "content_sha256": "41b9b0bac0097ff4f99ef23cfcaecc9802eb37781e998383cbf3b6ba304fb182"
+    },
+    "ecfr-20-404-411": {
+      "ref_id": "ecfr-20-404-411",
+      "source_type": "cfr",
+      "title": "20 CFR 404.411 - How are benefits reduced for age when a person is entitled to two or more benefits?",
+      "document_id": "20 CFR 404.411",
+      "publisher": "Electronic Code of Federal Regulations (eCFR API render, current as of 2026-12-11)",
+      "url": "https://www.ecfr.gov/api/renderer/v1/content/enhanced/current/title-20?part=404&section=404.411",
+      "effective_tax_year": 2027,
+      "retrieved": "2026-12-15",
+      "locator": "(d) a spouse's benefit with a reduced old-age benefit: the age reduction applies to the excess over the person's own PIA",
+      "content_sha256": "2c1b0a40deb740845dc41059d87f831f3477f9d177e0261a1cb42af6bb504e5c"
+    },
+    "ssa-poms-rs-00615320": {
+      "ref_id": "ssa-poms-rs-00615320",
+      "source_type": "ssa_poms",
+      "title": "POMS RS 00615.320 Reduced WIB - Deceased NH Entitled to Reduced RIB or Reduced DIB Prior to Death (RIB LIM)",
+      "document_id": "RS 00615.320",
+      "publisher": "Social Security Administration",
+      "url": "https://secure.ssa.gov/poms.nsf/lnx/0300615320",
+      "effective_tax_year": 2027,
+      "retrieved": "2026-12-15",
+      "locator": "A.2 the limit is the larger of 82 1/2 percent of the death PIA and the reduced benefit the insured would receive; C example: 82 1/2 percent of $374.90 is $309.20 (rounded down to the dime)",
+      "content_sha256": "864fec1510445a230bc310314d7c9445e7fa500bd3b0a2a795a11f8a66ce22cd"
     }
   },
   "rules": [
@@ -958,17 +1090,6 @@
       ]
     },
     {
-      "rule_id": "ss.full_retirement_age.born_1960_or_later",
-      "value": "67",
-      "unit": "age",
-      "effective_year": 2027,
-      "kind": "statutory",
-      "indexing": "none",
-      "refs": [
-        "ssa-fra"
-      ]
-    },
-    {
       "rule_id": "rmd.applicable_age",
       "value": [
         {
@@ -1407,6 +1528,459 @@
       ],
       "locator": "1211(b)(1); Schedule D instructions, Capital Losses",
       "note": "Net capital loss deductible against other income each year; the rest carries over (IRC 1212(b)). Not indexed. Every other filing status."
+    },
+    {
+      "rule_id": "ss.full_retirement_age",
+      "value": [
+        {
+          "born_before": "1938-01-02",
+          "age": {
+            "years": 65,
+            "months": 0
+          }
+        },
+        {
+          "born_on_or_after": "1938-01-02",
+          "born_before": "1939-01-02",
+          "age": {
+            "years": 65,
+            "months": 2
+          }
+        },
+        {
+          "born_on_or_after": "1939-01-02",
+          "born_before": "1940-01-02",
+          "age": {
+            "years": 65,
+            "months": 4
+          }
+        },
+        {
+          "born_on_or_after": "1940-01-02",
+          "born_before": "1941-01-02",
+          "age": {
+            "years": 65,
+            "months": 6
+          }
+        },
+        {
+          "born_on_or_after": "1941-01-02",
+          "born_before": "1942-01-02",
+          "age": {
+            "years": 65,
+            "months": 8
+          }
+        },
+        {
+          "born_on_or_after": "1942-01-02",
+          "born_before": "1943-01-02",
+          "age": {
+            "years": 65,
+            "months": 10
+          }
+        },
+        {
+          "born_on_or_after": "1943-01-02",
+          "born_before": "1955-01-02",
+          "age": {
+            "years": 66,
+            "months": 0
+          }
+        },
+        {
+          "born_on_or_after": "1955-01-02",
+          "born_before": "1956-01-02",
+          "age": {
+            "years": 66,
+            "months": 2
+          }
+        },
+        {
+          "born_on_or_after": "1956-01-02",
+          "born_before": "1957-01-02",
+          "age": {
+            "years": 66,
+            "months": 4
+          }
+        },
+        {
+          "born_on_or_after": "1957-01-02",
+          "born_before": "1958-01-02",
+          "age": {
+            "years": 66,
+            "months": 6
+          }
+        },
+        {
+          "born_on_or_after": "1958-01-02",
+          "born_before": "1959-01-02",
+          "age": {
+            "years": 66,
+            "months": 8
+          }
+        },
+        {
+          "born_on_or_after": "1959-01-02",
+          "born_before": "1960-01-02",
+          "age": {
+            "years": 66,
+            "months": 10
+          }
+        },
+        {
+          "born_on_or_after": "1960-01-02",
+          "age": {
+            "years": 67,
+            "months": 0
+          }
+        }
+      ],
+      "unit": "table",
+      "effective_year": 2027,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "ecfr-20-404-409",
+        "ecfr-20-404-102"
+      ],
+      "locator": "404.409(a)",
+      "note": "Full retirement age for old-age and spouse's benefits, by birth date. Rows run from January 2 because an age is reached the day before the birthday (404.102). Fixed in the Social Security Act; not indexed."
+    },
+    {
+      "rule_id": "ss.survivor_full_retirement_age",
+      "value": [
+        {
+          "born_before": "1912-01-02",
+          "age": {
+            "years": 62,
+            "months": 0
+          }
+        },
+        {
+          "born_on_or_after": "1912-01-02",
+          "born_before": "1940-01-02",
+          "age": {
+            "years": 65,
+            "months": 0
+          }
+        },
+        {
+          "born_on_or_after": "1940-01-02",
+          "born_before": "1941-01-02",
+          "age": {
+            "years": 65,
+            "months": 2
+          }
+        },
+        {
+          "born_on_or_after": "1941-01-02",
+          "born_before": "1942-01-02",
+          "age": {
+            "years": 65,
+            "months": 4
+          }
+        },
+        {
+          "born_on_or_after": "1942-01-02",
+          "born_before": "1943-01-02",
+          "age": {
+            "years": 65,
+            "months": 6
+          }
+        },
+        {
+          "born_on_or_after": "1943-01-02",
+          "born_before": "1944-01-02",
+          "age": {
+            "years": 65,
+            "months": 8
+          }
+        },
+        {
+          "born_on_or_after": "1944-01-02",
+          "born_before": "1945-01-02",
+          "age": {
+            "years": 65,
+            "months": 10
+          }
+        },
+        {
+          "born_on_or_after": "1945-01-02",
+          "born_before": "1957-01-02",
+          "age": {
+            "years": 66,
+            "months": 0
+          }
+        },
+        {
+          "born_on_or_after": "1957-01-02",
+          "born_before": "1958-01-02",
+          "age": {
+            "years": 66,
+            "months": 2
+          }
+        },
+        {
+          "born_on_or_after": "1958-01-02",
+          "born_before": "1959-01-02",
+          "age": {
+            "years": 66,
+            "months": 4
+          }
+        },
+        {
+          "born_on_or_after": "1959-01-02",
+          "born_before": "1960-01-02",
+          "age": {
+            "years": 66,
+            "months": 6
+          }
+        },
+        {
+          "born_on_or_after": "1960-01-02",
+          "born_before": "1961-01-02",
+          "age": {
+            "years": 66,
+            "months": 8
+          }
+        },
+        {
+          "born_on_or_after": "1961-01-02",
+          "born_before": "1962-01-02",
+          "age": {
+            "years": 66,
+            "months": 10
+          }
+        },
+        {
+          "born_on_or_after": "1962-01-02",
+          "age": {
+            "years": 67,
+            "months": 0
+          }
+        }
+      ],
+      "unit": "table",
+      "effective_year": 2027,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "ecfr-20-404-409"
+      ],
+      "locator": "404.409(b)",
+      "note": "Full retirement age for widow(er)'s benefits, by the survivor's birth date. Fixed in the Social Security Act; not indexed."
+    },
+    {
+      "rule_id": "ss.earliest_age.retirement",
+      "value": "62",
+      "unit": "age",
+      "effective_year": 2027,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "ecfr-20-404-409",
+        "ecfr-20-404-311"
+      ],
+      "locator": "404.409(c); 404.311(a)(2)",
+      "note": "Earliest age for old-age and spouse's benefits; before full retirement age, entitlement starts with the first month the person is 62 throughout. Fixed in the Social Security Act; not indexed."
+    },
+    {
+      "rule_id": "ss.earliest_age.survivor",
+      "value": "60",
+      "unit": "age",
+      "effective_year": 2027,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "ecfr-20-404-409"
+      ],
+      "locator": "404.409(c)",
+      "note": "Earliest age for widow(er)'s benefits based on age. Fixed in the Social Security Act; not indexed."
+    },
+    {
+      "rule_id": "ss.age_reduction",
+      "value": {
+        "retirement": {
+          "months_at_first_rate": 36,
+          "first_rate": {
+            "numerator": 5,
+            "denominator": 900
+          },
+          "later_rate": {
+            "numerator": 5,
+            "denominator": 1200
+          }
+        },
+        "spouse": {
+          "months_at_first_rate": 36,
+          "first_rate": {
+            "numerator": 25,
+            "denominator": 3600
+          },
+          "later_rate": {
+            "numerator": 5,
+            "denominator": 1200
+          }
+        },
+        "survivor": {
+          "maximum": {
+            "numerator": 285,
+            "denominator": 1000
+          },
+          "from_age": 60
+        },
+        "rounding": "reduction rounded up to the next multiple of 10 cents"
+      },
+      "unit": "table",
+      "effective_year": 2027,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "ecfr-20-404-410",
+        "ecfr-20-404-411"
+      ],
+      "locator": "404.410(a)-(c)(1); 404.411(d)",
+      "note": "Reduction per month of entitlement before full retirement age, as a fraction of the amount reduced (5/9 of 1% is 5/900). Survivor: months early x .285 / months from age 60 to full retirement age. Fixed in the Social Security Act; not indexed."
+    },
+    {
+      "rule_id": "ss.delayed_retirement_credit",
+      "value": {
+        "through_age": 70,
+        "rows": [
+          {
+            "born_before": "1917-01-02",
+            "per_month": {
+              "numerator": 1,
+              "denominator": 1200
+            }
+          },
+          {
+            "born_on_or_after": "1917-01-02",
+            "born_before": "1925-01-02",
+            "per_month": {
+              "numerator": 1,
+              "denominator": 400
+            }
+          },
+          {
+            "born_on_or_after": "1925-01-02",
+            "born_before": "1927-01-02",
+            "per_month": {
+              "numerator": 7,
+              "denominator": 2400
+            }
+          },
+          {
+            "born_on_or_after": "1927-01-02",
+            "born_before": "1929-01-02",
+            "per_month": {
+              "numerator": 1,
+              "denominator": 300
+            }
+          },
+          {
+            "born_on_or_after": "1929-01-02",
+            "born_before": "1931-01-02",
+            "per_month": {
+              "numerator": 3,
+              "denominator": 800
+            }
+          },
+          {
+            "born_on_or_after": "1931-01-02",
+            "born_before": "1933-01-02",
+            "per_month": {
+              "numerator": 5,
+              "denominator": 1200
+            }
+          },
+          {
+            "born_on_or_after": "1933-01-02",
+            "born_before": "1935-01-02",
+            "per_month": {
+              "numerator": 11,
+              "denominator": 2400
+            }
+          },
+          {
+            "born_on_or_after": "1935-01-02",
+            "born_before": "1937-01-02",
+            "per_month": {
+              "numerator": 1,
+              "denominator": 200
+            }
+          },
+          {
+            "born_on_or_after": "1937-01-02",
+            "born_before": "1939-01-02",
+            "per_month": {
+              "numerator": 13,
+              "denominator": 2400
+            }
+          },
+          {
+            "born_on_or_after": "1939-01-02",
+            "born_before": "1941-01-02",
+            "per_month": {
+              "numerator": 7,
+              "denominator": 1200
+            }
+          },
+          {
+            "born_on_or_after": "1941-01-02",
+            "born_before": "1943-01-02",
+            "per_month": {
+              "numerator": 5,
+              "denominator": 800
+            }
+          },
+          {
+            "born_on_or_after": "1943-01-02",
+            "per_month": {
+              "numerator": 2,
+              "denominator": 300
+            }
+          }
+        ],
+        "rounding": "increase rounded down to the next multiple of 10 cents"
+      },
+      "unit": "table",
+      "effective_year": 2027,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "ecfr-20-404-313"
+      ],
+      "locator": "404.313(a), (b)",
+      "note": "Credit per month of delay from full retirement age through age 70, by birth date (2/3 of 1% is 2/300). Credits in the year of filing count from the next January (404.313(c)(3)); a surviving spouse gets all credits up to the month of death (404.313(e)(1)). Fixed in the Social Security Act; not indexed."
+    },
+    {
+      "rule_id": "ss.spouse_benefit_share",
+      "value": "0.5",
+      "unit": "rate",
+      "effective_year": 2027,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "ecfr-20-404-333",
+        "ecfr-20-404-407"
+      ],
+      "locator": "404.333; 404.407(a)",
+      "note": "A spouse's benefit is half the insured's PIA; a spouse with an own benefit is paid the larger. Fixed in the Social Security Act; not indexed."
+    },
+    {
+      "rule_id": "ss.survivor_limit_share",
+      "value": "0.825",
+      "unit": "rate",
+      "effective_year": 2027,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "ecfr-20-404-338",
+        "ssa-poms-rs-00615320"
+      ],
+      "locator": "404.338(c); RS 00615.320",
+      "note": "When the insured took reduced benefits, the survivor's benefit is limited to the larger of what the insured would receive and this share of the PIA (rounded down to the dime). Fixed in the Social Security Act; not indexed."
     }
   ]
 }

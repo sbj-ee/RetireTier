@@ -202,3 +202,41 @@ TEST_CASE("plan: brokerage losses and carryovers 2026-2028", "[golden][plan][cap
   }
   CHECK(r.total == m(doc["expected"]["total_tax"]));
 }
+
+TEST_CASE("plan: Social Security by claiming age", "[golden][plan][ss]") {
+  const auto doc = test::read_json(test::source_dir() / "tests/golden/plan/ss-claiming-2026.json");
+  REQUIRE(doc["scenarios"].size() == 8);
+  for (const auto& s : doc["scenarios"]) {
+    INFO(s["name"].get<std::string>());
+    nlohmann::json plan{{"start_year", s["start_year"]}, {"end_year", s["end_year"]},
+                        {"filing_status", s["filing_status"]}, {"investment_return", "0"},
+                        {"ss_cola", s["ss_cola"]}, {"people", nlohmann::json::array()}};
+    const std::string status = s["filing_status"];
+    plan["magi_history"] = {{"2024", {{"magi", "80000"}, {"filing_status", status}}},
+                            {"2025", {{"magi", "80000"}, {"filing_status", status}}}};
+    for (const auto& p : s["people"]) {
+      nlohmann::json person{{"name", p["name"]}, {"birth_date", p["birth_date"]},
+                            {"social_security_pia", p["pia"]}, {"social_security_claim_age", p["claim_age"]}};
+      if (p.contains("death_date")) person["death_date"] = p["death_date"];
+      if (p.contains("survivor_age")) person["survivor_benefit_age"] = p["survivor_age"];
+      person["rmd_applicable_age"] = 73;  // needed for 1959 births; no balances, so no RMDs
+      plan["people"].push_back(person);
+    }
+    const PlanResult r = run_plan(plan_from_json(plan), test::rules_dir());
+    std::size_t checked = 0;
+    for (const auto& y : r.years) {
+      for (const auto& py : y.people) {
+        const auto& by_year = s["expected"][py.name];
+        const std::string key = std::to_string(y.year);
+        if (!by_year.contains(key)) {
+          CHECK(py.social_security == Money{});
+          continue;
+        }
+        INFO(py.name << " " << y.year);
+        CHECK(py.social_security == Money::parse(by_year[key].get<std::string>()));
+        ++checked;
+      }
+    }
+    CHECK(checked > 0);
+  }
+}

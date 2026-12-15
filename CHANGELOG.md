@@ -8,6 +8,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Social Security from a PIA (retiretier/ss_benefits.hpp). Plans take `social_security_pia`, `social_security_claim_age` and `survivor_benefit_age` instead of a fixed annual amount, and work out each month's benefit: entitlement (62 throughout the month, 404.311), the early-claiming reduction (404.410, rounded up to the dime), delayed retirement credits (404.313, from the next January in the year of filing), the spouse's benefit (only the excess over one's own PIA, 404.411(d)), and the survivor benefit (credits to the month of death, the 82.5% limit of 404.338(c) and POMS RS 00615.320, reduction from 60). COLAs round the PIA down to the dime and benefits down to the dollar; a calendar year receives December through November. Each plan year reports `social_security_monthly`, and notes say when each benefit starts. New rules ss.full_retirement_age, ss.survivor_full_retirement_age, ss.earliest_age.*, ss.age_reduction, ss.delayed_retirement_credit, ss.spouse_benefit_share and ss.survivor_limit_share, cited to the eCFR (SHA-256 recorded). Guide: docs/social-security.md.
+- `retiretier-cli claiming` (retiretier/claiming.hpp): the plan run for every combination of claiming ages, measured at chosen horizons, with the best and the plan's choice marked. `report --claiming` adds the grid to the HTML report. Example: docs/example-claiming.json.
+- Golden case ss-claiming-2026: eight households (early and late claims, spouse's benefits, survivor benefits with and without the limit, a delayed survivor claim, someone already claiming), checked year by year against an independent calculation written from the regulations with exact fractions. Unit tests reproduce the worked examples in 404.410(a)-(c), 404.313 and RS 00615.320.
+
 - `retiretier-cli report`: one self-contained HTML page per plan file. It has a summary, the strategies compared, an optional stress test (`--returns`) and the plan year by year (balances by account, tax by year, every figure and the year's notes). Charts have hover and keyboard readouts, a table view and light and dark modes, and work at phone width. The page loads nothing from anywhere; its Content-Security-Policy forbids it. See docs/report.md.
 - `report_data()` and `report_html()` in the core library. `summarize_stress()` holds the stress-test summary (funded share, percentiles, median tax, worst run, runs above the first plan) that `stress` and `report` now share; `stress` output is unchanged.
 
@@ -28,6 +32,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Golden case investment-income-2026 (four household scenarios) and golden plan brokerage-2026-2028, both checked against an independent calculation that stacks gains by band rather than following the worksheet.
 
 ### Changed
+
+- Rules: removed ss.full_retirement_age.born_1960_or_later from 2027 (unused; ss.full_retirement_age replaces it).
 
 - HouseholdIncome::long_term_capital_gains and short_term_capital_gains may now be negative (a net loss for the year, before carryovers). Plan `recurring_income` gains must still be non-negative, because they arrive as cash.
 - A brokerage sale below basis is now deducted instead of ignored. In the docs/example-brokerage.json bootstrap test (seed 3), the brokerage-first 10th percentile rises by $449, to 779,239.

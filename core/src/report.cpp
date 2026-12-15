@@ -137,16 +137,45 @@ json stress_json(const ReportStress& s) {
   return j;
 }
 
+json claiming_json(const Plan& plan, const ReportClaiming& c) {
+  json people = json::array();
+  for (std::size_t i = 0; i < plan.people.size(); ++i) {
+    const auto& p = plan.people[i];
+    json ages = json::array();
+    for (const auto& a : c.spec.ages.at(i)) ages.push_back(a.to_string());
+    people.push_back({{"name", p.name},
+                      {"pia", cents(*p.social_security_pia)},
+                      {"full_retirement_age", c.result.full_retirement_ages.at(i).to_string()},
+                      {"plan_age", p.social_security_claim_age->to_string()},
+                      {"ages", ages}});
+  }
+  json runs = json::array();
+  for (const auto& r : c.result.runs) {
+    json ages = json::array();
+    for (const auto& a : r.ages) ages.push_back(a.to_string());
+    json value = json::array(), ss = json::array(), tax = json::array(), unfunded = json::array();
+    for (std::size_t h = 0; h < c.result.horizons.size(); ++h) {
+      value.push_back(cents(r.value[h]));
+      ss.push_back(cents(r.social_security[h]));
+      tax.push_back(cents(r.tax[h]));
+      unfunded.push_back(cents(r.unfunded[h]));
+    }
+    runs.push_back({{"ages", ages}, {"value", value}, {"social_security", ss}, {"tax", tax}, {"unfunded", unfunded}});
+  }
+  return {{"people", people}, {"horizons", c.result.horizons}, {"after_tax", c.result.after_tax}, {"runs", runs}};
+}
+
 }  // namespace
 
 json report_data(const std::vector<NamedPlan>& plans, const std::vector<PlanResult>& results,
-                 const ReportStress* stress) {
+                 const ReportStress* stress, const ReportClaiming* claiming) {
   if (plans.empty() || plans.size() != results.size()) throw std::invalid_argument("report: one result per plan");
   json j{{"format", 1}, {"generator", std::string("RetireTier ") + kVersion}};
   json ps = json::array();
   for (std::size_t i = 0; i < plans.size(); ++i) ps.push_back(plan_json(plans[i], results[i]));
   j["plans"] = ps;
   j["stress"] = stress ? stress_json(*stress) : json(nullptr);
+  j["claiming"] = claiming ? claiming_json(plans[0].plan, *claiming) : json(nullptr);
   return j;
 }
 

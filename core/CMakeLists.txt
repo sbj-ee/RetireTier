@@ -16,6 +16,8 @@ add_library(retiretier-core
   src/plan.cpp
   src/stress.cpp
   src/report.cpp
+  src/ss_benefits.cpp
+  src/claiming.cpp
   ${PROJECT_BINARY_DIR}/generated/retiretier/report_template.hpp)
 add_library(retiretier::core ALIAS retiretier-core)
 
