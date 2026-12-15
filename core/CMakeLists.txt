@@ -12,7 +12,8 @@ add_library(tierline-core
   src/filing.cpp
   src/senior_deduction.cpp
   src/household_tax.cpp
-  src/wisconsin_tax.cpp)
+  src/wisconsin_tax.cpp
+  src/plan.cpp)
 add_library(tierline::core ALIAS tierline-core)
 
 target_include_directories(tierline-core

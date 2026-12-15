@@ -29,6 +29,7 @@ claiming, RMDs and QCDs, year by year, with side-by-side scenarios.
   - Taxable Social Security (Pub. 915 Worksheet 1).
   - Federal tax for a whole household year: income, taxable Social Security, AGI, deductions, tax and IRMAA MAGI (`tierline-cli household`).
   - Wisconsin tax for full-year residents: Social Security exemption, the 67+ retirement income subtraction, sliding-scale standard deduction, exemptions. Credits are not modeled yet.
+  - Multi-year plans (`tierline-cli plan`): RMDs, Social Security, Roth conversion strategies (fixed, or fill a bracket within an IRMAA tier), federal and Wisconsin tax and IRMAA each year, and balances. See [docs/plan-format.md](docs/plan-format.md).
   - Rules for any future year: published values carried or indexed forward by scenario growth assumptions with statutory rounding, every projected value flagged and explained (see [rules/](rules/README.md#future-years-indexing)).
   - A per-calculation trace of every rule a result used.
 - Rules: 2027 federal / IRMAA / Social Security / RMD, 2025 rate schedules, and Wisconsin 2026 (2027 is pending and falls back to 2026, flagged stale).
