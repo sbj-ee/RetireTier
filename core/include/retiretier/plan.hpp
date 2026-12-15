@@ -72,6 +72,33 @@ struct ConversionStrategy {
   std::optional<int> last_year;
 };
 
+// A taxable brokerage account, held jointly in a joint plan. Each year:
+// dividends = start-of-year value x dividend_yield, paid out in cash (not
+// reinvested); a sale for spending realizes gain in proportion to the
+// account's average basis (sale x (1 - basis / value)), all long-term;
+// what is left grows by price_return. A realized loss is not deducted
+// (capital losses are not modeled) and is noted.
+struct Brokerage {
+  Money balance;  // market value, December 31 before start_year
+  Money basis;    // total cost basis, same date
+  Decimal dividend_yield;
+  Decimal qualified_share = Decimal::parse("1");  // of dividends
+  Decimal price_return;  // annual growth of the holdings, dividends aside
+  // Joint plans with a death_date: the basis after the death, at the end
+  // of the year of death. "half": the decedent's half steps up to market
+  // value (IRC 1014, 2040(b): joint tenancy in a common-law state). "full":
+  // the whole account steps up (IRC 1014(b)(6): community property, which
+  // includes Wisconsin marital property). "none": no step-up. Required
+  // when the plan has both a brokerage account and a death.
+  enum class StepUp { Half, Full, None };
+  std::optional<StepUp> step_up_at_death;
+};
+
+// Where money for spending and tax comes from after income and the cash
+// account: the brokerage account or extra traditional withdrawals first,
+// the other next, Roth last.
+enum class WithdrawalOrder { BrokerageFirst, TraditionalFirst };
+
 struct Plan {
   int start_year = 0;
   int end_year = 0;  // inclusive
@@ -107,9 +134,14 @@ struct Plan {
   Decimal spending_growth;        // annual
   Money cash_balance;             // cash / taxable account, December 31 before start_year
   Decimal cash_return;            // its interest is taxable interest each year
+  std::optional<Brokerage> brokerage;  // needs spending
+  WithdrawalOrder withdrawal_order = WithdrawalOrder::BrokerageFirst;
   // For comparisons: the tax rate assumed on traditional money left at the
   // end, so ending balances can be compared after tax.
   std::optional<Decimal> ending_traditional_tax_rate;
+  // For comparisons: the tax rate assumed on the brokerage account's
+  // unrealized gain at the end (0 if unset: heirs get a step-up in basis).
+  Decimal ending_capital_gains_tax_rate;
 };
 
 struct PlanPersonYear {
@@ -147,19 +179,26 @@ struct PlanYear {
   std::optional<WisconsinTax> state;
   Money irmaa_surcharge;   // Part B IRMAA add-ons, people with a computed tier
   bool irmaa_unknown = false;  // someone on Medicare had no MAGI on record
-  Money total_tax;  // federal + state + IRMAA surcharge
+  Money total_tax;  // federal (income tax + NIIT) + state + IRMAA surcharge
   // Cash flow (all zero without Plan::spending).
   Money spending;
   Money cash_start;
   Money cash_interest;
   Money cash_end;
   Money unfunded;  // spending and tax no account could cover
+  // Brokerage account (all zero without one).
+  Money brokerage_start;
+  Money dividends;
+  Money brokerage_sale;
+  Money realized_gain;  // long-term; 0 for a loss
+  Money brokerage_end;
+  Money brokerage_basis_end;
   std::vector<std::string> notes;
 };
 
 struct PlanResult {
   std::vector<PlanYear> years;
-  Money total_federal;
+  Money total_federal;  // income tax + NIIT
   Money total_state;
   Money total_irmaa;
   Money total;
@@ -169,8 +208,11 @@ struct PlanResult {
   Money ending_roth;
   Money ending_cash;
   Money total_unfunded;
-  // cash + Roth + traditional x (1 - ending_traditional_tax_rate), when the
-  // rate is given.
+  Money ending_brokerage;
+  Money ending_brokerage_basis;
+  // cash + Roth + traditional x (1 - ending_traditional_tax_rate) +
+  // brokerage - unrealized gain x ending_capital_gains_tax_rate, when the
+  // traditional rate is given.
   std::optional<Money> ending_after_tax;
 };
 
@@ -180,18 +222,23 @@ struct PlanResult {
 //   3. per person: RMD (prior year-end balance / Uniform Lifetime divisor,
 //      from the first RMD year; first-year deferral to April 1 not used),
 //      QCD, withdrawal = max(RMD, planned + QCD)
-//   4. with spending: the extra traditional withdrawal needed to fund
-//      spending and tax (the conversion is recomputed for each candidate)
+//   4. with spending: the brokerage sale and extra traditional withdrawal
+//      needed to fund spending and tax, in withdrawal_order (each sized to
+//      the smallest whole-dollar amount that funds the year; the
+//      conversion is recomputed for each candidate)
 //   5. Roth conversion per the strategy, from the primary's (or survivor's)
-//      traditional balance first, after withdrawals
+//      traditional balance first, after withdrawals. FillBracket fills
+//      ordinary taxable income to the bracket top; qualified dividends and
+//      long-term gains stack above it, so a conversion can push them from
+//      the 0% rate into 15%.
 //   6. federal tax, state tax, IRMAA (MAGI from two years back; a deceased
 //      spouse pays through the month of death)
 //   7. balances: (start - withdrawals - conversion) x (1 + return) and
 //      (Roth start + conversion - Roth withdrawal) x (1 + return): flows at
 //      the start of the year. After the year of death the survivor holds
 //      both accounts.
-// Not modeled: taxable account gains and dividends (the cash account earns
-// interest only), IRMAA appeals (life-changing events), Part D IRMAA, the
+// Not modeled: capital losses, short-term gains in the brokerage account,
+// IRMAA appeals (life-changing events), Part D IRMAA, the
 // survivor benefit reduction for claiming before full retirement age.
 PlanResult run_plan(const Plan& plan, const std::filesystem::path& rules_dir, Trace* trace = nullptr);
 

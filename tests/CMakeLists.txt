@@ -67,7 +67,11 @@ if(RETIRETIER_BUILD_CLI)
   add_test(NAME cli:compare COMMAND retiretier-cli compare ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/docs/example-compare.json)
   set_tests_properties(cli:compare PROPERTIES PASS_REGULAR_EXPRESSION
-    "no conversions +64375 .*fill 12% bracket +129822 .*fill 22% bracket +273212")
+    "no conversions +64375 .*fill 12% bracket +129822 .*fill 22% bracket +273896")
+  add_test(NAME cli:compare-brokerage COMMAND retiretier-cli compare ${PROJECT_SOURCE_DIR}/rules
+    ${PROJECT_SOURCE_DIR}/docs/example-brokerage.json)
+  set_tests_properties(cli:compare-brokerage PROPERTIES PASS_REGULAR_EXPRESSION
+    "brokerage first +47928 .*traditional first +93929 .*brokerage first, fill 12% +159722 .*traditional first, fill 12% +157336")
   add_test(NAME cli:household-wi-conservative COMMAND retiretier-cli household ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/tests/golden/household/example-household.json --wi-exclude-conversions)
   set_tests_properties(cli:household-wi-conservative PROPERTIES PASS_REGULAR_EXPRESSION

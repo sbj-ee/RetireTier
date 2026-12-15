@@ -1,0 +1,156 @@
+{
+  "case_id": "brokerage-2026-2028",
+  "kind": "constructed",
+  "summary": "A Wisconsin couple, both 67+, spend from a brokerage account first while filling the 12% bracket with Roth conversions: dividends, average-cost gains on sales, the 0/15% gains rates pushed up by the conversions, Wisconsin's 30% gain subtraction, and the cash flow over three years.",
+  "assumptions": [
+    "Constructed test, not a published case. Expected values come from an independent script (rule values read from the rules files; method written from the documents): preferential income is stacked above ordinary taxable income by band rather than through the Form 1040 worksheet; each year the brokerage sale is the smallest whole-dollar amount that funds spending and tax, with the conversion recomputed for each candidate so ordinary taxable income stays at or under the top of the 12% bracket.",
+    "Dividends are 2% of the start-of-year brokerage value, 90% qualified, paid in cash; a sale's basis is its share of the account's average basis (rounded to the cent); the rest of the account grows 5%. Flows happen at the start of the year.",
+    "2028 uses the 2027 federal rules in constant dollars and an assumed 2.5% COLA; Wisconsin uses its 2026 rules each year. Sam's first RMD is 2028 (age 73)."
+  ],
+  "plan": {
+    "start_year": 2026,
+    "end_year": 2028,
+    "filing_status": "mfj",
+    "state": "us-wi",
+    "people": [
+      {
+        "name": "Sam",
+        "birth_date": "1955-04-01",
+        "traditional_balance": "500000",
+        "social_security_annual": "36000",
+        "social_security_start_year": 2021
+      },
+      {
+        "name": "Robin",
+        "birth_date": "1958-10-15",
+        "traditional_balance": "150000",
+        "roth_balance": "20000",
+        "social_security_annual": "22000",
+        "social_security_start_year": 2025
+      }
+    ],
+    "conversions": {
+      "strategy": "fill_bracket",
+      "fill_rate": "0.12"
+    },
+    "magi_history": {
+      "2024": {
+        "magi": "120000",
+        "filing_status": "mfj"
+      },
+      "2025": {
+        "magi": "130000",
+        "filing_status": "mfj"
+      }
+    },
+    "investment_return": "0.05",
+    "ss_cola": "0.025",
+    "spending": "95000",
+    "spending_growth": "0.03",
+    "cash_balance": "10000",
+    "cash_return": "0.03",
+    "brokerage": {
+      "balance": "300000",
+      "basis": "180000",
+      "dividend_yield": "0.02",
+      "qualified_share": "0.9",
+      "price_return": "0.05"
+    },
+    "withdrawal_order": "brokerage_first"
+  },
+  "expected": {
+    "years": [
+      {
+        "year": 2026,
+        "spending": "95000",
+        "social_security": "58000",
+        "rmd": "0",
+        "dividends": "6000.00",
+        "qualified_dividends": "5400.00",
+        "cash_interest": "300.00",
+        "brokerage_sale": "37097",
+        "realized_gain": "14838.80",
+        "spending_withdrawal": "0",
+        "conversion": "96113",
+        "agi": "166551.80",
+        "taxable_ss": "49300.00",
+        "federal_taxable_income": "121038.02",
+        "ordinary_taxable_income": "100799.22",
+        "federal_income_tax": "14635.73",
+        "niit": "0.00",
+        "wi_capital_gain_subtraction": "4451.64",
+        "wi_income": "64800.16",
+        "wi_tax": "1760.49",
+        "irmaa_tier": 0,
+        "irmaa_surcharge": "0.00",
+        "total_tax": "16396.22",
+        "cash_end": "0.78",
+        "brokerage_end": "276048.15",
+        "brokerage_basis_end": "157741.80",
+        "traditional_end": "581581.35",
+        "roth_end": "121918.65"
+      },
+      {
+        "year": 2027,
+        "spending": "97850.00",
+        "social_security": "60088.00",
+        "rmd": "0",
+        "dividends": "5520.96",
+        "qualified_dividends": "4968.86",
+        "cash_interest": "0.02",
+        "brokerage_sale": "50251",
+        "realized_gain": "21536.14",
+        "spending_withdrawal": "0",
+        "conversion": "97899",
+        "agi": "176030.92",
+        "taxable_ss": "51074.80",
+        "federal_taxable_income": "130554.64",
+        "ordinary_taxable_income": "104049.64",
+        "federal_income_tax": "15949.71",
+        "niit": "0.00",
+        "wi_capital_gain_subtraction": "6460.84",
+        "wi_income": "70495.28",
+        "wi_tax": "2060.64",
+        "irmaa_tier": 0,
+        "irmaa_surcharge": "0.00",
+        "total_tax": "18010.35",
+        "cash_end": "0.41",
+        "brokerage_end": "237087.01",
+        "brokerage_basis_end": "129026.94",
+        "traditional_end": "507866.47",
+        "roth_end": "230808.53"
+      },
+      {
+        "year": 2028,
+        "spending": "100785.50",
+        "social_security": "61590.20",
+        "rmd": "12924.21",
+        "dividends": "4741.74",
+        "qualified_dividends": "4267.57",
+        "cash_interest": "0.01",
+        "brokerage_sale": "38621",
+        "realized_gain": "17602.77",
+        "spending_withdrawal": "0",
+        "conversion": "84272",
+        "agi": "171892.40",
+        "taxable_ss": "52351.67",
+        "federal_taxable_income": "125919.48",
+        "ordinary_taxable_income": "104049.14",
+        "federal_income_tax": "15254.45",
+        "niit": "0.00",
+        "wi_capital_gain_subtraction": "5280.83",
+        "wi_income": "66259.90",
+        "wi_tax": "1837.43",
+        "irmaa_tier": 0,
+        "irmaa_surcharge": "0.00",
+        "total_tax": "17091.88",
+        "cash_end": "0.19",
+        "brokerage_end": "208389.31",
+        "brokerage_basis_end": "108008.71",
+        "traditional_end": "431203.77",
+        "roth_end": "330834.56"
+      }
+    ],
+    "total_tax": "51498.45"
+  }
+}

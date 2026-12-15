@@ -24,7 +24,7 @@ Every rule declares how the law moves it from year to year, so the engine can bu
 
 | indexing | meaning | examples |
 |---|---|---|
-| "none" | fixed in law; carried forward unchanged | SS base amounts ($25k/$32k), 50%/85% inclusion rates, IRMAA lookback, RMD tables, bracket rates, Wisconsin exemptions and the 67+ retirement subtraction limits |
+| "none" | fixed in law; carried forward unchanged | SS base amounts ($25k/$32k), 50%/85% inclusion rates, the 15%/20% capital gain rates, the NIIT rate and its $200k/$250k/$125k thresholds (IRC 1411: not indexed), Wisconsin's 30% capital gain subtraction, IRMAA lookback, RMD tables, bracket rates, Wisconsin exemptions and the 67+ retirement subtraction limits |
 | "not_projected" | a published outcome with no projection rule; absent in projected years, and looking it up says why | ss.cola, ss.max_benefit_at_fra_monthly |
 | index spec | grown by a scenario assumption, then rounded as the statute says | below |
 
@@ -35,6 +35,7 @@ An index spec is {"index", "round", "to"}, plus "fields" for a table (the usd co
 | fed.brackets.* (over) | chained_cpi_u | down to $25 | IRC 1(f)(7) |
 | fed.standard_deduction.*, fed.additional_standard_deduction.* | chained_cpi_u | down to $50 | IRC 63(c)(7), 63(f) |
 | irmaa.partb.tiers.* (magi_max) | cpi_u | nearest $1,000 | SSA 1839(i)(5) |
+| fed.capital_gains.zero_rate_max.*, fed.capital_gains.fifteen_rate_max.* | chained_cpi_u | down to $50 | IRC 1(j)(5)(C); the statute indexes from 2018 amounts (and sets married filing separately at half of joint), so projections from the latest amount are approximate |
 | qcd.annual_limit | chained_cpi_u | nearest $1,000 | IRC 408(d)(8)(G); statute indexes from the 2022 $100,000, so projections from the latest amount are approximate |
 | irmaa.partb.tiers.* (monthly_addon) | part_b_premium | nearest $0.10 | add-ons are fixed shares of program cost |
 | medicare.partb.standard_premium | part_b_premium | nearest $0.10 | SSA 1839(a)(3) |

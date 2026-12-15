@@ -161,3 +161,47 @@ TEST_CASE("Wisconsin household, 2026 joint", "[golden][household][wisconsin]") {
     CHECK_FALSE(trace.any_projected());
   }
 }
+
+TEST_CASE("investment income: gains rates, NIIT, Wisconsin exclusion", "[golden][household][tax]") {
+  const auto doc = test::read_json(test::source_dir() / "tests/golden/household/investment-income-2026.json");
+  const auto fed_set = RuleSet::load_file(test::source_dir() / doc["federal_rules_file"].get<std::string>());
+  const auto wi_set = RuleSet::load_file(test::source_dir() / doc["wisconsin_rules_file"].get<std::string>());
+  const std::map<std::string, Money HouseholdIncome::*> slots{
+      {"taxable_interest", &HouseholdIncome::taxable_interest},
+      {"ordinary_dividends", &HouseholdIncome::ordinary_dividends},
+      {"qualified_dividends", &HouseholdIncome::qualified_dividends},
+      {"long_term_capital_gains", &HouseholdIncome::long_term_capital_gains},
+      {"short_term_capital_gains", &HouseholdIncome::short_term_capital_gains},
+      {"ira_distributions", &HouseholdIncome::ira_distributions},
+      {"roth_conversions", &HouseholdIncome::roth_conversions},
+      {"social_security_benefits", &HouseholdIncome::social_security_benefits}};
+  for (const auto& s : doc["scenarios"]) {
+    INFO(s["name"].get<std::string>());
+    HouseholdYear h;
+    h.tax_year = 2026;
+    h.filing = Filing{parse_filing_status(s["filing_status"].get<std::string>()), false};
+    h.primary = Filer{Date::parse(s["births"][0].get<std::string>()), false};
+    if (s["births"].size() > 1) h.spouse = Filer{Date::parse(s["births"][1].get<std::string>()), false};
+    for (const auto& [k, v] : s["income"].items()) h.income.*(slots.at(k)) = Money::parse(v.get<std::string>());
+    const auto fed = federal_household_tax(Rules::untraced(fed_set), h);
+    const auto wi = wisconsin_household_tax(Rules::untraced(wi_set), h, fed);
+    const auto& e = s["expected"];
+    const auto m = [&](const char* k) { return Money::parse(e[k].get<std::string>()); };
+    CHECK(fed.agi == m("agi"));
+    CHECK(fed.taxable_social_security == m("taxable_social_security"));
+    CHECK(fed.taxable_income == m("taxable_income"));
+    CHECK(fed.ordinary_taxable_income == m("ordinary_taxable_income"));
+    CHECK(fed.taxed_at_0 == m("taxed_at_0"));
+    CHECK(fed.taxed_at_15 == m("taxed_at_15"));
+    CHECK(fed.taxed_at_20 == m("taxed_at_20"));
+    CHECK(fed.federal_income_tax == m("federal_income_tax"));
+    CHECK(fed.net_investment_income == m("net_investment_income"));
+    CHECK(fed.niit == m("niit"));
+    CHECK(wi.subtraction_capital_gain == m("wi_capital_gain_subtraction"));
+    CHECK(wi.subtraction_retirement == m("wi_retirement_subtraction"));
+    CHECK(wi.wisconsin_income == m("wisconsin_income"));
+    CHECK(wi.standard_deduction == m("wi_standard_deduction"));
+    CHECK(wi.taxable_income == m("wi_taxable_income"));
+    CHECK(wi.tax == m("wi_tax"));
+  }
+}

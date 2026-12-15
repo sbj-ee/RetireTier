@@ -4,6 +4,7 @@
 #include <stdexcept>
 
 #include "../test_support.hpp"
+#include "retiretier/federal_tax.hpp"
 #include "retiretier/household_tax.hpp"
 #include "retiretier/irmaa.hpp"
 #include "retiretier/projection.hpp"
@@ -164,4 +165,66 @@ TEST_CASE("a year's IRMAA MAGI sets the tier two years later", "[household][irma
   // AGI 280,800 (240,000 + 40,800 SS): joint tier 1 (224,000-282,000).
   CHECK(t.agi == Money::dollars(280800));
   CHECK(r.year().tier == 1);
+}
+
+TEST_CASE("capital gains worksheet edge cases", "[household][gains]") {
+  // Deductions absorb all ordinary income: the gain left in taxable income is at 0%.
+  auto h = single_2027(Date{1980, 5, 5});
+  h.income.long_term_capital_gains = Money::dollars(20000);
+  auto t = retiretier::federal_household_tax(fed2027(), h);
+  CHECK(t.taxable_income == Money::dollars(3400));  // 20,000 - 16,600
+  CHECK(t.ordinary_taxable_income == Money{});
+  CHECK(t.preferential_income == Money::dollars(3400));
+  CHECK(t.taxed_at_0 == Money::dollars(3400));
+  CHECK(t.federal_income_tax == Money{});
+
+  // No preferential income: the worksheet is the rate schedule. Short-term
+  // gains are ordinary income, but investment income.
+  h.income.long_term_capital_gains = Money{};
+  h.income.wages = Money::dollars(50000);
+  h.income.short_term_capital_gains = Money::dollars(10000);
+  t = retiretier::federal_household_tax(fed2027(), h);
+  CHECK(t.ordinary_taxable_income == t.taxable_income);
+  CHECK(t.preferential_income == Money{});
+  CHECK(t.federal_income_tax == retiretier::income_tax(fed2027(), FilingStatus::Single, t.taxable_income));
+  CHECK(t.net_investment_income == Money::dollars(10000));
+  CHECK(t.niit == Money{});
+
+  // A qualifying surviving spouse uses the joint 0% ceiling (102,100), single does not (51,050).
+  h.income = {};
+  h.income.wages = Money::dollars(100000);
+  h.income.long_term_capital_gains = Money::dollars(20000);
+  t = retiretier::federal_household_tax(fed2027(), h);
+  CHECK(t.taxed_at_15 == Money::dollars(20000));  // ordinary 103,400 - 20,000 = 83,400 > 51,050
+  h.filing = Filing{FilingStatus::QualifyingSurvivingSpouse, false};
+  t = retiretier::federal_household_tax(fed2027(), h);
+  CHECK(t.taxable_income == Money::dollars(86800));  // 120,000 - 33,200
+  CHECK(t.taxed_at_0 == Money::dollars(20000));
+  CHECK(t.federal_income_tax == retiretier::income_tax(fed2027(), FilingStatus::MarriedJoint, Money::dollars(66800)));
+
+  h.income.ordinary_dividends = Money::dollars(100);
+  h.income.qualified_dividends = Money::dollars(101);
+  CHECK_THROWS_AS(retiretier::federal_household_tax(fed2027(), h), std::invalid_argument);
+}
+
+TEST_CASE("net investment income tax thresholds", "[household][niit]") {
+  const auto niit = [](FilingStatus s, int wages) {
+    HouseholdYear h;
+    h.tax_year = 2027;
+    h.filing = Filing{s, false};
+    h.primary = Filer{Date{1980, 1, 2}, false};
+    if (s == FilingStatus::MarriedJoint) h.spouse = Filer{Date{1980, 1, 2}, false};
+    h.income.wages = Money::dollars(wages);
+    h.income.taxable_interest = Money::dollars(30000);
+    return retiretier::federal_household_tax(fed2027(), h).niit;
+  };
+  // AGI 220,000: 3.8% x min(30,000, 20,000) over the 200,000 single threshold.
+  CHECK(niit(FilingStatus::Single, 190000) == Money::parse("760.00"));
+  CHECK(niit(FilingStatus::HeadOfHousehold, 190000) == Money::parse("760.00"));
+  CHECK(niit(FilingStatus::MarriedJoint, 190000) == Money{});              // under 250,000
+  CHECK(niit(FilingStatus::QualifyingSurvivingSpouse, 190000) == Money{});  // joint threshold
+  // AGI 150,000, MFS threshold 125,000: 3.8% x min(30,000, 25,000).
+  CHECK(niit(FilingStatus::MarriedSeparate, 120000) == Money::parse("950.00"));
+  // Investment income is the smaller: 3.8% x 30,000.
+  CHECK(niit(FilingStatus::Single, 400000) == Money::parse("1140.00"));
 }

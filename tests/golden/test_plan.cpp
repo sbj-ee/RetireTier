@@ -108,3 +108,59 @@ TEST_CASE("plan: death in 2026, survivor, spending, QCDs", "[golden][plan]") {
   CHECK(r.total == m(doc["expected"]["total_tax"]));
   CHECK(r.total_unfunded == Money{});
 }
+
+TEST_CASE("plan: brokerage first, fill 12%, gains and dividends", "[golden][plan]") {
+  const auto doc = test::read_json(test::source_dir() / "tests/golden/plan/brokerage-2026-2028.json");
+  const PlanResult r = run_plan(plan_from_json(doc["plan"]), test::rules_dir());
+  const auto m = [](const nlohmann::json& j) { return Money::parse(j.get<std::string>()); };
+  const auto& expected = doc["expected"]["years"];
+  REQUIRE(r.years.size() == expected.size());
+  for (std::size_t i = 0; i < expected.size(); ++i) {
+    const auto& e = expected[i];
+    const PlanYear& y = r.years[i];
+    INFO("year " << y.year);
+    Money rmd, spending_withdrawal, traditional_end, roth_end;
+    for (const auto& py : y.people) {
+      rmd += py.rmd;
+      spending_withdrawal += py.spending_withdrawal;
+      traditional_end += py.traditional_end;
+      roth_end += py.roth_end;
+    }
+    CHECK(y.spending == m(e["spending"]));
+    CHECK(y.household.income.social_security_benefits == m(e["social_security"]));
+    CHECK(rmd == m(e["rmd"]));
+    CHECK(y.dividends == m(e["dividends"]));
+    CHECK(y.household.income.qualified_dividends == m(e["qualified_dividends"]));
+    CHECK(y.cash_interest == m(e["cash_interest"]));
+    CHECK(y.brokerage_sale == m(e["brokerage_sale"]));
+    CHECK(y.realized_gain == m(e["realized_gain"]));
+    CHECK(y.household.income.long_term_capital_gains == m(e["realized_gain"]));
+    CHECK(spending_withdrawal == m(e["spending_withdrawal"]));
+    CHECK(y.household.income.roth_conversions == m(e["conversion"]));
+    CHECK(y.federal.agi == m(e["agi"]));
+    CHECK(y.federal.taxable_social_security == m(e["taxable_ss"]));
+    CHECK(y.federal.taxable_income == m(e["federal_taxable_income"]));
+    CHECK(y.federal.ordinary_taxable_income == m(e["ordinary_taxable_income"]));
+    CHECK(y.federal.federal_income_tax == m(e["federal_income_tax"]));
+    CHECK(y.federal.niit == m(e["niit"]));
+    REQUIRE(y.state);
+    CHECK(y.state->subtraction_capital_gain == m(e["wi_capital_gain_subtraction"]));
+    CHECK(y.state->wisconsin_income == m(e["wi_income"]));
+    CHECK(y.state->tax == m(e["wi_tax"]));
+    for (const auto& py : y.people) {
+      REQUIRE(py.irmaa.computed());
+      CHECK(py.irmaa.year().tier == e["irmaa_tier"].get<int>());
+    }
+    CHECK(y.irmaa_surcharge == m(e["irmaa_surcharge"]));
+    CHECK(y.total_tax == m(e["total_tax"]));
+    CHECK(y.cash_end == m(e["cash_end"]));
+    CHECK(y.brokerage_end == m(e["brokerage_end"]));
+    CHECK(y.brokerage_basis_end == m(e["brokerage_basis_end"]));
+    CHECK(traditional_end == m(e["traditional_end"]));
+    CHECK(roth_end == m(e["roth_end"]));
+    CHECK(y.conversion_stopped_by == "bracket");
+    CHECK(y.unfunded == Money{});
+  }
+  CHECK(r.total == m(doc["expected"]["total_tax"]));
+  CHECK(r.ending_brokerage == m(expected.back()["brokerage_end"]));
+}

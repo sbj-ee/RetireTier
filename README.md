@@ -27,9 +27,9 @@ claiming, RMDs and QCDs, year by year, with side-by-side scenarios.
   - Medicare start month and per-spouse Part B IRMAA with the two-year lookback (three-year fallback).
   - RMD applicable age, first year, required beginning date, and Uniform Lifetime amounts.
   - Taxable Social Security (Pub. 915 Worksheet 1).
-  - Federal tax for a whole household year: income, taxable Social Security, AGI, deductions, tax and IRMAA MAGI (`retiretier-cli household`).
-  - Wisconsin tax for full-year residents: Social Security exemption, the 67+ retirement income subtraction, sliding-scale standard deduction, exemptions. Credits are not modeled yet.
-  - Multi-year plans (`retiretier-cli plan`): RMDs, QCDs, Social Security, Roth conversion strategies (fixed, or fill a bracket within an IRMAA tier), spending paid from a cash account and grossed-up IRA withdrawals, a spouse's death and survivor filing, federal and Wisconsin tax and IRMAA each year, and balances. See [docs/plan-format.md](docs/plan-format.md).
+  - Federal tax for a whole household year: income, taxable Social Security, AGI, deductions, tax (0/15/20% on qualified dividends and long-term gains), the net investment income tax, and IRMAA MAGI (`retiretier-cli household`).
+  - Wisconsin tax for full-year residents: Social Security exemption, the 67+ retirement income subtraction, the 30% long-term capital gain subtraction, sliding-scale standard deduction, exemptions. Credits are not modeled yet.
+  - Multi-year plans (`retiretier-cli plan`): RMDs, QCDs, Social Security, Roth conversion strategies (fixed, or fill a bracket within an IRMAA tier), spending paid from a cash account, a brokerage account (dividends, average-cost gains, step-up at death) and grossed-up IRA withdrawals in a chosen order, a spouse's death and survivor filing, federal and Wisconsin tax and IRMAA each year, and balances. See [docs/plan-format.md](docs/plan-format.md).
   - Strategy comparison (`retiretier-cli compare`): a plan and its variants side by side, with an after-tax ending value.
   - Rules for any future year: published values carried or indexed forward by scenario growth assumptions with statutory rounding, every projected value flagged and explained (see [rules/](rules/README.md#future-years-indexing)).
   - A per-calculation trace of every rule a result used.

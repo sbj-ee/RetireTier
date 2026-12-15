@@ -49,6 +49,17 @@
       "effective_tax_year": 2026,
       "retrieved": "2026-12-15",
       "locator": "Part E(1): $24,000/$48,000 subtraction if 67 or older"
+    },
+    "wi-stat-71-05-6-b-9": {
+      "ref_id": "wi-stat-71-05-6-b-9",
+      "source_type": "other_official",
+      "title": "Wis. Stat. s. 71.05(6)(b)9.: capital gain subtraction",
+      "document_id": "Wis. Stat. 71.05(6)(b)9.",
+      "publisher": "Wisconsin State Legislature",
+      "url": "https://docs.legis.wisconsin.gov/statutes/statutes/71/i/05/6/b/9",
+      "effective_tax_year": 2026,
+      "retrieved": "2026-12-15",
+      "locator": "s. 71.05(6)(b)9.: 30 percent of the capital gain on assets held more than one year (and assets acquired from a decedent), after netting all capital gains and losses; farm assets 60 percent under subd. 9m."
     }
   },
   "rules": [
@@ -433,6 +444,19 @@
       ],
       "locator": "s. 71.05(6)(b)54m. c.",
       "note": "Married joint filers when both spouses qualify, regardless of how much each received. Not indexed."
+    },
+    {
+      "rule_id": "wi.capital_gain_exclusion.rate",
+      "value": "0.30",
+      "unit": "rate",
+      "effective_year": 2026,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "wi-stat-71-05-6-b-9"
+      ],
+      "locator": "s. 71.05(6)(b)9.",
+      "note": "Share of net long-term capital gain subtracted from Wisconsin income (Schedule WD). Farm assets (60 percent) are not modeled."
     }
   ]
 }

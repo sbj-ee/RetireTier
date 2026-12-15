@@ -141,6 +141,28 @@
       "effective_tax_year": 2024,
       "retrieved": "2026-12-15",
       "locator": "408(d)(8)(B)(ii) age 70 1/2; (G) inflation adjustment by the section 1(f)(3) cost-of-living adjustment (chained CPI-U), rounded to the nearest $1,000"
+    },
+    "usc-26-1": {
+      "ref_id": "usc-26-1",
+      "source_type": "irc_section",
+      "title": "26 U.S.C. 1(h) and 1(j)(5): maximum capital gains rate",
+      "document_id": "IRC 1(h), 1(j)(5)",
+      "publisher": "Office of the Law Revision Counsel (via Cornell LII)",
+      "url": "https://www.law.cornell.edu/uscode/text/26/1",
+      "effective_tax_year": 2026,
+      "retrieved": "2026-12-15",
+      "locator": "1(h)(1)(C) 15 percent and (D) 20 percent rates on adjusted net capital gain; 1(h)(11) qualified dividends; 1(j)(5)(C) inflation adjustment by the 1(f)(3) cost-of-living adjustment (C-CPI-U), increases rounded to the next lowest multiple of $50"
+    },
+    "usc-26-1411": {
+      "ref_id": "usc-26-1411",
+      "source_type": "irc_section",
+      "title": "26 U.S.C. 1411: net investment income tax",
+      "document_id": "IRC 1411",
+      "publisher": "Office of the Law Revision Counsel (via Cornell LII)",
+      "url": "https://www.law.cornell.edu/uscode/text/26/1411",
+      "effective_tax_year": 2013,
+      "retrieved": "2026-12-15",
+      "locator": "1411(a)(1) 3.8 percent of the lesser of net investment income or MAGI over the threshold; 1411(b) thresholds $250,000 (joint or surviving spouse), half that for married filing separately, $200,000 otherwise, not indexed; 1411(c)(1) interest, dividends and net gain; 1411(c)(5) excludes distributions from plans under 401(a), 403(a), 403(b), 408, 408A, 457(b)"
     }
   },
   "rules": [
@@ -973,6 +995,228 @@
       ],
       "locator": "408(d)(8)(B)(ii)",
       "note": "Distributions made on or after the date the owner attains age 70 1/2."
+    },
+    {
+      "rule_id": "fed.capital_gains.zero_rate_max.single",
+      "value": "49450",
+      "unit": "usd",
+      "effective_year": 2026,
+      "kind": "published",
+      "indexing": {
+        "index": "chained_cpi_u",
+        "round": "down",
+        "to": "50"
+      },
+      "refs": [
+        "irs-rp-2025-32",
+        "usc-26-1"
+      ],
+      "locator": "Section 4.03",
+      "note": "Taxable income up to which qualified dividends and net capital gain are taxed at 0%."
+    },
+    {
+      "rule_id": "fed.capital_gains.fifteen_rate_max.single",
+      "value": "545500",
+      "unit": "usd",
+      "effective_year": 2026,
+      "kind": "published",
+      "indexing": {
+        "index": "chained_cpi_u",
+        "round": "down",
+        "to": "50"
+      },
+      "refs": [
+        "irs-rp-2025-32",
+        "usc-26-1"
+      ],
+      "locator": "Section 4.03",
+      "note": "Taxable income up to which qualified dividends and net capital gain are taxed at 15% (20% above)."
+    },
+    {
+      "rule_id": "fed.capital_gains.zero_rate_max.mfj",
+      "value": "98900",
+      "unit": "usd",
+      "effective_year": 2026,
+      "kind": "published",
+      "indexing": {
+        "index": "chained_cpi_u",
+        "round": "down",
+        "to": "50"
+      },
+      "refs": [
+        "irs-rp-2025-32",
+        "usc-26-1"
+      ],
+      "locator": "Section 4.03",
+      "note": "Taxable income up to which qualified dividends and net capital gain are taxed at 0%; the mfj amount also applies to a qualifying surviving spouse."
+    },
+    {
+      "rule_id": "fed.capital_gains.fifteen_rate_max.mfj",
+      "value": "613700",
+      "unit": "usd",
+      "effective_year": 2026,
+      "kind": "published",
+      "indexing": {
+        "index": "chained_cpi_u",
+        "round": "down",
+        "to": "50"
+      },
+      "refs": [
+        "irs-rp-2025-32",
+        "usc-26-1"
+      ],
+      "locator": "Section 4.03",
+      "note": "Taxable income up to which qualified dividends and net capital gain are taxed at 15% (20% above); the mfj amount also applies to a qualifying surviving spouse."
+    },
+    {
+      "rule_id": "fed.capital_gains.zero_rate_max.hoh",
+      "value": "66200",
+      "unit": "usd",
+      "effective_year": 2026,
+      "kind": "published",
+      "indexing": {
+        "index": "chained_cpi_u",
+        "round": "down",
+        "to": "50"
+      },
+      "refs": [
+        "irs-rp-2025-32",
+        "usc-26-1"
+      ],
+      "locator": "Section 4.03",
+      "note": "Taxable income up to which qualified dividends and net capital gain are taxed at 0%."
+    },
+    {
+      "rule_id": "fed.capital_gains.fifteen_rate_max.hoh",
+      "value": "579600",
+      "unit": "usd",
+      "effective_year": 2026,
+      "kind": "published",
+      "indexing": {
+        "index": "chained_cpi_u",
+        "round": "down",
+        "to": "50"
+      },
+      "refs": [
+        "irs-rp-2025-32",
+        "usc-26-1"
+      ],
+      "locator": "Section 4.03",
+      "note": "Taxable income up to which qualified dividends and net capital gain are taxed at 15% (20% above)."
+    },
+    {
+      "rule_id": "fed.capital_gains.zero_rate_max.mfs",
+      "value": "49450",
+      "unit": "usd",
+      "effective_year": 2026,
+      "kind": "published",
+      "indexing": {
+        "index": "chained_cpi_u",
+        "round": "down",
+        "to": "50"
+      },
+      "refs": [
+        "irs-rp-2025-32",
+        "usc-26-1"
+      ],
+      "locator": "Section 4.03",
+      "note": "Taxable income up to which qualified dividends and net capital gain are taxed at 0%."
+    },
+    {
+      "rule_id": "fed.capital_gains.fifteen_rate_max.mfs",
+      "value": "306850",
+      "unit": "usd",
+      "effective_year": 2026,
+      "kind": "published",
+      "indexing": {
+        "index": "chained_cpi_u",
+        "round": "down",
+        "to": "50"
+      },
+      "refs": [
+        "irs-rp-2025-32",
+        "usc-26-1"
+      ],
+      "locator": "Section 4.03",
+      "note": "Taxable income up to which qualified dividends and net capital gain are taxed at 15% (20% above)."
+    },
+    {
+      "rule_id": "fed.capital_gains.rate_15",
+      "value": "0.15",
+      "unit": "rate",
+      "effective_year": 2018,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-1"
+      ],
+      "locator": "1(h)(1)(C)",
+      "note": "Rate on adjusted net capital gain between the maximum zero rate amount and the maximum 15 percent rate amount."
+    },
+    {
+      "rule_id": "fed.capital_gains.rate_20",
+      "value": "0.20",
+      "unit": "rate",
+      "effective_year": 2018,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-1"
+      ],
+      "locator": "1(h)(1)(D)",
+      "note": "Rate on adjusted net capital gain above the maximum 15 percent rate amount."
+    },
+    {
+      "rule_id": "niit.rate",
+      "value": "0.038",
+      "unit": "rate",
+      "effective_year": 2013,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-1411"
+      ],
+      "locator": "1411(a)(1)",
+      "note": "Net investment income tax rate."
+    },
+    {
+      "rule_id": "niit.threshold.joint",
+      "value": "250000",
+      "unit": "usd",
+      "effective_year": 2013,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-1411"
+      ],
+      "locator": "1411(b)(1)",
+      "note": "Joint return or surviving spouse. Not indexed."
+    },
+    {
+      "rule_id": "niit.threshold.mfs",
+      "value": "125000",
+      "unit": "usd",
+      "effective_year": 2013,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-1411"
+      ],
+      "locator": "1411(b)(2)",
+      "note": "Married filing separately: half the joint amount. Not indexed."
+    },
+    {
+      "rule_id": "niit.threshold.other",
+      "value": "200000",
+      "unit": "usd",
+      "effective_year": 2013,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-1411"
+      ],
+      "locator": "1411(b)(3)",
+      "note": "Single and head of household. Not indexed."
     }
   ]
 }

@@ -28,6 +28,13 @@ void validate_household(const HouseholdYear& h) {
   require_non_negative("other_ordinary_income", in.other_ordinary_income);
   require_non_negative("social_security_benefits", in.social_security_benefits);
   require_non_negative("adjustments", in.adjustments);
+  require_non_negative("ordinary_dividends", in.ordinary_dividends);
+  require_non_negative("qualified_dividends", in.qualified_dividends);
+  require_non_negative("long_term_capital_gains", in.long_term_capital_gains);
+  require_non_negative("short_term_capital_gains", in.short_term_capital_gains);
+  if (in.ordinary_dividends < in.qualified_dividends) {
+    throw std::invalid_argument("qualified_dividends is part of ordinary_dividends and cannot exceed it");
+  }
   require_non_negative("us_government_interest", in.us_government_interest);
   require_non_negative("tax_exempt_interest_wi_exempt", in.tax_exempt_interest_wi_exempt);
   if (in.taxable_interest < in.us_government_interest) {
@@ -59,6 +66,58 @@ int aged_or_blind_boxes(const HouseholdYear& h) {
   return boxes(h.primary) + (h.spouse ? boxes(*h.spouse) : 0);
 }
 
+std::string niit_threshold_id(FilingStatus s) {
+  switch (s) {
+    case FilingStatus::MarriedJoint:
+    case FilingStatus::QualifyingSurvivingSpouse:
+      return "niit.threshold.joint";
+    case FilingStatus::MarriedSeparate:
+      return "niit.threshold.mfs";
+    default:
+      return "niit.threshold.other";
+  }
+}
+
+// Qualified Dividends and Capital Gain Tax Worksheet (2025 Form 1040
+// instructions, line 16), with exact schedule tax in place of the Tax
+// Table. Line numbers in comments. With no preferential income it reduces
+// to the rate schedule on all of taxable income, and no gains rules are read.
+void apply_capital_gain_worksheet(Rules rules, FilingStatus status, const HouseholdIncome& in, HouseholdTax& out) {
+  const Money line1 = out.taxable_income;
+  // Line 3: with no capital losses, the smaller of Schedule D lines 15 and 16 is the long-term gain.
+  const Money line4 = in.qualified_dividends + in.long_term_capital_gains;
+  const Money line5 = max(line1 - line4, Money{});
+  out.ordinary_taxable_income = line5;
+  if (line4 == Money{}) {
+    out.federal_income_tax = income_tax(rules, status, line1);
+    return;
+  }
+  const std::string key = federal_status_key(status);
+  const Money line6 = rules.money("fed.capital_gains.zero_rate_max." + key);
+  const Money line7 = min(line1, line6);
+  const Money line8 = min(line5, line7);
+  const Money line9 = line7 - line8;  // taxed at 0%
+  const Money line10 = min(line1, line4);
+  const Money line12 = line10 - line9;
+  const Money line13 = rules.money("fed.capital_gains.fifteen_rate_max." + key);
+  const Money line14 = min(line1, line13);
+  const Money line15 = line5 + line9;
+  const Money line16 = max(line14 - line15, Money{});
+  const Money line17 = min(line12, line16);  // taxed at 15%
+  const Money line18 = multiply(line17, rules.decimal("fed.capital_gains.rate_15"));
+  const Money line19 = line9 + line17;
+  const Money line20 = line10 - line19;  // taxed at 20%
+  const Money line21 = multiply(line20, rules.decimal("fed.capital_gains.rate_20"));
+  const Money line22 = income_tax(rules, status, line5);
+  const Money line23 = line18 + line21 + line22;
+  const Money line24 = income_tax(rules, status, line1);
+  out.preferential_income = line10;
+  out.taxed_at_0 = line9;
+  out.taxed_at_15 = line17;
+  out.taxed_at_20 = line20;
+  out.federal_income_tax = min(line23, line24);
+}
+
 int senior_individuals(const HouseholdYear& h) {
   int n = attained_age_by_year_end(h.primary.birth, 65, h.tax_year) ? 1 : 0;
   if (h.spouse && attained_age_by_year_end(h.spouse->birth, 65, h.tax_year)) ++n;
@@ -80,8 +139,11 @@ HouseholdTax federal_household_tax(Rules rules, const HouseholdYear& h) {
   HouseholdTax out;
   out.filing = h.filing;
 
-  // 1. Ordinary income. QCDs are excluded from income (IRC 408(d)(8)).
-  out.income_before_social_security = in.wages + in.taxable_interest + in.pensions_annuities +
+  // 1. Income other than Social Security. QCDs are excluded from income
+  // (IRC 408(d)(8)).
+  out.income_before_social_security = in.wages + in.taxable_interest + in.ordinary_dividends +
+                                      in.long_term_capital_gains + in.short_term_capital_gains +
+                                      in.pensions_annuities +
                                       (in.ira_distributions - in.qualified_charitable_distributions) +
                                       in.roth_conversions + in.other_ordinary_income;
 
@@ -109,9 +171,18 @@ HouseholdTax federal_household_tax(Rules rules, const HouseholdYear& h) {
   // 6-7. Taxable income and tax.
   const Money taxable = out.agi - out.deduction - out.senior_deduction;
   out.taxable_income = taxable > Money{} ? taxable : Money{};
-  out.federal_income_tax = income_tax(rules, h.filing.status, out.taxable_income);
+  apply_capital_gain_worksheet(rules, h.filing.status, in, out);
 
-  // 8. IRMAA MAGI.
+  // 8. NIIT (IRC 1411). MAGI is AGI: no foreign exclusions are modeled.
+  out.net_investment_income =
+      in.taxable_interest + in.ordinary_dividends + in.long_term_capital_gains + in.short_term_capital_gains;
+  if (out.net_investment_income > Money{}) {
+    const Money threshold = rules.money(niit_threshold_id(h.filing.status));
+    const Money over = out.agi - threshold;
+    if (over > Money{}) out.niit = multiply(min(out.net_investment_income, over), rules.decimal("niit.rate"));
+  }
+
+  // 9. IRMAA MAGI.
   out.irmaa_magi = out.agi + in.tax_exempt_interest;
   return out;
 }
