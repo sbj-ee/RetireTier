@@ -1,0 +1,61 @@
+{
+  "case_id": "wisconsin-2026-mfj",
+  "kind": "constructed",
+  "summary": "A Wisconsin married couple filing jointly in 2026 with Social Security, IRA withdrawals, Treasury and municipal interest: federal and Wisconsin tax with and without a Roth conversion, both spouses 67+ or only one.",
+  "federal_rules_file": "rules/us-federal/2026.json",
+  "wisconsin_rules_file": "rules/us-wi/2026.json",
+  "assumptions": [
+    "Constructed test, not a published case. Expected values were computed independently of Tierline's C++ (a separate script written from the documents), from: federal 2026 rules (Rev. Proc. 2025-32; standard deduction 32,200 + 1,650 per 65+ spouse; senior deduction 6,000 each), Pub. 915 Worksheet 1; Wisconsin 2026 Form 1-ES instructions (MFJ standard deduction 25,840 less 19.778% of Wisconsin income over 29,040; exemptions 700 each + 250 per 65+; Schedule B rates), Schedule SB lines 2, 4 and 16, Schedule AD line 1, and s. 71.05(6)(b)54m.",
+    "Of the 2,000 taxable interest, 500 is U.S. Treasury interest (Wisconsin subtraction). The 1,000 of federally tax-exempt interest is from bonds Wisconsin taxes (Wisconsin addition).",
+    "IRA withdrawals of 40,000 are qualifying retirement income. Roth conversions are counted toward the 67+ subtraction unless the scenario says otherwise.",
+    "Wisconsin credits are not modeled; claiming the 67+ subtraction bars them anyway."
+  ],
+  "people": {
+    "both_67": {"primary": "1958-05-01", "spouse": "1959-02-10"},
+    "one_67": {"primary": "1958-05-01", "spouse": "1962-06-01"}
+  },
+  "base_income": {
+    "social_security_benefits": "48000",
+    "ira_distributions": "40000",
+    "taxable_interest": "2000",
+    "us_government_interest": "500",
+    "tax_exempt_interest": "1000"
+  },
+  "scenarios": [
+    {
+      "name": "both 67+, no conversion",
+      "people": "both_67", "income": {}, "conversions_count": true,
+      "work": "Federal: taxable SS 25,550; AGI 67,550; deduction 32,200 + 3,300 = 35,500; senior 12,000; taxable 20,050; tax 2,005.00. Wisconsin: 67,550 + 1,000 - 25,550 - 500 - 40,000 (all 40,000 IRA, under the 48,000 limit) = 2,500; standard deduction 25,840; exemptions 1,900; taxable 0.",
+      "expected": {"federal_income_tax": "2005.00", "retirement_subtraction": "40000", "wisconsin_income": "2500",
+                   "wi_standard_deduction": "25840", "wi_exemptions": "1900", "wi_taxable_income": "0", "wi_tax": "0.00"}
+    },
+    {
+      "name": "both 67+, convert 60,000 (conversion counts)",
+      "people": "both_67", "income": {"roth_conversions": "60000"}, "conversions_count": true,
+      "work": "Federal: taxable SS 40,800 (capped); AGI 142,800; senior 12,000 (under 150,000); taxable 95,300; tax 2,480 + 12% x 70,500 = 10,940.00. Wisconsin: qualifying 100,000, limited to 48,000; 142,800 + 1,000 - 40,800 - 500 - 48,000 = 54,500; standard deduction 25,840 - 19.778% x 25,460 = 20,804.52; taxable 54,500 - 20,804.52 - 1,900 = 31,795.48; tax 705.25 + 4.4% x 11,645.48 = 1,217.65.",
+      "expected": {"federal_income_tax": "10940.00", "retirement_subtraction": "48000", "wisconsin_income": "54500",
+                   "wi_standard_deduction": "20804.52", "wi_exemptions": "1900", "wi_taxable_income": "31795.48", "wi_tax": "1217.65"}
+    },
+    {
+      "name": "both 67+, convert 60,000 (conversion not counted)",
+      "people": "both_67", "income": {"roth_conversions": "60000"}, "conversions_count": false,
+      "work": "As above but qualifying income is the 40,000 IRA only: Wisconsin income 62,500; standard deduction 25,840 - 19.778% x 33,460 = 19,222.28; taxable 41,377.72; tax 705.25 + 4.4% x 21,227.72 = 1,639.27. The reading of 'distributions ... from an IRA' is worth 421.62 here.",
+      "expected": {"federal_income_tax": "10940.00", "retirement_subtraction": "40000", "wisconsin_income": "62500",
+                   "wi_standard_deduction": "19222.28", "wi_exemptions": "1900", "wi_taxable_income": "41377.72", "wi_tax": "1639.27"}
+    },
+    {
+      "name": "only one spouse 67+, no conversion",
+      "people": "one_67", "income": {}, "conversions_count": true,
+      "work": "Federal: one 65+ box and one senior individual: deduction 33,850; senior 6,000; taxable 27,700; tax 2,480 + 12% x 2,900 = 2,828.00. Wisconsin: limit 24,000; 67,550 + 1,000 - 25,550 - 500 - 24,000 = 18,500; standard deduction 25,840; exemptions 1,400 + 250 = 1,650; taxable 0.",
+      "expected": {"federal_income_tax": "2828.00", "retirement_subtraction": "24000", "wisconsin_income": "18500",
+                   "wi_standard_deduction": "25840", "wi_exemptions": "1650", "wi_taxable_income": "0", "wi_tax": "0.00"}
+    },
+    {
+      "name": "only one spouse 67+, convert 60,000",
+      "people": "one_67", "income": {"roth_conversions": "60000"}, "conversions_count": true,
+      "work": "Federal: AGI 142,800; deduction 33,850; senior 6,000; taxable 102,950; tax 11,600 + 22% x 2,150 = 12,073.00. Wisconsin: limit 24,000; 142,800 + 1,000 - 40,800 - 500 - 24,000 = 78,500; standard deduction 25,840 - 19.778% x 49,460 = 16,057.80; taxable 78,500 - 16,057.80 - 1,650 = 60,792.20; tax 705.25 + 4.4% x 40,642.20 = 2,493.51.",
+      "expected": {"federal_income_tax": "12073.00", "retirement_subtraction": "24000", "wisconsin_income": "78500",
+                   "wi_standard_deduction": "16057.80", "wi_exemptions": "1650", "wi_taxable_income": "60792.20", "wi_tax": "2493.51"}
+    }
+  ]
+}

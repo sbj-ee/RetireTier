@@ -14,7 +14,9 @@ void require_non_negative(const char* name, Money m) {
   if (m < Money{}) throw std::invalid_argument(std::string(name) + " must not be negative (got " + m.to_string() + ")");
 }
 
-void validate(const HouseholdYear& h) {
+}  // namespace
+
+void validate_household(const HouseholdYear& h) {
   const HouseholdIncome& in = h.income;
   require_non_negative("wages", in.wages);
   require_non_negative("taxable_interest", in.taxable_interest);
@@ -26,6 +28,14 @@ void validate(const HouseholdYear& h) {
   require_non_negative("other_ordinary_income", in.other_ordinary_income);
   require_non_negative("social_security_benefits", in.social_security_benefits);
   require_non_negative("adjustments", in.adjustments);
+  require_non_negative("us_government_interest", in.us_government_interest);
+  require_non_negative("tax_exempt_interest_wi_exempt", in.tax_exempt_interest_wi_exempt);
+  if (in.taxable_interest < in.us_government_interest) {
+    throw std::invalid_argument("us_government_interest is part of taxable_interest and cannot exceed it");
+  }
+  if (in.tax_exempt_interest < in.tax_exempt_interest_wi_exempt) {
+    throw std::invalid_argument("tax_exempt_interest_wi_exempt is part of tax_exempt_interest and cannot exceed it");
+  }
   if (h.income.ira_distributions < h.income.qualified_charitable_distributions) {
     throw std::invalid_argument("qualified_charitable_distributions cannot exceed ira_distributions");
   }
@@ -37,6 +47,8 @@ void validate(const HouseholdYear& h) {
   }
   (void)threshold_column(h.filing);  // validates lived_with_spouse
 }
+
+namespace {
 
 // 65+ and blind boxes on Form 1040: the filer's own, plus the spouse's on
 // a joint return.
@@ -63,7 +75,7 @@ HouseholdTax federal_household_tax(Rules rules, const HouseholdYear& h) {
     throw RulesError("rules are for " + std::to_string(rules.tax_year()) + " but the household year is " +
                      std::to_string(h.tax_year));
   }
-  validate(h);
+  validate_household(h);
   const HouseholdIncome& in = h.income;
   HouseholdTax out;
   out.filing = h.filing;

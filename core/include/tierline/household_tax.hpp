@@ -21,7 +21,11 @@ struct Filer {
 struct HouseholdIncome {
   Money wages;
   Money taxable_interest;
+  Money us_government_interest;  // part of taxable_interest from U.S. obligations (not taxed by Wisconsin)
   Money tax_exempt_interest;     // not taxed, but counts toward SS and IRMAA
+  Money tax_exempt_interest_wi_exempt;  // part of tax_exempt_interest also exempt for Wisconsin
+                                        // (only specific bonds; Schedule AD line 1). The rest is
+                                        // taxed by Wisconsin.
   Money pensions_annuities;      // taxable amount
   Money ira_distributions;       // gross traditional IRA / 401(k) withdrawals, incl. QCDs
   Money qualified_charitable_distributions;  // part of ira_distributions paid to charity
@@ -59,6 +63,10 @@ struct HouseholdTax {
   Filing filing;
 };
 
+// Throws std::invalid_argument for inconsistent household input (see
+// federal_household_tax).
+void validate_household(const HouseholdYear& household);
+
 // Federal income tax for one household year, using the federal rules for
 // that year (load or resolve them for household.tax_year). Steps:
 //   1. ordinary income = wages + interest + pensions + (IRA - QCD)
@@ -73,8 +81,8 @@ struct HouseholdTax {
 //   8. IRMAA MAGI = AGI + tax-exempt interest
 // Out of scope so far, so not computed: preferential rates on qualified
 // dividends and capital gains, credits, AMT, NIIT, the QCD annual limit
-// and age test, after-tax IRA basis, foreign income exclusions, and state
-// tax. Throws std::invalid_argument for inconsistent input (negative
+// and age test, after-tax IRA basis, and foreign income exclusions. State
+// tax is separate: see wisconsin_tax.hpp. Throws std::invalid_argument for inconsistent input (negative
 // amounts, QCDs above IRA distributions, a spouse on a non-joint return, a
 // joint return without one) and RulesError if the rules do not match
 // household.tax_year or are not federal.

@@ -10,6 +10,7 @@
 #include "tierline/medicare.hpp"
 #include "tierline/projection.hpp"
 #include "tierline/rmd.hpp"
+#include "tierline/wisconsin_tax.hpp"
 
 using namespace tierline;
 
@@ -114,6 +115,49 @@ TEST_CASE("Roth conversion household, 2027 joint", "[golden][household][tax]") {
     CHECK(t.taxable_income == m("taxable_income"));
     CHECK(t.federal_income_tax == m("federal_income_tax"));
     CHECK(t.irmaa_magi == m("irmaa_magi"));
+    CHECK_FALSE(trace.any_projected());
+  }
+}
+
+TEST_CASE("Wisconsin household, 2026 joint", "[golden][household][wisconsin]") {
+  const auto doc = test::read_json(test::source_dir() / "tests/golden/household/wisconsin-2026-mfj.json");
+  const auto fed_set = RuleSet::load_file(test::source_dir() / doc["federal_rules_file"].get<std::string>());
+  const auto wi_set = RuleSet::load_file(test::source_dir() / doc["wisconsin_rules_file"].get<std::string>());
+  const std::map<std::string, Money HouseholdIncome::*> slots{
+      {"taxable_interest", &HouseholdIncome::taxable_interest},
+      {"us_government_interest", &HouseholdIncome::us_government_interest},
+      {"tax_exempt_interest", &HouseholdIncome::tax_exempt_interest},
+      {"ira_distributions", &HouseholdIncome::ira_distributions},
+      {"roth_conversions", &HouseholdIncome::roth_conversions},
+      {"social_security_benefits", &HouseholdIncome::social_security_benefits}};
+
+  for (const auto& s : doc["scenarios"]) {
+    INFO(s["name"].get<std::string>());
+    const auto& people = doc["people"][s["people"].get<std::string>()];
+    HouseholdYear h;
+    h.tax_year = 2026;
+    h.filing = Filing{FilingStatus::MarriedJoint, false};
+    h.primary = Filer{Date::parse(people["primary"].get<std::string>()), false};
+    h.spouse = Filer{Date::parse(people["spouse"].get<std::string>()), false};
+    for (const auto* fields : {&doc["base_income"], &s["income"]}) {
+      for (const auto& [k, v] : fields->items()) h.income.*(slots.at(k)) = Money::parse(v.get<std::string>());
+    }
+    WisconsinOptions options;
+    options.roth_conversions_qualify_for_retirement_subtraction = s["conversions_count"].get<bool>();
+
+    const auto fed = federal_household_tax(Rules::untraced(fed_set), h);
+    Trace trace;
+    const auto wi = wisconsin_household_tax(Rules{wi_set, trace}, h, fed, options);
+    const auto& e = s["expected"];
+    const auto m = [&](const char* k) { return Money::parse(e[k].get<std::string>()); };
+    CHECK(fed.federal_income_tax == m("federal_income_tax"));
+    CHECK(wi.subtraction_retirement == m("retirement_subtraction"));
+    CHECK(wi.wisconsin_income == m("wisconsin_income"));
+    CHECK(wi.standard_deduction == m("wi_standard_deduction"));
+    CHECK(wi.exemptions == m("wi_exemptions"));
+    CHECK(wi.taxable_income == m("wi_taxable_income"));
+    CHECK(wi.tax == m("wi_tax"));
+    CHECK(wi.credits_barred);
     CHECK_FALSE(trace.any_projected());
   }
 }

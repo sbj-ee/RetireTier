@@ -24,7 +24,7 @@ Every rule declares how the law moves it from year to year, so the engine can bu
 
 | indexing | meaning | examples |
 |---|---|---|
-| "none" | fixed in law; carried forward unchanged | SS base amounts ($25k/$32k), 50%/85% inclusion rates, IRMAA lookback, RMD tables, bracket rates |
+| "none" | fixed in law; carried forward unchanged | SS base amounts ($25k/$32k), 50%/85% inclusion rates, IRMAA lookback, RMD tables, bracket rates, Wisconsin exemptions and the 67+ retirement subtraction limits |
 | "not_projected" | a published outcome with no projection rule; absent in projected years, and looking it up says why | ss.cola, ss.max_benefit_at_fra_monthly |
 | index spec | grown by a scenario assumption, then rounded as the statute says | below |
 
@@ -42,6 +42,7 @@ An index spec is {"index", "round", "to"}, plus "fields" for a table (the usd co
 | ss.quarter_of_coverage | awi | nearest $10 | SSA 213(d) |
 | ss.earnings_test.* | awi | nearest $120 (monthly $10) | SSA 203(f)(8) |
 | wi.brackets.* (over) | cpi_u | nearest $10 | Wis. Stat. 71.06(2e) |
+| wi.standard_deduction.* (over, base, minus_over) | cpi_u | nearest $10 | Wis. Stat. 71.05(22); phase-out end points are derived, so projected ones are approximate |
 
 The growth rates themselves (cpi_u, chained_cpi_u, part_b_premium, awi) are scenario assumptions, never rules data. All zero is "constant dollars" and reproduces the last published values exactly. A projected value has kind "projected", keeps the base value's references, and records its method ("projected from 2027 over 2 years (chained_cpi_u 3%/yr, rounded down to $50.00)"); a calculation's Trace reports it.
 
