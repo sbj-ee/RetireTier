@@ -240,3 +240,53 @@ TEST_CASE("plan: Social Security by claiming age", "[golden][plan][ss]") {
     CHECK(checked > 0);
   }
 }
+
+TEST_CASE("plan: Marketplace coverage and the premium tax credit", "[golden][plan][aca]") {
+  const auto doc = test::read_json(test::source_dir() / "tests/golden/plan/aca-ptc-2026.json");
+  REQUIRE(doc["scenarios"].size() == 7);
+  const auto money = [](const nlohmann::json& v) { return Money::parse(v.get<std::string>()); };
+  for (const auto& s : doc["scenarios"]) {
+    INFO(s["name"].get<std::string>());
+    auto plan = s["plan"];
+    plan["investment_return"] = "0";
+    plan["ss_cola"] = "0";
+    const std::string status = plan["filing_status"];
+    plan["magi_history"] = {{"2024", {{"magi", "50000"}, {"filing_status", status}}},
+                            {"2025", {{"magi", "50000"}, {"filing_status", status}}}};
+    const PlanResult r = run_plan(plan_from_json(plan), test::rules_dir());
+    Money credit_total;
+    for (const auto& y : r.years) {
+      INFO(y.year);
+      const auto& x = s["expected"][std::to_string(y.year)];
+      for (const auto& py : y.people) {
+        if (x["months"].contains(py.name)) CHECK(py.marketplace_months == x["months"][py.name].get<int>());
+      }
+      if (!x["covered"].get<bool>()) {
+        CHECK_FALSE(y.premium_tax_credit.has_value());
+        CHECK(y.health_premiums == Money{});
+        continue;
+      }
+      REQUIRE(y.premium_tax_credit.has_value());
+      const auto& p = *y.premium_tax_credit;
+      CHECK(p.income_percent == x["income_percent"].get<int>());
+      CHECK(p.enrollment_premiums == money(x["premiums"]));
+      CHECK(p.credit == money(x["credit"]));
+      CHECK(y.health_premiums == money(x["health"]));
+      if (!x["figure"].is_null()) {
+        CHECK(p.applicable_figure == Decimal::parse(x["figure"].get<std::string>()));
+        CHECK(p.annual_contribution == money(x["annual_contribution"]));
+        CHECK(p.monthly_contribution == money(x["monthly_contribution"]));
+      } else {
+        CHECK_FALSE(p.eligible);
+      }
+      if (x.contains("conversion")) {
+        Money conversion;
+        for (const auto& py : y.people) conversion += py.conversion;
+        CHECK(conversion == money(x["conversion"]));
+        CHECK(y.conversion_stopped_by == "aca");
+      }
+      credit_total += p.credit;
+    }
+    CHECK(r.total_premium_tax_credit == credit_total);
+  }
+}

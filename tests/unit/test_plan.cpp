@@ -580,3 +580,61 @@ TEST_CASE("plan: Social Security PIA input checks", "[plan][ss]") {
   doc["people"][1]["survivor_benefit_age"] = "59";
   CHECK_THROWS_WITH(run(doc), ContainsSubstring("at least 60"));
 }
+
+namespace {
+nlohmann::json marketplace_doc() {
+  return nlohmann::json::parse(R"({
+    "start_year": 2026, "end_year": 2027, "filing_status": "single",
+    "people": [{"name": "Ari", "birth_date": "1966-03-10", "traditional_balance": "300000",
+                "marketplace_benchmark_premium": "900", "marketplace_premium": "700"}],
+    "recurring_income": {"pensions_annuities": "40000"},
+    "magi_history": {"2024": {"magi": "50000", "filing_status": "single"},
+                     "2025": {"magi": "50000", "filing_status": "single"}},
+    "investment_return": "0", "ss_cola": "0", "health_premium_growth": "0.05",
+    "spending": "45000", "cash_balance": "0"
+  })");
+}
+}  // namespace
+
+TEST_CASE("plan: Marketplace premiums less the credit are paid from cash", "[plan][aca]") {
+  const PlanResult r = run(marketplace_doc());
+  const PlanYear& y = r.years[0];
+  REQUIRE(y.premium_tax_credit);
+  CHECK(y.people[0].marketplace_months == 12);
+  CHECK(y.people[0].marketplace_premium == Money::dollars(8400));
+  CHECK(y.health_premiums == y.premium_tax_credit->net_premiums());
+  CHECK(has_note(y, "Marketplace: premiums 8400.00, premium tax credit"));
+  // Spending, tax and net premiums are funded: a larger withdrawal than without coverage.
+  auto doc = marketplace_doc();
+  doc["people"][0].erase("marketplace_benchmark_premium");
+  doc["people"][0].erase("marketplace_premium");
+  const PlanResult without = run(doc);
+  CHECK(y.people[0].spending_withdrawal > without.years[0].people[0].spending_withdrawal);
+  CHECK(r.total_health_premiums == r.years[0].health_premiums + r.years[1].health_premiums);
+  CHECK(without.total_health_premiums == Money{});
+
+  // The credit counts the extra withdrawal: household income rises with it.
+  CHECK(y.premium_tax_credit->household_income > Money::dollars(40000));
+}
+
+TEST_CASE("plan: Marketplace input checks", "[plan][aca]") {
+  auto doc = marketplace_doc();
+  doc.erase("health_premium_growth");
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("health_premium_growth is required"));
+
+  doc = marketplace_doc();
+  doc["people"][0].erase("marketplace_benchmark_premium");
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("need marketplace_benchmark_premium"));
+
+  doc = marketplace_doc();
+  doc["people"][0]["marketplace_benchmark_premium"] = "-1";
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("must not be negative"));
+
+  doc = marketplace_doc();
+  doc["people"][0]["marketplace_from"] = "2026-13";
+  CHECK_THROWS(plan_from_json(doc));
+
+  doc = marketplace_doc();
+  doc["conversions"] = {{"strategy", "fill_bracket"}, {"fill_rate", "0.12"}, {"max_aca_income_percent", 99}};
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("at least 100"));
+}

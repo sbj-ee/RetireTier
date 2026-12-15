@@ -21,7 +21,8 @@ add_executable(retiretier-unit-tests
   unit/test_stress.cpp
   unit/test_report.cpp
   unit/test_ss_benefits.cpp
-  unit/test_claiming.cpp)
+  unit/test_claiming.cpp
+  unit/test_aca.cpp)
 target_link_libraries(retiretier-unit-tests PRIVATE retiretier-test-support)
 retiretier_set_warnings(retiretier-unit-tests)
 catch_discover_tests(retiretier-unit-tests TEST_PREFIX "unit:")
@@ -114,6 +115,15 @@ if(RETIRETIER_BUILD_CLI)
   add_test(NAME cli:claiming-needs-pia COMMAND retiretier-cli claiming ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/docs/example-brokerage.json)
   set_tests_properties(cli:claiming-needs-pia PROPERTIES WILL_FAIL TRUE)
+  # Marketplace coverage and the premium tax credit.
+  add_test(NAME cli:compare-aca COMMAND retiretier-cli compare ${PROJECT_SOURCE_DIR}/rules
+    ${PROJECT_SOURCE_DIR}/docs/example-aca.json)
+  set_tests_properties(cli:compare-aca PROPERTIES PASS_REGULAR_EXPRESSION
+    "fill 12%, no ACA cap +143579 .* 883643 .*fill 12%, keep the credit \\(400%\\) +148888 .* 951803")
+  add_test(NAME cli:plan-aca COMMAND retiretier-cli plan ${PROJECT_SOURCE_DIR}/rules
+    ${PROJECT_SOURCE_DIR}/docs/example-aca.json)
+  set_tests_properties(cli:plan-aca PROPERTIES PASS_REGULAR_EXPRESSION
+    "PTC +health.*Marketplace: premiums less the premium tax credit .*2026: Marketplace: premiums 23400.00, premium tax credit")
   # report: one HTML page, with and without a stress test.
   add_test(NAME cli:report COMMAND retiretier-cli report ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/docs/example-brokerage.json -o ${CMAKE_CURRENT_BINARY_DIR}/report-brokerage.html)

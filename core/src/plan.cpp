@@ -1,11 +1,13 @@
 #include "retiretier/plan.hpp"
 
 #include <algorithm>
+#include <array>
 #include <stdexcept>
 #include <string>
 
 #include "retiretier/federal_tax.hpp"
 #include "retiretier/int128.hpp"
+#include "retiretier/medicare.hpp"
 #include "retiretier/ss_benefits.hpp"
 
 namespace retiretier {
@@ -138,7 +140,14 @@ struct Evaluation {
   Money tax;  // federal + state
   Money conversion;
   std::string stopped_by;
+  std::optional<PremiumTaxCredit> ptc;  // years with Marketplace coverage
+  Money health;                         // premiums less the credit
 };
+
+// Age for premium rating: age on January 1 of the plan year.
+int rating_age(const Date& birth, int year) {
+  return year - birth.year - ((birth.month == 1 && birth.day == 1) ? 0 : 1);
+}
 
 }  // namespace
 
@@ -174,6 +183,15 @@ void validate_plan(const Plan& p) {
       }
     } else if (person.social_security_claim_age || person.survivor_benefit_age) {
       throw std::invalid_argument(person.name + ": social_security_claim_age and survivor_benefit_age need social_security_pia");
+    }
+    if (person.marketplace_benchmark_premium) {
+      require_non_negative(person.name + ".marketplace_benchmark_premium", *person.marketplace_benchmark_premium);
+      if (person.marketplace_premium) require_non_negative(person.name + ".marketplace_premium", *person.marketplace_premium);
+      if (!p.health_premium_growth) {
+        throw std::invalid_argument("health_premium_growth is required with marketplace_benchmark_premium");
+      }
+    } else if (person.marketplace_premium || person.marketplace_from) {
+      throw std::invalid_argument(person.name + ": marketplace_premium and marketplace_from need marketplace_benchmark_premium");
     }
     if (person.survivor_benefit_age && !joint) {
       throw std::invalid_argument(person.name + ".survivor_benefit_age: only in a joint plan");
@@ -221,6 +239,9 @@ void validate_plan(const Plan& p) {
   }
   for (const auto& [y, m] : c.fixed_by_year) require_non_negative("conversions.fixed_by_year", m);
   if (c.max_irmaa_tier && *c.max_irmaa_tier < 0) throw std::invalid_argument("conversions.max_irmaa_tier < 0");
+  if (c.max_aca_income_percent && *c.max_aca_income_percent < 100) {
+    throw std::invalid_argument("conversions.max_aca_income_percent: at least 100 (no credit below 100%)");
+  }
   if (p.spending) {
     require_non_negative("spending", *p.spending);
   } else if (p.cash_balance != Money{} || !p.cash_return.is_zero() || !p.spending_growth.is_zero()) {
@@ -287,6 +308,13 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
   Money brokerage = plan.brokerage ? plan.brokerage->balance : Money{};
   Money basis = plan.brokerage ? plan.brokerage->basis : Money{};
   CapitalLossCarryovers carry = plan.capital_loss_carryover;
+  // Marketplace premiums (monthly) at each person's start-year rating age,
+  // grown each later year by health_premium_growth; age is applied per year.
+  std::vector<Money> benchmark_base(n), premium_base(n);
+  for (std::size_t i = 0; i < n; ++i) {
+    benchmark_base[i] = plan.people[i].marketplace_benchmark_premium.value_or(Money{});
+    premium_base[i] = plan.people[i].marketplace_premium.value_or(benchmark_base[i]);
+  }
 
   for (int year = plan.start_year; year <= plan.end_year; ++year) {
     PlanYear out;
@@ -317,6 +345,10 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
       for (auto& s : ss) s = grow(s, cola);
       for (auto& p : pia) p = apply_cola(p, cola);
       spending = grow(spending, plan.spending_growth);
+      if (plan.health_premium_growth) {
+        for (auto& m : benchmark_base) m = grow(m, *plan.health_premium_growth);
+        for (auto& m : premium_base) m = grow(m, *plan.health_premium_growth);
+      }
     }
 
     // Who is filing, and how.
@@ -527,6 +559,39 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
       }
     }
 
+    // Marketplace coverage: each month a person is enrolled, from
+    // marketplace_from until Medicare starts (through the month of death).
+    std::array<CoverageMonth, 12> coverage{};
+    bool covered = false;
+    const int family_size = filing.status == FilingStatus::MarriedJoint ? 2 : 1;
+    for (std::size_t i = 0; i < n; ++i) {
+      const PlanPerson& person = plan.people[i];
+      auto& py = out.people[i];
+      if (!person.marketplace_benchmark_premium || !py.alive) continue;
+      const Decimal f0 = age_rating_factor(fed, rating_age(person.birth, plan.start_year));
+      const Decimal f = age_rating_factor(fed, rating_age(person.birth, year));
+      const auto by_age = [&](Money m) {
+        return Money::from_cents(detail::to_i64(detail::round_div(
+            static_cast<detail::i128>(m.cents()) * f.units() * f0.denominator(),
+            static_cast<detail::i128>(f0.units()) * f.denominator())));
+      };
+      const Money benchmark = by_age(benchmark_base[i]);
+      const Money premium = by_age(premium_base[i]);
+      const YearMonth from = person.marketplace_from.value_or(YearMonth{plan.start_year, 1});
+      const YearMonth medicare = medicare_start(fed, person.birth);
+      for (int m = 1; m <= 12; ++m) {
+        const YearMonth ym{year, m};
+        if (ym < from || ym >= medicare) continue;
+        if (deceased && i == *deceased && year == death_year && m > person.death_date->month) continue;
+        coverage[static_cast<std::size_t>(m - 1)].enrollment_premium += premium;
+        coverage[static_cast<std::size_t>(m - 1)].benchmark_premium += benchmark;
+        ++py.marketplace_months;
+        py.marketplace_premium += premium;
+        py.marketplace_benchmark += benchmark;
+        covered = true;
+      }
+    }
+
     // Conversion limits for the year.
     const auto& c = plan.conversions;
     const bool in_window = (!c.first_year || year >= *c.first_year) && (!c.last_year || year <= *c.last_year);
@@ -538,6 +603,9 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
         const int lookback = static_cast<int>(fed.integer("irmaa.lookback_years"));
         const RuleSet& premium_set = rules.get("us-federal", year + lookback, plan.rules_growth);
         out.irmaa_magi_cap = irmaa_tier_ceiling(view(premium_set, trace), filing, *c.max_irmaa_tier);
+      }
+      if (c.max_aca_income_percent && covered) {
+        out.aca_income_cap = Money::from_cents(poverty_line(fed, family_size).cents() * *c.max_aca_income_percent / 100);
       }
     }
     const Money room_total = sum(room);
@@ -565,6 +633,7 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
           const HouseholdTax t = taxes_with(amount);
           if (top && t.ordinary_taxable_income > *top) return false;
           if (out.irmaa_magi_cap && t.irmaa_magi > *out.irmaa_magi_cap) return false;
+          if (out.aca_income_cap && aca_household_income(e.household, t) > *out.aca_income_cap) return false;
           return true;
         };
         e.conversion = largest_fitting(available, fits);
@@ -572,7 +641,13 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
           e.stopped_by = "balance";
         } else {
           const HouseholdTax t = taxes_with(e.conversion + Money::dollars(1));
-          e.stopped_by = top && t.ordinary_taxable_income > *top ? "bracket" : "irmaa";
+          if (top && t.ordinary_taxable_income > *top) {
+            e.stopped_by = "bracket";
+          } else if (out.irmaa_magi_cap && t.irmaa_magi > *out.irmaa_magi_cap) {
+            e.stopped_by = "irmaa";
+          } else {
+            e.stopped_by = "aca";
+          }
         }
       }
       e.household.income.roth_conversions = e.conversion;
@@ -587,11 +662,16 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
                                           state_household, e.federal, plan.wisconsin);
         e.tax += e.state->tax;
       }
+      if (covered) {
+        e.ptc = premium_tax_credit(traced ? fed : Rules::untraced(fed_set), aca_household_income(e.household, e.federal),
+                                   family_size, coverage);
+        e.health = e.ptc->net_premiums();
+      }
       return e;
     };
     // Cash left after spending and tax, before the cash account.
     const auto net = [&](Money extra, Money sale, const Evaluation& e) {
-      return cash_in + extra + sale - spending - e.tax - out.irmaa_surcharge;
+      return cash_in + extra + sale - spending - e.tax - out.irmaa_surcharge - e.health;
     };
 
     // Funding: each source in order, at its maximum until one suffices,
@@ -621,6 +701,20 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
     out.household = e.household;
     out.federal = e.federal;
     out.state = e.state;
+    out.premium_tax_credit = e.ptc;
+    out.health_premiums = e.health;
+    if (e.ptc) {
+      out.notes.push_back("Marketplace: premiums " + e.ptc->enrollment_premiums.to_string() + ", premium tax credit " +
+                          e.ptc->credit.to_string() + " (household income " +
+                          (e.ptc->income_percent > 400 ? std::string("over 400") : std::to_string(e.ptc->income_percent)) +
+                          "% of the poverty line)");
+    }
+    if (e.ptc && !e.ptc->eligible) {
+      out.notes.push_back(e.ptc->income_percent > 400
+                              ? "household income over 400% of the poverty line: no premium tax credit"
+                              : "household income under 100% of the poverty line: no premium tax credit "
+                                "(Medicaid is not modeled)");
+    }
     magi[year] = out.federal.irmaa_record();
 
     // Capital loss carryovers into next year; after a death the survivor
@@ -721,6 +815,8 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
     result.total_federal += out.federal.total_federal_tax();
     result.total_state += state_tax;
     result.total_irmaa += out.irmaa_surcharge;
+    result.total_health_premiums += out.health_premiums;
+    if (out.premium_tax_credit) result.total_premium_tax_credit += out.premium_tax_credit->credit;
     result.total += out.total_tax;
     result.total_unfunded += out.unfunded;
     result.irmaa_unknown = result.irmaa_unknown || out.irmaa_unknown;
@@ -812,7 +908,7 @@ Plan plan_from_json(const json& doc) {
               "survivor_filing_status", "recurring_income", "state", "wisconsin_exclude_conversions", "conversions",
               "magi_history", "investment_return", "ss_cola", "rules_growth", "spending", "spending_growth",
               "cash_balance", "cash_return", "ending_traditional_tax_rate", "brokerage", "withdrawal_order",
-              "ending_capital_gains_tax_rate", "capital_loss_carryover"},
+              "ending_capital_gains_tax_rate", "capital_loss_carryover", "health_premium_growth"},
              "plan");
   Plan p;
   p.start_year = doc.at("start_year").get<int>();
@@ -824,7 +920,7 @@ Plan plan_from_json(const json& doc) {
                {"name", "birth_date", "blind", "traditional_balance", "roth_balance", "social_security_annual",
                 "social_security_start_year", "social_security_pia", "social_security_claim_age",
                 "survivor_benefit_age", "planned_withdrawals", "rmd_applicable_age", "qcd_annual", "qcds",
-                "death_date"},
+                "death_date", "marketplace_benchmark_premium", "marketplace_premium", "marketplace_from"},
                "people[]");
     PlanPerson person;
     person.name = j.value("name", p.people.empty() ? std::string("primary") : std::string("spouse"));
@@ -851,6 +947,15 @@ Plan plan_from_json(const json& doc) {
     person.qcd_annual = money_field(j, "qcd_annual", where);
     person.qcds = by_year(j, "qcds", where);
     if (j.contains("death_date")) person.death_date = Date::parse(j.at("death_date").get<std::string>());
+    if (j.contains("marketplace_benchmark_premium")) {
+      person.marketplace_benchmark_premium = money_field(j, "marketplace_benchmark_premium", where);
+    }
+    if (j.contains("marketplace_premium")) person.marketplace_premium = money_field(j, "marketplace_premium", where);
+    if (j.contains("marketplace_from")) {
+      const std::string v = j.at("marketplace_from").get<std::string>();
+      const Date d = Date::parse(v + "-01");
+      person.marketplace_from = YearMonth{d.year, d.month};
+    }
     p.people.push_back(person);
   }
   if (doc.contains("recurring_income")) {
@@ -878,7 +983,8 @@ Plan plan_from_json(const json& doc) {
   p.wisconsin.roth_conversions_qualify_for_retirement_subtraction = !doc.value("wisconsin_exclude_conversions", false);
   if (doc.contains("conversions")) {
     const auto& c = doc.at("conversions");
-    check_keys(c, {"strategy", "amounts", "fill_rate", "max_irmaa_tier", "first_year", "last_year"}, "conversions");
+    check_keys(c, {"strategy", "amounts", "fill_rate", "max_irmaa_tier", "max_aca_income_percent", "first_year", "last_year"},
+               "conversions");
     const std::string kind = c.value("strategy", "none");
     if (kind == "none") {
       p.conversions.kind = ConversionStrategy::Kind::None;
@@ -892,6 +998,7 @@ Plan plan_from_json(const json& doc) {
     p.conversions.fixed_by_year = by_year(c, "amounts", "conversions.");
     p.conversions.fill_rate = rate_field(c, "fill_rate", "conversions.");
     if (c.contains("max_irmaa_tier")) p.conversions.max_irmaa_tier = c.at("max_irmaa_tier").get<int>();
+    if (c.contains("max_aca_income_percent")) p.conversions.max_aca_income_percent = c.at("max_aca_income_percent").get<int>();
     if (c.contains("first_year")) p.conversions.first_year = c.at("first_year").get<int>();
     if (c.contains("last_year")) p.conversions.last_year = c.at("last_year").get<int>();
   }
@@ -906,6 +1013,7 @@ Plan plan_from_json(const json& doc) {
   }
   p.investment_return = rate_field(doc, "investment_return", "");
   p.ss_cola = rate_field(doc, "ss_cola", "");
+  if (doc.contains("health_premium_growth")) p.health_premium_growth = rate_field(doc, "health_premium_growth", "");
   if (doc.contains("rules_growth")) {
     const auto& g = doc.at("rules_growth");
     check_keys(g, {"cpi_u", "chained_cpi_u", "part_b_premium", "awi"}, "rules_growth");

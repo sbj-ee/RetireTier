@@ -614,6 +614,10 @@ table.heat td.short { background: var(--muted-mark); color: var(--text-primary);
     el("div", { class: "value" }, tax, dollars(p.totals.tax));
     el("div", { class: "detail" }, tax, "Federal " + dollars(p.totals.federal) + " · state " + dollars(p.totals.state) + " · IRMAA " + dollars(p.totals.irmaa));
     if (p.irmaa_unknown) el("div", { class: "detail" }, tax, "Some IRMAA is unknown: no MAGI on record for an early year.");
+    if (p.has_marketplace) {
+      el("div", { class: "detail" }, tax, "Marketplace premiums after the premium tax credit: " + dollars(p.totals.health_premiums) +
+        " (credit " + dollars(p.totals.premium_tax_credit) + "), not counted as tax.");
+    }
 
     if (p.has_spending) {
       const sp = el("div", { class: "card tile" }, tiles);
@@ -893,6 +897,8 @@ table.heat td.short { background: var(--muted-mark); color: var(--text-primary);
     if (p.state) cols.push({ label: "State", get: (y) => dollars(y.state) });
     cols.push({ label: "IRMAA", get: (y) => (y.irmaa_unknown ? "unknown" : dollars(y.irmaa)) },
               { label: "Total tax", get: (y) => dollars(y.total_tax) });
+    if (p.has_marketplace) cols.push({ label: "Premium tax credit", get: (y) => dollars(y.premium_tax_credit) },
+                                     { label: "Health premiums", get: (y) => dollars(y.health_premiums) });
     if (p.has_spending) cols.push({ label: "Spending", get: (y) => dollars(y.spending) }, { label: "Cash end", get: (y) => dollars(y.cash_end) },
                                   { label: "Unfunded", get: (y) => dollars(y.unfunded) });
     if (p.has_brokerage) cols.push({ label: "Dividends", get: (y) => dollars(y.dividends) }, { label: "Sold", get: (y) => dollars(y.brokerage_sale) },
