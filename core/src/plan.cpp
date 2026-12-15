@@ -6,6 +6,7 @@
 
 #include "retiretier/federal_tax.hpp"
 #include "retiretier/int128.hpp"
+#include "retiretier/ss_benefits.hpp"
 
 namespace retiretier {
 namespace {
@@ -159,6 +160,24 @@ void validate_plan(const Plan& p) {
     if (person.social_security_annual > Money{} && !person.social_security_start_year) {
       throw std::invalid_argument(person.name + ": social_security_start_year is required with a benefit");
     }
+    if (person.social_security_pia) {
+      require_non_negative(person.name + ".social_security_pia", *person.social_security_pia);
+      if (person.social_security_pia->cents() % 10 != 0) {
+        throw std::invalid_argument(person.name + ".social_security_pia: a multiple of 10 cents (as SSA computes it)");
+      }
+      if (person.social_security_annual != Money{} || person.social_security_start_year) {
+        throw std::invalid_argument(person.name +
+                                    ": social_security_pia replaces social_security_annual and social_security_start_year");
+      }
+      if (!person.social_security_claim_age) {
+        throw std::invalid_argument(person.name + ": social_security_claim_age is required with social_security_pia");
+      }
+    } else if (person.social_security_claim_age || person.survivor_benefit_age) {
+      throw std::invalid_argument(person.name + ": social_security_claim_age and survivor_benefit_age need social_security_pia");
+    }
+    if (person.survivor_benefit_age && !joint) {
+      throw std::invalid_argument(person.name + ".survivor_benefit_age: only in a joint plan");
+    }
     if (person.death_date) {
       ++deaths;
       if (!joint) throw std::invalid_argument(person.name + ".death_date: only for a joint plan (end a single plan with end_year)");
@@ -168,6 +187,10 @@ void validate_plan(const Plan& p) {
     }
   }
   if (deaths > 1) throw std::invalid_argument("death_date: at most one person (end the plan with end_year)");
+  if (joint && p.people[0].social_security_pia.has_value() != p.people[1].social_security_pia.has_value()) {
+    throw std::invalid_argument("social_security_pia: give it for both people or neither (spouse's and survivor "
+                                "benefits need both)");
+  }
   if (p.survivor_filing_status != FilingStatus::Single &&
       p.survivor_filing_status != FilingStatus::QualifyingSurvivingSpouse) {
     throw std::invalid_argument("survivor_filing_status: single or qss");
@@ -240,6 +263,14 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
   std::vector<Money> traditional, roth, ss;
   std::optional<std::size_t> deceased;
   int death_year = 0;
+  // Benefits from a PIA (social_security_pia): the PIA with COLAs, when old-age
+  // benefits start, and when survivor benefits start. Set up in the first year.
+  const bool by_pia = !plan.people.empty() && plan.people[0].social_security_pia.has_value();
+  std::vector<Money> pia(n);
+  std::vector<YearMonth> entitlement(n);
+  std::vector<YearMonth> survivor_start(n);
+  YearMonth death_month{};
+  for (std::size_t i = 0; i < n; ++i) pia[i] = plan.people[i].social_security_pia.value_or(Money{});
   for (std::size_t i = 0; i < n; ++i) {
     const auto& p = plan.people[i];
     traditional.push_back(p.traditional_balance);
@@ -284,6 +315,7 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
         out.ss_cola_published = true;
       }
       for (auto& s : ss) s = grow(s, cola);
+      for (auto& p : pia) p = apply_cola(p, cola);
       spending = grow(spending, plan.spending_growth);
     }
 
@@ -335,6 +367,59 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
       h0.income.qualified_dividends += multiply(out.dividends, plan.brokerage->qualified_share);
     }
 
+    if (by_pia && year == plan.start_year) {
+      for (std::size_t i = 0; i < n; ++i) {
+        const PlanPerson& person = plan.people[i];
+        try {
+          entitlement[i] = retirement_entitlement_month(fed, person.birth, *person.social_security_claim_age);
+        } catch (const std::invalid_argument& e) {
+          throw std::invalid_argument(person.name + ".social_security_claim_age: " + e.what());
+        }
+      }
+      if (deceased) {
+        death_month = YearMonth{plan.people[*deceased].death_date->year, plan.people[*deceased].death_date->month};
+        for (std::size_t i = 0; i < n; ++i) {
+          if (i == *deceased) continue;
+          const PlanPerson& person = plan.people[i];
+          survivor_start[i] = earliest_survivor_month(fed, person.birth, death_month);
+          if (person.survivor_benefit_age) {
+            if (*person.survivor_benefit_age < AgeYM{60, 0}) {
+              throw std::invalid_argument(person.name + ".survivor_benefit_age: at least 60");
+            }
+            survivor_start[i] = std::max(survivor_start[i], month_reaching(person.birth, *person.survivor_benefit_age));
+          }
+        }
+      }
+      if (plan.recurring.wages > Money{}) {
+        for (std::size_t i = 0; i < n; ++i) {
+          const PlanPerson& person = plan.people[i];
+          if (entitlement[i] < month_reaching(person.birth, full_retirement_age(fed, person.birth))) {
+            out.notes.push_back("wages with Social Security before full retirement age: the earnings test is not modeled");
+            break;
+          }
+        }
+      }
+    }
+    // One person's Social Security for one month, from the PIAs (benefits
+    // for a month are paid the next month: a year receives December of the
+    // year before through November). Notes the month benefits change.
+    const auto monthly_benefit = [&](std::size_t i, YearMonth m) {
+      const PlanPerson& person = plan.people[i];
+      if (deceased && i == *deceased && !(m < death_month)) return Money{};
+      const Money own = round_down_to_dollar(retirement_benefit(fed, person.birth, pia[i], entitlement[i], m));
+      if (n < 2) return own;
+      const std::size_t j = 1 - i;
+      if (deceased && j == *deceased && !(m < death_month)) {
+        if (m < survivor_start[i]) return own;
+        const PlanPerson& d = plan.people[j];
+        const DeceasedRecord rec{d.birth, pia[j], entitlement[j] < death_month ? std::optional(entitlement[j]) : std::nullopt,
+                                 death_month};
+        return std::max(own, round_down_to_dollar(survivor_benefit(fed, person.birth, survivor_start[i], rec)));
+      }
+      return own + round_down_to_dollar(
+                       spouse_benefit_excess(fed, person.birth, pia[i], entitlement[i], pia[j], entitlement[j], m));
+    };
+
     // Per person: RMD, QCD, withdrawal, Social Security.
     const Money qcd_limit = fed.has("qcd.annual_limit") ? fed.money("qcd.annual_limit") : Money{};
     Money cash_in = out.cash_interest + out.dividends + plan.recurring.wages + plan.recurring.taxable_interest +
@@ -383,7 +468,34 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
 
       const bool claimed = person.social_security_start_year && year >= *person.social_security_start_year;
       Money benefit = claimed ? ss[i] : Money{};
-      if (widowed) {
+      if (by_pia) {
+        benefit = Money{};
+        Money last;
+        for (YearMonth m{year - 1, 12}; m <= YearMonth{year, 11}; m = add_months(m, 1)) {
+          const Money b = monthly_benefit(i, m);
+          // Note the months benefits start or change for a reason other than a COLA.
+          const auto note = [&](const std::string& what) {
+            out.notes.push_back(person.name + ": " + what + " from " + m.to_string() + ", " + b.to_string() + " a month");
+          };
+          if (m == entitlement[i] && year >= plan.start_year) {
+            note("Social Security at " + person.social_security_claim_age->to_string());
+          } else if (n == 2 && m == entitlement[1 - i] && entitlement[i] < m && b > last && !(deceased && !(m < death_month))) {
+            note("spouse's benefit added");
+          }
+          if (deceased && i != *deceased && m == survivor_start[i]) {
+            const Money own_only =
+                round_down_to_dollar(retirement_benefit(fed, person.birth, pia[i], entitlement[i], m));
+            if (b > own_only) {
+              note("survivor benefit");
+            } else {
+              out.notes.push_back(person.name + ": own benefit is larger than the survivor benefit (" + m.to_string() + ")");
+            }
+          }
+          benefit += b;
+          last = b;
+        }
+        py.social_security_monthly = last;
+      } else if (widowed) {
         const PlanPerson& d = plan.people[*deceased];
         const bool d_claimed = d.social_security_start_year && *d.social_security_start_year <= death_year;
         if (d_claimed && ss[*deceased] > benefit) {
@@ -628,6 +740,18 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
   return result;
 }
 
+std::optional<Money> after_tax_value(const Plan& plan, const PlanYear& y) {
+  if (!plan.ending_traditional_tax_rate) return std::nullopt;
+  Money traditional, roth;
+  for (const auto& p : y.people) {
+    traditional += p.traditional_end;
+    roth += p.roth_end;
+  }
+  const Money unrealized = max(y.brokerage_end - y.brokerage_basis_end, Money{});
+  return y.cash_end + roth + traditional - multiply(traditional, *plan.ending_traditional_tax_rate) + y.brokerage_end -
+         multiply(unrealized, plan.ending_capital_gains_tax_rate);
+}
+
 // ---- JSON -----------------------------------------------------------------
 
 namespace {
@@ -698,7 +822,8 @@ Plan plan_from_json(const json& doc) {
   for (const auto& j : doc.at("people")) {
     check_keys(j,
                {"name", "birth_date", "blind", "traditional_balance", "roth_balance", "social_security_annual",
-                "social_security_start_year", "planned_withdrawals", "rmd_applicable_age", "qcd_annual", "qcds",
+                "social_security_start_year", "social_security_pia", "social_security_claim_age",
+                "survivor_benefit_age", "planned_withdrawals", "rmd_applicable_age", "qcd_annual", "qcds",
                 "death_date"},
                "people[]");
     PlanPerson person;
@@ -710,6 +835,17 @@ Plan plan_from_json(const json& doc) {
     person.roth_balance = money_field(j, "roth_balance", where);
     person.social_security_annual = money_field(j, "social_security_annual", where);
     if (j.contains("social_security_start_year")) person.social_security_start_year = j.at("social_security_start_year").get<int>();
+    if (j.contains("social_security_pia")) person.social_security_pia = money_field(j, "social_security_pia", where);
+    const auto age_field = [&](const char* key) -> std::optional<AgeYM> {
+      if (!j.contains(key)) return std::nullopt;
+      try {
+        return parse_age_ym(j.at(key).get<std::string>());
+      } catch (const std::exception& e) {
+        throw std::invalid_argument(where + key + ": " + e.what());
+      }
+    };
+    person.social_security_claim_age = age_field("social_security_claim_age");
+    person.survivor_benefit_age = age_field("survivor_benefit_age");
     person.planned_withdrawals = by_year(j, "planned_withdrawals", where);
     if (j.contains("rmd_applicable_age")) person.rmd_applicable_age = ApplicableAge{j.at("rmd_applicable_age").get<int>(), 0};
     person.qcd_annual = money_field(j, "qcd_annual", where);

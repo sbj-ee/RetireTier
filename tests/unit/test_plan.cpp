@@ -482,3 +482,101 @@ TEST_CASE("plan: the survivor keeps half the capital loss carryover", "[plan][ca
   CHECK(noted);
   CHECK(r.years[1].household.income.capital_loss_carryover_long == Money::dollars(9000));
 }
+
+namespace {
+// Pat (FRA 67) claims at 70 and dies in August 2034; Lee claims at 62.
+nlohmann::json pia_doc() {
+  return nlohmann::json::parse(R"({
+    "start_year": 2026, "end_year": 2036, "filing_status": "mfj",
+    "people": [
+      {"name": "Pat", "birth_date": "1961-04-15", "social_security_pia": "3000",
+       "social_security_claim_age": "70", "death_date": "2034-08-10"},
+      {"name": "Lee", "birth_date": "1963-09-20", "social_security_pia": "1000",
+       "social_security_claim_age": "62"}],
+    "magi_history": {"2024": {"magi": "80000", "filing_status": "mfj"},
+                     "2025": {"magi": "80000", "filing_status": "mfj"}},
+    "investment_return": "0", "ss_cola": "0.025"
+  })");
+}
+
+bool has_note(const PlanYear& y, const std::string& text) {
+  for (const auto& n : y.notes) {
+    if (n.find(text) != std::string::npos) return true;
+  }
+  return false;
+}
+}  // namespace
+
+TEST_CASE("plan: Social Security from a PIA, with notes", "[plan][ss]") {
+  const PlanResult r = run(pia_doc());
+  const auto at = [&](int year) -> const PlanYear& { return r.years.at(static_cast<std::size_t>(year - 2026)); };
+  // Lee: entitled October 2025 (62 throughout the month), so December 2025
+  // through November 2026 are paid in 2026 at the 2026 PIA.
+  CHECK(at(2026).people[1].social_security == Money::dollars(8448));
+  CHECK(at(2026).people[1].social_security_monthly == Money::dollars(704));
+  CHECK(at(2026).people[0].social_security == Money{});
+  CHECK(has_note(at(2031), "Pat: Social Security at 70 from 2031-04, 4253.00 a month"));
+  CHECK(has_note(at(2031), "Lee: spouse's benefit added from 2031-04, 1376.00 a month"));
+  CHECK(at(2031).people[0].social_security_monthly == Money::dollars(4253));
+  CHECK(has_note(at(2034), "Lee: survivor benefit from 2034-08, 4580.00 a month"));
+  CHECK(at(2034).people[1].social_security_monthly == Money::dollars(4580));
+  CHECK_FALSE(has_note(at(2026), "earnings test"));
+
+  // Wages with someone claiming before full retirement age.
+  auto doc = pia_doc();
+  doc["recurring_income"] = {{"wages", "40000"}};
+  CHECK(has_note(run(doc).years[0], "the earnings test is not modeled"));
+
+  // A survivor whose own benefit is larger.
+  doc = pia_doc();
+  doc["people"][1]["social_security_pia"] = "4000";
+  doc["people"][1]["social_security_claim_age"] = "67";
+  CHECK(has_note(run(doc).years.at(8), "Lee: own benefit is larger than the survivor benefit (2034-08)"));
+
+  // Waiting to take the survivor benefit.
+  doc = pia_doc();
+  doc["people"][1]["survivor_benefit_age"] = "72";
+  CHECK(has_note(run(doc).years.at(9), "Lee: survivor benefit from 2035-09"));
+}
+
+TEST_CASE("plan: Social Security PIA input checks", "[plan][ss]") {
+  auto doc = pia_doc();
+  doc["people"][0]["social_security_pia"] = "3000.05";
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("a multiple of 10 cents"));
+
+  doc = pia_doc();
+  doc["people"][0]["social_security_pia"] = "-10";
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("must not be negative"));
+
+  doc = pia_doc();
+  doc["people"][0]["social_security_annual"] = "30000";
+  doc["people"][0]["social_security_start_year"] = 2030;
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("replaces social_security_annual"));
+
+  doc = pia_doc();
+  doc["people"][0].erase("social_security_claim_age");
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("social_security_claim_age is required"));
+
+  doc = couple_doc();
+  doc["people"][1]["survivor_benefit_age"] = "65";
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("need social_security_pia"));
+
+  doc = pia_doc();
+  doc["people"][1].erase("social_security_pia");
+  doc["people"][1].erase("social_security_claim_age");
+  doc["people"][1]["social_security_annual"] = "12000";
+  doc["people"][1]["social_security_start_year"] = 2026;
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("both people or neither"));
+
+  doc = pia_doc();
+  doc["people"][0]["social_security_claim_age"] = "61";
+  CHECK_THROWS_WITH(run(doc), ContainsSubstring("Pat.social_security_claim_age"));
+
+  doc = pia_doc();
+  doc["people"][0]["social_security_claim_age"] = "67y12m";
+  CHECK_THROWS(plan_from_json(doc));
+
+  doc = pia_doc();
+  doc["people"][1]["survivor_benefit_age"] = "59";
+  CHECK_THROWS_WITH(run(doc), ContainsSubstring("at least 60"));
+}

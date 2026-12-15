@@ -28,6 +28,11 @@
   --critical: #dc3c3d;
   --delta-up: #006c10;
   --hover: rgba(11, 11, 11, 0.04);
+  /* Sequential blue, low to high (steps 100-700); ink for a label on each step. */
+  --seq-1: #cce3fd; --seq-2: #9dc8f7; --seq-3: #6aabf1; --seq-4: #338ced;
+  --seq-5: #2370cd; --seq-6: #1757ac; --seq-7: #0e3d7e;
+  --seq-ink-1: #0b0b0b; --seq-ink-2: #0b0b0b; --seq-ink-3: #0b0b0b; --seq-ink-4: #0b0b0b;
+  --seq-ink-5: #ffffff; --seq-ink-6: #ffffff; --seq-ink-7: #ffffff;
 }
 @media (prefers-color-scheme: dark) {
   :root:where(:not([data-theme="light"])) .viz-root {
@@ -48,6 +53,10 @@
     --critical: #dc3c3d;
     --delta-up: #53c556;
     --hover: rgba(255, 255, 255, 0.05);
+    --seq-1: #0e3d7e; --seq-2: #1757ac; --seq-3: #2370cd; --seq-4: #338ced;
+    --seq-5: #6aabf1; --seq-6: #9dc8f7; --seq-7: #cce3fd;
+    --seq-ink-1: #ffffff; --seq-ink-2: #ffffff; --seq-ink-3: #ffffff; --seq-ink-4: #0b0b0b;
+    --seq-ink-5: #0b0b0b; --seq-ink-6: #0b0b0b; --seq-ink-7: #0b0b0b;
   }
 }
 :root[data-theme="dark"] .viz-root {
@@ -68,6 +77,10 @@
   --critical: #dc3c3d;
   --delta-up: #53c556;
   --hover: rgba(255, 255, 255, 0.05);
+  --seq-1: #0e3d7e; --seq-2: #1757ac; --seq-3: #2370cd; --seq-4: #338ced;
+  --seq-5: #6aabf1; --seq-6: #9dc8f7; --seq-7: #cce3fd;
+  --seq-ink-1: #ffffff; --seq-ink-2: #ffffff; --seq-ink-3: #ffffff; --seq-ink-4: #0b0b0b;
+  --seq-ink-5: #0b0b0b; --seq-ink-6: #0b0b0b; --seq-ink-7: #0b0b0b;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; }
@@ -150,6 +163,25 @@ tr.event td { background: var(--hover); }
 .empty { color: var(--text-secondary); padding: 40px 0; text-align: center; }
 footer { margin-top: 36px; color: var(--text-secondary); font-size: 13px; }
 footer p { margin: 4px 0; }
+.grid-wrap { overflow-x: auto; margin-top: 10px; position: relative; }
+table.heat { width: auto; border-collapse: separate; border-spacing: 2px; }
+table.heat th { position: static; text-align: center; padding: 4px 6px; }
+table.heat th.rowhead { text-align: right; }
+table.heat td {
+  text-align: center; min-width: 58px; padding: 7px 6px; border: 0; border-radius: 4px;
+  font-variant-numeric: tabular-nums; cursor: default;
+}
+table.heat td.best { box-shadow: inset 0 0 0 2px var(--text-primary); font-weight: 700; }
+table.heat td.choice { box-shadow: inset 0 0 0 2px var(--text-primary); outline: 2px dashed var(--surface-1); outline-offset: -4px; }
+table.heat td.best.choice { outline: none; }
+table.heat td.short { background: var(--muted-mark); color: var(--text-primary); }
+.segmented { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+.segmented button[aria-pressed="true"] { background: var(--text-primary); color: var(--surface-1); }
+.scale { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: var(--text-secondary); font-size: 13px; flex-wrap: wrap; }
+.scale .steps { display: inline-flex; gap: 2px; }
+.scale .steps span { width: 18px; height: 10px; border-radius: 2px; display: inline-block; }
+.swatch-ring { width: 14px; height: 14px; border-radius: 3px; display: inline-block; box-shadow: inset 0 0 0 2px var(--text-primary); }
+.claim-summary { margin: 10px 0 0; }
 [hidden] { display: none !important; }
 @media print {
   .no-print, .tooltip { display: none !important; }
@@ -548,6 +580,9 @@ footer p { margin: 4px 0; }
   const summary = el("section", {}, app);
   const compare = plans.length > 1 ? el("section", {}, app) : null;
   const stressSec = stress ? el("section", {}, app) : null;
+  const claiming = data.claiming;
+  const claimSec = claiming ? el("section", {}, app) : null;
+  let horizonIndex = claiming ? claiming.horizons.length - 1 : 0;
   const yearly = el("section", {}, app);
   const foot = el("footer", {}, app);
 
@@ -706,6 +741,118 @@ footer p { margin: 4px 0; }
     }
   }
 
+  function renderClaiming() {
+    if (!claimSec) return;
+    claimSec.textContent = "";
+    const c = claiming;
+    const people = c.people;
+    const sh = el("div", { class: "section-head" }, claimSec);
+    el("h2", {}, sh, "Social Security: when to claim");
+    el("p", { class: "sub" }, sh, "Each cell runs the whole plan" + (plans.length > 1 ? " (" + base.name + ")" : "") +
+      " with those claiming ages. " + people.map((p) => p.name + ": PIA " + dollars(p.pia) + " a month, full retirement age " + p.full_retirement_age).join("; ") + ".");
+    const card = el("div", { class: "card" }, claimSec);
+    const head = el("div", { class: "chart-head" }, card);
+    const t = el("div", {}, head);
+    const h = horizonIndex;
+    const year = c.horizons[h];
+    el("h3", {}, t, (c.after_tax ? "After-tax value" : "Balances") + " at the end of " + year + ", thousands of dollars");
+    el("p", { class: "sub small" }, t, people.length === 2
+      ? "Rows: " + people[0].name + "'s claiming age. Columns: " + people[1].name + "'s."
+      : "Columns: " + people[0].name + "'s claiming age.");
+    const toggle = el("button", { type: "button", class: "no-print", "aria-expanded": "false" }, head, "Table");
+    if (c.horizons.length > 1) {
+      const seg = el("div", { class: "segmented no-print", role: "group", "aria-label": "Measure at the end of" }, card);
+      c.horizons.forEach((y, i) => {
+        const b = el("button", { type: "button", "aria-pressed": String(i === h) }, seg, "End of " + y);
+        b.addEventListener("click", () => { horizonIndex = i; renderClaiming(); });
+      });
+    }
+    const net = (r) => r.value[h] - r.unfunded[h];
+    const funded = c.runs.filter((r) => r.unfunded[h] === 0);
+    const pool = funded.length ? funded : c.runs;
+    let best = pool[0];
+    for (const r of pool) if (net(r) > net(best)) best = r;
+    const isChoice = (r) => r.ages.every((a, i) => a === people[i].plan_age);
+    const choice = c.runs.find(isChoice);
+    const lo = Math.min(...pool.map(net)), hi = Math.max(...pool.map(net));
+    const step = (v) => (hi === lo ? 7 : Math.min(7, 1 + Math.floor(((v - lo) / (hi - lo)) * 7)));
+    const label = (r) => r.ages.map((a, i) => people[i].name + " " + a).join(", ");
+    // Cents to whole thousands of dollars, with no "-0".
+    const thousandsLabel = (v) => {
+      const k = Math.round(v / 100000);
+      return (k === 0 ? 0 : k).toLocaleString("en-US");
+    };
+
+    const wrap = el("div", { class: "grid-wrap" }, card);
+    const tb = el("table", { class: "heat" }, wrap);
+    const cols = people[people.length - 1].ages;
+    const hr = el("tr", {}, el("thead", {}, tb));
+    el("th", {}, hr, people.length === 2 ? people[0].name + " \\ " + people[1].name : "");
+    for (const a of cols) el("th", { scope: "col" }, hr, a);
+    const body = el("tbody", {}, tb);
+    const tip = makeTooltip(wrap);
+    const rows = people.length === 2 ? people[0].ages : [people[0].name];
+    rows.forEach((rowLabel, ri) => {
+      const tr = el("tr", {}, body);
+      el("th", { scope: "row", class: "rowhead" }, tr, people.length === 2 ? rowLabel : rowLabel);
+      cols.forEach((_, ci) => {
+        const r = c.runs[ri * cols.length + ci];
+        const short = r.unfunded[h] > 0;
+        const cls = [short ? "short" : "", r === best ? "best" : "", r === choice ? "choice" : ""].join(" ").trim();
+        const td = el("td", { tabindex: 0, class: cls, "aria-label": label(r) + ": " + dollars(net(r)) + (short ? ", leaves spending unfunded" : "") }, tr);
+        if (!short) {
+          const k = step(net(r));
+          td.style.background = css("seq-" + k);
+          td.style.color = css("seq-ink-" + k);
+        }
+        td.textContent = thousandsLabel(net(r)) + (short ? "!" : "");
+        const show = () => {
+          const rowsT = [{ value: dollars(net(r)), name: c.after_tax ? "after tax" : "balances" },
+                         { value: dollars(r.social_security[h]), name: "Social Security received" },
+                         { value: dollars(r.tax[h]), name: "tax" }];
+          if (short) rowsT.push({ value: dollars(r.unfunded[h]), name: "spending unfunded (counted against the value)" });
+          tip.show(label(r), rowsT, td.offsetLeft + td.offsetWidth, td.offsetTop);
+        };
+        td.addEventListener("pointerenter", show);
+        td.addEventListener("focus", show);
+        td.addEventListener("pointerleave", () => tip.hide());
+        td.addEventListener("blur", () => tip.hide());
+      });
+    });
+    const scale = el("div", { class: "scale" }, card);
+    scale.appendChild(document.createTextNode(thousandsLabel(lo)));
+    const steps = el("span", { class: "steps", "aria-hidden": "true" }, scale);
+    for (let k = 1; k <= 7; k++) el("span", {}, steps).style.background = css("seq-" + k);
+    scale.appendChild(document.createTextNode(thousandsLabel(hi)));
+    const ringKey = el("span", {}, scale);
+    el("span", { class: "swatch-ring" }, ringKey);
+    ringKey.appendChild(document.createTextNode(" best"));
+    if (choice && choice !== best) scale.appendChild(document.createTextNode(" \u00b7 dashed: the plan's choice"));
+    if (c.runs.some((r) => r.unfunded[h] > 0)) scale.appendChild(document.createTextNode(" \u00b7 gray with !: leaves spending unfunded (shown less the shortfall)"));
+
+    const sum = el("p", { class: "claim-summary" }, card);
+    const strong = el("strong", {}, sum, "Best: " + label(best) + ", " + dollars(net(best)) + ".");
+    strong.after(document.createTextNode(" Social Security " + dollars(best.social_security[h]) + ", tax " + dollars(best.tax[h]) + "."));
+    if (choice && choice !== best) {
+      sum.appendChild(document.createTextNode(" The plan's choice (" + label(choice) + "): " + dollars(net(choice)) + ", " +
+        dollars(net(best) - net(choice)) + " less."));
+    }
+    const tableWrap = el("div", { class: "table-wrap" }, card);
+    tableWrap.hidden = true;
+    toggle.addEventListener("click", () => {
+      tableWrap.hidden = !tableWrap.hidden;
+      toggle.setAttribute("aria-expanded", String(!tableWrap.hidden));
+      toggle.textContent = tableWrap.hidden ? "Table" : "Hide table";
+    });
+    const sorted = c.runs.slice().sort((a, b) => net(b) - net(a));
+    const tcols = people.map((p, i) => ({ label: p.name, text: true, get: (r) => r.ages[i] }));
+    tcols.push({ label: c.after_tax ? "After tax" : "Balances", get: (r) => dollars(net(r)) },
+               { label: "Social Security", get: (r) => dollars(r.social_security[h]) },
+               { label: "Tax", get: (r) => dollars(r.tax[h]) },
+               { label: "Unfunded", get: (r) => dollars(r.unfunded[h]) });
+    table(tableWrap, tcols, sorted);
+  }
+
   function renderYearly() {
     const p = plans[selected];
     yearly.textContent = "";
@@ -780,6 +927,7 @@ footer p { margin: 4px 0; }
     renderSummary();
     renderCompare();
     renderStress();
+    renderClaiming();
     renderYearly();
     renderFooter();
     renderCharts();

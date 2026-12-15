@@ -161,3 +161,38 @@ TEST_CASE("report: stress summary", "[report][stress]") {
   CHECK(st["plans"][1]["short_runs"][0]["first_unfunded_year"] == 2030);
   CHECK(st["plans"][1]["p50"] == Money::dollars(0).cents());
 }
+
+TEST_CASE("report: claiming comparison", "[report][claiming]") {
+  auto doc = nlohmann::json::parse(R"({
+    "start_year": 2026, "end_year": 2040, "filing_status": "mfj",
+    "people": [
+      {"name": "Pat", "birth_date": "1962-04-15", "traditional_balance": "500000",
+       "social_security_pia": "3000", "social_security_claim_age": "67"},
+      {"name": "Lee", "birth_date": "1964-09-20",
+       "social_security_pia": "1200", "social_security_claim_age": "66y6m"}],
+    "magi_history": {"2024": {"magi": "120000", "filing_status": "mfj"},
+                     "2025": {"magi": "120000", "filing_status": "mfj"}},
+    "investment_return": "0.05", "ss_cola": "0.025", "spending": "60000"
+  })");
+  const auto plans = plans_from_json(doc);
+  std::vector<PlanResult> results{run_plan(plans[0].plan, test::rules_dir())};
+  RulesCache cache(test::rules_dir());
+  ReportClaiming c;
+  c.spec.ages = {{{62, 0}, {67, 0}}, {{62, 0}, {66, 6}, {70, 0}}};
+  c.spec.horizons = {2035, 2040};
+  c.result = compare_claiming(plans[0].plan, c.spec, cache);
+  const auto data = report_data(plans, results, nullptr, &c);
+  const auto& j = data["claiming"];
+  CHECK(j["horizons"] == nlohmann::json::array({2035, 2040}));
+  CHECK(j["after_tax"] == false);
+  CHECK(j["people"][0]["name"] == "Pat");
+  CHECK(j["people"][0]["pia"] == Money::dollars(3000).cents());
+  CHECK(j["people"][0]["full_retirement_age"] == "67");
+  CHECK(j["people"][1]["plan_age"] == "66y6m");
+  CHECK(j["people"][1]["ages"] == nlohmann::json::array({"62", "66y6m", "70"}));
+  REQUIRE(j["runs"].size() == 6);
+  CHECK(j["runs"][4]["ages"] == nlohmann::json::array({"67", "66y6m"}));
+  CHECK(j["runs"][4]["value"][1] == c.result.runs[4].value[1].cents());
+  CHECK(j["runs"][4]["social_security"][0] == c.result.runs[4].social_security[0].cents());
+  CHECK(report_data(plans, results)["claiming"].is_null());
+}

@@ -6,6 +6,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "retiretier/claiming.hpp"
 #include "retiretier/plan.hpp"
 #include "retiretier/stress.hpp"
 
@@ -19,11 +20,18 @@ struct ReportStress {
   StressResult result;
 };
 
+// A claiming-age comparison of the first plan to include in a report.
+struct ReportClaiming {
+  ClaimingSpec spec;
+  ClaimingResult result;
+};
+
 // Everything a report shows, as JSON: the plans (the first is the base) with
-// their year-by-year results, and the stress test if one was run. Money is in
-// whole cents (integers), so nothing is rounded twice. See docs/report.md.
+// their year-by-year results, and the stress test and claiming comparison if
+// run. Money is in whole cents (integers), so nothing is rounded twice. See
+// docs/report.md.
 nlohmann::json report_data(const std::vector<NamedPlan>& plans, const std::vector<PlanResult>& results,
-                           const ReportStress* stress = nullptr);
+                           const ReportStress* stress = nullptr, const ReportClaiming* claiming = nullptr);
 
 // One self-contained HTML page showing the data: no network access, no
 // external files. The data is embedded as JSON with every '<' escaped, so

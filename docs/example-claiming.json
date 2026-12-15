@@ -1,0 +1,23 @@
+{
+  "start_year": 2026,
+  "end_year": 2056,
+  "filing_status": "mfj",
+  "state": "us-wi",
+  "people": [
+    {"name": "Pat", "birth_date": "1962-04-15", "traditional_balance": "850000", "roth_balance": "60000",
+     "social_security_pia": "3400", "social_security_claim_age": "67", "death_date": "2045-06-30"},
+    {"name": "Lee", "birth_date": "1964-09-20", "traditional_balance": "300000", "roth_balance": "40000",
+     "social_security_pia": "1300", "social_security_claim_age": "67"}
+  ],
+  "magi_history": {
+    "2024": {"magi": "165000", "filing_status": "mfj"},
+    "2025": {"magi": "170000", "filing_status": "mfj"}
+  },
+  "investment_return": "0.05",
+  "ss_cola": "0.025",
+  "spending": "90000",
+  "spending_growth": "0.025",
+  "cash_balance": "60000",
+  "cash_return": "0.03",
+  "ending_traditional_tax_rate": "0.22"
+}

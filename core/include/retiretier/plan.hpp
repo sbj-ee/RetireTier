@@ -17,6 +17,7 @@
 #include "retiretier/projection.hpp"
 #include "retiretier/rmd.hpp"
 #include "retiretier/rules.hpp"
+#include "retiretier/ss_benefits.hpp"
 #include "retiretier/wisconsin_tax.hpp"
 
 namespace retiretier {
@@ -34,6 +35,19 @@ struct PlanPerson {
   // otherwise Plan::ss_cola.
   Money social_security_annual;
   std::optional<int> social_security_start_year;
+  // Or, instead: the monthly primary insurance amount (the benefit at full
+  // retirement age, from the SSA statement) in start_year dollars, and the
+  // age benefits start (62 to 70; an age before start_year means already
+  // claimed). The plan then works out the benefit for the claiming age,
+  // spouse's benefits and survivor benefits month by month (see
+  // ss_benefits.hpp). In a joint plan both people use this or neither does.
+  std::optional<Money> social_security_pia;
+  std::optional<AgeYM> social_security_claim_age;
+  // With a PIA, in a joint plan: the age the survivor starts survivor
+  // benefits after the other's death (at least 60). Default: the month of
+  // death, or 60 if later. Starting before the survivor's full retirement
+  // age reduces them.
+  std::optional<AgeYM> survivor_benefit_age;
   // Gross withdrawals wanted from the traditional account, by year. The RMD
   // is taken in any case; a planned withdrawal above it adds the difference.
   std::map<int, Money> planned_withdrawals;
@@ -187,7 +201,10 @@ struct PlanPersonYear {
   Money traditional_end;
   Money roth_start;
   Money roth_end;
-  Money social_security;
+  Money social_security;  // received this year
+  // With a PIA: the monthly benefit for November, the last month paid in
+  // the year (zero if none).
+  Money social_security_monthly;
   IrmaaResult irmaa;
 };
 
@@ -293,5 +310,9 @@ struct NamedPlan {
   Plan plan;
 };
 std::vector<NamedPlan> plans_from_json(const nlohmann::json& doc);
+
+// The after-tax value at the end of one plan year, as PlanResult::ending_after_tax
+// is at the end of the last (needs ending_traditional_tax_rate).
+std::optional<Money> after_tax_value(const Plan& plan, const PlanYear& year);
 
 }  // namespace retiretier
