@@ -562,6 +562,11 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
           months = std::min(months, plan.people[i].death_date->month);
         }
         out.irmaa_surcharge += py.irmaa.year().monthly_addon * months;
+        if (plan.people[i].medicare_part_d) {
+          const Money part_d = py.irmaa.year().part_d_monthly_addon * months;
+          out.irmaa_surcharge += part_d;
+          out.irmaa_part_d += part_d;
+        }
       } else if (py.irmaa.on_medicare()) {
         out.irmaa_unknown = true;
       }
@@ -1012,7 +1017,8 @@ Plan plan_from_json(const json& doc) {
                {"name", "birth_date", "blind", "traditional_balance", "roth_balance", "social_security_annual",
                 "social_security_start_year", "social_security_pia", "social_security_claim_age",
                 "survivor_benefit_age", "planned_withdrawals", "rmd_applicable_age", "qcd_annual", "qcds",
-                "death_date", "marketplace_benchmark_premium", "marketplace_premium", "marketplace_from"},
+                "death_date", "marketplace_benchmark_premium", "marketplace_premium", "marketplace_from",
+                "medicare_part_d"},
                "people[]");
     PlanPerson person;
     person.name = j.value("name", p.people.empty() ? std::string("primary") : std::string("spouse"));
@@ -1043,6 +1049,10 @@ Plan plan_from_json(const json& doc) {
       person.marketplace_benchmark_premium = money_field(j, "marketplace_benchmark_premium", where);
     }
     if (j.contains("marketplace_premium")) person.marketplace_premium = money_field(j, "marketplace_premium", where);
+    if (j.contains("medicare_part_d")) {
+      if (!j.at("medicare_part_d").is_boolean()) throw std::invalid_argument(where + "medicare_part_d: true or false");
+      person.medicare_part_d = j.at("medicare_part_d").get<bool>();
+    }
     if (j.contains("marketplace_from")) {
       const std::string v = j.at("marketplace_from").get<std::string>();
       const Date d = Date::parse(v + "-01");
@@ -1109,11 +1119,12 @@ Plan plan_from_json(const json& doc) {
   if (doc.contains("inflation")) p.inflation = rate_field(doc, "inflation", "");
   if (doc.contains("rules_growth")) {
     const auto& g = doc.at("rules_growth");
-    check_keys(g, {"cpi_u", "chained_cpi_u", "part_b_premium", "awi"}, "rules_growth");
+    check_keys(g, {"cpi_u", "chained_cpi_u", "part_b_premium", "awi", "part_d_premium"}, "rules_growth");
     p.rules_growth.cpi_u = rate_field(g, "cpi_u", "rules_growth.");
     p.rules_growth.chained_cpi_u = rate_field(g, "chained_cpi_u", "rules_growth.");
     p.rules_growth.part_b_premium = rate_field(g, "part_b_premium", "rules_growth.");
     p.rules_growth.awi = rate_field(g, "awi", "rules_growth.");
+    p.rules_growth.part_d_premium = rate_field(g, "part_d_premium", "rules_growth.");
   }
   if (doc.contains("survivor_filing_status")) {
     p.survivor_filing_status = parse_filing_status(doc.at("survivor_filing_status").get<std::string>());

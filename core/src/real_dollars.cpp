@@ -59,7 +59,7 @@ PlanResult to_start_year_dollars(const Plan& plan, const PlanResult& result, con
     e(t.capital_loss_carryover_short_next);
     e(t.capital_loss_carryover_long_next);
     if (y.state) f(y.state->tax);
-    for (Money* m : {&y.irmaa_surcharge, &y.total_tax, &y.spending, &y.cash_start, &y.cash_interest, &y.unfunded,
+    for (Money* m : {&y.irmaa_surcharge, &y.irmaa_part_d, &y.total_tax, &y.spending, &y.cash_start, &y.cash_interest, &y.unfunded,
                      &y.brokerage_start, &y.dividends, &y.brokerage_sale, &y.realized_gain, &y.health_premiums,
                      &y.roth_for_limit}) {
       f(*m);

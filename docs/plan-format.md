@@ -24,7 +24,7 @@ coverage before Medicare and the premium tax credit).
 | `magi_history` | `{"2024": {"magi": "...", "filing_status": "mfj"}, ...}`: MAGI already on record. IRMAA looks back two years, so the first two plan years need it; without it IRMAA is reported unknown, never $0. |
 | `investment_return` | Annual return on both accounts. |
 | `ss_cola` | Assumed Social Security COLA for years with no published `ss.cola` rule. |
-| `rules_growth` | `cpi_u`, `chained_cpi_u`, `part_b_premium`, `awi`: growth used to project rules for years with no published file. Omitted = constant dollars. |
+| `rules_growth` | `cpi_u`, `chained_cpi_u`, `part_b_premium`, `awi`, `part_d_premium`: growth used to project rules for years with no published file. Omitted = constant dollars. `part_d_premium` moves the Part D IRMAA add-ons, which follow the Part D base beneficiary premium (its growth is capped at 6% a year through 2029). |
 | `spending` | After-tax spending in `start_year` dollars. Turns on the cash-flow model (below); `"0"` pays taxes only. Without it, taxes are only reported. |
 | `spending_growth` | Annual growth of spending. |
 | `cash_balance`, `cash_return` | A cash / taxable account and its interest rate; the interest is taxable each year. |
@@ -50,6 +50,7 @@ Each person:
 | `qcd_annual`, `qcds` | Qualified charitable distributions: every year, or `{"2027": "5000"}` by year (wins). Only from the year the person reaches 70½ by December 31, at most `qcd.annual_limit` (per person), counted toward the RMD, not taxable. |
 | `death_date` | Joint plans, one person at most. |
 | `marketplace_benchmark_premium`, `marketplace_premium`, `marketplace_from` | Marketplace health insurance before Medicare: the monthly benchmark (second-lowest-cost silver) premium and the premium of the plan bought, for this person in the start year, and the first month of coverage. The premium tax credit is worked out each year as on Form 8962. See [aca.md](aca.md). |
+| `medicare_part_d` | `true` (default) or `false`: whether the person has Part D drug coverage (a drug plan, or Medicare Advantage with drug coverage) while on Medicare. With it, the Part D IRMAA add-on is paid along with Part B's. |
 
 The brokerage account (held jointly in a joint plan):
 
@@ -155,7 +156,7 @@ modeled, nor is the five-year rule.
 4. Brokerage dividends (taxable, paid in cash). Per person: RMD (prior year-end balance / Uniform Lifetime divisor for the age reached that year, from the first RMD year; the first-year deferral to April 1 is not used), QCD, and withdrawal = max(RMD, planned + QCD).
 5. With `spending`, after the cash account: a brokerage sale and extra traditional withdrawals, in `withdrawal_order`. Each source is used in full if needed, and the one that finishes the job is sized to the smallest whole-dollar amount that funds the year, including its own tax; the conversion is recomputed for each candidate. With `withdrawal_limits`, each source goes only as far as the limits allow, then Roth pays, and only if Roth runs out do the sources go past the limits.
 6. Roth conversion, per the strategy, from what is left.
-7. Federal tax (regular tax with 0/15/20% on qualified dividends and long-term gains, plus the 3.8% net investment income tax), state tax (Wisconsin subtracts 30% of long-term gains), and IRMAA (each person on Medicare, tier from the household MAGI two years back).
+7. Federal tax (regular tax with 0/15/20% on qualified dividends and long-term gains, plus the 3.8% net investment income tax), state tax (Wisconsin subtracts 30% of long-term gains), and IRMAA (each person on Medicare, tier from the household MAGI two years back: the Part B add-on, plus the Part D add-on unless the person has `medicare_part_d: false`).
 8. Marketplace coverage: the premium tax credit from the year's household income, as on Form 8962 ([aca.md](aca.md)).
 9. Cash: income + dividends + brokerage sale + withdrawals (less QCDs) - spending - taxes - IRMAA - Marketplace premiums less the credit. A surplus goes to the cash account; a shortfall the cash account and traditional accounts cannot cover comes from Roth, then is reported as unfunded.
 10. Balances: flows at the start of the year, then growth.
@@ -183,4 +184,4 @@ fixed returns; see [stress-test.md](stress-test.md).
 
 Not modeled yet: short-term gains and losses in the brokerage account,
 specific-lot sales (such as harvesting losses on purpose), wash sales,
-IRMAA appeals, Part D IRMAA.
+IRMAA appeals, and the Part D plan's own premium (only its IRMAA add-on is counted).

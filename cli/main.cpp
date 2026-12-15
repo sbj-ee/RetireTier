@@ -3,7 +3,7 @@
 //   retiretier-cli validate <rules.json>...
 //   retiretier-cli tax <rules.json> <single|mfj|mfs|hoh|qss> <taxable-income>
 //   retiretier-cli resolve <rules-dir> <jurisdiction> <year> [--cpi-u R] [--chained-cpi-u R]
-//                        [--part-b R] [--awi R]
+//                        [--part-b R] [--awi R] [--part-d R]
 //     Shows the rules for any year: a published file, or a projection from
 //     the latest published year (rates are annual, e.g. 0.025; default 0).
 //   retiretier-cli household <rules-dir> <household.json> [same rate flags as resolve]
@@ -88,7 +88,7 @@ int usage() {
                "  retiretier-cli validate <rules.json>...\n"
                "  retiretier-cli tax <rules.json> <single|mfj|mfs|hoh|qss> <taxable-income>\n"
                "  retiretier-cli resolve <rules-dir> <jurisdiction> <year> [--cpi-u R] [--chained-cpi-u R]\n"
-               "                       [--part-b R] [--awi R]\n"
+               "                       [--part-b R] [--awi R] [--part-d R]\n"
                "  retiretier-cli household <rules-dir> <household.json> [rate flags as for resolve]\n"
                "                         [--wi-exclude-conversions]\n"
                "  retiretier-cli plan <rules-dir> <plan.json> [--real]\n"
@@ -109,7 +109,7 @@ int usage() {
   return 2;
 }
 
-// Reads --cpi-u / --chained-cpi-u / --part-b / --awi pairs from args[first..].
+// Reads --cpi-u / --chained-cpi-u / --part-b / --awi / --part-d pairs from args[first..].
 // Returns false on an unknown flag or a missing value.
 bool parse_assumptions(const std::vector<std::string>& args, std::size_t first, retiretier::ProjectionAssumptions& a) {
   if ((args.size() - first) % 2 != 0) return false;
@@ -123,6 +123,8 @@ bool parse_assumptions(const std::vector<std::string>& args, std::size_t first, 
       a.part_b_premium = rate;
     } else if (args[i] == "--awi") {
       a.awi = rate;
+    } else if (args[i] == "--part-d") {
+      a.part_d_premium = rate;
     } else {
       return false;
     }

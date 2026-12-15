@@ -20,6 +20,9 @@ namespace retiretier {
 //   chained_cpi_u   chained CPI-U (federal brackets, standard deduction)
 //   part_b_premium  Medicare Part B premium growth (premium, deductible,
 //                   IRMAA add-ons); follows program cost, not CPI
+//   part_d_premium  Part D IRMAA add-ons, which follow the Part D base
+//                   beneficiary premium (growth capped at 6% a year
+//                   through 2029 by the Inflation Reduction Act)
 //   awi             national average wage index (Social Security wage
 //                   base, earnings test, quarter of coverage)
 struct ProjectionAssumptions {
@@ -27,6 +30,7 @@ struct ProjectionAssumptions {
   Decimal chained_cpi_u;
   Decimal part_b_premium;
   Decimal awi;
+  Decimal part_d_premium;
 
   static ProjectionAssumptions constant_dollars() { return {}; }
   // The rate for an index name used in rules files; throws RulesError for

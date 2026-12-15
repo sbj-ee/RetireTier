@@ -24,7 +24,7 @@ claiming, RMDs and QCDs, year by year, with side-by-side scenarios.
   - A rules loader that rejects any value without a source.
   - Federal bracket tax, the IRS Tax Table method, and standard deduction, for all five filing statuses including qualifying surviving spouse.
   - The 2025-2028 senior deduction ($6,000 per person 65+, phased out by MAGI).
-  - Medicare start month and per-spouse Part B IRMAA with the two-year lookback (three-year fallback).
+  - Medicare start month and per-spouse Part B and Part D IRMAA with the two-year lookback (three-year fallback).
   - RMD applicable age, first year, required beginning date, and Uniform Lifetime amounts.
   - Taxable Social Security (Pub. 915 Worksheet 1).
   - Federal tax for a whole household year: income, taxable Social Security, AGI, deductions, tax (0/15/20% on qualified dividends and long-term gains), capital losses (the $3,000 limit and carryovers), the net investment income tax, and IRMAA MAGI (`retiretier-cli household`).

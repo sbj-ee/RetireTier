@@ -14,9 +14,12 @@ namespace retiretier {
 struct IrmaaTier {
   int tier = 0;               // 0 = no adjustment
   Money part_b_monthly_addon;  // per person, per month
+  Money part_d_monthly_addon;  // the same, for Part D (drug coverage)
 };
 
-// Tier from irmaa.partb.tiers.<threshold_column(filing)>.
+// Tier from irmaa.partb.tiers.<threshold_column(filing)>, and the Part D
+// add-on from irmaa.partd.tiers.<the same>, which must have the same
+// thresholds (CMS publishes one set for both).
 IrmaaTier irmaa_tier(Rules rules, const Filing& filing, Money magi);
 
 // Household MAGI as reported on the tax return for one tax year.
@@ -36,9 +39,10 @@ struct IrmaaYear {
   bool used_fallback = false;  // three-year lookback used
   int tier = 0;
   int months_on_medicare = 0;
-  Money monthly_addon;
+  Money monthly_addon;          // Part B
   Money annual_addon;           // monthly_addon * months
   Money annual_part_b_premium;  // (standard + addon) * months
+  Money part_d_monthly_addon;   // paid with the Part D plan's premium, which is not modeled
 };
 
 // Why irmaa_for_person produced (or did not produce) a figure. "No MAGI on

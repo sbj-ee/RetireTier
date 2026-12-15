@@ -41,6 +41,7 @@ json year_json(const PlanYear& y) {
          {"federal", cents(y.federal.total_federal_tax())},
          {"state", cents(y.state ? y.state->tax : Money{})},
          {"irmaa", cents(y.irmaa_surcharge)},
+         {"irmaa_part_d", cents(y.irmaa_part_d)},
          {"irmaa_unknown", y.irmaa_unknown},
          {"total_tax", cents(y.total_tax)},
          {"spending", cents(y.spending)},
@@ -106,7 +107,8 @@ json plan_json(const NamedPlan& np, const PlanResult& r) {
     j["rules_growth"] = {{"cpi_u", p.rules_growth.cpi_u.to_string()},
                          {"chained_cpi_u", p.rules_growth.chained_cpi_u.to_string()},
                          {"part_b_premium", p.rules_growth.part_b_premium.to_string()},
-                         {"awi", p.rules_growth.awi.to_string()}};
+                         {"awi", p.rules_growth.awi.to_string()},
+                         {"part_d_premium", p.rules_growth.part_d_premium.to_string()}};
   }
   return j;
 }

@@ -22,7 +22,7 @@ using retiretier::RulesError;
 
 namespace {
 ProjectionAssumptions rates(const char* cpi, const char* chained, const char* part_b, const char* awi) {
-  return {Decimal::parse(cpi), Decimal::parse(chained), Decimal::parse(part_b), Decimal::parse(awi)};
+  return {Decimal::parse(cpi), Decimal::parse(chained), Decimal::parse(part_b), Decimal::parse(awi), {}};
 }
 
 const RuleSet& fed_2027() { return retiretier::test::federal_2027(); }

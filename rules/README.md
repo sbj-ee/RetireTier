@@ -38,6 +38,7 @@ An index spec is {"index", "round", "to"}, plus "fields" for a table (the usd co
 | fed.capital_gains.zero_rate_max.*, fed.capital_gains.fifteen_rate_max.* | chained_cpi_u | down to $50 | IRC 1(j)(5)(C); the statute indexes from 2018 amounts (and sets married filing separately at half of joint), so projections from the latest amount are approximate |
 | qcd.annual_limit | chained_cpi_u | nearest $1,000 | IRC 408(d)(8)(G); statute indexes from the 2022 $100,000, so projections from the latest amount are approximate |
 | irmaa.partb.tiers.* (monthly_addon) | part_b_premium | nearest $0.10 | add-ons are fixed shares of program cost |
+| irmaa.partd.tiers.* (monthly_addon) | part_d_premium | nearest $0.10 | shares of the Part D base beneficiary premium, whose growth the Inflation Reduction Act caps at 6% a year through 2029 |
 | medicare.partb.standard_premium | part_b_premium | nearest $0.10 | SSA 1839(a)(3) |
 | medicare.partb.deductible | part_b_premium | nearest $1 | SSA 1833(b) |
 | ss.max_taxable_earnings | awi | nearest $300 | SSA 230(b) |
@@ -47,7 +48,7 @@ An index spec is {"index", "round", "to"}, plus "fields" for a table (the usd co
 | wi.brackets.* (over) | cpi_u | nearest $10 | Wis. Stat. 71.06(2e) |
 | wi.standard_deduction.* (over, base, minus_over) | cpi_u | nearest $10 | Wis. Stat. 71.05(22); phase-out end points are derived, so projected ones are approximate |
 
-The growth rates themselves (cpi_u, chained_cpi_u, part_b_premium, awi) are scenario assumptions, never rules data. All zero is "constant dollars" and reproduces the last published values exactly. A projected value has kind "projected", keeps the base value's references, and records its method ("projected from 2027 over 2 years (chained_cpi_u 3%/yr, rounded down to $50.00)"); a calculation's Trace reports it.
+The growth rates themselves (cpi_u, chained_cpi_u, part_b_premium, awi, part_d_premium) are scenario assumptions, never rules data. All zero is "constant dollars" and reproduces the last published values exactly. A projected value has kind "projected", keeps the base value's references, and records its method ("projected from 2027 over 2 years (chained_cpi_u 3%/yr, rounded down to $50.00)"); a calculation's Trace reports it.
 
 aca.applicable_percentage is published by the IRS each year from premium growth against income growth, which has no scenario assumption here: it is carried forward unchanged ("none"), and its note says so.
 

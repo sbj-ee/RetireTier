@@ -80,6 +80,10 @@ struct PlanPerson {
   // the benchmark premium.
   std::optional<Money> marketplace_premium;
   std::optional<YearMonth> marketplace_from;
+  // Enrolled in Part D (a drug plan or Medicare Advantage with drug
+  // coverage) while on Medicare: the Part D IRMAA add-on applies. Most
+  // people are, since enrolling late carries a lasting penalty.
+  bool medicare_part_d = true;
 };
 
 struct ConversionStrategy {
@@ -272,7 +276,8 @@ struct PlanYear {
   HouseholdYear household;
   HouseholdTax federal;
   std::optional<WisconsinTax> state;
-  Money irmaa_surcharge;   // Part B IRMAA add-ons, people with a computed tier
+  Money irmaa_surcharge;   // IRMAA add-ons, Parts B and D, people with a computed tier
+  Money irmaa_part_d;      // the Part D share of irmaa_surcharge
   bool irmaa_unknown = false;  // someone on Medicare had no MAGI on record
   Money total_tax;  // federal (income tax + NIIT) + state + IRMAA surcharge
   // Marketplace coverage (in years with any): the household's credit (Form

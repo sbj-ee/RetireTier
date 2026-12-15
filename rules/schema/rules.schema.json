@@ -318,7 +318,8 @@
             "cpi_u",
             "chained_cpi_u",
             "part_b_premium",
-            "awi"
+            "awi",
+            "part_d_premium"
           ]
         },
         "round": {

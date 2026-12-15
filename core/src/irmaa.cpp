@@ -6,9 +6,10 @@
 
 namespace retiretier {
 
-IrmaaTier irmaa_tier(Rules rules, const Filing& filing, Money magi) {
-  const std::string column = threshold_column(filing);
-  const auto& table = rules.table("irmaa.partb.tiers." + column);
+namespace {
+
+// The row of an IRMAA tier table that MAGI falls in: its tier and add-on.
+std::pair<int, Money> tier_row(const nlohmann::json& table, const std::string& id, Money magi) {
   for (const auto& row : table) {
     const auto& max = row.at("magi_max");
     bool fits = max.is_null();
@@ -16,11 +17,22 @@ IrmaaTier irmaa_tier(Rules rules, const Filing& filing, Money magi) {
       const Money limit = Money::parse(max.get<std::string>());
       fits = row.at("max_inclusive").get<bool>() ? magi <= limit : magi < limit;
     }
-    if (fits) {
-      return IrmaaTier{row.at("tier").get<int>(), Money::parse(row.at("monthly_addon").get<std::string>())};
-    }
+    if (fits) return {row.at("tier").get<int>(), Money::parse(row.at("monthly_addon").get<std::string>())};
   }
-  throw RulesError("IRMAA table for " + column + " has no open-ended top tier");
+  throw RulesError(id + " has no open-ended top tier");
+}
+
+}  // namespace
+
+IrmaaTier irmaa_tier(Rules rules, const Filing& filing, Money magi) {
+  const std::string column = threshold_column(filing);
+  const auto [tier_b, addon_b] = tier_row(rules.table("irmaa.partb.tiers." + column), "irmaa.partb.tiers." + column, magi);
+  const auto [tier_d, addon_d] = tier_row(rules.table("irmaa.partd.tiers." + column), "irmaa.partd.tiers." + column, magi);
+  if (tier_b != tier_d) {
+    throw RulesError("IRMAA: Part B puts MAGI " + magi.to_string() + " in tier " + std::to_string(tier_b) +
+                     " but Part D in tier " + std::to_string(tier_d) + " (" + column + "); the thresholds must match");
+  }
+  return IrmaaTier{tier_b, addon_b, addon_d};
 }
 
 const IrmaaYear& IrmaaResult::year() const {
@@ -66,6 +78,7 @@ IrmaaResult irmaa_for_person(Rules rules, const Person& person, int premium_year
   out.monthly_addon = tier.part_b_monthly_addon;
   out.annual_addon = tier.part_b_monthly_addon * months;
   out.annual_part_b_premium = (standard + tier.part_b_monthly_addon) * months;
+  out.part_d_monthly_addon = tier.part_d_monthly_addon;
   result.year_ = out;
   result.status = IrmaaStatus::Computed;
   return result;

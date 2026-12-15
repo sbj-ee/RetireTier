@@ -210,7 +210,19 @@ TEST_CASE("plan: death year, survivor filing and inherited accounts", "[plan][su
   const auto& ash = y26.people[0].irmaa.year();
   const auto& kit = y26.people[1].irmaa.year();
   REQUIRE(ash.tier > 0);
-  CHECK(y26.irmaa_surcharge == ash.monthly_addon * 4 + kit.monthly_addon * 12);
+  // Parts B and D, each person for their months.
+  CHECK(ash.part_d_monthly_addon > Money{});
+  CHECK(y26.irmaa_part_d == ash.part_d_monthly_addon * 4 + kit.part_d_monthly_addon * 12);
+  CHECK(y26.irmaa_surcharge == ash.monthly_addon * 4 + kit.monthly_addon * 12 + y26.irmaa_part_d);
+  {
+    auto no_d = couple_doc();
+    no_d["people"][1]["medicare_part_d"] = false;  // Kit has no Part D: only Ash's
+    const PlanResult nr = run(no_d);
+    const auto& y = nr.years[0];
+    CHECK(y.irmaa_part_d == ash.part_d_monthly_addon * 4);
+    no_d["people"][1]["medicare_part_d"] = "no";
+    CHECK_THROWS_WITH(run(no_d), ContainsSubstring("medicare_part_d: true or false"));
+  }
   // From 2027: Kit files single, holds both accounts, takes Ash's benefit.
   const auto& y27 = r.years[1];
   CHECK(y27.filing.status == FilingStatus::Single);
