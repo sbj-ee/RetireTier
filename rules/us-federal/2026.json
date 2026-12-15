@@ -74,6 +74,28 @@
       "published": "2025-07-04",
       "retrieved": "2026-12-15",
       "locator": "Sec. 70103(a)(3), new IRC 151(d)(5)(C)(i)-(v); sec. 70103(c) effective date"
+    },
+    "usc-26-86": {
+      "ref_id": "usc-26-86",
+      "source_type": "irc_section",
+      "title": "26 U.S.C. 86 - Social security and tier 1 railroad retirement benefits",
+      "document_id": "IRC section 86",
+      "publisher": "U.S. Government Publishing Office (govinfo)",
+      "url": "https://www.govinfo.gov/content/pkg/USCODE-2023-title26/html/USCODE-2023-title26-subtitleA-chap1-subchapB-partII-sec86.htm",
+      "effective_tax_year": 2026,
+      "retrieved": "2026-12-14",
+      "locator": "Section 86(a) (50% / 85%) and 86(c) base and adjusted base amounts (not inflation indexed)"
+    },
+    "irs-p915-2026": {
+      "ref_id": "irs-p915-2026",
+      "source_type": "irs_publication",
+      "title": "Publication 915 (2026), Social Security and Equivalent Railroad Retirement Benefits",
+      "document_id": "Pub. 915 (2026)",
+      "publisher": "Internal Revenue Service",
+      "url": "https://www.irs.gov/publications/p915",
+      "effective_tax_year": 2026,
+      "retrieved": "2026-12-14",
+      "locator": "Worksheet 1, lines 9 and 11"
     }
   },
   "rules": [
@@ -674,6 +696,104 @@
       ],
       "locator": "IRC 151(d)(5)(C)(iii)(I)",
       "note": "Each $6,000 amount is reduced (not below zero) by 6% of MAGI over the threshold."
+    },
+    {
+      "rule_id": "ss.inclusion_rate.lower",
+      "value": "0.50",
+      "unit": "rate",
+      "effective_year": 2026,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-86"
+      ],
+      "locator": "Section 86(a)(1)"
+    },
+    {
+      "rule_id": "ss.inclusion_rate.upper",
+      "value": "0.85",
+      "unit": "rate",
+      "effective_year": 2026,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-86"
+      ],
+      "locator": "Section 86(a)(2)"
+    },
+    {
+      "rule_id": "ss.base_amount.individual",
+      "value": "25000",
+      "unit": "usd",
+      "effective_year": 2026,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-86",
+        "irs-p915-2026"
+      ],
+      "locator": "Section 86(c)(1)(A)"
+    },
+    {
+      "rule_id": "ss.base_amount.joint",
+      "value": "32000",
+      "unit": "usd",
+      "effective_year": 2026,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-86",
+        "irs-p915-2026"
+      ],
+      "locator": "Section 86(c)(1)(B)"
+    },
+    {
+      "rule_id": "ss.base_amount.mfs_lived_with_spouse",
+      "value": "0",
+      "unit": "usd",
+      "effective_year": 2026,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-86"
+      ],
+      "locator": "Section 86(c)(1)(C)"
+    },
+    {
+      "rule_id": "ss.adjusted_base_amount.individual",
+      "value": "34000",
+      "unit": "usd",
+      "effective_year": 2026,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-86"
+      ],
+      "locator": "Section 86(c)(2)(A)"
+    },
+    {
+      "rule_id": "ss.adjusted_base_amount.joint",
+      "value": "44000",
+      "unit": "usd",
+      "effective_year": 2026,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-86"
+      ],
+      "locator": "Section 86(c)(2)(B)"
+    },
+    {
+      "rule_id": "ss.adjusted_base_amount.mfs_lived_with_spouse",
+      "value": "0",
+      "unit": "usd",
+      "effective_year": 2026,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-86"
+      ],
+      "locator": "Section 86(c)(2)(C)"
     }
   ]
 }

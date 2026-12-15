@@ -5,6 +5,7 @@
 #include <string>
 
 #include "../test_support.hpp"
+#include "tierline/household_tax.hpp"
 #include "tierline/irmaa.hpp"
 #include "tierline/medicare.hpp"
 #include "tierline/projection.hpp"
@@ -70,5 +71,49 @@ TEST_CASE("staggered-Medicare joint couple", "[golden][household][irmaa]") {
     CHECK(resolved.year().tier == got.year().tier);
     CHECK(resolved.year().annual_part_b_premium == got.year().annual_part_b_premium);
     CHECK(trace.any_projected() == (year > 2027));
+  }
+}
+
+TEST_CASE("Roth conversion household, 2027 joint", "[golden][household][tax]") {
+  const auto doc = test::read_json(test::source_dir() / "tests/golden/household/roth-conversion-2027-mfj.json");
+  const auto rule_set = RuleSet::load_file(test::source_dir() / doc["rules_file"].get<std::string>());
+
+  const auto apply = [](HouseholdIncome& in, const nlohmann::json& fields) {
+    const std::map<std::string, Money HouseholdIncome::*> slots{
+        {"wages", &HouseholdIncome::wages},
+        {"taxable_interest", &HouseholdIncome::taxable_interest},
+        {"tax_exempt_interest", &HouseholdIncome::tax_exempt_interest},
+        {"pensions_annuities", &HouseholdIncome::pensions_annuities},
+        {"ira_distributions", &HouseholdIncome::ira_distributions},
+        {"qualified_charitable_distributions", &HouseholdIncome::qualified_charitable_distributions},
+        {"roth_conversions", &HouseholdIncome::roth_conversions},
+        {"other_ordinary_income", &HouseholdIncome::other_ordinary_income},
+        {"social_security_benefits", &HouseholdIncome::social_security_benefits},
+        {"adjustments", &HouseholdIncome::adjustments}};
+    for (const auto& [k, v] : fields.items()) in.*(slots.at(k)) = Money::parse(v.get<std::string>());
+  };
+
+  for (const auto& s : doc["scenarios"]) {
+    INFO(s["name"].get<std::string>());
+    HouseholdYear h;
+    h.tax_year = 2027;
+    h.filing = Filing{FilingStatus::MarriedJoint, false};
+    h.primary = Filer{Date::parse(doc["people"]["primary"]["birth_date"].get<std::string>()), false};
+    h.spouse = Filer{Date::parse(doc["people"]["spouse"]["birth_date"].get<std::string>()), false};
+    apply(h.income, doc["base_income"]);
+    apply(h.income, s["income"]);
+
+    Trace trace;
+    const auto t = federal_household_tax(Rules{rule_set, trace}, h);
+    const auto& e = s["expected"];
+    const auto m = [&](const char* k) { return Money::parse(e[k].get<std::string>()); };
+    CHECK(t.taxable_social_security == m("taxable_social_security"));
+    CHECK(t.agi == m("agi"));
+    CHECK(t.deduction == m("deduction"));
+    CHECK(t.senior_deduction == m("senior_deduction"));
+    CHECK(t.taxable_income == m("taxable_income"));
+    CHECK(t.federal_income_tax == m("federal_income_tax"));
+    CHECK(t.irmaa_magi == m("irmaa_magi"));
+    CHECK_FALSE(trace.any_projected());
   }
 }
