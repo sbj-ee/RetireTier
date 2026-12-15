@@ -137,9 +137,9 @@ if(RETIRETIER_BUILD_CLI)
   add_test(NAME cli:search-aca COMMAND retiretier-cli search ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/docs/example-aca.json --top 3)
   set_tests_properties(cli:search-aca PROPERTIES PASS_REGULAR_EXPRESSION
-    "50 combinations, 20 different results.*1  fill 12%, ACA 400%, withdrawals limited +770743 +0 .*the plan as written ranks 15 of 20")
+    "182 combinations, 43 different results.*1  fill 12%, ACA 400%, withdrawals limited +770743 +0 .*until Social Security \\(2026-2032\\).*the plan as written ranks 30 of 43")
   add_test(NAME cli:search-flags COMMAND retiretier-cli search ${PROJECT_SOURCE_DIR}/rules
-    ${PROJECT_SOURCE_DIR}/docs/example-brokerage.json --fill-rates none,0.12 --irmaa none,0 --limit-withdrawals no --nominal)
+    ${PROJECT_SOURCE_DIR}/docs/example-brokerage.json --fill-rates none,0.12 --irmaa none,0 --limit-withdrawals no --windows plan --nominal)
   set_tests_properties(cli:search-flags PROPERTIES PASS_REGULAR_EXPRESSION "search 2026-[0-9]+: 6 combinations.*\\(whole dollars\\)")
   add_test(NAME cli:report-search-flag-alone COMMAND retiretier-cli report ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/docs/example-aca.json -o report-unused.html --irmaa none,0)

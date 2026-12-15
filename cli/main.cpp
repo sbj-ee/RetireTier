@@ -99,13 +99,15 @@ int usage() {
                "                        [--threads N] [--real]\n"
                "  retiretier-cli search <rules-dir> <plan.json> [--fill-rates none,0.12,...] [--irmaa none,0,...]\n"
                "                      [--aca none,400] [--limit-withdrawals no,yes]\n"
-               "                      [--orders brokerage_first,traditional_first] [--top N] [--threads N] [--nominal]\n"
+               "                      [--orders brokerage_first,traditional_first]\n"
+               "                      [--windows plan,ss,medicare,rmd,after-marketplace,YYYY-YYYY]\n"
+               "                      [--top N] [--threads N] [--nominal]\n"
                "  retiretier-cli report <rules-dir> <plan.json> -o <report.html>\n"
                "                      [--returns <returns.json> --stocks S --inflation R\n"
                "                       [--bootstrap N] [--seed N] [--threads N]]\n"
                "                      [--claiming all|A,B,... [--claiming-horizons Y,Y,...]]\n"
                "                      [--search [--fill-rates ...] [--irmaa ...] [--aca ...]\n"
-               "                       [--limit-withdrawals ...] [--orders ...]]\n";
+               "                       [--limit-withdrawals ...] [--orders ...] [--windows ...]]\n";
   return 2;
 }
 
@@ -254,6 +256,8 @@ bool search_flag(const std::string& flag, const std::string& value, retiretier::
       if (t != "no" && t != "yes") throw std::invalid_argument("--limit-withdrawals: no, yes or no,yes");
       spec.limit_withdrawals.push_back(t == "yes");
     }
+  } else if (flag == "--windows") {
+    for (const auto& w : split_list(value)) spec.window_names.push_back(w);
   } else if (flag == "--orders") {
     for (const auto& t : split_list(value)) {
       if (t == "brokerage_first") {

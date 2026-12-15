@@ -12,21 +12,44 @@
 
 namespace retiretier {
 
+// Years conversions may happen. An empty name keeps the plan's own
+// conversions.first_year and last_year; any other sets both.
+struct ConversionWindow {
+  std::string name;  // "", "until Social Security", "before Medicare", "until RMDs", "after Marketplace", "2026-2030"
+  int first_year = 0;
+  int last_year = 0;
+  // "" for the plan's own; "until RMDs (2026-2034)"; "in 2026-2030".
+  std::string label() const;
+};
+
 // One combination of settings. Applied to a plan by apply_strategy().
 struct Strategy {
   std::optional<Decimal> fill_rate;  // unset: no conversions
+  ConversionWindow window;           // with a fill rate
   std::optional<int> max_irmaa_tier;  // the conversions' IRMAA cap (and the withdrawals', with limit_withdrawals)
   std::optional<int> max_aca_income_percent;  // the same for the premium tax credit line
   bool limit_withdrawals = false;  // apply the caps to spending withdrawals too (withdrawal_limits)
   WithdrawalOrder withdrawal_order = WithdrawalOrder::BrokerageFirst;
 
-  // "fill 12%, IRMAA tier 0, ACA 400%, withdrawals limited, traditional first"
+  // "fill 12% until RMDs (2026-2034), IRMAA tier 0, ACA 400%, withdrawals limited, traditional first"
   std::string label() const;
 };
 
 // The plan with these settings. Conversions keep the plan's first_year and
-// last_year; the other conversion and withdrawal-limit settings are replaced.
+// last_year unless the window names years; the other conversion and
+// withdrawal-limit settings are replaced.
 Plan apply_strategy(const Plan& plan, const Strategy& s);
+
+// Conversion windows from the plan's milestones, by name: "plan" (its own
+// years), "ss" (until the first Social Security year), "medicare" (until the
+// year before the first Medicare year), "rmd" (until the year before the
+// first RMD year), "after-marketplace" (from the first year with no
+// Marketplace coverage), or "YYYY-YYYY". In a joint plan the earlier
+// person's milestone counts. Empty names: "plan" and every milestone that
+// leaves at least one plan year, other than the whole plan, without
+// repeating another's years. A named window that leaves no years is an error.
+std::vector<ConversionWindow> conversion_windows(const Plan& plan, RulesCache& rules,
+                                                 const std::vector<std::string>& names = {});
 
 struct SearchSpec {
   // Each list is a dimension; an unset entry is "none". Empty lists take
@@ -39,6 +62,9 @@ struct SearchSpec {
   std::vector<std::optional<int>> aca_percents;
   std::vector<bool> limit_withdrawals;
   std::vector<WithdrawalOrder> withdrawal_orders;
+  // Conversion windows to try with each fill rate, by name (see
+  // conversion_windows); empty: the defaults.
+  std::vector<std::string> window_names;
   unsigned threads = 0;  // 0: hardware concurrency
   // Set: figures in start-year dollars at this inflation (real_dollars.hpp).
   // The ranking is the same either way.

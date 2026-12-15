@@ -7,7 +7,10 @@
 #include <stdexcept>
 #include <thread>
 
+#include "retiretier/medicare.hpp"
 #include "retiretier/real_dollars.hpp"
+#include "retiretier/rmd.hpp"
+#include "retiretier/ss_benefits.hpp"
 
 namespace retiretier {
 
@@ -60,8 +63,102 @@ bool same_results(const SearchRun& a, const SearchRun& b) {
 
 }  // namespace
 
+std::string ConversionWindow::label() const {
+  if (name.empty()) return "";
+  const std::string years = std::to_string(first_year) + "-" + std::to_string(last_year);
+  if (name == years) return "in " + years;
+  return name + " (" + (first_year == last_year ? std::to_string(first_year) : years) + ")";
+}
+
+std::vector<ConversionWindow> conversion_windows(const Plan& plan, RulesCache& rules,
+                                                 const std::vector<std::string>& names) {
+  const Rules fed = Rules::untraced(rules.get("us-federal", plan.start_year, plan.rules_growth));
+  const int start = plan.start_year;
+  const int end = plan.end_year;
+  // The earliest year each milestone is reached by anyone (unset: never in the plan).
+  std::optional<int> ss, medicare, rmd, after_marketplace;
+  const auto earliest = [](std::optional<int>& m, int y) { m = m ? std::min(*m, y) : y; };
+  for (const auto& p : plan.people) {
+    if (p.social_security_pia && p.social_security_claim_age) {
+      earliest(ss, retirement_entitlement_month(fed, p.birth, *p.social_security_claim_age).year);
+    } else if (p.social_security_start_year) {
+      earliest(ss, *p.social_security_start_year);
+    }
+    const YearMonth m = medicare_start(fed, p.birth);
+    earliest(medicare, m.year);
+    std::optional<ApplicableAge> age = rmd_applicable_age(fed, p.birth);
+    if (!age) age = p.rmd_applicable_age;
+    if (age) earliest(rmd, first_rmd_year(p.birth, *age));
+    if (p.marketplace_benchmark_premium) {
+      // Coverage runs to the month before Medicare: the first year without it.
+      const int clear = m.month == 1 ? m.year : m.year + 1;
+      after_marketplace = after_marketplace ? std::max(*after_marketplace, clear) : clear;
+    }
+  }
+  const int own_first = plan.conversions.first_year.value_or(start);
+  const int own_last = plan.conversions.last_year.value_or(end);
+
+  std::vector<ConversionWindow> out;
+  const auto add = [&](const std::string& name, int first, int last, bool asked) {
+    first = std::max(first, start);
+    last = std::min(last, end);
+    if (first > last) {
+      if (asked) throw std::invalid_argument("search: the conversion window \"" + name + "\" leaves no plan years");
+      return;
+    }
+    const bool own = name.empty();
+    for (const auto& w : out) {
+      const int wf = w.name.empty() ? own_first : w.first_year;
+      const int wl = w.name.empty() ? own_last : w.last_year;
+      if (wf == first && wl == last) return;  // the same years as one already tried
+    }
+    if (!own && !asked && first == start && last == end) return;  // the whole plan, as the plan's own may be
+    out.push_back(ConversionWindow{name, own ? own_first : first, own ? own_last : last});
+  };
+  const auto milestone = [&](const std::string& key, bool asked) {
+    const auto need = [&](const std::optional<int>& m, const char* what) {
+      if (!m && asked) throw std::invalid_argument(std::string("search: no ") + what + " in the plan for the window \"" + key + "\"");
+      return m.has_value();
+    };
+    if (key == "plan") {
+      add("", own_first, own_last, asked);
+    } else if (key == "ss") {
+      if (need(ss, "Social Security start")) add("until Social Security", start, *ss - 1, asked);
+    } else if (key == "medicare") {
+      if (need(medicare, "Medicare start")) add("before Medicare", start, *medicare - 1, asked);
+    } else if (key == "rmd") {
+      if (need(rmd, "RMD start")) add("until RMDs", start, *rmd - 1, asked);
+    } else if (key == "after-marketplace") {
+      if (need(after_marketplace, "Marketplace coverage")) add("after Marketplace", *after_marketplace, end, asked);
+    } else {
+      // YYYY-YYYY
+      const auto dash = key.find('-');
+      std::size_t a = 0, b = 0;
+      int first = 0, last = 0;
+      try {
+        if (dash == std::string::npos) throw std::invalid_argument("");
+        first = std::stoi(key.substr(0, dash), &a);
+        last = std::stoi(key.substr(dash + 1), &b);
+      } catch (const std::exception&) {
+        a = 0;
+      }
+      if (a != dash || b != key.size() - dash - 1 || a == 0) {
+        throw std::invalid_argument("search: conversion windows are plan, ss, medicare, rmd, after-marketplace or YYYY-YYYY, not \"" + key + "\"");
+      }
+      add(key, first, last, true);
+    }
+  };
+  if (names.empty()) {
+    for (const char* k : {"plan", "ss", "medicare", "rmd", "after-marketplace"}) milestone(k, false);
+  } else {
+    for (const auto& n : names) milestone(n, true);
+  }
+  return out;
+}
+
 std::string Strategy::label() const {
   std::string s = fill_rate ? "fill " + percent_text(*fill_rate) + "%" : "no conversions";
+  if (fill_rate && !window.name.empty()) s += " " + window.label();
   if (max_irmaa_tier) s += ", IRMAA tier " + std::to_string(*max_irmaa_tier);
   if (max_aca_income_percent) s += ", ACA " + std::to_string(*max_aca_income_percent) + "%";
   if (limit_withdrawals) s += ", withdrawals limited";
@@ -78,6 +175,10 @@ Plan apply_strategy(const Plan& plan, const Strategy& s) {
   if (s.fill_rate) {
     c.kind = ConversionStrategy::Kind::FillBracket;
     c.fill_rate = *s.fill_rate;
+    if (!s.window.name.empty()) {
+      c.first_year = s.window.first_year;
+      c.last_year = s.window.last_year;
+    }
     c.max_irmaa_tier = s.max_irmaa_tier;
     c.max_aca_income_percent = s.max_aca_income_percent;
   } else {
@@ -126,21 +227,26 @@ SearchResult search_strategies(const Plan& plan, const SearchSpec& spec, RulesCa
       orders = {WithdrawalOrder::BrokerageFirst, WithdrawalOrder::TraditionalFirst};
     }
   }
+  const auto windows = conversion_windows(plan, rules, spec.window_names);
   if (std::any_of(limits.begin(), limits.end(), [](bool b) { return b; }) && !spending) {
     throw std::invalid_argument("search: limiting withdrawals needs spending");
   }
 
   std::vector<Strategy> combos;
   for (const auto& f : fills) {
-    for (const auto& t : tiers) {
-      for (const auto& a : acas) {
-        for (bool l : limits) {
-          for (auto o : orders) {
-            const bool capped = t || a;
-            // Caps with nothing to cap, and limits with no caps, repeat another combination.
-            if (capped && !f && !l) continue;
-            if (l && !capped) continue;
-            combos.push_back(Strategy{f, t, a, l, o});
+    // Without conversions the window does not matter: one.
+    const std::size_t nw = f ? windows.size() : 1;
+    for (std::size_t w = 0; w < nw; ++w) {
+      for (const auto& t : tiers) {
+        for (const auto& a : acas) {
+          for (bool l : limits) {
+            for (auto o : orders) {
+              const bool capped = t || a;
+              // Caps with nothing to cap, and limits with no caps, repeat another combination.
+              if (capped && !f && !l) continue;
+              if (l && !capped) continue;
+              combos.push_back(Strategy{f, f ? windows[w] : ConversionWindow{}, t, a, l, o});
+            }
           }
         }
       }
