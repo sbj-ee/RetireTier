@@ -75,9 +75,9 @@ run.
 
 ~~~
   plan                     funded     10th   median     90th  median tax  worst run                beats base
-  no conversions           100.0%   919301  2323754  4584935     1299481  1966-1995    214479
+  no conversions           100.0%   919301  2320377  4557653     1306585  1966-1995    214479
   ...
-  fill 22% bracket          94.2%   343400  2279790  6241311      522823  1966-1995         0         53.6%
+  fill 22% bracket          94.2%   323139  2261645  6209784      529296  1966-1995         0         53.6%
   fill 22% bracket: runs short of money (first unfunded year): 1965-1994 (2054), 1966-1995 (2052), ...
 ~~~
 

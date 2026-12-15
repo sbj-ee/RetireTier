@@ -38,8 +38,8 @@
       "publisher": "Centers for Medicare & Medicaid Services",
       "url": "https://www.cms.gov/newsroom/fact-sheets/2027-medicare-parts-b-premiums-deductibles",
       "effective_tax_year": 2027,
-      "retrieved": "2026-12-14",
-      "locator": "Medicare Part B premium and deductible; Part B income-related monthly adjustment amounts tables",
+      "retrieved": "2026-12-15",
+      "locator": "Medicare Part B premium and deductible; Part B income-related monthly adjustment amounts tables; Medicare Part D income-related monthly adjustment amounts tables",
       "published": "2026-11-17"
     },
     "ecfr-20-418-1135": {
@@ -992,6 +992,183 @@
         "cms-2027-partb"
       ],
       "locator": "Table: married, lived with spouse, filing separately"
+    },
+    {
+      "rule_id": "irmaa.partd.tiers.individual",
+      "value": [
+        {
+          "tier": 0,
+          "magi_max": "112000",
+          "max_inclusive": true,
+          "monthly_addon": "0.00"
+        },
+        {
+          "tier": 1,
+          "magi_max": "141000",
+          "max_inclusive": true,
+          "monthly_addon": "15.40"
+        },
+        {
+          "tier": 2,
+          "magi_max": "177000",
+          "max_inclusive": true,
+          "monthly_addon": "39.70"
+        },
+        {
+          "tier": 3,
+          "magi_max": "212000",
+          "max_inclusive": true,
+          "monthly_addon": "64.00"
+        },
+        {
+          "tier": 4,
+          "magi_max": "500000",
+          "max_inclusive": false,
+          "monthly_addon": "88.30"
+        },
+        {
+          "tier": 5,
+          "magi_max": null,
+          "monthly_addon": "96.40"
+        }
+      ],
+      "unit": "table",
+      "effective_year": 2027,
+      "kind": "published",
+      "indexing": [
+        {
+          "index": "cpi_u",
+          "round": "nearest",
+          "to": "1000",
+          "fields": [
+            "magi_max"
+          ]
+        },
+        {
+          "index": "part_d_premium",
+          "round": "nearest",
+          "to": "0.10",
+          "fields": [
+            "monthly_addon"
+          ]
+        }
+      ],
+      "refs": [
+        "cms-2027-partb"
+      ],
+      "locator": "Medicare Part D Income-Related Monthly Adjustment Amounts"
+    },
+    {
+      "rule_id": "irmaa.partd.tiers.joint",
+      "value": [
+        {
+          "tier": 0,
+          "magi_max": "224000",
+          "max_inclusive": true,
+          "monthly_addon": "0.00"
+        },
+        {
+          "tier": 1,
+          "magi_max": "282000",
+          "max_inclusive": true,
+          "monthly_addon": "15.40"
+        },
+        {
+          "tier": 2,
+          "magi_max": "354000",
+          "max_inclusive": true,
+          "monthly_addon": "39.70"
+        },
+        {
+          "tier": 3,
+          "magi_max": "424000",
+          "max_inclusive": true,
+          "monthly_addon": "64.00"
+        },
+        {
+          "tier": 4,
+          "magi_max": "750000",
+          "max_inclusive": false,
+          "monthly_addon": "88.30"
+        },
+        {
+          "tier": 5,
+          "magi_max": null,
+          "monthly_addon": "96.40"
+        }
+      ],
+      "unit": "table",
+      "effective_year": 2027,
+      "kind": "published",
+      "indexing": [
+        {
+          "index": "cpi_u",
+          "round": "nearest",
+          "to": "1000",
+          "fields": [
+            "magi_max"
+          ]
+        },
+        {
+          "index": "part_d_premium",
+          "round": "nearest",
+          "to": "0.10",
+          "fields": [
+            "monthly_addon"
+          ]
+        }
+      ],
+      "refs": [
+        "cms-2027-partb"
+      ],
+      "locator": "Medicare Part D Income-Related Monthly Adjustment Amounts"
+    },
+    {
+      "rule_id": "irmaa.partd.tiers.mfs_lived_with_spouse",
+      "value": [
+        {
+          "tier": 0,
+          "magi_max": "112000",
+          "max_inclusive": true,
+          "monthly_addon": "0.00"
+        },
+        {
+          "tier": 4,
+          "magi_max": "388000",
+          "max_inclusive": false,
+          "monthly_addon": "88.30"
+        },
+        {
+          "tier": 5,
+          "magi_max": null,
+          "monthly_addon": "96.40"
+        }
+      ],
+      "unit": "table",
+      "effective_year": 2027,
+      "kind": "published",
+      "indexing": [
+        {
+          "index": "cpi_u",
+          "round": "nearest",
+          "to": "1000",
+          "fields": [
+            "magi_max"
+          ]
+        },
+        {
+          "index": "part_d_premium",
+          "round": "nearest",
+          "to": "0.10",
+          "fields": [
+            "monthly_addon"
+          ]
+        }
+      ],
+      "refs": [
+        "cms-2027-partb"
+      ],
+      "locator": "Medicare Part D Income-Related Monthly Adjustment Amounts"
     },
     {
       "rule_id": "ss.inclusion_rate.lower",

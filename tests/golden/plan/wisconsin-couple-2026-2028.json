@@ -114,8 +114,8 @@
         "wi_standard_deduction": "20299.72",
         "wi_tax": "1352.17",
         "irmaa_tier": 1,
-        "irmaa_surcharge": "2008.80",
-        "total_tax": "15334.95",
+        "irmaa_surcharge": "2378.40",
+        "total_tax": "15704.55",
         "traditional_end": {
           "Pat": "450883.94",
           "Lee": "330750.00"
@@ -161,6 +161,6 @@
         }
       }
     ],
-    "total_tax": "41424.07"
+    "total_tax": "41793.67"
   }
 }

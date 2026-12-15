@@ -1002,7 +1002,8 @@ table.heat td.short { background: var(--muted-mark); color: var(--text-primary);
     if (p.any_projected_rules && p.rules_growth) {
       const g = p.rules_growth;
       el("p", {}, foot, "Some years use projected tax rules, indexed at CPI-U " + pct(Number(g.cpi_u)) + ", chained CPI-U " + pct(Number(g.chained_cpi_u)) +
-        ", Part B premium " + pct(Number(g.part_b_premium)) + " and wage index " + pct(Number(g.awi)) + " a year. The all-figures table says which.");
+        ", Part B premium " + pct(Number(g.part_b_premium)) + ", Part D premium " + pct(Number(g.part_d_premium || 0)) +
+        " and wage index " + pct(Number(g.awi)) + " a year. The all-figures table says which.");
     }
     el("p", {}, foot, "Made by " + data.generator + ". Everything here was computed on your computer; this file loads nothing from the internet.");
     el("p", {}, foot, "A planning estimate, not tax advice. Check the year-by-year figures before acting on them.");

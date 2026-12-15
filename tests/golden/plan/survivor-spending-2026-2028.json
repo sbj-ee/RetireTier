@@ -103,19 +103,19 @@
         "qcd": {
           "Lee": "5000"
         },
-        "spending_withdrawal": "32837",
+        "spending_withdrawal": "33075",
         "conversion": "0",
         "cash_interest": "819.58",
-        "agi": "59176.67",
-        "taxable_ss": "23520.09",
-        "federal_taxable_income": "34476.67",
-        "federal_tax": "3881.20",
-        "wi_income": "11656.58",
+        "agi": "59616.97",
+        "taxable_ss": "23722.39",
+        "federal_taxable_income": "34916.97",
+        "federal_tax": "3934.04",
+        "wi_income": "11894.58",
         "wi_tax": "0.00",
-        "irmaa_surcharge": "1004.40",
-        "total_tax": "4885.60",
-        "cash_end": "0.37",
-        "traditional_end": "682841.01",
+        "irmaa_surcharge": "1189.20",
+        "total_tax": "5123.24",
+        "cash_end": "0.73",
+        "traditional_end": "682591.11",
         "roth_end": "55125.00"
       },
       {
@@ -124,27 +124,27 @@
         "spending": "95481.00",
         "social_security": "42476.00",
         "rmd": {
-          "Lee": "25767.59"
+          "Lee": "25758.16"
         },
         "qcd": {
           "Lee": "5000"
         },
-        "spending_withdrawal": "49301",
+        "spending_withdrawal": "49310",
         "conversion": "15000",
-        "cash_interest": "0.01",
-        "agi": "123173.20",
+        "cash_interest": "0.03",
+        "agi": "123172.79",
         "taxable_ss": "36104.60",
-        "federal_taxable_income": "101363.59",
-        "federal_tax": "16841.49",
-        "wi_income": "63068.60",
-        "wi_tax": "2222.02",
+        "federal_taxable_income": "101363.16",
+        "federal_tax": "16841.40",
+        "wi_income": "63068.19",
+        "wi_tax": "2221.99",
         "irmaa_surcharge": "0.00",
-        "total_tax": "19063.51",
-        "cash_end": "0.46",
-        "traditional_end": "622411.04",
+        "total_tax": "19063.39",
+        "cash_end": "0.53",
+        "traditional_end": "622149.10",
         "roth_end": "73631.25"
       }
     ],
-    "total_tax": "24667.56"
+    "total_tax": "24905.08"
   }
 }

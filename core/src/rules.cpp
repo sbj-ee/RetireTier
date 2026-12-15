@@ -236,7 +236,7 @@ bool has_infix(const std::string& id, const std::string& infix) { return id.find
 void validate_table(const std::string& id, const json& v, const std::string& where, std::vector<std::string>& out) {
   if (has_infix(id, ".brackets.")) {
     validate_brackets(v, where, out);
-  } else if (id.rfind("irmaa.partb.tiers.", 0) == 0) {
+  } else if (id.rfind("irmaa.partb.tiers.", 0) == 0 || id.rfind("irmaa.partd.tiers.", 0) == 0) {
     validate_irmaa_tiers(v, where, out);
   } else if (id == "rmd.applicable_age") {
     validate_applicable_age(v, where, out);
@@ -245,7 +245,7 @@ void validate_table(const std::string& id, const json& v, const std::string& whe
   }
 }
 
-constexpr std::array<const char*, 4> kIndexes = {"cpi_u", "chained_cpi_u", "part_b_premium", "awi"};
+constexpr std::array<const char*, 5> kIndexes = {"cpi_u", "chained_cpi_u", "part_b_premium", "awi", "part_d_premium"};
 constexpr std::array<const char*, 3> kRoundings = {"down", "up", "nearest"};
 
 // One index spec: {"index", "round", "to", ["fields"]}. Fields name the
@@ -259,7 +259,7 @@ void validate_index_spec(const json& spec, const json& rule, const std::string& 
     if (k != "index" && k != "round" && k != "to" && k != "fields") out.push_back(where + "indexing has unknown key '" + k + "'");
   }
   if (!nonempty_string(spec, "index") || !one_of(spec["index"].get<std::string>(), kIndexes)) {
-    out.push_back(where + "indexing index must be cpi_u, chained_cpi_u, part_b_premium or awi");
+    out.push_back(where + "indexing index must be cpi_u, chained_cpi_u, part_b_premium, awi or part_d_premium");
   }
   if (!nonempty_string(spec, "round") || !one_of(spec["round"].get<std::string>(), kRoundings)) {
     out.push_back(where + "indexing round must be down, up or nearest");

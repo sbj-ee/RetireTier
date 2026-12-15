@@ -50,12 +50,13 @@ const Decimal& ProjectionAssumptions::rate_for(const std::string& index) const {
   if (index == "chained_cpi_u") return chained_cpi_u;
   if (index == "part_b_premium") return part_b_premium;
   if (index == "awi") return awi;
+  if (index == "part_d_premium") return part_d_premium;
   throw RulesError("unknown index '" + index + "'");
 }
 
 std::string ProjectionAssumptions::describe() const {
   return "cpi_u " + percent(cpi_u) + ", chained_cpi_u " + percent(chained_cpi_u) + ", part_b_premium " +
-         percent(part_b_premium) + ", awi " + percent(awi);
+         percent(part_b_premium) + ", awi " + percent(awi) + ", part_d_premium " + percent(part_d_premium);
 }
 
 Money round_to_multiple(Money value, Money to, Rounding mode) {
@@ -102,6 +103,7 @@ RuleSet project_rules(const RuleSet& base, int year, const ProjectionAssumptions
   check_rate("chained_cpi_u", assumptions.chained_cpi_u);
   check_rate("part_b_premium", assumptions.part_b_premium);
   check_rate("awi", assumptions.awi);
+  check_rate("part_d_premium", assumptions.part_d_premium);
 
   const int from = base.tax_year_;
   const int years = year - from;
@@ -217,7 +219,8 @@ RuleSet resolve_rules(const std::filesystem::path& rules_dir, const std::string&
 
 const RuleSet& RulesCache::get(const std::string& jurisdiction, int year, const ProjectionAssumptions& assumptions) {
   std::string key = jurisdiction + "/" + std::to_string(year);
-  for (const Decimal* d : {&assumptions.cpi_u, &assumptions.chained_cpi_u, &assumptions.part_b_premium, &assumptions.awi}) {
+  for (const Decimal* d : {&assumptions.cpi_u, &assumptions.chained_cpi_u, &assumptions.part_b_premium, &assumptions.awi,
+                           &assumptions.part_d_premium}) {
     key += "/" + d->to_string();
   }
   std::lock_guard<std::mutex> lock(mutex_);

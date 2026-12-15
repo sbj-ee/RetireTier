@@ -14,7 +14,7 @@
   "magi_history": {"2024": {"magi": "140000", "filing_status": "mfj"}, "2025": {"magi": "140000", "filing_status": "mfj"}},
   "investment_return": "0.05",
   "ss_cola": "0.025",
-  "rules_growth": {"cpi_u": "0.025", "chained_cpi_u": "0.023", "part_b_premium": "0.05", "awi": "0.035"},
+  "rules_growth": {"cpi_u": "0.025", "chained_cpi_u": "0.023", "part_b_premium": "0.05", "awi": "0.035", "part_d_premium": "0.06"},
   "spending": "110000",
   "spending_growth": "0.025",
   "cash_balance": "40000",

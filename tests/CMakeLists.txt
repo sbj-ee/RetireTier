@@ -71,7 +71,7 @@ if(RETIRETIER_BUILD_CLI)
     "federal income tax +10940.00.*Wisconsin tax \\(before credits\\) +1217.65")
   add_test(NAME cli:plan COMMAND retiretier-cli plan ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/docs/example-plan.json)
-  set_tests_properties(cli:plan PROPERTIES PASS_REGULAR_EXPRESSION "all 41424.07")
+  set_tests_properties(cli:plan PROPERTIES PASS_REGULAR_EXPRESSION "all 41793.67")
   add_test(NAME cli:compare COMMAND retiretier-cli compare ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/docs/example-compare.json)
   set_tests_properties(cli:compare PROPERTIES PASS_REGULAR_EXPRESSION
@@ -85,7 +85,7 @@ if(RETIRETIER_BUILD_CLI)
     ${PROJECT_SOURCE_DIR}/data/returns/us-annual.json ${PROJECT_SOURCE_DIR}/docs/example-stress.json
     --stocks 0.6 --inflation 0.025)
   set_tests_properties(cli:stress PROPERTIES PASS_REGULAR_EXPRESSION
-    "69 historical runs of 30 years .*60% stocks .*2.5% assumed inflation.*no conversions +100.0% +919301 +2323754 +4584935 +1299481  1966-1995 +214479.*fill 22% bracket +94.2% .*fill 22% bracket: runs short of money \\(first unfunded year\\): 1965-1994 \\(2054\\), 1966-1995 \\(2052\\)")
+    "69 historical runs of 30 years .*60% stocks .*2.5% assumed inflation.*no conversions +100.0% +919301 +2320377 +4557653 +1306585  1966-1995 +214479.*fill 22% bracket +94.2% .*fill 22% bracket: runs short of money \\(first unfunded year\\): 1965-1994 \\(2054\\), 1966-1995 \\(2052\\)")
   add_test(NAME cli:stress-bootstrap COMMAND retiretier-cli stress ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/data/returns/us-annual.json ${PROJECT_SOURCE_DIR}/docs/example-brokerage.json
     --stocks 0.6 --inflation 0.025 --bootstrap 20 --seed 3)
@@ -107,10 +107,10 @@ if(RETIRETIER_BUILD_CLI)
   add_test(NAME cli:claiming COMMAND retiretier-cli claiming ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/docs/example-claiming.json --horizons 2045,2056)
   set_tests_properties(cli:claiming PROPERTIES PASS_REGULAR_EXPRESSION
-    "81 combinations.*Pat: born 1962-04-15, PIA 3400.00 a month, full retirement age 67.*end of 2045.*best: Pat 68, Lee 66: 1160467.*end of 2056.*Pat 70 +658 +661 .*best: Pat 70, Lee 66: 675256 .*the plan's choice: Pat 67, Lee 67: 425362, 249894 less")
+    "81 combinations.*Pat: born 1962-04-15, PIA 3400.00 a month, full retirement age 67.*end of 2045.*best: Pat 68, Lee 66: 1160467.*end of 2056.*Pat 70 +648 +651 .*best: Pat 70, Lee 66: 666579 .*the plan's choice: Pat 67, Lee 67: 415064, 251514 less")
   add_test(NAME cli:claiming-ages COMMAND retiretier-cli claiming ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/docs/example-claiming.json --ages 62,66y6m,70)
-  set_tests_properties(cli:claiming-ages PROPERTIES PASS_REGULAR_EXPRESSION "9 combinations.*end of 2056.*Pat 66y6m +386 .*best: Pat 70, Lee 66y6m: 673350")
+  set_tests_properties(cli:claiming-ages PROPERTIES PASS_REGULAR_EXPRESSION "9 combinations.*end of 2056.*Pat 66y6m +379 .*best: Pat 70, Lee 66y6m: 664672")
   add_test(NAME cli:claiming-bad-age COMMAND retiretier-cli claiming ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/docs/example-claiming.json --ages 61,70)
   set_tests_properties(cli:claiming-bad-age PROPERTIES WILL_FAIL TRUE)

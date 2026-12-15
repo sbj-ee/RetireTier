@@ -162,7 +162,7 @@ TEST_CASE("Wisconsin input and rules are checked", "[wisconsin]") {
 }
 
 TEST_CASE("Wisconsin 2027 is projected from 2026 and traced", "[wisconsin][projection]") {
-  const auto a = retiretier::ProjectionAssumptions{retiretier::Decimal::parse("0.03"), {}, {}, {}};
+  const auto a = retiretier::ProjectionAssumptions{retiretier::Decimal::parse("0.03"), {}, {}, {}, {}};
   const auto wi2027 = retiretier::resolve_rules(retiretier::test::rules_dir(), "us-wi", 2027, a);
   CHECK(wi2027.projected_from() == 2026);
   const auto r = Rules::untraced(wi2027);
