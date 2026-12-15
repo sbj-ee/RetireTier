@@ -1,11 +1,10 @@
 # Desktop app
 
-`retiretier` is a window onto a plan file. Open a plan, keep editing it in
-any text editor, and each time you save, the app runs it again and shows the
-new figures. Nothing is sent anywhere; the app reads the plan file and the
-rules folder and nothing else.
-
-It shows plans but does not edit them yet.
+`retiretier` is a window onto a plan file. Open a plan and change it in the
+app's **Edit plan** panel, or in any text editor: each time the file is
+saved, the app runs it again and shows the new figures. Nothing is sent
+anywhere; the app reads and writes the plan file and reads the rules folder,
+and nothing else.
 
 ## Build and run
 
@@ -69,6 +68,35 @@ The status bar shows the folder in use.
 
 The figures are the engine's own, the same as `retiretier-cli plan`,
 `compare` and `search`; the app's tests check them against the engine.
+
+## Editing
+
+**Edit plan** (Ctrl+E, or the toolbar button) opens a panel beside the
+results with the fields most often changed: the plan's years, filing status,
+state, returns and inflation; spending, cash and the withdrawal order; the
+Roth conversion strategy, its years and caps; and each person's birth date,
+balances, Social Security, Part D coverage and death date.
+
+- A change is saved when you leave the field or press Enter, and the plan
+  runs again; watch the summary or charts move.
+- Before saving, the whole plan, variants included, must still be one the
+  engine accepts. If not, the field turns red with the reason and the file is
+  left alone.
+- Only the value you changed is rewritten. Your file's layout, spacing, key
+  order and every field the panel doesn't show stay exactly as they were. A
+  field the file didn't have is added after its object's last member; an
+  optional field left empty is removed.
+- Rates are percentages here (`5` for `"0.05"`); amounts may be typed with
+  `$` and commas.
+- **Edit > Undo** (Ctrl+Z, outside a text field) and **Redo** step through the
+  panel's saves, writing the file back exactly as it was.
+- Variants patch the base plan, so a change in the panel reaches them too,
+  unless a variant sets that field itself.
+- Saves from other editors show up in the panel. While the file is not valid
+  JSON the panel is off, with the reason; fix it and save.
+
+Everything else (variants, MAGI history, the brokerage account, income,
+planned withdrawals, fixed conversion amounts...) is edited in the file.
 
 ## Errors
 

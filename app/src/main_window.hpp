@@ -5,10 +5,12 @@
 
 #include "chart.hpp"
 #include "models.hpp"
+#include "plan_editor.hpp"
 #include "plan_session.hpp"
 
 class QCheckBox;
 class QComboBox;
+class QDockWidget;
 class QProgressBar;
 class QLabel;
 class QSortFilterProxyModel;
@@ -46,6 +48,8 @@ class MainWindow : public QMainWindow {
   QWidget* charts_page() const { return charts_page_; }
   QWidget* search_page() const { return search_page_; }
   QProgressBar* busy() const { return busy_; }
+  PlanEditor* editor() const { return editor_; }
+  QDockWidget* editor_dock() const { return editor_dock_; }
   const SessionResult* result() const { return result_.get(); }
   bool showing_real() const;
 
@@ -80,6 +84,8 @@ class MainWindow : public QMainWindow {
   QTableView* search_view_ = nullptr;
   QSortFilterProxyModel* search_sorted_ = nullptr;
   QProgressBar* busy_ = nullptr;
+  PlanEditor* editor_ = nullptr;
+  QDockWidget* editor_dock_ = nullptr;
   QComboBox* plan_picker_ = nullptr;
   QComboBox* units_picker_ = nullptr;
   QLabel* error_ = nullptr;

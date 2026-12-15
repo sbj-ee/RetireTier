@@ -3,6 +3,7 @@
 #include <QAction>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDockWidget>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -51,7 +52,7 @@ QTableView* make_table(QWidget* parent, QSortFilterProxyModel* proxy) {
 
 MainWindow::MainWindow(const QString& rules_dir, QWidget* parent) : QMainWindow(parent), session_(rules_dir) {
   setWindowTitle(QStringLiteral("RetireTier"));
-  resize(1100, 720);
+  resize(1280, 780);
 
 #ifndef Q_OS_MACOS
   // Some Linux desktops advertise a global menu they never show; keep it in the window.
@@ -66,6 +67,14 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent) : QMainWindow(
   file->addSeparator();
   auto* quit = file->addAction(tr("&Quit"), this, [this] { close(); });
   quit->setShortcut(QKeySequence::Quit);
+
+  auto* edit_menu = menuBar()->addMenu(tr("&Edit"));
+  auto* undo = edit_menu->addAction(tr("&Undo change to the plan"), this, [this] { editor_->undo(); });
+  undo->setShortcut(QKeySequence::Undo);
+  auto* redo = edit_menu->addAction(tr("&Redo change to the plan"), this, [this] { editor_->redo(); });
+  redo->setShortcut(QKeySequence::Redo);
+  undo->setEnabled(false);
+  redo->setEnabled(false);
 
   auto* bar = addToolBar(tr("View"));
   bar->setMovable(false);
@@ -177,6 +186,26 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent) : QMainWindow(
   fill_search();
 
   setCentralWidget(central);
+
+  // The plan editor, beside the results so a change shows as it runs.
+  editor_dock_ = new QDockWidget(tr("Edit plan"), this);
+  editor_dock_->setObjectName(QStringLiteral("editor_dock"));
+  editor_dock_->setFeatures(QDockWidget::DockWidgetClosable | QDockWidget::DockWidgetMovable);
+  editor_ = new PlanEditor(editor_dock_);
+  editor_dock_->setWidget(editor_);
+  addDockWidget(Qt::RightDockWidgetArea, editor_dock_);
+  resizeDocks({editor_dock_}, {380}, Qt::Horizontal);
+  auto* toggle_editor = editor_dock_->toggleViewAction();
+  toggle_editor->setText(tr("Edit plan"));
+  toggle_editor->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_E));
+  edit_menu->addSeparator();
+  edit_menu->addAction(toggle_editor);
+  bar->addSeparator();
+  bar->addAction(toggle_editor);
+  connect(editor_, &PlanEditor::undo_changed, this, [this, undo, redo] {
+    undo->setEnabled(editor_->can_undo());
+    redo->setEnabled(editor_->can_redo());
+  });
   status_ = new QLabel(this);
   statusBar()->addWidget(status_, 1);
   busy_ = new QProgressBar(this);
@@ -200,6 +229,7 @@ void MainWindow::open(const QString& path) {
     failed(tr("No rules folder found. Choose one with File > Rules folder… (the rules/ folder of RetireTier)."));
   }
   session_.open(path);
+  editor_->load(session_.path());
 }
 
 void MainWindow::choose_file() {
@@ -228,6 +258,7 @@ void MainWindow::finished(std::shared_ptr<const SessionResult> result) {
   const bool keep_real = units_picker_->currentIndex() == 1;
   result_ = std::move(result);
   busy_->hide();
+  editor_->load(session_.path());  // picks up saves from other editors
   error_->hide();
   empty_->hide();
   tabs_->show();
@@ -266,6 +297,7 @@ void MainWindow::finished(std::shared_ptr<const SessionResult> result) {
 
 void MainWindow::failed(const QString& message) {
   busy_->hide();
+  if (!session_.path().isEmpty()) editor_->load(session_.path());
   error_->setText(result_ ? tr("The plan could not run: %1\nShowing the last results that ran.").arg(message)
                           : tr("The plan could not run: %1").arg(message));
   error_->show();
