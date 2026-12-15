@@ -8,18 +8,18 @@
 
 #include <nlohmann/json.hpp>
 
-#include "tierline/date.hpp"
-#include "tierline/decimal.hpp"
-#include "tierline/filing.hpp"
-#include "tierline/household_tax.hpp"
-#include "tierline/irmaa.hpp"
-#include "tierline/money.hpp"
-#include "tierline/projection.hpp"
-#include "tierline/rmd.hpp"
-#include "tierline/rules.hpp"
-#include "tierline/wisconsin_tax.hpp"
+#include "retiretier/date.hpp"
+#include "retiretier/decimal.hpp"
+#include "retiretier/filing.hpp"
+#include "retiretier/household_tax.hpp"
+#include "retiretier/irmaa.hpp"
+#include "retiretier/money.hpp"
+#include "retiretier/projection.hpp"
+#include "retiretier/rmd.hpp"
+#include "retiretier/rules.hpp"
+#include "retiretier/wisconsin_tax.hpp"
 
-namespace tierline {
+namespace retiretier {
 
 // One person in the plan.
 struct PlanPerson {
@@ -212,4 +212,4 @@ struct NamedPlan {
 };
 std::vector<NamedPlan> plans_from_json(const nlohmann::json& doc);
 
-}  // namespace tierline
+}  // namespace retiretier

@@ -3,8 +3,8 @@
 Published, fully worked cases from official sources, run by `tests/golden/test_real_world.cpp`. Each fixture records:
 
 - `source`: title, publisher, document ID, URL, retrieved date and the exact section or example (`locator`)
-- `assumptions`: anything Tierline needs that the source does not state, written out
-- `differences_from_tierline_model`: where the source and Tierline legitimately differ (for example, whole-dollar rounding)
+- `assumptions`: anything RetireTier needs that the source does not state, written out
+- `differences_from_retiretier_model`: where the source and RetireTier legitimately differ (for example, whole-dollar rounding)
 - `tolerance_cents`: 0 where the source is exact; 100 where the source rounds to whole dollars
 
 Rules: no invented cases. If a source leaves out an input, either state the assumption in the fixture or skip the case. Every fixture must be listed below (a test checks this).

@@ -2,9 +2,9 @@
 
 #include <string>
 
-#include "tierline/date.hpp"
+#include "retiretier/date.hpp"
 
-namespace tierline {
+namespace retiretier {
 
 enum class FilingStatus { Single, MarriedJoint, MarriedSeparate, HeadOfHousehold, QualifyingSurvivingSpouse };
 
@@ -39,4 +39,4 @@ std::string threshold_column(const Filing& filing);
 // (Pub. 554), so someone born on January 1 reaches it in the prior year.
 bool attained_age_by_year_end(const Date& birth, int age, int year);
 
-}  // namespace tierline
+}  // namespace retiretier

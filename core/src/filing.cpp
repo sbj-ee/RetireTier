@@ -1,8 +1,8 @@
-#include "tierline/filing.hpp"
+#include "retiretier/filing.hpp"
 
 #include <stdexcept>
 
-namespace tierline {
+namespace retiretier {
 
 std::string status_key(FilingStatus s) {
   switch (s) {
@@ -49,4 +49,4 @@ bool attained_age_by_year_end(const Date& birth, int age, int year) {
   return birthday_year == year + 1 && birth.month == 1 && birth.day == 1;
 }
 
-}  // namespace tierline
+}  // namespace retiretier

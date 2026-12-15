@@ -5,14 +5,14 @@
 #include <string>
 
 #include "../test_support.hpp"
-#include "tierline/household_tax.hpp"
-#include "tierline/irmaa.hpp"
-#include "tierline/medicare.hpp"
-#include "tierline/projection.hpp"
-#include "tierline/rmd.hpp"
-#include "tierline/wisconsin_tax.hpp"
+#include "retiretier/household_tax.hpp"
+#include "retiretier/irmaa.hpp"
+#include "retiretier/medicare.hpp"
+#include "retiretier/projection.hpp"
+#include "retiretier/rmd.hpp"
+#include "retiretier/wisconsin_tax.hpp"
 
-using namespace tierline;
+using namespace retiretier;
 
 
 TEST_CASE("staggered-Medicare joint couple", "[golden][household][irmaa]") {

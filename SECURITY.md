@@ -1,6 +1,6 @@
 # Security policy
 
-Tierline handles personal financial data, so security reports are welcome.
+RetireTier handles personal financial data, so security reports are welcome.
 
 ## Reporting a vulnerability
 
@@ -10,7 +10,7 @@ a public issue, and do not include real financial data in any report.
 
 ## Supported versions
 
-Tierline is in early development and has no supported release yet.
+RetireTier is in early development and has no supported release yet.
 
 ## Scope and threat model
 

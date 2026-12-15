@@ -2,13 +2,13 @@
 
 #include <optional>
 
-#include "tierline/date.hpp"
-#include "tierline/filing.hpp"
-#include "tierline/irmaa.hpp"
-#include "tierline/money.hpp"
-#include "tierline/rules.hpp"
+#include "retiretier/date.hpp"
+#include "retiretier/filing.hpp"
+#include "retiretier/irmaa.hpp"
+#include "retiretier/money.hpp"
+#include "retiretier/rules.hpp"
 
-namespace tierline {
+namespace retiretier {
 
 // One person on the return.
 struct Filer {
@@ -88,4 +88,4 @@ void validate_household(const HouseholdYear& household);
 // household.tax_year or are not federal.
 HouseholdTax federal_household_tax(Rules federal_rules, const HouseholdYear& household);
 
-}  // namespace tierline
+}  // namespace retiretier

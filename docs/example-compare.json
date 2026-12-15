@@ -1,5 +1,5 @@
 {
-  "description": "Example for tierline-cli compare: a Wisconsin couple over ten years with spending paid from the accounts, comparing Roth conversion strategies.",
+  "description": "Example for retiretier-cli compare: a Wisconsin couple over ten years with spending paid from the accounts, comparing Roth conversion strategies.",
   "name": "no conversions",
   "start_year": 2026,
   "end_year": 2035,

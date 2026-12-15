@@ -14,9 +14,9 @@
   "rules_file": "rules/us-federal/2027.json",
   "tolerance_cents": 0,
   "assumptions": [
-    "Worksheet line 3 is $40,500 per the example (Schedule B line 2 amount used because of the Form 8815 savings bond exclusion); Tierline does not model Form 8815, so line 3 is supplied directly."
+    "Worksheet line 3 is $40,500 per the example (Schedule B line 2 amount used because of the Form 8815 savings bond exclusion); RetireTier does not model Form 8815, so line 3 is supplied directly."
   ],
-  "differences_from_tierline_model": [],
+  "differences_from_retiretier_model": [],
   "inputs": {
     "net_benefits": "10000",
     "other_income": "40500",

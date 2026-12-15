@@ -4,7 +4,7 @@
 #include <string>
 #include <string_view>
 
-namespace tierline {
+namespace retiretier {
 
 struct Date {
   int year = 0;
@@ -26,4 +26,4 @@ struct YearMonth {
 
 bool is_valid_date(int y, int m, int d);
 
-}  // namespace tierline
+}  // namespace retiretier

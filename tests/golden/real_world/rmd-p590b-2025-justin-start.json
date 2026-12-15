@@ -17,7 +17,7 @@
     "Birth date 1952-12-15 is derived from \"Justin became 73 on December 15, 2025\".",
     "Required beginning date (April 1 of the year after reaching 73) is from the same chapter, not stated inside the example."
   ],
-  "differences_from_tierline_model": [],
+  "differences_from_retiretier_model": [],
   "inputs": {
     "birth_date": "1952-12-15"
   },

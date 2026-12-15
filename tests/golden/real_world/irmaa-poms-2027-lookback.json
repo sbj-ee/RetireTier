@@ -16,7 +16,7 @@
   "assumptions": [
     "Birth date and MAGI amounts are illustrative inputs needed to run the lookup; the published fact checked is only which tax year sets 2027 premiums."
   ],
-  "differences_from_tierline_model": [],
+  "differences_from_retiretier_model": [],
   "inputs": {
     "premium_year": 2027,
     "birth_date": "1960-03-10",

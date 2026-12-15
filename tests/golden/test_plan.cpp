@@ -4,9 +4,9 @@
 #include <string>
 
 #include "../test_support.hpp"
-#include "tierline/plan.hpp"
+#include "retiretier/plan.hpp"
 
-using namespace tierline;
+using namespace retiretier;
 
 TEST_CASE("plan: Wisconsin couple 2026-2028, fill 12% within IRMAA tier 0", "[golden][plan]") {
   const auto doc = test::read_json(test::source_dir() / "tests/golden/plan/wisconsin-couple-2026-2028.json");

@@ -16,7 +16,7 @@
   "assumptions": [
     "MAGI values are chosen at the published boundaries (\"less than or equal to\", \"less than\", \"greater than or equal to\"); the fact sheet gives the tier table, not a worked household."
   ],
-  "differences_from_tierline_model": [],
+  "differences_from_retiretier_model": [],
   "inputs": {},
   "expected": {
     "lookups": [

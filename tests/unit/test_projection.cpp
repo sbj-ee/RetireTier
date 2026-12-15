@@ -6,26 +6,26 @@
 #include <vector>
 
 #include "../test_support.hpp"
-#include "tierline/federal_tax.hpp"
-#include "tierline/projection.hpp"
+#include "retiretier/federal_tax.hpp"
+#include "retiretier/projection.hpp"
 
 using Catch::Matchers::ContainsSubstring;
 using nlohmann::json;
-using tierline::Decimal;
-using tierline::FilingStatus;
-using tierline::Money;
-using tierline::ProjectionAssumptions;
-using tierline::Rounding;
-using tierline::RuleSet;
-using tierline::Rules;
-using tierline::RulesError;
+using retiretier::Decimal;
+using retiretier::FilingStatus;
+using retiretier::Money;
+using retiretier::ProjectionAssumptions;
+using retiretier::Rounding;
+using retiretier::RuleSet;
+using retiretier::Rules;
+using retiretier::RulesError;
 
 namespace {
 ProjectionAssumptions rates(const char* cpi, const char* chained, const char* part_b, const char* awi) {
   return {Decimal::parse(cpi), Decimal::parse(chained), Decimal::parse(part_b), Decimal::parse(awi)};
 }
 
-const RuleSet& fed_2027() { return tierline::test::federal_2027(); }
+const RuleSet& fed_2027() { return retiretier::test::federal_2027(); }
 
 bool mentions(const std::vector<std::string>& problems, const std::string& needle) {
   return std::any_of(problems.begin(), problems.end(),
@@ -58,7 +58,7 @@ json usd_rule(const char* id, json indexing) {
 }  // namespace
 
 TEST_CASE("rounding to a statutory multiple", "[projection]") {
-  using tierline::round_to_multiple;
+  using retiretier::round_to_multiple;
   const Money d25 = Money::dollars(25);
   CHECK(round_to_multiple(Money::parse("13179.52"), d25, Rounding::Down) == Money::dollars(13175));
   CHECK(round_to_multiple(Money::parse("13175.01"), d25, Rounding::Up) == Money::dollars(13200));
@@ -73,21 +73,21 @@ TEST_CASE("rounding to a statutory multiple", "[projection]") {
 
 TEST_CASE("an amount grows yearly, then takes the statutory rounding", "[projection]") {
   // 12,800 x 1.03 = 13,184; x 1.03 = 13,579.52; down to $25 = 13,575.
-  CHECK(tierline::project_amount(Money::dollars(12800), Decimal::parse("0.03"), 2, Money::dollars(25),
+  CHECK(retiretier::project_amount(Money::dollars(12800), Decimal::parse("0.03"), 2, Money::dollars(25),
                                  Rounding::Down) == Money::dollars(13575));
-  CHECK(tierline::project_amount(Money::dollars(12800), Decimal{}, 5, Money::dollars(25), Rounding::Down) ==
+  CHECK(retiretier::project_amount(Money::dollars(12800), Decimal{}, 5, Money::dollars(25), Rounding::Down) ==
         Money::dollars(12800));
   // Zero growth leaves an off-grid published amount alone ...
-  CHECK(tierline::project_amount(Money::dollars(24925), Decimal{}, 3, Money::dollars(50), Rounding::Down) ==
+  CHECK(retiretier::project_amount(Money::dollars(24925), Decimal{}, 3, Money::dollars(50), Rounding::Down) ==
         Money::dollars(24925));
   // ... but any growth applies the statutory rounding.
-  CHECK(tierline::project_amount(Money::dollars(24925), Decimal::parse("0.01"), 1, Money::dollars(50),
+  CHECK(retiretier::project_amount(Money::dollars(24925), Decimal::parse("0.01"), 1, Money::dollars(50),
                                  Rounding::Down) == Money::dollars(25150));  // 25,174.25
-  CHECK_THROWS(tierline::project_amount(Money::dollars(1), Decimal{}, -1, Money::dollars(1), Rounding::Down));
+  CHECK_THROWS(retiretier::project_amount(Money::dollars(1), Decimal{}, -1, Money::dollars(1), Rounding::Down));
 }
 
 TEST_CASE("projecting 2027 federal rules to 2029", "[projection]") {
-  const auto rs = tierline::project_rules(fed_2027(), 2029, rates("0.03", "0.03", "0.06", "0.04"));
+  const auto rs = retiretier::project_rules(fed_2027(), 2029, rates("0.03", "0.03", "0.06", "0.04"));
   const auto r = Rules::untraced(rs);
   CHECK(rs.tax_year() == 2029);
   CHECK(rs.status() == "projected");
@@ -97,7 +97,7 @@ TEST_CASE("projecting 2027 federal rules to 2029", "[projection]") {
   // chained CPI, down to $50: 33,200 -> 34,196 -> 35,221.88 -> 35,200.
   CHECK(r.money("fed.standard_deduction.mfj") == Money::dollars(35200));
   // Brackets: "over" grows, rates do not.
-  const auto sched = tierline::schedule_from_rule(r, "fed.brackets.single");
+  const auto sched = retiretier::schedule_from_rule(r, "fed.brackets.single");
   CHECK(sched.at(0).start == Money{});
   CHECK(sched.at(1).start == Money::dollars(13575));
   CHECK(sched.at(1).rate == Decimal::parse("0.12"));
@@ -129,7 +129,7 @@ TEST_CASE("projecting 2027 federal rules to 2029", "[projection]") {
 }
 
 TEST_CASE("not_projected rules are absent and say why", "[projection]") {
-  const auto rs = tierline::project_rules(fed_2027(), 2028, ProjectionAssumptions::constant_dollars());
+  const auto rs = retiretier::project_rules(fed_2027(), 2028, ProjectionAssumptions::constant_dollars());
   CHECK_FALSE(rs.has("ss.cola"));
   REQUIRE(rs.omitted().count("ss.cola") == 1);
   CHECK_THROWS_WITH(Rules::untraced(rs).decimal("ss.cola"), ContainsSubstring("not projected"));
@@ -137,7 +137,7 @@ TEST_CASE("not_projected rules are absent and say why", "[projection]") {
 }
 
 TEST_CASE("constant dollars reproduces the base year's numbers", "[projection]") {
-  const auto rs = tierline::project_rules(fed_2027(), 2032, ProjectionAssumptions::constant_dollars());
+  const auto rs = retiretier::project_rules(fed_2027(), 2032, ProjectionAssumptions::constant_dollars());
   REQUIRE(rs.rules().size() == fed_2027().rules().size() - rs.omitted().size());
   for (const auto& [id, rule] : rs.rules()) {
     INFO(id);
@@ -146,16 +146,16 @@ TEST_CASE("constant dollars reproduces the base year's numbers", "[projection]")
     CHECK(rule.value == original->value);
   }
   for (const char* status : {"single", "mfj", "mfs", "hoh"}) {
-    const auto fs = tierline::parse_filing_status(status);
-    CHECK(tierline::income_tax(Rules::untraced(rs), fs, Money::dollars(250000)) ==
-          tierline::income_tax(Rules::untraced(fed_2027()), fs, Money::dollars(250000)));
+    const auto fs = retiretier::parse_filing_status(status);
+    CHECK(retiretier::income_tax(Rules::untraced(rs), fs, Money::dollars(250000)) ==
+          retiretier::income_tax(Rules::untraced(fed_2027()), fs, Money::dollars(250000)));
   }
 }
 
 TEST_CASE("a trace marks projected values and carries their method", "[projection][trace]") {
-  const auto rs = tierline::project_rules(fed_2027(), 2030, rates("0.025", "0.025", "0.05", "0.035"));
-  tierline::Trace trace;
-  (void)tierline::income_tax(Rules{rs, trace}, FilingStatus::MarriedJoint, Money::dollars(150000));
+  const auto rs = retiretier::project_rules(fed_2027(), 2030, rates("0.025", "0.025", "0.05", "0.035"));
+  retiretier::Trace trace;
+  (void)retiretier::income_tax(Rules{rs, trace}, FilingStatus::MarriedJoint, Money::dollars(150000));
   REQUIRE(trace.uses().size() == 1);
   CHECK(trace.any_projected());
   CHECK_FALSE(trace.any_stale());
@@ -168,50 +168,50 @@ TEST_CASE("effective_through drops a rule after its sunset", "[projection]") {
   auto rule = usd_rule("fed.senior_deduction", "none");
   rule["effective_through"] = 2028;
   const auto base = RuleSet::from_json(doc_with_rule(rule));
-  CHECK(tierline::project_rules(base, 2028, {}).has("fed.senior_deduction"));
-  const auto after = tierline::project_rules(base, 2029, {});
+  CHECK(retiretier::project_rules(base, 2028, {}).has("fed.senior_deduction"));
+  const auto after = retiretier::project_rules(base, 2029, {});
   CHECK_FALSE(after.has("fed.senior_deduction"));
   CHECK_THROWS_WITH(Rules::untraced(after).money("fed.senior_deduction"),
                     ContainsSubstring("expired after tax year 2028"));
 }
 
 TEST_CASE("project_rules refuses bad requests", "[projection]") {
-  CHECK_THROWS_AS(tierline::project_rules(fed_2027(), 2027, {}), RulesError);
-  CHECK_THROWS_AS(tierline::project_rules(fed_2027(), 2026, {}), RulesError);
-  const auto projected = tierline::project_rules(fed_2027(), 2028, {});
-  CHECK_THROWS_WITH(tierline::project_rules(projected, 2029, {}), ContainsSubstring("published or partial"));
-  CHECK_THROWS(tierline::project_rules(fed_2027(), 2028, rates("1.5", "0", "0", "0")));
-  CHECK_THROWS(tierline::project_rules(fed_2027(), 2028, rates("0", "-0.6", "0", "0")));
+  CHECK_THROWS_AS(retiretier::project_rules(fed_2027(), 2027, {}), RulesError);
+  CHECK_THROWS_AS(retiretier::project_rules(fed_2027(), 2026, {}), RulesError);
+  const auto projected = retiretier::project_rules(fed_2027(), 2028, {});
+  CHECK_THROWS_WITH(retiretier::project_rules(projected, 2029, {}), ContainsSubstring("published or partial"));
+  CHECK_THROWS(retiretier::project_rules(fed_2027(), 2028, rates("1.5", "0", "0", "0")));
+  CHECK_THROWS(retiretier::project_rules(fed_2027(), 2028, rates("0", "-0.6", "0", "0")));
 }
 
 TEST_CASE("resolve_rules loads published years and projects the rest", "[projection]") {
-  const auto dir = tierline::test::rules_dir();
+  const auto dir = retiretier::test::rules_dir();
   const auto a = ProjectionAssumptions::constant_dollars();
 
-  const auto y2027 = tierline::resolve_rules(dir, "us-federal", 2027, a);
+  const auto y2027 = retiretier::resolve_rules(dir, "us-federal", 2027, a);
   CHECK(y2027.status() == "published");
   CHECK_FALSE(y2027.projected_from());
 
-  const auto y2026 = tierline::resolve_rules(dir, "us-federal", 2026, a);
+  const auto y2026 = retiretier::resolve_rules(dir, "us-federal", 2026, a);
   CHECK(y2026.status() == "published");
 
-  const auto y2035 = tierline::resolve_rules(dir, "us-federal", 2035, a);
+  const auto y2035 = retiretier::resolve_rules(dir, "us-federal", 2035, a);
   CHECK(y2035.projected_from() == 2027);
   CHECK(y2035.tax_year() == 2035);
 
   // Wisconsin 2027 is pending: projected from 2026, and the note says so.
-  const auto wi = tierline::resolve_rules(dir, "us-wi", 2027, a);
+  const auto wi = retiretier::resolve_rules(dir, "us-wi", 2027, a);
   CHECK(wi.projected_from() == 2026);
   CHECK_THAT(wi.status_note(), ContainsSubstring("us-wi 2027 is pending"));
   CHECK(Rules::untraced(wi).get("wi.brackets.single").kind == "projected");
 
-  CHECK_THROWS_WITH(tierline::resolve_rules(dir, "us-federal", 2020, a),
+  CHECK_THROWS_WITH(retiretier::resolve_rules(dir, "us-federal", 2020, a),
                     ContainsSubstring("no earlier published year"));
-  CHECK_THROWS_AS(tierline::resolve_rules(dir, "us-zz", 2030, a), RulesError);
+  CHECK_THROWS_AS(retiretier::resolve_rules(dir, "us-zz", 2030, a), RulesError);
 }
 
 TEST_CASE("indexing is validated", "[projection][rules]") {
-  const auto problems = [](json rule) { return tierline::validate_rules_json(doc_with_rule(std::move(rule))); };
+  const auto problems = [](json rule) { return retiretier::validate_rules_json(doc_with_rule(std::move(rule))); };
   CHECK(problems(usd_rule("a", "none")).empty());
   CHECK(problems(usd_rule("a", "not_projected")).empty());
   CHECK(problems(usd_rule("a", {{"index", "cpi_u"}, {"round", "down"}, {"to", "50"}})).empty());

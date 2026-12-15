@@ -1,9 +1,9 @@
-#include "tierline/rmd.hpp"
+#include "retiretier/rmd.hpp"
 
 #include <stdexcept>
 #include <string>
 
-namespace tierline {
+namespace retiretier {
 
 std::optional<ApplicableAge> rmd_applicable_age(Rules rules, const Date& birth) {
   const auto& table = rules.table("rmd.applicable_age");
@@ -42,4 +42,4 @@ Money rmd_amount(Money prior_year_end_balance, const Decimal& divisor) {
   return divide(prior_year_end_balance, divisor);
 }
 
-}  // namespace tierline
+}  // namespace retiretier

@@ -1,8 +1,8 @@
-# Tierline
+# RetireTier
 
 Local, private retirement scenario planner for Linux and macOS.
 
-Tierline models Roth conversions, Medicare IRMAA tiers (with the two-year
+RetireTier models Roth conversions, Medicare IRMAA tiers (with the two-year
 lookback shown per spouse), federal and Wisconsin income tax, Social Security
 claiming, RMDs and QCDs, year by year, with side-by-side scenarios.
 
@@ -14,12 +14,12 @@ claiming, RMDs and QCDs, year by year, with side-by-side scenarios.
 > **Status:** early development (0.1.0 engine scaffold). There is no app yet:
 > only the calculation library, its tests and a small developer CLI.
 >
-> **Not tax, legal or investment advice.** Tierline produces planning
+> **Not tax, legal or investment advice.** RetireTier produces planning
 > estimates only.
 
 ## What 0.1.0 contains
 
-- tierline-core: a Qt-free C++20 library.
+- retiretier-core: a Qt-free C++20 library.
   - Integer-cent money and exact decimal rates (no floating point).
   - A rules loader that rejects any value without a source.
   - Federal bracket tax, the IRS Tax Table method, and standard deduction, for all five filing statuses including qualifying surviving spouse.
@@ -27,10 +27,10 @@ claiming, RMDs and QCDs, year by year, with side-by-side scenarios.
   - Medicare start month and per-spouse Part B IRMAA with the two-year lookback (three-year fallback).
   - RMD applicable age, first year, required beginning date, and Uniform Lifetime amounts.
   - Taxable Social Security (Pub. 915 Worksheet 1).
-  - Federal tax for a whole household year: income, taxable Social Security, AGI, deductions, tax and IRMAA MAGI (`tierline-cli household`).
+  - Federal tax for a whole household year: income, taxable Social Security, AGI, deductions, tax and IRMAA MAGI (`retiretier-cli household`).
   - Wisconsin tax for full-year residents: Social Security exemption, the 67+ retirement income subtraction, sliding-scale standard deduction, exemptions. Credits are not modeled yet.
-  - Multi-year plans (`tierline-cli plan`): RMDs, QCDs, Social Security, Roth conversion strategies (fixed, or fill a bracket within an IRMAA tier), spending paid from a cash account and grossed-up IRA withdrawals, a spouse's death and survivor filing, federal and Wisconsin tax and IRMAA each year, and balances. See [docs/plan-format.md](docs/plan-format.md).
-  - Strategy comparison (`tierline-cli compare`): a plan and its variants side by side, with an after-tax ending value.
+  - Multi-year plans (`retiretier-cli plan`): RMDs, QCDs, Social Security, Roth conversion strategies (fixed, or fill a bracket within an IRMAA tier), spending paid from a cash account and grossed-up IRA withdrawals, a spouse's death and survivor filing, federal and Wisconsin tax and IRMAA each year, and balances. See [docs/plan-format.md](docs/plan-format.md).
+  - Strategy comparison (`retiretier-cli compare`): a plan and its variants side by side, with an after-tax ending value.
   - Rules for any future year: published values carried or indexed forward by scenario growth assumptions with statutory rounding, every projected value flagged and explained (see [rules/](rules/README.md#future-years-indexing)).
   - A per-calculation trace of every rule a result used.
 - Rules: 2027 federal / IRMAA / Social Security / RMD, 2025 rate schedules, and Wisconsin 2026 (2027 is pending and falls back to 2026, flagged stale).
@@ -44,11 +44,11 @@ Requires CMake 3.21+, a C++20 compiler (GCC 12+, Clang 15+ / Apple Clang) and Ni
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
 cmake --build build
 ctest --test-dir build --output-on-failure
-./build/cli/tierline-cli tax rules/us-federal/2027.json mfj 150000
-./build/cli/tierline-cli household rules tests/golden/household/example-household.json
+./build/cli/retiretier-cli tax rules/us-federal/2027.json mfj 150000
+./build/cli/retiretier-cli household rules tests/golden/household/example-household.json
 ```
 
-The Qt 6 shell is a placeholder behind -DTIERLINE_BUILD_QT=ON.
+The Qt 6 shell is a placeholder behind -DRETIRETIER_BUILD_QT=ON.
 
 ## License
 

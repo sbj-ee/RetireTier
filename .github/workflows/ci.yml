@@ -46,7 +46,7 @@ jobs:
         run: python3 tools/validate_rules_schema.py
 
       - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DTIERLINE_WERROR=ON
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DRETIRETIER_WERROR=ON
 
       - name: Build
         run: cmake --build build --parallel
@@ -55,7 +55,7 @@ jobs:
         run: ctest --test-dir build --output-on-failure
 
       - name: Rules provenance report
-        run: ./build/cli/tierline-cli validate rules/us-federal/*.json rules/us-wi/*.json
+        run: ./build/cli/retiretier-cli validate rules/us-federal/*.json rules/us-wi/*.json
 
   sanitizers:
     name: ubuntu-22.04 (ASan + UBSan)
@@ -74,7 +74,7 @@ jobs:
 
       - name: Configure
         run: >
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DTIERLINE_WERROR=ON
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DRETIRETIER_WERROR=ON
           "-DCMAKE_CXX_FLAGS=-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer"
 
       - name: Build

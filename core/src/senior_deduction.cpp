@@ -1,11 +1,11 @@
-#include "tierline/senior_deduction.hpp"
+#include "retiretier/senior_deduction.hpp"
 
 #include <stdexcept>
 #include <string>
 
-#include "tierline/decimal.hpp"
+#include "retiretier/decimal.hpp"
 
-namespace tierline {
+namespace retiretier {
 
 Money senior_deduction(Rules rules, const Filing& filing, int qualified_individuals, Money magi) {
   (void)threshold_column(filing);  // validates the filing
@@ -28,4 +28,4 @@ Money senior_deduction(Rules rules, const Filing& filing, int qualified_individu
   return (reduced > Money{} ? reduced : Money{}) * qualified_individuals;
 }
 
-}  // namespace tierline
+}  // namespace retiretier

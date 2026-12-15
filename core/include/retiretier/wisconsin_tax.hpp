@@ -1,10 +1,10 @@
 #pragma once
 
-#include "tierline/household_tax.hpp"
-#include "tierline/money.hpp"
-#include "tierline/rules.hpp"
+#include "retiretier/household_tax.hpp"
+#include "retiretier/money.hpp"
+#include "retiretier/rules.hpp"
 
-namespace tierline {
+namespace retiretier {
 
 // Choices where the law is open to reading. Each default is the plain
 // reading of the statute, and each is reported so a result never hides it.
@@ -67,4 +67,4 @@ WisconsinTax wisconsin_household_tax(Rules wi_rules, const HouseholdYear& househ
 // The sliding-scale standard deduction for a status and Wisconsin income.
 Money wisconsin_standard_deduction(Rules wi_rules, FilingStatus status, Money wisconsin_income);
 
-}  // namespace tierline
+}  // namespace retiretier

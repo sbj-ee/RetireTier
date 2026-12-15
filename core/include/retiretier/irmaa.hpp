@@ -4,12 +4,12 @@
 #include <string>
 #include <vector>
 
-#include "tierline/date.hpp"
-#include "tierline/filing.hpp"
-#include "tierline/money.hpp"
-#include "tierline/rules.hpp"
+#include "retiretier/date.hpp"
+#include "retiretier/filing.hpp"
+#include "retiretier/money.hpp"
+#include "retiretier/rules.hpp"
 
-namespace tierline {
+namespace retiretier {
 
 struct IrmaaTier {
   int tier = 0;               // 0 = no adjustment
@@ -79,4 +79,4 @@ IrmaaResult irmaa_for_person(Rules rules, const Person& person, int premium_year
                              const std::map<int, MagiRecord>& magi_by_tax_year,
                              bool allow_fallback = true);
 
-}  // namespace tierline
+}  // namespace retiretier

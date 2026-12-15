@@ -16,7 +16,7 @@
   "assumptions": [
     "Rows were extracted from the HTML instructions page on the retrieved date; the qualifying surviving spouse column is the same as MFJ and is not separate."
   ],
-  "differences_from_tierline_model": [],
+  "differences_from_retiretier_model": [],
   "inputs": {
     "csv": "data/irs-2025-tax-table.csv"
   },

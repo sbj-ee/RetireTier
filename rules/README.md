@@ -14,7 +14,7 @@ rules/
 
 Every rule cites at least one entry in the file's references table. Each reference records source type, document ID, publisher, https URL, effective tax year, retrieved date and the exact locator (section, table or example). The loader (core/src/rules.cpp) refuses any file where a rule has no reference, cites an unknown one, or a reference is missing a required field.
 
-kind is published (a number printed by the agency for that year), statutory (fixed in law or regulation, not indexed) or projected (estimated by Tierline; must state its method). Files never contain projected values: projections are built in memory (see below).
+kind is published (a number printed by the agency for that year), statutory (fixed in law or regulation, not indexed) or projected (estimated by RetireTier; must state its method). Files never contain projected values: projections are built in memory (see below).
 
 Do not add a value without an official source. If a year is not published yet, add a pending file with a status_note and fallback_tax_year instead of guessing.
 
@@ -51,4 +51,4 @@ Known simplifications: indexing compounds the last published amount rather than 
 
 A rule with an "effective_through" year (a sunset) is dropped from projected years after it, and a published file may not list it for a later year. Calculations tell "expired" (the provision is no longer law: for example, the senior deduction is $0 from 2029) apart from "missing" (an error).
 
-Inspect any year with: tierline-cli resolve rules us-federal 2030 --chained-cpi-u 0.025 --cpi-u 0.025 --part-b 0.05
+Inspect any year with: retiretier-cli resolve rules us-federal 2030 --chained-cpi-u 0.025 --cpi-u 0.025 --part-b 0.05

@@ -7,12 +7,12 @@
 
 #include <nlohmann/json.hpp>
 
-#include "tierline/filing.hpp"
-#include "tierline/rules.hpp"
+#include "retiretier/filing.hpp"
+#include "retiretier/rules.hpp"
 
-namespace tierline::test {
+namespace retiretier::test {
 
-inline std::filesystem::path source_dir() { return TIERLINE_SOURCE_DIR; }
+inline std::filesystem::path source_dir() { return RETIRETIER_SOURCE_DIR; }
 inline std::filesystem::path rules_dir() { return source_dir() / "rules"; }
 
 inline const RuleSet& federal_2026() {
@@ -42,4 +42,4 @@ inline nlohmann::json read_json(const std::filesystem::path& p) {
   return nlohmann::json::parse(in);
 }
 
-}  // namespace tierline::test
+}  // namespace retiretier::test

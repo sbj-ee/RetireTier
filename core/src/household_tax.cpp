@@ -1,13 +1,13 @@
-#include "tierline/household_tax.hpp"
+#include "retiretier/household_tax.hpp"
 
 #include <stdexcept>
 #include <string>
 
-#include "tierline/federal_tax.hpp"
-#include "tierline/senior_deduction.hpp"
-#include "tierline/social_security_tax.hpp"
+#include "retiretier/federal_tax.hpp"
+#include "retiretier/senior_deduction.hpp"
+#include "retiretier/social_security_tax.hpp"
 
-namespace tierline {
+namespace retiretier {
 namespace {
 
 void require_non_negative(const char* name, Money m) {
@@ -116,4 +116,4 @@ HouseholdTax federal_household_tax(Rules rules, const HouseholdYear& h) {
   return out;
 }
 
-}  // namespace tierline
+}  // namespace retiretier

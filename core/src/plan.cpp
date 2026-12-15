@@ -1,12 +1,12 @@
-#include "tierline/plan.hpp"
+#include "retiretier/plan.hpp"
 
 #include <algorithm>
 #include <stdexcept>
 #include <string>
 
-#include "tierline/federal_tax.hpp"
+#include "retiretier/federal_tax.hpp"
 
-namespace tierline {
+namespace retiretier {
 namespace {
 
 Rules view(const RuleSet& set, Trace* trace) { return trace ? Rules{set, *trace} : Rules::untraced(set); }
@@ -663,4 +663,4 @@ std::vector<NamedPlan> plans_from_json(const json& doc) {
   return out;
 }
 
-}  // namespace tierline
+}  // namespace retiretier

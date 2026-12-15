@@ -2,12 +2,12 @@
 
 #include <optional>
 
-#include "tierline/date.hpp"
-#include "tierline/decimal.hpp"
-#include "tierline/money.hpp"
-#include "tierline/rules.hpp"
+#include "retiretier/date.hpp"
+#include "retiretier/decimal.hpp"
+#include "retiretier/money.hpp"
+#include "retiretier/rules.hpp"
 
-namespace tierline {
+namespace retiretier {
 
 struct ApplicableAge {
   int years = 0;
@@ -32,4 +32,4 @@ Decimal uniform_lifetime_divisor(Rules rules, int age);
 // Prior year-end balance divided by the divisor, rounded to the cent.
 Money rmd_amount(Money prior_year_end_balance, const Decimal& divisor);
 
-}  // namespace tierline
+}  // namespace retiretier

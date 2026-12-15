@@ -4,9 +4,9 @@
 #include <limits>
 #include <stdexcept>
 
-#include "tierline/money.hpp"
+#include "retiretier/money.hpp"
 
-using tierline::Money;
+using retiretier::Money;
 
 TEST_CASE("Money parses and prints exactly", "[money]") {
   CHECK(Money::parse("1234.56").cents() == 123456);
@@ -59,6 +59,6 @@ TEST_CASE("Money arithmetic and dollar rounding", "[money]") {
   CHECK(Money::parse("2561.50").round_to_dollar().to_string() == "2562.00");
   CHECK(Money::parse("2561.49").round_to_dollar().to_string() == "2561.00");
   CHECK(Money::parse("-0.50").round_to_dollar().to_string() == "-1.00");
-  CHECK(tierline::min(a, b) == b);
-  CHECK(tierline::max(a, b) == a);
+  CHECK(retiretier::min(a, b) == b);
+  CHECK(retiretier::max(a, b) == a);
 }

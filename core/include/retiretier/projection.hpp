@@ -3,11 +3,11 @@
 #include <filesystem>
 #include <string>
 
-#include "tierline/decimal.hpp"
-#include "tierline/money.hpp"
-#include "tierline/rules.hpp"
+#include "retiretier/decimal.hpp"
+#include "retiretier/money.hpp"
+#include "retiretier/rules.hpp"
 
-namespace tierline {
+namespace retiretier {
 
 // Annual growth rates used to project indexed rule values into years with
 // no published rules file. These are scenario assumptions, not rules: they
@@ -65,4 +65,4 @@ RuleSet project_rules(const RuleSet& base, int year, const ProjectionAssumptions
 RuleSet resolve_rules(const std::filesystem::path& rules_dir, const std::string& jurisdiction, int year,
                       const ProjectionAssumptions& assumptions);
 
-}  // namespace tierline
+}  // namespace retiretier

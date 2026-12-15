@@ -5,7 +5,7 @@
   "federal_rules_file": "rules/us-federal/2026.json",
   "wisconsin_rules_file": "rules/us-wi/2026.json",
   "assumptions": [
-    "Constructed test, not a published case. Expected values were computed independently of Tierline's C++ (a separate script written from the documents), from: federal 2026 rules (Rev. Proc. 2025-32; standard deduction 32,200 + 1,650 per 65+ spouse; senior deduction 6,000 each), Pub. 915 Worksheet 1; Wisconsin 2026 Form 1-ES instructions (MFJ standard deduction 25,840 less 19.778% of Wisconsin income over 29,040; exemptions 700 each + 250 per 65+; Schedule B rates), Schedule SB lines 2, 4 and 16, Schedule AD line 1, and s. 71.05(6)(b)54m.",
+    "Constructed test, not a published case. Expected values were computed independently of RetireTier's C++ (a separate script written from the documents), from: federal 2026 rules (Rev. Proc. 2025-32; standard deduction 32,200 + 1,650 per 65+ spouse; senior deduction 6,000 each), Pub. 915 Worksheet 1; Wisconsin 2026 Form 1-ES instructions (MFJ standard deduction 25,840 less 19.778% of Wisconsin income over 29,040; exemptions 700 each + 250 per 65+; Schedule B rates), Schedule SB lines 2, 4 and 16, Schedule AD line 1, and s. 71.05(6)(b)54m.",
     "Of the 2,000 taxable interest, 500 is U.S. Treasury interest (Wisconsin subtraction). The 1,000 of federally tax-exempt interest is from bonds Wisconsin taxes (Wisconsin addition).",
     "IRA withdrawals of 40,000 are qualifying retirement income. Roth conversions are counted toward the 67+ subtraction unless the scenario says otherwise.",
     "Wisconsin credits are not modeled; claiming the 67+ subtraction bars them anyway."

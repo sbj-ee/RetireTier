@@ -8,11 +8,11 @@
 #include <type_traits>
 
 #include "../test_support.hpp"
-#include "tierline/rules.hpp"
+#include "retiretier/rules.hpp"
 
 using nlohmann::json;
-using tierline::RuleSet;
-using tierline::RulesError;
+using retiretier::RuleSet;
+using retiretier::RulesError;
 
 namespace {
 json minimal_doc() {
@@ -43,8 +43,8 @@ bool mentions(const std::vector<std::string>& problems, const std::string& needl
 
 TEST_CASE("a minimal valid rules document loads", "[rules]") {
   const auto rs = RuleSet::from_json(minimal_doc());
-  tierline::Trace trace;
-  CHECK(tierline::Rules(rs, trace).money("a.b") == tierline::Money::dollars(100));
+  retiretier::Trace trace;
+  CHECK(retiretier::Rules(rs, trace).money("a.b") == retiretier::Money::dollars(100));
   REQUIRE(trace.uses().size() == 1);
   CHECK(trace.uses()[0].refs == std::vector<std::string>{"r1"});
 }
@@ -52,16 +52,16 @@ TEST_CASE("a minimal valid rules document loads", "[rules]") {
 TEST_CASE("a rule without a reference fails validation", "[rules]") {
   auto doc = minimal_doc();
   doc["rules"][0]["refs"] = json::array();
-  CHECK(mentions(tierline::validate_rules_json(doc), "has no reference"));
+  CHECK(mentions(retiretier::validate_rules_json(doc), "has no reference"));
   doc["rules"][0].erase("refs");
-  CHECK(mentions(tierline::validate_rules_json(doc), "has no reference"));
+  CHECK(mentions(retiretier::validate_rules_json(doc), "has no reference"));
   CHECK_THROWS_AS(RuleSet::from_json(doc), RulesError);
 }
 
 TEST_CASE("a rule citing an unknown reference fails", "[rules]") {
   auto doc = minimal_doc();
   doc["rules"][0]["refs"] = json::array({"nope"});
-  CHECK(mentions(tierline::validate_rules_json(doc), "unknown reference 'nope'"));
+  CHECK(mentions(retiretier::validate_rules_json(doc), "unknown reference 'nope'"));
 }
 
 TEST_CASE("references must carry every required field", "[rules]") {
@@ -70,38 +70,38 @@ TEST_CASE("references must carry every required field", "[rules]") {
     auto doc = minimal_doc();
     doc["references"]["r1"].erase(field);
     INFO("removed " << field);
-    CHECK(mentions(tierline::validate_rules_json(doc), field));
+    CHECK(mentions(retiretier::validate_rules_json(doc), field));
   }
   auto doc = minimal_doc();
   doc["references"]["r1"]["url"] = "http://www.irs.gov/x.pdf";
-  CHECK(mentions(tierline::validate_rules_json(doc), "https"));
+  CHECK(mentions(retiretier::validate_rules_json(doc), "https"));
   doc = minimal_doc();
   doc["references"]["r1"]["source_type"] = "blog";
-  CHECK(mentions(tierline::validate_rules_json(doc), "unknown source_type"));
+  CHECK(mentions(retiretier::validate_rules_json(doc), "unknown source_type"));
   doc = minimal_doc();
   doc["references"]["r1"]["retrieved"] = "2026-13-01";
-  CHECK(mentions(tierline::validate_rules_json(doc), "retrieved"));
+  CHECK(mentions(retiretier::validate_rules_json(doc), "retrieved"));
 }
 
 TEST_CASE("values and kinds are checked", "[rules]") {
   auto doc = minimal_doc();
   doc["rules"][0]["value"] = "1.234";
-  CHECK(mentions(tierline::validate_rules_json(doc), "more than 2 decimals"));
+  CHECK(mentions(retiretier::validate_rules_json(doc), "more than 2 decimals"));
   doc = minimal_doc();
   doc["rules"][0]["kind"] = "projected";
-  CHECK(mentions(tierline::validate_rules_json(doc), "method"));
+  CHECK(mentions(retiretier::validate_rules_json(doc), "method"));
   doc = minimal_doc();
   doc["rules"].push_back(doc["rules"][0]);
-  CHECK(mentions(tierline::validate_rules_json(doc), "duplicate"));
+  CHECK(mentions(retiretier::validate_rules_json(doc), "duplicate"));
 }
 
 TEST_CASE("every shipped rules file validates", "[rules]") {
   int files = 0;
-  for (const auto& dir : std::filesystem::directory_iterator(tierline::test::rules_dir())) {
+  for (const auto& dir : std::filesystem::directory_iterator(retiretier::test::rules_dir())) {
     if (!dir.is_directory() || dir.path().filename() == "schema") continue;
     for (const auto& f : std::filesystem::directory_iterator(dir.path())) {
       INFO(f.path().string());
-      CHECK(tierline::validate_rules_json(tierline::test::read_json(f.path())).empty());
+      CHECK(retiretier::validate_rules_json(retiretier::test::read_json(f.path())).empty());
       ++files;
     }
   }
@@ -109,17 +109,17 @@ TEST_CASE("every shipped rules file validates", "[rules]") {
 }
 
 TEST_CASE("pending Wisconsin 2027 falls back to 2026 and is marked stale", "[rules]") {
-  const auto rs = RuleSet::load_for_year(tierline::test::rules_dir(), "us-wi", 2027);
+  const auto rs = RuleSet::load_for_year(retiretier::test::rules_dir(), "us-wi", 2027);
   CHECK(rs.tax_year() == 2026);
   CHECK(rs.stale());
   CHECK_THAT(rs.stale_reason(), Catch::Matchers::ContainsSubstring("pending"));
-  const auto current = RuleSet::load_for_year(tierline::test::rules_dir(), "us-wi", 2026);
+  const auto current = RuleSet::load_for_year(retiretier::test::rules_dir(), "us-wi", 2026);
   CHECK_FALSE(current.stale());
 }
 
 TEST_CASE("looking up a missing rule throws", "[rules]") {
-  CHECK_THROWS_AS(tierline::Rules::untraced(tierline::test::federal_2027()).get("no.such.rule"), RulesError);
-  CHECK(tierline::test::federal_2027().find("no.such.rule") == nullptr);
+  CHECK_THROWS_AS(retiretier::Rules::untraced(retiretier::test::federal_2027()).get("no.such.rule"), RulesError);
+  CHECK(retiretier::test::federal_2027().find("no.such.rule") == nullptr);
 }
 
 namespace {
@@ -139,7 +139,7 @@ json brackets(std::initializer_list<std::pair<const char*, const char*>> rows) {
 }  // namespace
 
 TEST_CASE("bracket tables are checked at load time", "[rules]") {
-  const auto problems = [](const json& v) { return tierline::validate_rules_json(with_table("fed.brackets.single", v)); };
+  const auto problems = [](const json& v) { return retiretier::validate_rules_json(with_table("fed.brackets.single", v)); };
   CHECK(problems(brackets({{"0", "0.10"}, {"12800", "0.12"}})).empty());
   CHECK(mentions(problems(brackets({{"100", "0.10"}})), "start at 0"));
   CHECK(mentions(problems(brackets({{"0", "0.10"}, {"500", "0.12"}, {"500", "0.22"}})), "ascending"));
@@ -153,7 +153,7 @@ TEST_CASE("bracket tables are checked at load time", "[rules]") {
 
 TEST_CASE("IRMAA tier tables are checked at load time", "[rules]") {
   const auto problems = [](const json& v) {
-    return tierline::validate_rules_json(with_table("irmaa.partb.tiers.joint", v));
+    return retiretier::validate_rules_json(with_table("irmaa.partb.tiers.joint", v));
   };
   const json good = json::parse(R"([
     {"tier": 0, "magi_max": "224000", "max_inclusive": true, "monthly_addon": "0.00"},
@@ -176,13 +176,13 @@ TEST_CASE("IRMAA tier tables are checked at load time", "[rules]") {
 }
 
 TEST_CASE("RMD tables are checked at load time", "[rules]") {
-  const auto age = [](const json& v) { return tierline::validate_rules_json(with_table("rmd.applicable_age", v)); };
+  const auto age = [](const json& v) { return retiretier::validate_rules_json(with_table("rmd.applicable_age", v)); };
   CHECK(age(json::parse(R"([{"born_before": "1949-07-01", "age": "70.5"}, {"reserved": true}])")).empty());
   CHECK(mentions(age(json::parse(R"([{"age": "70.3"}])")), "whole or half"));
   CHECK(mentions(age(json::parse(R"([{"born_before": "1949-13-01", "age": "72"}])")), "born_before"));
   CHECK(mentions(age(json::parse(R"([{"born_before": "1949-07-01"}])")), "'age'"));
 
-  const auto ult = [](const json& v) { return tierline::validate_rules_json(with_table("rmd.uniform_lifetime", v)); };
+  const auto ult = [](const json& v) { return retiretier::validate_rules_json(with_table("rmd.uniform_lifetime", v)); };
   CHECK(ult(json::parse(R"({"max_age": 73, "divisors": {"72": "27.4", "73": "26.5"}})")).empty());
   CHECK(mentions(ult(json::parse(R"({"max_age": 74, "divisors": {"72": "27.4"}})")), "max_age"));
   CHECK(mentions(ult(json::parse(R"({"max_age": 72, "divisors": {"72": "0"}})")), "positive"));
@@ -195,7 +195,7 @@ struct TempRules {
   std::filesystem::path root;
   TempRules() {
     root = std::filesystem::temp_directory_path() /
-           ("tierline-rules-test-" + std::to_string(reinterpret_cast<std::uintptr_t>(this)));
+           ("retiretier-rules-test-" + std::to_string(reinterpret_cast<std::uintptr_t>(this)));
     std::filesystem::create_directories(root / "us-wi");
   }
   ~TempRules() { std::filesystem::remove_all(root); }
@@ -253,13 +253,13 @@ TEST_CASE("load_for_year refuses a bad fallback", "[rules]") {
 }
 
 // A view over a temporary RuleSet would dangle; it must not compile.
-static_assert(!std::is_constructible_v<tierline::Rules, RuleSet&&, tierline::Trace&>);
-static_assert(std::is_constructible_v<tierline::Rules, const RuleSet&, tierline::Trace&>);
+static_assert(!std::is_constructible_v<retiretier::Rules, RuleSet&&, retiretier::Trace&>);
+static_assert(std::is_constructible_v<retiretier::Rules, const RuleSet&, retiretier::Trace&>);
 
 TEST_CASE("a trace keeps each rule once, in first-use order", "[rules][trace]") {
-  const auto& rs = tierline::test::federal_2027();
-  tierline::Trace trace;
-  const tierline::Rules rules{rs, trace};
+  const auto& rs = retiretier::test::federal_2027();
+  retiretier::Trace trace;
+  const retiretier::Rules rules{rs, trace};
   (void)rules.money("medicare.partb.standard_premium");
   (void)rules.integer("irmaa.lookback_years");
   (void)rules.money("medicare.partb.standard_premium");
@@ -274,18 +274,18 @@ TEST_CASE("a trace keeps each rule once, in first-use order", "[rules][trace]") 
 }
 
 TEST_CASE("the same rule from two years is two entries in one trace", "[rules][trace]") {
-  tierline::Trace trace;
-  (void)tierline::Rules(tierline::test::federal_2026(), trace).money("medicare.partb.standard_premium");
-  (void)tierline::Rules(tierline::test::federal_2027(), trace).money("medicare.partb.standard_premium");
+  retiretier::Trace trace;
+  (void)retiretier::Rules(retiretier::test::federal_2026(), trace).money("medicare.partb.standard_premium");
+  (void)retiretier::Rules(retiretier::test::federal_2027(), trace).money("medicare.partb.standard_premium");
   REQUIRE(trace.uses().size() == 2);
   CHECK(trace.uses()[0].rules_tax_year == 2026);
   CHECK(trace.uses()[1].rules_tax_year == 2027);
 }
 
 TEST_CASE("values from a fallback rule set are traced as stale", "[rules][trace]") {
-  const auto wi = RuleSet::load_for_year(tierline::test::rules_dir(), "us-wi", 2027);
-  tierline::Trace trace;
-  (void)tierline::Rules(wi, trace).table("wi.brackets.single");
+  const auto wi = RuleSet::load_for_year(retiretier::test::rules_dir(), "us-wi", 2027);
+  retiretier::Trace trace;
+  (void)retiretier::Rules(wi, trace).table("wi.brackets.single");
   REQUIRE(trace.uses().size() == 1);
   CHECK(trace.uses()[0].stale);
   CHECK(trace.uses()[0].rules_tax_year == 2026);
@@ -294,10 +294,10 @@ TEST_CASE("values from a fallback rule set are traced as stale", "[rules][trace]
 }
 
 TEST_CASE("an untraced view and untraced lookups record nothing", "[rules][trace]") {
-  const auto& rs = tierline::test::federal_2027();
-  tierline::Trace trace;
-  CHECK(tierline::Rules::untraced(rs).trace() == nullptr);
-  CHECK(tierline::Rules::untraced(rs).money("medicare.partb.standard_premium") == tierline::Money::parse("209.40"));
+  const auto& rs = retiretier::test::federal_2027();
+  retiretier::Trace trace;
+  CHECK(retiretier::Rules::untraced(rs).trace() == nullptr);
+  CHECK(retiretier::Rules::untraced(rs).money("medicare.partb.standard_premium") == retiretier::Money::parse("209.40"));
   REQUIRE(rs.find("medicare.partb.standard_premium") != nullptr);
   CHECK(trace.empty());
 }

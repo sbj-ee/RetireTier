@@ -3,12 +3,12 @@
 #include <string>
 #include <vector>
 
-#include "tierline/decimal.hpp"
-#include "tierline/filing.hpp"
-#include "tierline/money.hpp"
-#include "tierline/rules.hpp"
+#include "retiretier/decimal.hpp"
+#include "retiretier/filing.hpp"
+#include "retiretier/money.hpp"
+#include "retiretier/rules.hpp"
 
-namespace tierline {
+namespace retiretier {
 
 // The federal rule-id suffix for a filing status. A qualifying surviving
 // spouse uses the married-filing-jointly brackets and standard deduction,
@@ -64,4 +64,4 @@ std::string bracket_rule_id(Rules rules, FilingStatus status);
 // negative taxable income and RulesError for an unsupported jurisdiction.
 Money income_tax(Rules rules, FilingStatus status, Money taxable_income);
 
-}  // namespace tierline
+}  // namespace retiretier

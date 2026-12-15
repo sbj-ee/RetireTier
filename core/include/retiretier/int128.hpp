@@ -6,7 +6,7 @@
 
 // 128-bit intermediate arithmetic for exact money math. GCC and Clang both
 // provide __int128; __extension__ keeps -Wpedantic quiet about it.
-namespace tierline::detail {
+namespace retiretier::detail {
 __extension__ typedef __int128 i128;
 
 // Divide n by d (d > 0) and round half away from zero.
@@ -27,4 +27,4 @@ inline std::int64_t to_i64(i128 v) {
   }
   return static_cast<std::int64_t>(v);
 }
-}  // namespace tierline::detail
+}  // namespace retiretier::detail
