@@ -1,0 +1,135 @@
+{
+  "$schema": "../schema/rules.schema.json",
+  "schema_version": 1,
+  "jurisdiction": "us-wi",
+  "tax_year": 2026,
+  "status": "published",
+  "description": "Wisconsin 2026 individual income tax rate schedules.",
+  "references": {
+    "wi-dor-taxrates": {
+      "ref_id": "wi-dor-taxrates",
+      "source_type": "wi_dor_document",
+      "title": "Wisconsin Tax Rates (Individual income tax FAQ)",
+      "document_id": "Wisconsin DOR: Tax Rates",
+      "publisher": "Wisconsin Department of Revenue",
+      "url": "https://www.revenue.wi.gov/Pages/FAQS/pcs-taxrates.aspx",
+      "effective_tax_year": 2026,
+      "retrieved": "2026-12-14",
+      "locator": "2026 tax rate schedules for single/head of household, married filing jointly, married filing separately"
+    }
+  },
+  "rules": [
+    {
+      "rule_id": "wi.brackets.single",
+      "value": [
+        {
+          "over": "0",
+          "rate": "0.035"
+        },
+        {
+          "over": "15110",
+          "rate": "0.044"
+        },
+        {
+          "over": "51950",
+          "rate": "0.053"
+        },
+        {
+          "over": "332720",
+          "rate": "0.0765"
+        }
+      ],
+      "unit": "table",
+      "effective_year": 2026,
+      "kind": "published",
+      "refs": [
+        "wi-dor-taxrates"
+      ],
+      "locator": "Single and head of household schedule"
+    },
+    {
+      "rule_id": "wi.brackets.hoh",
+      "value": [
+        {
+          "over": "0",
+          "rate": "0.035"
+        },
+        {
+          "over": "15110",
+          "rate": "0.044"
+        },
+        {
+          "over": "51950",
+          "rate": "0.053"
+        },
+        {
+          "over": "332720",
+          "rate": "0.0765"
+        }
+      ],
+      "unit": "table",
+      "effective_year": 2026,
+      "kind": "published",
+      "refs": [
+        "wi-dor-taxrates"
+      ],
+      "locator": "Single and head of household schedule"
+    },
+    {
+      "rule_id": "wi.brackets.mfj",
+      "value": [
+        {
+          "over": "0",
+          "rate": "0.035"
+        },
+        {
+          "over": "20150",
+          "rate": "0.044"
+        },
+        {
+          "over": "69260",
+          "rate": "0.053"
+        },
+        {
+          "over": "443630",
+          "rate": "0.0765"
+        }
+      ],
+      "unit": "table",
+      "effective_year": 2026,
+      "kind": "published",
+      "refs": [
+        "wi-dor-taxrates"
+      ],
+      "locator": "Married filing jointly schedule"
+    },
+    {
+      "rule_id": "wi.brackets.mfs",
+      "value": [
+        {
+          "over": "0",
+          "rate": "0.035"
+        },
+        {
+          "over": "10080",
+          "rate": "0.044"
+        },
+        {
+          "over": "34630",
+          "rate": "0.053"
+        },
+        {
+          "over": "221820",
+          "rate": "0.0765"
+        }
+      ],
+      "unit": "table",
+      "effective_year": 2026,
+      "kind": "published",
+      "refs": [
+        "wi-dor-taxrates"
+      ],
+      "locator": "Married filing separately schedule"
+    }
+  ]
+}

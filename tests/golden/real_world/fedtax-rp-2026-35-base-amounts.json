@@ -1,0 +1,143 @@
+{
+  "case_id": "fedtax-rp-2026-35-base-amounts",
+  "area": "federal_tax",
+  "calc": "bracket_base_amounts",
+  "summary": "24 published 2027 base amounts",
+  "source": {
+    "title": "Revenue Procedure 2026-35",
+    "document_id": "Rev. Proc. 2026-35",
+    "publisher": "Internal Revenue Service",
+    "url": "https://www.irs.gov/pub/irs-drop/rp-26-35.pdf",
+    "retrieved": "2026-12-14",
+    "locator": "Section 3.01, Tables 1-4 (\"$X plus N% of the excess over\")"
+  },
+  "rules_file": "rules/us-federal/2027.json",
+  "tolerance_cents": 0,
+  "assumptions": [],
+  "differences_from_tierline_model": [],
+  "inputs": {},
+  "expected": {
+    "base_amounts": [
+      {
+        "rule_id": "fed.brackets.mfj",
+        "bracket_index": 1,
+        "base": "2560.00"
+      },
+      {
+        "rule_id": "fed.brackets.mfj",
+        "bracket_index": 2,
+        "base": "11974.00"
+      },
+      {
+        "rule_id": "fed.brackets.mfj",
+        "bracket_index": 3,
+        "base": "37098.00"
+      },
+      {
+        "rule_id": "fed.brackets.mfj",
+        "bracket_index": 4,
+        "base": "84714.00"
+      },
+      {
+        "rule_id": "fed.brackets.mfj",
+        "bracket_index": 5,
+        "base": "120698.00"
+      },
+      {
+        "rule_id": "fed.brackets.mfj",
+        "bracket_index": 6,
+        "base": "213290.50"
+      },
+      {
+        "rule_id": "fed.brackets.hoh",
+        "bracket_index": 1,
+        "base": "1825.00"
+      },
+      {
+        "rule_id": "fed.brackets.hoh",
+        "bracket_index": 2,
+        "base": "7993.00"
+      },
+      {
+        "rule_id": "fed.brackets.hoh",
+        "bracket_index": 3,
+        "base": "16672.00"
+      },
+      {
+        "rule_id": "fed.brackets.hoh",
+        "bracket_index": 4,
+        "base": "40480.00"
+      },
+      {
+        "rule_id": "fed.brackets.hoh",
+        "bracket_index": 5,
+        "base": "58480.00"
+      },
+      {
+        "rule_id": "fed.brackets.hoh",
+        "bracket_index": 6,
+        "base": "197360.00"
+      },
+      {
+        "rule_id": "fed.brackets.single",
+        "bracket_index": 1,
+        "base": "1280.00"
+      },
+      {
+        "rule_id": "fed.brackets.single",
+        "bracket_index": 2,
+        "base": "5987.00"
+      },
+      {
+        "rule_id": "fed.brackets.single",
+        "bracket_index": 3,
+        "base": "18549.00"
+      },
+      {
+        "rule_id": "fed.brackets.single",
+        "bracket_index": 4,
+        "base": "42357.00"
+      },
+      {
+        "rule_id": "fed.brackets.single",
+        "bracket_index": 5,
+        "base": "60349.00"
+      },
+      {
+        "rule_id": "fed.brackets.single",
+        "bracket_index": 6,
+        "base": "199237.75"
+      },
+      {
+        "rule_id": "fed.brackets.mfs",
+        "bracket_index": 1,
+        "base": "1280.00"
+      },
+      {
+        "rule_id": "fed.brackets.mfs",
+        "bracket_index": 2,
+        "base": "5987.00"
+      },
+      {
+        "rule_id": "fed.brackets.mfs",
+        "bracket_index": 3,
+        "base": "18549.00"
+      },
+      {
+        "rule_id": "fed.brackets.mfs",
+        "bracket_index": 4,
+        "base": "42357.00"
+      },
+      {
+        "rule_id": "fed.brackets.mfs",
+        "bracket_index": 5,
+        "base": "60349.00"
+      },
+      {
+        "rule_id": "fed.brackets.mfs",
+        "bracket_index": 6,
+        "base": "106645.25"
+      }
+    ]
+  }
+}

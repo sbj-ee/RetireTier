@@ -1,0 +1,29 @@
+{
+  "case_id": "ss-p915-2026-worksheet-a",
+  "area": "social_security_taxation",
+  "calc": "ss_taxable",
+  "summary": "Single, pension $17,000 + interest $700, benefits $1,500 -> none taxable",
+  "source": {
+    "title": "Publication 915 (2026), Social Security and Equivalent Railroad Retirement Benefits",
+    "document_id": "Pub. 915 (2026)",
+    "publisher": "Internal Revenue Service",
+    "url": "https://www.irs.gov/publications/p915",
+    "retrieved": "2026-12-14",
+    "locator": "Are Any of Your Benefits Taxable?, Example and Filled-in Worksheet A"
+  },
+  "rules_file": "rules/us-federal/2027.json",
+  "tolerance_cents": 0,
+  "assumptions": [
+    "Source uses the quick-check Worksheet A; Tierline runs Worksheet 1, which must reach the same conclusion (nothing taxable)."
+  ],
+  "differences_from_tierline_model": [],
+  "inputs": {
+    "net_benefits": "1500",
+    "other_income": "17700",
+    "adjustments": "0",
+    "filing": "individual"
+  },
+  "expected": {
+    "taxable_benefits": "0"
+  }
+}

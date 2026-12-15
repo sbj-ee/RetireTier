@@ -1,0 +1,29 @@
+{
+  "case_id": "rmd-p590b-2025-justin-start",
+  "area": "rmd",
+  "calc": "rmd_schedule",
+  "summary": "Born 12/15/1952: first RMD year 2025, RBD April 1, 2026",
+  "source": {
+    "title": "Publication 590-B (2025), Distributions from Individual Retirement Arrangements (IRAs)",
+    "document_id": "Pub. 590-B (2025)",
+    "publisher": "Internal Revenue Service",
+    "url": "https://www.irs.gov/publications/p590b",
+    "retrieved": "2026-12-14",
+    "locator": "Chapter 1, More than minimum received, Example (Justin); Your required beginning date (Age 73)"
+  },
+  "rules_file": "rules/us-federal/2027.json",
+  "tolerance_cents": 0,
+  "assumptions": [
+    "Birth date 1952-12-15 is derived from \"Justin became 73 on December 15, 2025\".",
+    "Required beginning date (April 1 of the year after reaching 73) is from the same chapter, not stated inside the example."
+  ],
+  "differences_from_tierline_model": [],
+  "inputs": {
+    "birth_date": "1952-12-15"
+  },
+  "expected": {
+    "applicable_age_years": 73,
+    "first_rmd_year": 2025,
+    "required_beginning_date": "2026-04-01"
+  }
+}

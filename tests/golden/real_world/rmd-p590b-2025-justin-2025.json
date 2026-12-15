@@ -1,0 +1,28 @@
+{
+  "case_id": "rmd-p590b-2025-justin-2025",
+  "area": "rmd",
+  "calc": "rmd_amount",
+  "summary": "$38,400 / 26.5, published as $1,450",
+  "source": {
+    "title": "Publication 590-B (2025), Distributions from Individual Retirement Arrangements (IRAs)",
+    "document_id": "Pub. 590-B (2025)",
+    "publisher": "Internal Revenue Service",
+    "url": "https://www.irs.gov/publications/p590b",
+    "retrieved": "2026-12-14",
+    "locator": "Chapter 1, More than minimum received, Example (Justin), 2025 RMD"
+  },
+  "rules_file": "rules/us-federal/2027.json",
+  "tolerance_cents": 100,
+  "assumptions": [],
+  "differences_from_tierline_model": [
+    "Publication shows the RMD rounded to whole dollars; Tierline keeps cents, so the tolerance is $1.00. Here $38,400 / 26.5 = $1,449.06 and the publication shows $1,450, so it rounded up."
+  ],
+  "inputs": {
+    "prior_year_end_balance": "38400",
+    "age": 73
+  },
+  "expected": {
+    "divisor": "26.5",
+    "rmd": "1450"
+  }
+}

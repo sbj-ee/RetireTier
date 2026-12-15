@@ -1,0 +1,28 @@
+{
+  "case_id": "ss-p915-2026-example-1",
+  "area": "social_security_taxation",
+  "calc": "ss_taxable",
+  "summary": "Single; pension, wages, interest $28,990; benefits $5,980 -> $2,990 taxable",
+  "source": {
+    "title": "Publication 915 (2026), Social Security and Equivalent Railroad Retirement Benefits",
+    "document_id": "Pub. 915 (2026)",
+    "publisher": "Internal Revenue Service",
+    "url": "https://www.irs.gov/publications/p915",
+    "retrieved": "2026-12-14",
+    "locator": "Examples, Example 1 and Filled-in Worksheet 1"
+  },
+  "rules_file": "rules/us-federal/2027.json",
+  "tolerance_cents": 0,
+  "assumptions": [],
+  "differences_from_tierline_model": [],
+  "inputs": {
+    "net_benefits": "5980",
+    "other_income": "28990",
+    "adjustments": "0",
+    "filing": "individual"
+  },
+  "expected": {
+    "taxable_benefits": "2990",
+    "provisional_income": "31980"
+  }
+}

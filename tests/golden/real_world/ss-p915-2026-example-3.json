@@ -1,0 +1,30 @@
+{
+  "case_id": "ss-p915-2026-example-3",
+  "area": "social_security_taxation",
+  "calc": "ss_taxable",
+  "summary": "MFJ, railroad SSEB $10,000 -> $6,275 taxable",
+  "source": {
+    "title": "Publication 915 (2026), Social Security and Equivalent Railroad Retirement Benefits",
+    "document_id": "Pub. 915 (2026)",
+    "publisher": "Internal Revenue Service",
+    "url": "https://www.irs.gov/publications/p915",
+    "retrieved": "2026-12-14",
+    "locator": "Examples, Example 3 (Jamie and Jessie Johnson) and Filled-in Worksheet 1"
+  },
+  "rules_file": "rules/us-federal/2027.json",
+  "tolerance_cents": 0,
+  "assumptions": [
+    "Worksheet line 3 is $40,500 per the example (Schedule B line 2 amount used because of the Form 8815 savings bond exclusion); Tierline does not model Form 8815, so line 3 is supplied directly."
+  ],
+  "differences_from_tierline_model": [],
+  "inputs": {
+    "net_benefits": "10000",
+    "other_income": "40500",
+    "adjustments": "0",
+    "filing": "joint"
+  },
+  "expected": {
+    "taxable_benefits": "6275",
+    "provisional_income": "45500"
+  }
+}

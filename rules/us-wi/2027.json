@@ -1,0 +1,11 @@
+{
+  "$schema": "../schema/rules.schema.json",
+  "schema_version": 1,
+  "jurisdiction": "us-wi",
+  "tax_year": 2027,
+  "status": "pending",
+  "status_note": "Wisconsin DOR had not published 2027 rate schedules as of 2026-12-14; 2026 values are used and flagged stale",
+  "fallback_tax_year": 2026,
+  "references": {},
+  "rules": []
+}

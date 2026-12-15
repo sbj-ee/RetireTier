@@ -1,0 +1,143 @@
+{
+  "case_id": "fedtax-rp-2024-40-base-amounts",
+  "area": "federal_tax",
+  "calc": "bracket_base_amounts",
+  "summary": "24 published 2025 base amounts",
+  "source": {
+    "title": "Revenue Procedure 2024-40",
+    "document_id": "Rev. Proc. 2024-40",
+    "publisher": "Internal Revenue Service",
+    "url": "https://www.irs.gov/pub/irs-drop/rp-24-40.pdf",
+    "retrieved": "2026-12-14",
+    "locator": "Section 3.01, Tables 1-4"
+  },
+  "rules_file": "rules/us-federal/2025.json",
+  "tolerance_cents": 0,
+  "assumptions": [],
+  "differences_from_tierline_model": [],
+  "inputs": {},
+  "expected": {
+    "base_amounts": [
+      {
+        "rule_id": "fed.brackets.mfj",
+        "bracket_index": 1,
+        "base": "2385"
+      },
+      {
+        "rule_id": "fed.brackets.mfj",
+        "bracket_index": 2,
+        "base": "11157"
+      },
+      {
+        "rule_id": "fed.brackets.mfj",
+        "bracket_index": 3,
+        "base": "35302"
+      },
+      {
+        "rule_id": "fed.brackets.mfj",
+        "bracket_index": 4,
+        "base": "80398"
+      },
+      {
+        "rule_id": "fed.brackets.mfj",
+        "bracket_index": 5,
+        "base": "114462"
+      },
+      {
+        "rule_id": "fed.brackets.mfj",
+        "bracket_index": 6,
+        "base": "202154.50"
+      },
+      {
+        "rule_id": "fed.brackets.hoh",
+        "bracket_index": 1,
+        "base": "1700"
+      },
+      {
+        "rule_id": "fed.brackets.hoh",
+        "bracket_index": 2,
+        "base": "7442"
+      },
+      {
+        "rule_id": "fed.brackets.hoh",
+        "bracket_index": 3,
+        "base": "15912"
+      },
+      {
+        "rule_id": "fed.brackets.hoh",
+        "bracket_index": 4,
+        "base": "38460"
+      },
+      {
+        "rule_id": "fed.brackets.hoh",
+        "bracket_index": 5,
+        "base": "55484"
+      },
+      {
+        "rule_id": "fed.brackets.hoh",
+        "bracket_index": 6,
+        "base": "187031.50"
+      },
+      {
+        "rule_id": "fed.brackets.single",
+        "bracket_index": 1,
+        "base": "1192.50"
+      },
+      {
+        "rule_id": "fed.brackets.single",
+        "bracket_index": 2,
+        "base": "5578.50"
+      },
+      {
+        "rule_id": "fed.brackets.single",
+        "bracket_index": 3,
+        "base": "17651"
+      },
+      {
+        "rule_id": "fed.brackets.single",
+        "bracket_index": 4,
+        "base": "40199"
+      },
+      {
+        "rule_id": "fed.brackets.single",
+        "bracket_index": 5,
+        "base": "57231"
+      },
+      {
+        "rule_id": "fed.brackets.single",
+        "bracket_index": 6,
+        "base": "188769.75"
+      },
+      {
+        "rule_id": "fed.brackets.mfs",
+        "bracket_index": 1,
+        "base": "1192.50"
+      },
+      {
+        "rule_id": "fed.brackets.mfs",
+        "bracket_index": 2,
+        "base": "5578.50"
+      },
+      {
+        "rule_id": "fed.brackets.mfs",
+        "bracket_index": 3,
+        "base": "17651"
+      },
+      {
+        "rule_id": "fed.brackets.mfs",
+        "bracket_index": 4,
+        "base": "40199"
+      },
+      {
+        "rule_id": "fed.brackets.mfs",
+        "bracket_index": 5,
+        "base": "57231"
+      },
+      {
+        "rule_id": "fed.brackets.mfs",
+        "bracket_index": 6,
+        "base": "101077.25"
+      }
+    ]
+  }
+}

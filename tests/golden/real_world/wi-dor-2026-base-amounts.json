@@ -1,0 +1,68 @@
+{
+  "case_id": "wi-dor-2026-base-amounts",
+  "area": "state_tax",
+  "calc": "bracket_base_amounts",
+  "summary": "9 published 2026 Wisconsin base amounts",
+  "source": {
+    "title": "Wisconsin Tax Rates (Individual income tax FAQ)",
+    "document_id": "Wisconsin DOR: Tax Rates",
+    "publisher": "Wisconsin Department of Revenue",
+    "url": "https://www.revenue.wi.gov/Pages/FAQS/pcs-taxrates.aspx",
+    "retrieved": "2026-12-14",
+    "locator": "2026 rate schedules (\"$X plus N% of the excess over\")"
+  },
+  "rules_file": "rules/us-wi/2026.json",
+  "tolerance_cents": 0,
+  "assumptions": [],
+  "differences_from_tierline_model": [],
+  "inputs": {},
+  "expected": {
+    "base_amounts": [
+      {
+        "rule_id": "wi.brackets.single",
+        "bracket_index": 1,
+        "base": "528.85"
+      },
+      {
+        "rule_id": "wi.brackets.single",
+        "bracket_index": 2,
+        "base": "2149.81"
+      },
+      {
+        "rule_id": "wi.brackets.single",
+        "bracket_index": 3,
+        "base": "17030.62"
+      },
+      {
+        "rule_id": "wi.brackets.mfj",
+        "bracket_index": 1,
+        "base": "705.25"
+      },
+      {
+        "rule_id": "wi.brackets.mfj",
+        "bracket_index": 2,
+        "base": "2866.09"
+      },
+      {
+        "rule_id": "wi.brackets.mfj",
+        "bracket_index": 3,
+        "base": "22707.70"
+      },
+      {
+        "rule_id": "wi.brackets.mfs",
+        "bracket_index": 1,
+        "base": "352.80"
+      },
+      {
+        "rule_id": "wi.brackets.mfs",
+        "bracket_index": 2,
+        "base": "1433.00"
+      },
+      {
+        "rule_id": "wi.brackets.mfs",
+        "bracket_index": 3,
+        "base": "11354.07"
+      }
+    ]
+  }
+}
