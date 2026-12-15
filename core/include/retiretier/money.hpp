@@ -6,7 +6,7 @@
 #include <string>
 #include <string_view>
 
-namespace tierline {
+namespace retiretier {
 
 // Money is a signed count of US cents. There is no floating point anywhere
 // in the money path; every rounding step is explicit (half away from zero).
@@ -64,4 +64,4 @@ class Money {
 constexpr Money min(Money a, Money b) { return a < b ? a : b; }
 constexpr Money max(Money a, Money b) { return a < b ? b : a; }
 
-}  // namespace tierline
+}  // namespace retiretier

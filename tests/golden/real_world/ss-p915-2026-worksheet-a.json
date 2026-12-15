@@ -14,9 +14,9 @@
   "rules_file": "rules/us-federal/2027.json",
   "tolerance_cents": 0,
   "assumptions": [
-    "Source uses the quick-check Worksheet A; Tierline runs Worksheet 1, which must reach the same conclusion (nothing taxable)."
+    "Source uses the quick-check Worksheet A; RetireTier runs Worksheet 1, which must reach the same conclusion (nothing taxable)."
   ],
-  "differences_from_tierline_model": [],
+  "differences_from_retiretier_model": [],
   "inputs": {
     "net_benefits": "1500",
     "other_income": "17700",

@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://github.com/sbj-ee/Tierline/rules/schema/rules.schema.json",
-  "title": "Tierline rules file",
+  "$id": "https://github.com/sbj-ee/RetireTier/rules/schema/rules.schema.json",
+  "title": "RetireTier rules file",
   "description": "One jurisdiction and tax year of rules. Every rule cites at least one reference; every reference records where and when it was retrieved. The C++ loader enforces the same constraints plus cross-references (each cited ref_id must exist).",
   "type": "object",
   "required": [

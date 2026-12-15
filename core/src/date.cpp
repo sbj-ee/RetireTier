@@ -1,10 +1,10 @@
-#include "tierline/date.hpp"
+#include "retiretier/date.hpp"
 
 #include <cstdio>
 #include <stdexcept>
 #include <string>
 
-namespace tierline {
+namespace retiretier {
 
 bool is_valid_date(int y, int m, int d) {
   if (y < 1800 || y > 2300 || m < 1 || m > 12 || d < 1) return false;
@@ -49,4 +49,4 @@ std::string YearMonth::to_string() const {
   return buf;
 }
 
-}  // namespace tierline
+}  // namespace retiretier

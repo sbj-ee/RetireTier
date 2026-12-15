@@ -15,12 +15,12 @@
 #include <vector>
 
 #include "../test_support.hpp"
-#include "tierline/federal_tax.hpp"
-#include "tierline/irmaa.hpp"
-#include "tierline/rmd.hpp"
-#include "tierline/social_security_tax.hpp"
+#include "retiretier/federal_tax.hpp"
+#include "retiretier/irmaa.hpp"
+#include "retiretier/rmd.hpp"
+#include "retiretier/social_security_tax.hpp"
 
-using namespace tierline;
+using namespace retiretier;
 using nlohmann::json;
 
 namespace {
@@ -160,7 +160,7 @@ TEST_CASE("real-world fixtures carry complete source metadata", "[golden][real_w
     CHECK(str(c["source"]["url"]).rfind("https://", 0) == 0);
     CHECK(c["tolerance_cents"].is_number_integer());
     CHECK(c["assumptions"].is_array());
-    CHECK(c["differences_from_tierline_model"].is_array());
+    CHECK(c["differences_from_retiretier_model"].is_array());
   }
 }
 

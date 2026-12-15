@@ -11,10 +11,10 @@
 
 #include <nlohmann/json.hpp>
 
-#include "tierline/decimal.hpp"
-#include "tierline/money.hpp"
+#include "retiretier/decimal.hpp"
+#include "retiretier/money.hpp"
 
-namespace tierline {
+namespace retiretier {
 
 // Where a rule value came from. Every rule must cite at least one.
 struct Reference {
@@ -193,4 +193,4 @@ class Rules {
   Trace* trace_;
 };
 
-}  // namespace tierline
+}  // namespace retiretier

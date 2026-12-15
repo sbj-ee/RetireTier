@@ -5,9 +5,9 @@
 #include <string>
 
 #include "../test_support.hpp"
-#include "tierline/plan.hpp"
+#include "retiretier/plan.hpp"
 
-using namespace tierline;
+using namespace retiretier;
 using Catch::Matchers::ContainsSubstring;
 
 namespace {

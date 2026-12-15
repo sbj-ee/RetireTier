@@ -1,12 +1,12 @@
-#include "tierline/wisconsin_tax.hpp"
+#include "retiretier/wisconsin_tax.hpp"
 
 #include <stdexcept>
 #include <string>
 
-#include "tierline/decimal.hpp"
-#include "tierline/federal_tax.hpp"
+#include "retiretier/decimal.hpp"
+#include "retiretier/federal_tax.hpp"
 
-namespace tierline {
+namespace retiretier {
 namespace {
 
 Money money_at(const nlohmann::json& row, const char* key) { return Money::parse(row.at(key).get<std::string>()); }
@@ -100,4 +100,4 @@ WisconsinTax wisconsin_household_tax(Rules rules, const HouseholdYear& h, const 
   return out;
 }
 
-}  // namespace tierline
+}  // namespace retiretier

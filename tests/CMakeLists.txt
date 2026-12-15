@@ -1,11 +1,11 @@
 include(Catch)
 
-add_library(tierline-test-support INTERFACE)
-target_compile_definitions(tierline-test-support INTERFACE
-  TIERLINE_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
-target_link_libraries(tierline-test-support INTERFACE tierline::core Catch2::Catch2WithMain)
+add_library(retiretier-test-support INTERFACE)
+target_compile_definitions(retiretier-test-support INTERFACE
+  RETIERTIER_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+target_link_libraries(retiretier-test-support INTERFACE retiretier::core Catch2::Catch2WithMain)
 
-add_executable(tierline-unit-tests
+add_executable(retiretier-unit-tests
   unit/test_money.cpp
   unit/test_decimal.cpp
   unit/test_rules.cpp
@@ -18,67 +18,67 @@ add_executable(tierline-unit-tests
   unit/test_household_tax.cpp
   unit/test_wisconsin_tax.cpp
   unit/test_plan.cpp)
-target_link_libraries(tierline-unit-tests PRIVATE tierline-test-support)
-tierline_set_warnings(tierline-unit-tests)
-catch_discover_tests(tierline-unit-tests TEST_PREFIX "unit:")
+target_link_libraries(retiretier-unit-tests PRIVATE retiretier-test-support)
+retiretier_set_warnings(retiretier-unit-tests)
+catch_discover_tests(retiretier-unit-tests TEST_PREFIX "unit:")
 
-add_executable(tierline-golden-tests
+add_executable(retiretier-golden-tests
   golden/test_household.cpp
   golden/test_plan.cpp
   golden/test_real_world.cpp)
-target_link_libraries(tierline-golden-tests PRIVATE tierline-test-support)
-tierline_set_warnings(tierline-golden-tests)
-catch_discover_tests(tierline-golden-tests TEST_PREFIX "golden:")
+target_link_libraries(retiretier-golden-tests PRIVATE retiretier-test-support)
+retiretier_set_warnings(retiretier-golden-tests)
+catch_discover_tests(retiretier-golden-tests TEST_PREFIX "golden:")
 
-if(TIERLINE_BUILD_CLI)
-  file(GLOB TIERLINE_RULE_FILES CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/rules/us-*/*.json)
-  add_test(NAME cli:validate-rules COMMAND tierline-cli validate ${TIERLINE_RULE_FILES})
+if(RETIERTIER_BUILD_CLI)
+  file(GLOB RETIERTIER_RULE_FILES CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/rules/us-*/*.json)
+  add_test(NAME cli:validate-rules COMMAND retiretier-cli validate ${RETIERTIER_RULE_FILES})
 
   # "tax" uses the schedule that belongs to the rules file's jurisdiction.
-  add_test(NAME cli:tax-federal COMMAND tierline-cli tax
+  add_test(NAME cli:tax-federal COMMAND retiretier-cli tax
     ${PROJECT_SOURCE_DIR}/rules/us-federal/2026.json mfj 24800)
   set_tests_properties(cli:tax-federal PROPERTIES PASS_REGULAR_EXPRESSION "tax 2480.00")
-  add_test(NAME cli:tax-wisconsin COMMAND tierline-cli tax
+  add_test(NAME cli:tax-wisconsin COMMAND retiretier-cli tax
     ${PROJECT_SOURCE_DIR}/rules/us-wi/2026.json mfj 100000)
   set_tests_properties(cli:tax-wisconsin PROPERTIES PASS_REGULAR_EXPRESSION "tax 4495.31")
-  add_test(NAME cli:tax-wisconsin-single COMMAND tierline-cli tax
+  add_test(NAME cli:tax-wisconsin-single COMMAND retiretier-cli tax
     ${PROJECT_SOURCE_DIR}/rules/us-wi/2026.json single 15110)
   set_tests_properties(cli:tax-wisconsin-single PROPERTIES PASS_REGULAR_EXPRESSION "tax 528.85")
 
   # resolve: a published year loads as is; a later year is projected.
-  add_test(NAME cli:resolve-published COMMAND tierline-cli resolve ${PROJECT_SOURCE_DIR}/rules us-federal 2027)
+  add_test(NAME cli:resolve-published COMMAND retiretier-cli resolve ${PROJECT_SOURCE_DIR}/rules us-federal 2027)
   set_tests_properties(cli:resolve-published PROPERTIES PASS_REGULAR_EXPRESSION "us-federal 2027: published")
-  add_test(NAME cli:resolve-projected COMMAND tierline-cli resolve ${PROJECT_SOURCE_DIR}/rules us-federal 2029
+  add_test(NAME cli:resolve-projected COMMAND retiretier-cli resolve ${PROJECT_SOURCE_DIR}/rules us-federal 2029
     --chained-cpi-u 0.03)
   set_tests_properties(cli:resolve-projected PROPERTIES PASS_REGULAR_EXPRESSION
     "fed.standard_deduction.mfj = 35200.00 \\(projected\\)")
 
-  add_test(NAME cli:tax-qss COMMAND tierline-cli tax ${PROJECT_SOURCE_DIR}/rules/us-federal/2026.json qss 24800)
+  add_test(NAME cli:tax-qss COMMAND retiretier-cli tax ${PROJECT_SOURCE_DIR}/rules/us-federal/2026.json qss 24800)
   set_tests_properties(cli:tax-qss PROPERTIES PASS_REGULAR_EXPRESSION "tax 2480.00")
 
   # household: the 2026 Wisconsin golden "both 67+, convert 60,000" scenario, from a file.
-  add_test(NAME cli:household COMMAND tierline-cli household ${PROJECT_SOURCE_DIR}/rules
+  add_test(NAME cli:household COMMAND retiretier-cli household ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/tests/golden/household/example-household.json)
   set_tests_properties(cli:household PROPERTIES PASS_REGULAR_EXPRESSION
     "federal income tax +10940.00.*Wisconsin tax \\(before credits\\) +1217.65")
-  add_test(NAME cli:plan COMMAND tierline-cli plan ${PROJECT_SOURCE_DIR}/rules
+  add_test(NAME cli:plan COMMAND retiretier-cli plan ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/docs/example-plan.json)
   set_tests_properties(cli:plan PROPERTIES PASS_REGULAR_EXPRESSION "all 41424.07")
-  add_test(NAME cli:compare COMMAND tierline-cli compare ${PROJECT_SOURCE_DIR}/rules
+  add_test(NAME cli:compare COMMAND retiretier-cli compare ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/docs/example-compare.json)
   set_tests_properties(cli:compare PROPERTIES PASS_REGULAR_EXPRESSION
     "no conversions +64375 .*fill 12% bracket +129822 .*fill 22% bracket +273212")
-  add_test(NAME cli:household-wi-conservative COMMAND tierline-cli household ${PROJECT_SOURCE_DIR}/rules
+  add_test(NAME cli:household-wi-conservative COMMAND retiretier-cli household ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/tests/golden/household/example-household.json --wi-exclude-conversions)
   set_tests_properties(cli:household-wi-conservative PROPERTIES PASS_REGULAR_EXPRESSION
     "Wisconsin tax \\(before credits\\) +1639.27")
 
   # Negative taxable income is an error: non-zero exit (WILL_FAIL) ...
-  add_test(NAME cli:tax-negative-exit COMMAND tierline-cli tax
+  add_test(NAME cli:tax-negative-exit COMMAND retiretier-cli tax
     ${PROJECT_SOURCE_DIR}/rules/us-federal/2026.json single -500)
   set_tests_properties(cli:tax-negative-exit PROPERTIES WILL_FAIL TRUE)
   # ... and a clear message, with no "tax 0" line.
-  add_test(NAME cli:tax-negative-message COMMAND tierline-cli tax
+  add_test(NAME cli:tax-negative-message COMMAND retiretier-cli tax
     ${PROJECT_SOURCE_DIR}/rules/us-wi/2026.json mfj -500)
   set_tests_properties(cli:tax-negative-message PROPERTIES
     PASS_REGULAR_EXPRESSION "error: taxable income must not be negative"

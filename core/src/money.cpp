@@ -1,12 +1,12 @@
-#include "tierline/money.hpp"
+#include "retiretier/money.hpp"
 
 #include <limits>
 #include <stdexcept>
 #include <string>
 
-#include "tierline/int128.hpp"
+#include "retiretier/int128.hpp"
 
-namespace tierline {
+namespace retiretier {
 
 Money Money::parse(std::string_view text) {
   const auto bad = [&](const char* why) {
@@ -84,4 +84,4 @@ Money Money::round_to_dollar() const {
   return from_cents(detail::to_i64(detail::round_div(cents_, 100) * 100));
 }
 
-}  // namespace tierline
+}  // namespace retiretier

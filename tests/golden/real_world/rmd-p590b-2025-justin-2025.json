@@ -14,8 +14,8 @@
   "rules_file": "rules/us-federal/2027.json",
   "tolerance_cents": 100,
   "assumptions": [],
-  "differences_from_tierline_model": [
-    "Publication shows the RMD rounded to whole dollars; Tierline keeps cents, so the tolerance is $1.00. Here $38,400 / 26.5 = $1,449.06 and the publication shows $1,450, so it rounded up."
+  "differences_from_retiretier_model": [
+    "Publication shows the RMD rounded to whole dollars; RetireTier keeps cents, so the tolerance is $1.00. Here $38,400 / 26.5 = $1,449.06 and the publication shows $1,450, so it rounded up."
   ],
   "inputs": {
     "prior_year_end_balance": "38400",

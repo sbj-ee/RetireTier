@@ -16,7 +16,7 @@
   "assumptions": [
     "The Rev. Proc. publishes the basic amounts and the per-box additional amounts; the totals with boxes checked are the sums of those published amounts."
   ],
-  "differences_from_tierline_model": [],
+  "differences_from_retiretier_model": [],
   "inputs": {},
   "expected": {
     "amounts": [

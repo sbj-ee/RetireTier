@@ -1,10 +1,10 @@
-#include "tierline/federal_tax.hpp"
+#include "retiretier/federal_tax.hpp"
 
 #include <stdexcept>
 
-#include "tierline/int128.hpp"
+#include "retiretier/int128.hpp"
 
-namespace tierline {
+namespace retiretier {
 namespace {
 constexpr int kCommonScale = Decimal::kMaxScale;
 
@@ -131,4 +131,4 @@ Money income_tax(Rules rules, FilingStatus status, Money taxable_income) {
   return tax_from_schedule(taxable_income, schedule_from_rule(rules, bracket_rule_id(rules, status)));
 }
 
-}  // namespace tierline
+}  // namespace retiretier

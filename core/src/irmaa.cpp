@@ -1,10 +1,10 @@
-#include "tierline/irmaa.hpp"
+#include "retiretier/irmaa.hpp"
 
 #include <stdexcept>
 
-#include "tierline/medicare.hpp"
+#include "retiretier/medicare.hpp"
 
-namespace tierline {
+namespace retiretier {
 
 IrmaaTier irmaa_tier(Rules rules, const Filing& filing, Money magi) {
   const std::string column = threshold_column(filing);
@@ -71,4 +71,4 @@ IrmaaResult irmaa_for_person(Rules rules, const Person& person, int premium_year
   return result;
 }
 
-}  // namespace tierline
+}  // namespace retiretier

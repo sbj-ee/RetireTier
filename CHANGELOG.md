@@ -11,21 +11,21 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Plans: a spouse's death (`death_date`): joint return in the year of death, IRMAA through the month of death, then survivor filing (single, or qualifying surviving spouse for two years), both accounts held by the survivor, and the larger Social Security benefit.
 - Plans: spending and a cash account. Each year funds spending, taxes and IRMAA from income, the cash account, then the smallest grossed-up traditional withdrawal, then Roth; surpluses go to cash; shortfalls are reported as unfunded.
 - Plans: qualified charitable distributions, with the 70½ age test and the annual limit, counted toward RMDs. Rules qcd.annual_limit (2026 $111,000, IRS Notice 2025-67; 2027 $114,000, Notice 2026-66; indexed by chained CPI-U, nearest $1,000, IRC 408(d)(8)(G)) and qcd.minimum_age.
-- `tierline-cli compare`: a plan and its variants (JSON merge patches) side by side, with an after-tax ending value. Example: docs/example-compare.json.
+- `retiretier-cli compare`: a plan and its variants (JSON merge patches) side by side, with an after-tax ending value. Example: docs/example-compare.json.
 - Golden plan survivor-spending-2026-2028, checked against an independent reference calculation.
 
-- Multi-year plans (tierline/plan.hpp, `tierline-cli plan`): year by year, rules (published or projected), RMDs, planned withdrawals, Social Security with the published COLA or an assumed one, Roth conversions (fixed amounts, or fill a federal bracket with an optional IRMAA tier ceiling two years on), federal and Wisconsin tax, IRMAA from the plan's own MAGI two years back (unknown, not zero, when no MAGI is on record), and account balances. Each year says which limit stopped a bracket-filling conversion. Format: docs/plan-format.md.
+- Multi-year plans (retiretier/plan.hpp, `retiretier-cli plan`): year by year, rules (published or projected), RMDs, planned withdrawals, Social Security with the published COLA or an assumed one, Roth conversions (fixed amounts, or fill a federal bracket with an optional IRMAA tier ceiling two years on), federal and Wisconsin tax, IRMAA from the plan's own MAGI two years back (unknown, not zero, when no MAGI is on record), and account balances. Each year says which limit stopped a bracket-filling conversion. Format: docs/plan-format.md.
 - us-federal/2026.json: the statutory RMD rules (applicable age, Uniform Lifetime Table), so plans can start in 2026.
 - Golden plan wisconsin-couple-2026-2028: three years checked line by line against an independent reference calculation.
 
-- Wisconsin income tax for full-year residents (tierline/wisconsin_tax.hpp): Wisconsin income from federal AGI (+ federally tax-exempt bond interest Wisconsin taxes, - taxable Social Security, - U.S. government interest, - the 67+ retirement subtraction of up to $24,000 / $48,000 joint under s. 71.05(6)(b)54m.), the 2026 sliding-scale standard deduction, $700 + $250 (65+) exemptions, and the rate schedules. Claiming the subtraction is reported as barring all Wisconsin credits. Roth conversions count toward the subtraction by the statute's plain reading, switchable to the conservative reading (WisconsinOptions, --wi-exclude-conversions).
+- Wisconsin income tax for full-year residents (retiretier/wisconsin_tax.hpp): Wisconsin income from federal AGI (+ federally tax-exempt bond interest Wisconsin taxes, - taxable Social Security, - U.S. government interest, - the 67+ retirement subtraction of up to $24,000 / $48,000 joint under s. 71.05(6)(b)54m.), the 2026 sliding-scale standard deduction, $700 + $250 (65+) exemptions, and the rate schedules. Claiming the subtraction is reported as barring all Wisconsin credits. Roth conversions count toward the subtraction by the statute's plain reading, switchable to the conservative reading (WisconsinOptions, --wi-exclude-conversions).
 - us-wi/2026.json: standard deduction tables, exemptions and retirement subtraction rules, cited to the 2026 Form 1-ES instructions, 2025 Wis. Act 15 s. 220 and DOR Pub. 126 (1/26).
 - HouseholdIncome: us_government_interest and tax_exempt_interest_wi_exempt (parts of the existing interest amounts).
-- tierline-cli household prints Wisconsin alongside federal.
+- retiretier-cli household prints Wisconsin alongside federal.
 - Golden case wisconsin-2026-mfj: five scenarios (conversion or not, both or one spouse 67+, conversion counted or not), expected values computed independently of the engine.
 
-- federal_household_tax (tierline/household_tax.hpp): one household year from income to federal tax, as on Form 1040: ordinary income (QCDs excluded), taxable Social Security, AGI, standard (65+/blind) or itemized deduction, senior deduction, taxable income, tax, and the IRMAA MAGI that sets the tier two years later (irmaa_record()). Not yet: preferential capital-gain/qualified-dividend rates, credits, AMT, NIIT, QCD limit and age test, IRA basis, state tax.
-- tierline-cli household <rules-dir> <household.json> [rate flags]: prints every step and the rules used, for any year (projected years included).
+- federal_household_tax (retiretier/household_tax.hpp): one household year from income to federal tax, as on Form 1040: ordinary income (QCDs excluded), taxable Social Security, AGI, standard (65+/blind) or itemized deduction, senior deduction, taxable income, tax, and the IRMAA MAGI that sets the tier two years later (irmaa_record()). Not yet: preferential capital-gain/qualified-dividend rates, credits, AMT, NIIT, QCD limit and age test, IRA basis, state tax.
+- retiretier-cli household <rules-dir> <household.json> [rate flags]: prints every step and the rules used, for any year (projected years included).
 - Golden case roth-conversion-2027-mfj: a 66/66 joint couple at four conversion/QCD levels, worked by hand (shows a 30,000 conversion costing 17.7% in the 12% bracket because of Social Security inclusion, and the senior-deduction phase-out).
 - us-federal/2026.json now carries the statutory Social Security taxation rules (IRC 86; Pub. 915 (2026)), so 2026 households can be computed.
 
@@ -35,17 +35,17 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - The loader rejects a published file that lists a rule after its effective_through year.
 
 - Rules for future years. Every rule now declares indexing: "none" (fixed in law, carried forward), "not_projected" (absent in projected years), or an index spec naming the index (cpi_u, chained_cpi_u, part_b_premium, awi) and the statutory rounding. Rules may set effective_through (a sunset). The schema and loader require and check these fields.
-- project_rules / resolve_rules (tierline/projection.hpp): build the rule set for any year from the latest published one, using ProjectionAssumptions (annual growth rates; all zero = constant dollars, an exact identity). Projected values have kind "projected", keep their references and record their method; lookups of omitted rules say why.
-- tierline-cli resolve <rules-dir> <jurisdiction> <year> [--cpi-u R] [--chained-cpi-u R] [--part-b R] [--awi R].
+- project_rules / resolve_rules (retiretier/projection.hpp): build the rule set for any year from the latest published one, using ProjectionAssumptions (annual growth rates; all zero = constant dollars, an exact identity). Projected values have kind "projected", keep their references and record their method; lookups of omitted rules say why.
+- retiretier-cli resolve <rules-dir> <jurisdiction> <year> [--cpi-u R] [--chained-cpi-u R] [--part-b R] [--awi R].
 - The staggered-Medicare household golden test also checks that resolving each premium year in constant dollars gives the same IRMAA results.
 
 ### Changed
 
-- **Breaking (engine API):** one `Filing` (a `FilingStatus` plus `lived_with_spouse`, meaningful only for married filing separately) replaces `IrmaaFiling` and `SsFiling`. `threshold_column(filing)` gives the shared Social Security / IRMAA column; `FilingStatus` and its helpers moved to tierline/filing.hpp; `federal_status_key` maps qss to mfj.
+- **Breaking (engine API):** one `Filing` (a `FilingStatus` plus `lived_with_spouse`, meaningful only for married filing separately) replaces `IrmaaFiling` and `SsFiling`. `threshold_column(filing)` gives the shared Social Security / IRMAA column; `FilingStatus` and its helpers moved to retiretier/filing.hpp; `federal_status_key` maps qss to mfj.
 
 - **Breaking (engine API):** calculations take a `Rules` view (an immutable `RuleSet` plus a per-calculation `Trace`) instead of `const RuleSet&`. `RuleSet` no longer records lookups (`uses()` / `clear_uses()` and its `get` / `money` / `decimal` / `integer` / `table` are gone; `find()` is an untraced lookup for tooling), so one loaded rule set can be shared across years, scenarios and threads. `Rules::untraced(set)` makes an explicitly untraced view; a view over a temporary `RuleSet` does not compile.
 - Each `RuleUse` now carries the rule's kind, method, effective year, and the jurisdiction, tax year and stale flag of the rule set it came from. A trace keeps each rule once per rule set; `Trace::any_stale()` / `any_projected()` summarize it.
-- tierline-cli tax prints each rule's kind and year, and STALE for fallback values.
+- retiretier-cli tax prints each rule's kind and year, and STALE for fallback values.
 
 - The rules loader now checks the shape of every table the engine reads (rate schedules, IRMAA tiers, RMD applicable age, Uniform Lifetime): missing fields, rates outside 0-1, non-ascending rows and a missing open-ended IRMAA top tier are load-time validation errors.
 - RuleSet::load_for_year refuses a file whose jurisdiction or tax_year disagrees with its path, a fallback year that is not earlier, and a fallback that is itself pending. RuleSet exposes status_note.
@@ -54,12 +54,19 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - standard_deduction allows at most 2 aged/blind boxes for single and head of household (4 for married statuses).
 - CI: added an ASan + UBSan job.
 
+## [0.1.1] - not yet released
+
+### Changed
+
+- Renamed the product from Tierline to RetireTier (decided by Stephen on December 15, 2026). The rename covers the README, security policy, docs, CMake project and options (RETIERTIER_*), targets (retiretier-core, retiretier-cli and the test targets), the header directory (core/include/retiretier, include as retiretier/...), the C++ namespace (retiretier), the generated version header, CI, tests, tools and the rules schema title and id. Older entries below were renamed to match. The logo is unchanged.
+- Version 0.1.1 (CMake project version).
+
 ## [0.1.0] - not yet released
 
 ### Added
 
 - Repository created with license, README, security policy and changelog.
-- C++20 / CMake engine scaffold: Qt-free tierline-core library and tierline-cli.
+- C++20 / CMake engine scaffold: Qt-free retiretier-core library and retiretier-cli.
 - Integer-cent Money and exact Decimal types.
 - Rules-as-data JSON schema, loader and validator. A value with no official reference fails to load.
 - Rules files: 2027 federal tax, Part B premium and IRMAA tiers, Social Security and RMD rules; 2025 federal rate schedules; Wisconsin 2026 rate schedules; Wisconsin 2027 marked pending (falls back to 2026, flagged stale).
@@ -71,10 +78,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - GitHub Actions CI on ubuntu-22.04 and macOS.
 - Rules file us-federal/2026.json: 2026 federal rate schedules and standard deductions (Rev. Proc. 2025-32, which incorporates P.L. 119-21), 2026 Part B standard premium and deductible, and 2026 Part B IRMAA tiers (CMS fact sheet). Part D IRMAA is not included yet.
 - Real-world golden fixtures for 2026: 24 published base amounts, standard deduction amounts, and the CMS Part B tier table.
-- tierline-cli tax now uses the rate schedule for the rules file's own jurisdiction (federal or Wisconsin); engine helpers bracket_rule_id and income_tax.
+- retiretier-cli tax now uses the rate schedule for the rules file's own jurisdiction (federal or Wisconsin); engine helpers bracket_rule_id and income_tax.
 
 ### Fixed (found in the review of this PR)
 
-- tierline-cli tax failed on a Wisconsin rules file ("no rule 'fed.brackets.mfj'") because it always used federal brackets.
+- retiretier-cli tax failed on a Wisconsin rules file ("no rule 'fed.brackets.mfj'") because it always used federal brackets.
 - Negative taxable income silently produced $0.00. federal_income_tax, state_tax_from_rule, income_tax and the CLI now treat it as an error (std::invalid_argument; the CLI prints a message and exits 1).
 - irmaa_for_person returned the same empty result for "not on Medicare" and "no MAGI on record", so a missing MAGI could show as no surcharge. It now returns an IrmaaResult whose status is NotOnMedicare, MissingMagi (with the tax years looked for) or Computed; reading year() unless Computed throws.

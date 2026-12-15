@@ -16,7 +16,7 @@ __pycache__/
 *.pyc
 
 # Never commit plan files or secrets
-*.tierline
+*.retiretier
 *.key
 *.minisign
 .env

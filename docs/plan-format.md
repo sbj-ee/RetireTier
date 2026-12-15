@@ -1,7 +1,7 @@
 # Plan file format
 
-`tierline-cli plan <rules-dir> <plan.json>` runs a plan year by year.
-`tierline-cli compare <rules-dir> <plan.json>` runs it and its variants side
+`retiretier-cli plan <rules-dir> <plan.json>` runs a plan year by year.
+`retiretier-cli compare <rules-dir> <plan.json>` runs it and its variants side
 by side. Amounts and rates are JSON strings (`"1234.56"`, `"0.05"`), so they
 stay exact. Unknown fields are errors. Examples:
 [example-plan.json](example-plan.json) (taxes only) and

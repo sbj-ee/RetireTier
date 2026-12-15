@@ -1,10 +1,10 @@
 #pragma once
 
-#include "tierline/filing.hpp"
-#include "tierline/money.hpp"
-#include "tierline/rules.hpp"
+#include "retiretier/filing.hpp"
+#include "retiretier/money.hpp"
+#include "retiretier/rules.hpp"
 
-namespace tierline {
+namespace retiretier {
 
 // The temporary deduction for seniors, IRC 151(d)(5)(C) (P.L. 119-21
 // sec. 70103), tax years 2025-2028. Taken on Schedule 1-A whether the
@@ -26,4 +26,4 @@ namespace tierline {
 // passed); throws RulesError if the rule set simply lacks the rules.
 Money senior_deduction(Rules rules, const Filing& filing, int qualified_individuals, Money magi);
 
-}  // namespace tierline
+}  // namespace retiretier

@@ -1,12 +1,12 @@
-#include "tierline/projection.hpp"
+#include "retiretier/projection.hpp"
 
 #include <algorithm>
 #include <string>
 #include <vector>
 
-#include "tierline/int128.hpp"
+#include "retiretier/int128.hpp"
 
-namespace tierline {
+namespace retiretier {
 namespace {
 
 using nlohmann::json;
@@ -215,4 +215,4 @@ RuleSet resolve_rules(const std::filesystem::path& rules_dir, const std::string&
                    " and no earlier published year to project from in " + dir.string());
 }
 
-}  // namespace tierline
+}  // namespace retiretier

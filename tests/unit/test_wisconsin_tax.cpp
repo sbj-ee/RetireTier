@@ -4,31 +4,31 @@
 #include <stdexcept>
 
 #include "../test_support.hpp"
-#include "tierline/household_tax.hpp"
-#include "tierline/projection.hpp"
-#include "tierline/wisconsin_tax.hpp"
+#include "retiretier/household_tax.hpp"
+#include "retiretier/projection.hpp"
+#include "retiretier/wisconsin_tax.hpp"
 
 using Catch::Matchers::ContainsSubstring;
-using tierline::Date;
-using tierline::Filer;
-using tierline::Filing;
-using tierline::FilingStatus;
-using tierline::HouseholdYear;
-using tierline::Money;
-using tierline::Rules;
-using tierline::RuleSet;
-using tierline::RulesError;
+using retiretier::Date;
+using retiretier::Filer;
+using retiretier::Filing;
+using retiretier::FilingStatus;
+using retiretier::HouseholdYear;
+using retiretier::Money;
+using retiretier::Rules;
+using retiretier::RuleSet;
+using retiretier::RulesError;
 
 namespace {
 const RuleSet& wi2026() {
-  static const RuleSet rs = RuleSet::load_file(tierline::test::rules_dir() / "us-wi" / "2026.json");
+  static const RuleSet rs = RuleSet::load_file(retiretier::test::rules_dir() / "us-wi" / "2026.json");
   return rs;
 }
 Rules wi() { return Rules::untraced(wi2026()); }
-Rules fed() { return Rules::untraced(tierline::test::federal_2026()); }
+Rules fed() { return Rules::untraced(retiretier::test::federal_2026()); }
 
 Money sd(FilingStatus s, const char* income) {
-  return tierline::wisconsin_standard_deduction(wi(), s, Money::parse(income));
+  return retiretier::wisconsin_standard_deduction(wi(), s, Money::parse(income));
 }
 
 HouseholdYear single_2026(Date birth) {
@@ -39,8 +39,8 @@ HouseholdYear single_2026(Date birth) {
   return h;
 }
 
-tierline::WisconsinTax both(const HouseholdYear& h, tierline::WisconsinOptions o = {}) {
-  return tierline::wisconsin_household_tax(wi(), h, tierline::federal_household_tax(fed(), h), o);
+retiretier::WisconsinTax both(const HouseholdYear& h, retiretier::WisconsinOptions o = {}) {
+  return retiretier::wisconsin_household_tax(wi(), h, retiretier::federal_household_tax(fed(), h), o);
 }
 }  // namespace
 
@@ -129,7 +129,7 @@ TEST_CASE("Roth conversions and the retirement subtraction option", "[wisconsin]
   auto t = both(h);
   CHECK(t.subtraction_retirement == Money::dollars(24000));
   CHECK(t.roth_conversions_counted);
-  tierline::WisconsinOptions conservative;
+  retiretier::WisconsinOptions conservative;
   conservative.roth_conversions_qualify_for_retirement_subtraction = false;
   t = both(h, conservative);
   CHECK(t.subtraction_retirement == Money{});
@@ -141,33 +141,33 @@ TEST_CASE("Wisconsin input and rules are checked", "[wisconsin]") {
   auto h = single_2026(Date{1960, 1, 15});
   h.income.taxable_interest = Money::dollars(100);
   h.income.us_government_interest = Money::dollars(200);
-  CHECK_THROWS_AS(tierline::federal_household_tax(fed(), h), std::invalid_argument);
+  CHECK_THROWS_AS(retiretier::federal_household_tax(fed(), h), std::invalid_argument);
 
   h = single_2026(Date{1960, 1, 15});
   h.income.tax_exempt_interest = Money::dollars(100);
   h.income.tax_exempt_interest_wi_exempt = Money::dollars(200);
-  CHECK_THROWS_AS(tierline::federal_household_tax(fed(), h), std::invalid_argument);
+  CHECK_THROWS_AS(retiretier::federal_household_tax(fed(), h), std::invalid_argument);
 
   h = single_2026(Date{1960, 1, 15});
-  const auto f = tierline::federal_household_tax(fed(), h);
-  CHECK_THROWS_AS(tierline::wisconsin_household_tax(fed(), h, f), RulesError);  // federal rules
+  const auto f = retiretier::federal_household_tax(fed(), h);
+  CHECK_THROWS_AS(retiretier::wisconsin_household_tax(fed(), h, f), RulesError);  // federal rules
   auto other_year = h;
   other_year.tax_year = 2027;
-  CHECK_THROWS_AS(tierline::wisconsin_household_tax(wi(), other_year, f), RulesError);
+  CHECK_THROWS_AS(retiretier::wisconsin_household_tax(wi(), other_year, f), RulesError);
 
   auto qss = h;
   qss.filing = Filing{FilingStatus::QualifyingSurvivingSpouse, false};
-  CHECK_THROWS_WITH(tierline::wisconsin_household_tax(wi(), qss, tierline::federal_household_tax(fed(), qss)),
+  CHECK_THROWS_WITH(retiretier::wisconsin_household_tax(wi(), qss, retiretier::federal_household_tax(fed(), qss)),
                     ContainsSubstring("single or head of household"));
 }
 
 TEST_CASE("Wisconsin 2027 is projected from 2026 and traced", "[wisconsin][projection]") {
-  const auto a = tierline::ProjectionAssumptions{tierline::Decimal::parse("0.03"), {}, {}, {}};
-  const auto wi2027 = tierline::resolve_rules(tierline::test::rules_dir(), "us-wi", 2027, a);
+  const auto a = retiretier::ProjectionAssumptions{retiretier::Decimal::parse("0.03"), {}, {}, {}};
+  const auto wi2027 = retiretier::resolve_rules(retiretier::test::rules_dir(), "us-wi", 2027, a);
   CHECK(wi2027.projected_from() == 2026);
   const auto r = Rules::untraced(wi2027);
   // Indexed: 13,960 x 1.03 = 14,378.80 -> nearest $10.
-  CHECK(tierline::wisconsin_standard_deduction(r, FilingStatus::Single, Money::dollars(1000)) ==
+  CHECK(retiretier::wisconsin_standard_deduction(r, FilingStatus::Single, Money::dollars(1000)) ==
         Money::dollars(14380));
   // Not indexed.
   CHECK(r.money("wi.retirement_subtraction.individual_limit") == Money::dollars(24000));
@@ -176,9 +176,9 @@ TEST_CASE("Wisconsin 2027 is projected from 2026 and traced", "[wisconsin][proje
   auto h = single_2026(Date{1955, 3, 3});
   h.tax_year = 2027;
   h.income.ira_distributions = Money::dollars(50000);
-  const auto fed2027 = Rules::untraced(tierline::test::federal_2027());
-  tierline::Trace trace;
-  const auto t = tierline::wisconsin_household_tax(Rules{wi2027, trace}, h, tierline::federal_household_tax(fed2027, h));
+  const auto fed2027 = Rules::untraced(retiretier::test::federal_2027());
+  retiretier::Trace trace;
+  const auto t = retiretier::wisconsin_household_tax(Rules{wi2027, trace}, h, retiretier::federal_household_tax(fed2027, h));
   CHECK(t.subtraction_retirement == Money::dollars(24000));
   CHECK(trace.any_projected());
 }

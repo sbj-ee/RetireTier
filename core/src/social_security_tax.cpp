@@ -1,9 +1,9 @@
-#include "tierline/social_security_tax.hpp"
+#include "retiretier/social_security_tax.hpp"
 
 #include <stdexcept>
 #include <string>
 
-namespace tierline {
+namespace retiretier {
 // Mirrors IRS Pub 915 Worksheet 1 line by line (amounts in cents).
 SsTaxResult taxable_social_security(Rules rules, const SsTaxInput& in) {
   const Decimal lower = rules.decimal("ss.inclusion_rate.lower");  // 50%
@@ -38,4 +38,4 @@ SsTaxResult taxable_social_security(Rules rules, const SsTaxInput& in) {
   return out;
 }
 
-}  // namespace tierline
+}  // namespace retiretier

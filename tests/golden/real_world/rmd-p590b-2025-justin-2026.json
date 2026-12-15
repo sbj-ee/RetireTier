@@ -14,10 +14,10 @@
   "rules_file": "rules/us-federal/2027.json",
   "tolerance_cents": 100,
   "assumptions": [
-    "The example applies the age-73 divisor (26.5) to 2026 as stated in the publication; Tierline is given age 73 directly."
+    "The example applies the age-73 divisor (26.5) to 2026 as stated in the publication; RetireTier is given age 73 directly."
   ],
-  "differences_from_tierline_model": [
-    "Publication shows the RMD rounded to whole dollars; Tierline keeps cents, so the tolerance is $1.00."
+  "differences_from_retiretier_model": [
+    "Publication shows the RMD rounded to whole dollars; RetireTier keeps cents, so the tolerance is $1.00."
   ],
   "inputs": {
     "prior_year_end_balance": "34800",

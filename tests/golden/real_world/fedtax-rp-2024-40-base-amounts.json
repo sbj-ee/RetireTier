@@ -14,7 +14,7 @@
   "rules_file": "rules/us-federal/2025.json",
   "tolerance_cents": 0,
   "assumptions": [],
-  "differences_from_tierline_model": [],
+  "differences_from_retiretier_model": [],
   "inputs": {},
   "expected": {
     "base_amounts": [

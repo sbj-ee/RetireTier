@@ -1,4 +1,4 @@
-#include "tierline/rules.hpp"
+#include "retiretier/rules.hpp"
 
 #include <algorithm>
 #include <array>
@@ -6,9 +6,9 @@
 #include <set>
 #include <sstream>
 
-#include "tierline/date.hpp"
+#include "retiretier/date.hpp"
 
-namespace tierline {
+namespace retiretier {
 namespace {
 
 using nlohmann::json;
@@ -602,4 +602,4 @@ const Reference& RuleSet::reference(const std::string& ref_id) const {
   return it->second;
 }
 
-}  // namespace tierline
+}  // namespace retiretier

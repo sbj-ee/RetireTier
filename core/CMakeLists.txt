@@ -1,4 +1,4 @@
-add_library(tierline-core
+add_library(retiretier-core
   src/money.cpp
   src/decimal.cpp
   src/date.cpp
@@ -14,12 +14,12 @@ add_library(tierline-core
   src/household_tax.cpp
   src/wisconsin_tax.cpp
   src/plan.cpp)
-add_library(tierline::core ALIAS tierline-core)
+add_library(retiretier::core ALIAS retiretier-core)
 
-target_include_directories(tierline-core
+target_include_directories(retiretier-core
   PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
     ${PROJECT_BINARY_DIR}/generated)
-target_link_libraries(tierline-core PUBLIC nlohmann_json::nlohmann_json)
-target_compile_features(tierline-core PUBLIC cxx_std_20)
-tierline_set_warnings(tierline-core)
+target_link_libraries(retiretier-core PUBLIC nlohmann_json::nlohmann_json)
+target_compile_features(retiretier-core PUBLIC cxx_std_20)
+retiretier_set_warnings(retiretier-core)

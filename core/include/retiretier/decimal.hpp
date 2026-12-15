@@ -5,9 +5,9 @@
 #include <string>
 #include <string_view>
 
-#include "tierline/money.hpp"
+#include "retiretier/money.hpp"
 
-namespace tierline {
+namespace retiretier {
 
 // An exact decimal: units / 10^scale. Used for tax rates ("0.0765"),
 // RMD divisors ("24.6") and other published non-money numbers. Parsing is
@@ -42,4 +42,4 @@ Money multiply(Money m, const Decimal& rate);
 // m / divisor, rounded to the cent (half away from zero). divisor must be > 0.
 Money divide(Money m, const Decimal& divisor);
 
-}  // namespace tierline
+}  // namespace retiretier

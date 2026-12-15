@@ -1,11 +1,11 @@
-#include "tierline/decimal.hpp"
+#include "retiretier/decimal.hpp"
 
 #include <stdexcept>
 #include <string>
 
-#include "tierline/int128.hpp"
+#include "retiretier/int128.hpp"
 
-namespace tierline {
+namespace retiretier {
 namespace {
 std::int64_t pow10(int n) {
   std::int64_t v = 1;
@@ -83,4 +83,4 @@ Money divide(Money m, const Decimal& divisor) {
   return Money::from_cents(detail::to_i64(detail::round_div(n, divisor.units())));
 }
 
-}  // namespace tierline
+}  // namespace retiretier
