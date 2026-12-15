@@ -27,6 +27,8 @@
   "conversions": {"strategy": "fill_bracket", "fill_rate": "0.12"},
   "variants": [
     {"name": "fill 12%, keep the credit (400%)", "patch": {"conversions": {"max_aca_income_percent": 400}}},
+    {"name": "fill 12%, keep the credit, spending too",
+     "patch": {"conversions": {"max_aca_income_percent": 400}, "withdrawal_limits": {"max_aca_income_percent": 400}}},
     {"name": "no conversions", "patch": {"conversions": {"strategy": "none", "fill_rate": null}}}
   ]
 }

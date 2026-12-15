@@ -86,12 +86,15 @@ conversions stopped at 400%.
 
 ## Things to know
 
-- **The order of withdrawals.** Spending is paid from the cash account, then
+- **Withdrawals for spending.** Spending is paid from the cash account, then
   the brokerage account and traditional withdrawals, and Roth last. Once the
   cash runs out, traditional withdrawals for spending alone can push income
-  over 400%, and the credit is lost. In docs/example-aca.json that happens
-  from 2028. Drawing on Roth money first would keep the credit, but that
-  order is not available yet.
+  over 400%, and the credit is lost. In docs/example-aca.json, capping only
+  conversions loses it from 2028. `withdrawal_limits` with
+  `max_aca_income_percent: 400` holds those withdrawals (and the gain on
+  brokerage sales) under the line and pays the rest from Roth (see
+  [plan-format.md](plan-format.md#withdrawal-limits)). In the example that
+  keeps the credit through 2033 and ends $164,462 ahead after tax.
 - **The funding search near the cliff.** A plan funds each year with the
   smallest withdrawal it finds, but around the 400% line more withdrawal can
   mean less cash, so the amount found may not be the smallest that works.

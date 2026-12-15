@@ -638,3 +638,136 @@ TEST_CASE("plan: Marketplace input checks", "[plan][aca]") {
   doc["conversions"] = {{"strategy", "fill_bracket"}, {"fill_rate", "0.12"}, {"max_aca_income_percent", 99}};
   CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("at least 100"));
 }
+
+namespace {
+// Single, 60 in 2026 (standard deduction $16,100, 12% bracket to $50,400),
+// a $20,000 pension, $90,000 of spending and no cash.
+nlohmann::json limits_doc() {
+  return nlohmann::json::parse(R"({
+    "start_year": 2026, "end_year": 2026, "filing_status": "single",
+    "people": [{"name": "Ari", "birth_date": "1966-03-10", "traditional_balance": "800000", "roth_balance": "200000"}],
+    "recurring_income": {"pensions_annuities": "20000"},
+    "magi_history": {"2024": {"magi": "50000", "filing_status": "single"},
+                     "2025": {"magi": "50000", "filing_status": "single"}},
+    "investment_return": "0", "ss_cola": "0", "spending": "90000",
+    "withdrawal_limits": {"max_bracket_rate": "0.12"}
+  })");
+}
+}  // namespace
+
+TEST_CASE("plan: withdrawal limits hold withdrawals back and spend Roth", "[plan][limits]") {
+  const PlanResult r = run(limits_doc());
+  const PlanYear& y = r.years[0];
+  const auto& p = y.people[0];
+  // The most that keeps taxable income in the 12% bracket: 50,400 + 16,100 - 20,000.
+  CHECK(p.spending_withdrawal == Money::dollars(46500));
+  CHECK(y.federal.ordinary_taxable_income == Money::dollars(50400));
+  // Roth pays exactly what is left of spending and tax.
+  CHECK(p.roth_withdrawal == Money::dollars(90000) + y.total_tax - Money::dollars(20000) - Money::dollars(46500));
+  CHECK(y.roth_for_limit == p.roth_withdrawal);
+  CHECK(y.withdrawal_limited_by == "bracket");
+  CHECK_FALSE(y.withdrawal_limit_exceeded);
+  CHECK(y.unfunded == Money{});
+  CHECK(has_note(y, "from Roth to stay within the limit for the bracket"));
+
+  // Without the limit the traditional account pays it all, at 22%.
+  auto doc = limits_doc();
+  doc.erase("withdrawal_limits");
+  const PlanResult plain = run(doc);
+  CHECK(plain.years[0].people[0].roth_withdrawal == Money{});
+  CHECK(plain.years[0].federal.ordinary_taxable_income > Money::dollars(50400));
+  CHECK(plain.total > r.total);
+
+  // A limit that does not bind changes nothing.
+  doc = limits_doc();
+  doc["withdrawal_limits"] = {{"max_bracket_rate", "0.24"}};
+  const PlanResult loose = run(doc);
+  CHECK(loose.years[0].people[0].spending_withdrawal == plain.years[0].people[0].spending_withdrawal);
+  CHECK(loose.total == plain.total);
+  CHECK(loose.years[0].withdrawal_limited_by.empty());
+}
+
+TEST_CASE("plan: past the limit only when Roth runs out", "[plan][limits]") {
+  auto doc = limits_doc();
+  doc["people"][0]["roth_balance"] = "5000";
+  const PlanResult r = run(doc);
+  const PlanYear& y = r.years[0];
+  CHECK(y.withdrawal_limit_exceeded);
+  // All of Roth but the cents left by a whole-dollar withdrawal.
+  CHECK(y.people[0].roth_withdrawal > Money::dollars(4999));
+  CHECK(y.people[0].roth_withdrawal <= Money::dollars(5000));
+  CHECK(y.people[0].spending_withdrawal > Money::dollars(46500));
+  CHECK(y.unfunded == Money{});
+  CHECK(has_note(y, "withdrawals went past the limit for the bracket: Roth ran out"));
+  CHECK_FALSE(has_note(y, "before 59 1/2"));  // 59 1/2 in September 2025
+
+  // Under 59 1/2 on January 1: noted.
+  doc = limits_doc();
+  doc["people"][0]["birth_date"] = "1966-08-10";  // 59 1/2 in February 2026
+  CHECK(has_note(run(doc).years[0], "Ari: Roth withdrawal before 59 1/2"));
+}
+
+TEST_CASE("plan: IRMAA and premium tax credit withdrawal limits", "[plan][limits]") {
+  // IRMAA: a 70-year-old; MAGI stays within the base tier for 2028.
+  auto doc = limits_doc();
+  doc["people"][0]["birth_date"] = "1956-03-10";
+  doc["spending"] = "150000";
+  doc["withdrawal_limits"] = {{"max_irmaa_tier", 0}};
+  PlanResult r = run(doc);
+  CHECK(r.years[0].withdrawal_limited_by == "irmaa");
+  CHECK(r.years[0].people[0].roth_withdrawal > Money{});
+  // Within $1 of the ceiling, and not over it.
+  const Money ceiling = Money::dollars(112000);  // the 2027 base tier, carried to 2028 (no growth assumed)
+  CHECK(r.years[0].federal.irmaa_magi <= ceiling);
+  CHECK(r.years[0].federal.irmaa_magi > ceiling - Money::dollars(1));
+
+  // Premium tax credit: household income at 400% of the poverty line.
+  doc = limits_doc();
+  doc["people"][0]["marketplace_benchmark_premium"] = "1000";
+  doc["health_premium_growth"] = "0";
+  doc["withdrawal_limits"] = {{"max_aca_income_percent", 400}};
+  r = run(doc);
+  REQUIRE(r.years[0].premium_tax_credit);
+  CHECK(r.years[0].premium_tax_credit->eligible);
+  CHECK(r.years[0].premium_tax_credit->income_percent == 400);
+  CHECK(r.years[0].withdrawal_limited_by == "aca");
+  CHECK(r.years[0].people[0].spending_withdrawal == Money::dollars(62600 - 20000));
+}
+
+TEST_CASE("plan: withdrawal limit input checks", "[plan][limits]") {
+  auto doc = limits_doc();
+  doc.erase("spending");
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("withdrawal_limits need spending"));
+  doc = limits_doc();
+  doc["withdrawal_limits"] = {{"max_aca_income_percent", 50}};
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("at least 100"));
+  doc = limits_doc();
+  doc["withdrawal_limits"] = {{"max_irmaa_tier", -1}};
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("max_irmaa_tier < 0"));
+  doc = limits_doc();
+  doc["withdrawal_limits"] = {{"max_bracket_rate", "0.13"}};
+  CHECK_THROWS_WITH(run(doc), ContainsSubstring("withdrawal_limits.max_bracket_rate 0.13 is not a"));
+  doc = limits_doc();
+  doc["withdrawal_limits"] = {{"cap", "1"}};
+  CHECK_THROWS(plan_from_json(doc));
+}
+
+TEST_CASE("plan: a brokerage sale's gain counts against a withdrawal limit", "[plan][limits][brokerage]") {
+  auto doc = limits_doc();
+  doc["people"][0]["marketplace_benchmark_premium"] = "1000";
+  doc["health_premium_growth"] = "0";
+  doc["withdrawal_limits"] = {{"max_aca_income_percent", 400}};
+  doc["brokerage"] = {{"balance", "300000"}, {"basis", "150000"}, {"dividend_yield", "0"}, {"price_return", "0"}};
+  doc["spending"] = "130000";  // more than a sale within the limit can pay (half of a sale is gain)
+  const PlanResult r = run(doc);
+  const PlanYear& y = r.years[0];
+  REQUIRE(y.premium_tax_credit);
+  const Money cap = Money::dollars(62600);
+  CHECK(y.premium_tax_credit->household_income <= cap);
+  CHECK(y.premium_tax_credit->household_income >= cap - Money::dollars(1));
+  CHECK(y.brokerage_sale > Money{});
+  CHECK(y.realized_gain <= cap - Money::dollars(20000));
+  CHECK(y.people[0].spending_withdrawal == Money{});  // no room left for traditional money
+  CHECK(y.withdrawal_limited_by == "aca");
+  CHECK(y.people[0].roth_withdrawal > Money{});
+}

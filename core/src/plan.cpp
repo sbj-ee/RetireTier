@@ -80,7 +80,8 @@ Decimal require_rate(const std::string& name, const Decimal& r) {
 
 // Top of the federal bracket taxed at `rate` for this status; nullopt for
 // the top bracket.
-std::optional<Money> bracket_top(Rules rules, FilingStatus status, const Decimal& rate) {
+std::optional<Money> bracket_top(Rules rules, FilingStatus status, const Decimal& rate,
+                                 const std::string& field = "conversions.fill_rate") {
   const Schedule s = schedule_from_rule(rules, bracket_rule_id(rules, status));
   for (std::size_t i = 0; i < s.size(); ++i) {
     if (s[i].rate == rate) {
@@ -88,7 +89,7 @@ std::optional<Money> bracket_top(Rules rules, FilingStatus status, const Decimal
       return s[i + 1].start;
     }
   }
-  throw std::invalid_argument("conversions.fill_rate " + rate.to_string() + " is not a " +
+  throw std::invalid_argument(field + " " + rate.to_string() + " is not a " +
                               std::to_string(rules.tax_year()) + " federal bracket rate");
 }
 
@@ -239,6 +240,12 @@ void validate_plan(const Plan& p) {
   }
   for (const auto& [y, m] : c.fixed_by_year) require_non_negative("conversions.fixed_by_year", m);
   if (c.max_irmaa_tier && *c.max_irmaa_tier < 0) throw std::invalid_argument("conversions.max_irmaa_tier < 0");
+  const auto& wl = p.withdrawal_limits;
+  if (wl.any() && !p.spending) throw std::invalid_argument("withdrawal_limits need spending (use \"0\" for none)");
+  if (wl.max_irmaa_tier && *wl.max_irmaa_tier < 0) throw std::invalid_argument("withdrawal_limits.max_irmaa_tier < 0");
+  if (wl.max_aca_income_percent && *wl.max_aca_income_percent < 100) {
+    throw std::invalid_argument("withdrawal_limits.max_aca_income_percent: at least 100 (no credit below 100%)");
+  }
   if (c.max_aca_income_percent && *c.max_aca_income_percent < 100) {
     throw std::invalid_argument("conversions.max_aca_income_percent: at least 100 (no credit below 100%)");
   }
@@ -676,23 +683,86 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
 
     // Funding: each source in order, at its maximum until one suffices,
     // then sized to the smallest whole-dollar amount that funds the year.
+    // With withdrawal limits, sources first go only as far as the limits
+    // allow; then Roth; then, if Roth is not enough, past the limits.
     Money extra;
     Money sale;
     if (plan.spending) {
-      const auto funded = [&](Money x, Money s) { return net(x, s, evaluate(x, s, false)) + cash >= Money{}; };
-      if (!funded(Money{}, Money{})) {
-        const bool brokerage_first = plan.withdrawal_order == WithdrawalOrder::BrokerageFirst;
+      const bool brokerage_first = plan.withdrawal_order == WithdrawalOrder::BrokerageFirst;
+      // Funded with `more` on hand beyond the cash account (Roth, in the last step).
+      const auto funded = [&](Money x, Money s, Money more) {
+        return net(x, s, evaluate(x, s, false)) + cash + more >= Money{};
+      };
+      // Raises each source in order from its current amount toward its
+      // upper bound; true once the year is funded.
+      const auto raise = [&](Money upper_sale, Money upper_extra, Money more) {
         for (int k = 0; k < 2; ++k) {
           const bool is_sale = (k == 0) == brokerage_first;
           Money& amount = is_sale ? sale : extra;
-          const Money upper = is_sale ? brokerage : room_total;
-          if (upper == Money{}) continue;
-          const auto with = [&](Money a) { return is_sale ? funded(extra, a) : funded(a, sale); };
-          if (with(upper)) {
-            amount = smallest_funding(upper, with);
-            break;
+          const Money upper = is_sale ? upper_sale : upper_extra;
+          if (upper <= amount) continue;
+          const Money from = amount;
+          const auto with = [&](Money a) { return is_sale ? funded(extra, from + a, more) : funded(from + a, sale, more); };
+          if (with(upper - from)) {
+            amount = from + smallest_funding(upper - from, with);
+            return true;
           }
           amount = upper;
+        }
+        return false;
+      };
+      if (!funded(Money{}, Money{}, Money{})) {
+        const auto& wl = plan.withdrawal_limits;
+        if (!wl.any()) {
+          raise(brokerage, room_total, Money{});
+        } else {
+          // The limits for the year, and which one a sale or withdrawal breaks.
+          std::optional<Money> wl_top, wl_irmaa, wl_aca;
+          if (wl.max_bracket_rate) {
+            wl_top = bracket_top(fed, filing.status, *wl.max_bracket_rate, "withdrawal_limits.max_bracket_rate");
+          }
+          if (wl.max_irmaa_tier) {
+            const int lookback = static_cast<int>(fed.integer("irmaa.lookback_years"));
+            const RuleSet& premium_set = rules.get("us-federal", year + lookback, plan.rules_growth);
+            wl_irmaa = irmaa_tier_ceiling(view(premium_set, trace), filing, *wl.max_irmaa_tier);
+          }
+          if (wl.max_aca_income_percent && covered) {
+            wl_aca = Money::from_cents(poverty_line(fed, family_size).cents() * *wl.max_aca_income_percent / 100);
+          }
+          const auto broken = [&](Money x, Money s) -> std::string {
+            HouseholdYear h = h0;
+            h.income.ira_distributions += x;
+            h.income.long_term_capital_gains += gain_of(s);
+            const HouseholdTax t = federal_household_tax(Rules::untraced(fed_set), h);
+            if (wl_top && t.ordinary_taxable_income > *wl_top) return "bracket";
+            if (wl_irmaa && t.irmaa_magi > *wl_irmaa) return "irmaa";
+            if (wl_aca && aca_household_income(h, t) > *wl_aca) return "aca";
+            return "";
+          };
+          // Each source's most within the limits, in order, the earlier at its most.
+          Money cap_sale, cap_extra;
+          std::string limited_by;
+          for (int k = 0; k < 2; ++k) {
+            const bool is_sale = (k == 0) == brokerage_first;
+            const Money upper = is_sale ? brokerage : room_total;
+            const auto fits = [&](Money a) { return is_sale ? broken(cap_extra, a).empty() : broken(a, cap_sale).empty(); };
+            Money& cap = is_sale ? cap_sale : cap_extra;
+            cap = largest_fitting(upper, fits);
+            if (cap < upper) {
+              limited_by = is_sale ? broken(cap_extra, cap + Money::dollars(1)) : broken(cap + Money::dollars(1), cap_sale);
+            }
+          }
+          if (!raise(cap_sale, cap_extra, Money{}) && !limited_by.empty()) {
+            out.withdrawal_limited_by = limited_by;
+            Money roth_available;
+            for (std::size_t i = 0; i < n; ++i) {
+              if (out.people[i].alive) roth_available += roth[i];
+            }
+            if (!funded(extra, sale, roth_available)) {
+              out.withdrawal_limit_exceeded = true;
+              raise(brokerage, room_total, roth_available);
+            }
+          }
         }
       }
     }
@@ -754,8 +824,28 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
       Money left = net(extra, sale, e) + cash;
       if (left < Money{}) {
         const std::vector<Money> roth_from = take_in_order(-left, roth_room, order);
-        for (std::size_t i = 0; i < n; ++i) out.people[i].roth_withdrawal = roth_from[i];
+        for (std::size_t i = 0; i < n; ++i) {
+          out.people[i].roth_withdrawal = roth_from[i];
+          // Flows are at the start of the year: 59 1/2 must be reached by January 1.
+          const Date& b = plan.people[i].birth;
+          const int half_month = b.month + 6;
+          const YearMonth at_59_half{b.year + 59 + (half_month > 12 ? 1 : 0), half_month > 12 ? half_month - 12 : half_month};
+          if (roth_from[i] > Money{} && (at_59_half > YearMonth{year, 1} || (at_59_half == YearMonth{year, 1} && b.day > 1))) {
+            out.notes.push_back(plan.people[i].name + ": Roth withdrawal before 59 1/2 (" + roth_from[i].to_string() +
+                                "); treated as tax-free, but earnings withdrawn early can be taxed and penalized");
+          }
+        }
         left += sum(roth_from);
+        if (!out.withdrawal_limited_by.empty()) {
+          out.roth_for_limit = sum(roth_from);
+          const std::string which = out.withdrawal_limited_by == "bracket" ? "the bracket"
+                                    : out.withdrawal_limited_by == "irmaa" ? "the IRMAA tier"
+                                                                           : "the premium tax credit";
+          out.notes.push_back(out.withdrawal_limit_exceeded
+                                  ? "withdrawals went past the limit for " + which + ": Roth ran out (" +
+                                        out.roth_for_limit.to_string() + " from Roth)"
+                                  : out.roth_for_limit.to_string() + " from Roth to stay within the limit for " + which);
+        }
         if (left < Money{}) {
           out.unfunded = -left;
           out.notes.push_back("unfunded " + out.unfunded.to_string() + ": every account is empty");
@@ -908,7 +998,8 @@ Plan plan_from_json(const json& doc) {
               "survivor_filing_status", "recurring_income", "state", "wisconsin_exclude_conversions", "conversions",
               "magi_history", "investment_return", "ss_cola", "rules_growth", "spending", "spending_growth",
               "cash_balance", "cash_return", "ending_traditional_tax_rate", "brokerage", "withdrawal_order",
-              "ending_capital_gains_tax_rate", "capital_loss_carryover", "health_premium_growth"},
+              "ending_capital_gains_tax_rate", "capital_loss_carryover", "health_premium_growth",
+              "withdrawal_limits"},
              "plan");
   Plan p;
   p.start_year = doc.at("start_year").get<int>();
@@ -1064,6 +1155,17 @@ Plan plan_from_json(const json& doc) {
       p.withdrawal_order = WithdrawalOrder::TraditionalFirst;
     } else {
       throw std::invalid_argument("withdrawal_order: \"" + v + "\" (expected brokerage_first or traditional_first)");
+    }
+  }
+  if (doc.contains("withdrawal_limits")) {
+    const auto& w = doc.at("withdrawal_limits");
+    check_keys(w, {"max_bracket_rate", "max_irmaa_tier", "max_aca_income_percent"}, "withdrawal_limits");
+    if (w.contains("max_bracket_rate")) {
+      p.withdrawal_limits.max_bracket_rate = rate_field(w, "max_bracket_rate", "withdrawal_limits.");
+    }
+    if (w.contains("max_irmaa_tier")) p.withdrawal_limits.max_irmaa_tier = w.at("max_irmaa_tier").get<int>();
+    if (w.contains("max_aca_income_percent")) {
+      p.withdrawal_limits.max_aca_income_percent = w.at("max_aca_income_percent").get<int>();
     }
   }
   if (doc.contains("capital_loss_carryover")) {
