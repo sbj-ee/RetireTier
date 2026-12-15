@@ -100,5 +100,8 @@ with `spending` set, so the taxes each strategy pays come out of its own
 accounts. No discounting: a dollar of tax in the last year counts the same as
 one in the first.
 
+`stress` runs the same plans on historical return sequences instead of the
+fixed returns; see [stress-test.md](stress-test.md).
+
 Not modeled yet: capital losses and carryovers, short-term gains in the
 brokerage account, specific-lot sales, IRMAA appeals, Part D IRMAA.

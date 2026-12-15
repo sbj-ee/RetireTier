@@ -1,0 +1,31 @@
+{
+  "description": "Example for retiretier-cli stress: a Wisconsin couple retiring at 65 with thirty years of spending from traditional, Roth, brokerage and cash accounts, comparing Roth conversion strategies on historical return sequences.",
+  "name": "no conversions",
+  "start_year": 2026,
+  "end_year": 2055,
+  "filing_status": "mfj",
+  "state": "us-wi",
+  "people": [
+    {"name": "Sam", "birth_date": "1961-02-10", "traditional_balance": "1100000", "roth_balance": "80000",
+     "social_security_annual": "38000", "social_security_start_year": 2028},
+    {"name": "Robin", "birth_date": "1961-09-05", "traditional_balance": "450000",
+     "social_security_annual": "24000", "social_security_start_year": 2028}
+  ],
+  "magi_history": {"2024": {"magi": "210000", "filing_status": "mfj"}, "2025": {"magi": "220000", "filing_status": "mfj"}},
+  "investment_return": "0.05",
+  "ss_cola": "0.025",
+  "rules_growth": {"cpi_u": "0.025", "chained_cpi_u": "0.023", "part_b_premium": "0.05", "awi": "0.035"},
+  "spending": "125000",
+  "spending_growth": "0.025",
+  "cash_balance": "60000",
+  "cash_return": "0.03",
+  "brokerage": {"balance": "400000", "basis": "250000", "dividend_yield": "0.018", "qualified_share": "0.95",
+                "price_return": "0.032"},
+  "ending_traditional_tax_rate": "0.24",
+  "variants": [
+    {"name": "fill 12% bracket", "patch": {"conversions": {"strategy": "fill_bracket", "fill_rate": "0.12"}}},
+    {"name": "fill 22%, IRMAA tier 0",
+     "patch": {"conversions": {"strategy": "fill_bracket", "fill_rate": "0.22", "max_irmaa_tier": 0}}},
+    {"name": "fill 22% bracket", "patch": {"conversions": {"strategy": "fill_bracket", "fill_rate": "0.22"}}}
+  ]
+}

@@ -1,6 +1,8 @@
 #pragma once
 
 #include <filesystem>
+#include <map>
+#include <mutex>
 #include <string>
 
 #include "retiretier/decimal.hpp"
@@ -64,5 +66,26 @@ RuleSet project_rules(const RuleSet& base, int year, const ProjectionAssumptions
 // jurisdiction / tax_year disagree with its path.
 RuleSet resolve_rules(const std::filesystem::path& rules_dir, const std::string& jurisdiction, int year,
                       const ProjectionAssumptions& assumptions);
+
+// resolve_rules, remembered: each distinct (jurisdiction, year,
+// assumptions) is resolved once and kept for the cache's lifetime, so a
+// plan (or the hundreds of runs of a stress test) does not re-read and
+// re-project the same files. Safe to share between threads. A rules file
+// changed on disk after it was read is not seen.
+class RulesCache {
+ public:
+  explicit RulesCache(std::filesystem::path rules_dir) : dir_(std::move(rules_dir)) {}
+  RulesCache(const RulesCache&) = delete;
+  RulesCache& operator=(const RulesCache&) = delete;
+
+  const std::filesystem::path& dir() const { return dir_; }
+  // The reference stays valid as long as the cache.
+  const RuleSet& get(const std::string& jurisdiction, int year, const ProjectionAssumptions& assumptions);
+
+ private:
+  std::filesystem::path dir_;
+  std::mutex mutex_;
+  std::map<std::string, RuleSet> sets_;
+};
 
 }  // namespace retiretier

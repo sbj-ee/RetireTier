@@ -17,7 +17,8 @@ add_executable(retiretier-unit-tests
   unit/test_filing_and_senior.cpp
   unit/test_household_tax.cpp
   unit/test_wisconsin_tax.cpp
-  unit/test_plan.cpp)
+  unit/test_plan.cpp
+  unit/test_stress.cpp)
 target_link_libraries(retiretier-unit-tests PRIVATE retiretier-test-support)
 retiretier_set_warnings(retiretier-unit-tests)
 catch_discover_tests(retiretier-unit-tests TEST_PREFIX "unit:")
@@ -25,6 +26,7 @@ catch_discover_tests(retiretier-unit-tests TEST_PREFIX "unit:")
 add_executable(retiretier-golden-tests
   golden/test_household.cpp
   golden/test_plan.cpp
+  golden/test_stress.cpp
   golden/test_real_world.cpp)
 target_link_libraries(retiretier-golden-tests PRIVATE retiretier-test-support)
 retiretier_set_warnings(retiretier-golden-tests)
@@ -72,6 +74,29 @@ if(RETIRETIER_BUILD_CLI)
     ${PROJECT_SOURCE_DIR}/docs/example-brokerage.json)
   set_tests_properties(cli:compare-brokerage PROPERTIES PASS_REGULAR_EXPRESSION
     "brokerage first +47928 .*traditional first +93929 .*brokerage first, fill 12% +159722 .*traditional first, fill 12% +157336")
+  # stress: the same plans on historical return sequences.
+  add_test(NAME cli:stress COMMAND retiretier-cli stress ${PROJECT_SOURCE_DIR}/rules
+    ${PROJECT_SOURCE_DIR}/data/returns/us-annual.json ${PROJECT_SOURCE_DIR}/docs/example-stress.json
+    --stocks 0.6 --inflation 0.025)
+  set_tests_properties(cli:stress PROPERTIES PASS_REGULAR_EXPRESSION
+    "69 historical runs of 30 years .*60% stocks .*2.5% assumed inflation.*no conversions +100.0% +919301 +2323754 +4584935 +1299481  1966-1995 +214479.*fill 22% bracket +94.2% .*fill 22% bracket: runs short of money \\(first unfunded year\\): 1965-1994 \\(2054\\), 1966-1995 \\(2052\\)")
+  add_test(NAME cli:stress-bootstrap COMMAND retiretier-cli stress ${PROJECT_SOURCE_DIR}/rules
+    ${PROJECT_SOURCE_DIR}/data/returns/us-annual.json ${PROJECT_SOURCE_DIR}/docs/example-brokerage.json
+    --stocks 0.6 --inflation 0.025 --bootstrap 20 --seed 3)
+  set_tests_properties(cli:stress-bootstrap PROPERTIES PASS_REGULAR_EXPRESSION
+    "20 bootstrap runs of 10 years drawn from 1928-2025 \\(seed 3\\).*brokerage first +100.0% +778790 +1311770 +2246537.*traditional first, fill 12% +100.0% +802890")
+  add_test(NAME cli:stress-show COMMAND retiretier-cli stress ${PROJECT_SOURCE_DIR}/rules
+    ${PROJECT_SOURCE_DIR}/data/returns/us-annual.json ${PROJECT_SOURCE_DIR}/docs/example-brokerage.json
+    --stocks 0.6 --inflation 0.025 --show 1973-1982)
+  set_tests_properties(cli:stress-show PROPERTIES PASS_REGULAR_EXPRESSION
+    "stress run 1973-1982: history years 1973 1974 .*== brokerage first ==.*2026 mfj +-12.42% .*== traditional first, fill 12% ==")
+  add_test(NAME cli:stress-needs-assumptions COMMAND retiretier-cli stress ${PROJECT_SOURCE_DIR}/rules
+    ${PROJECT_SOURCE_DIR}/data/returns/us-annual.json ${PROJECT_SOURCE_DIR}/docs/example-brokerage.json --stocks 0.6)
+  set_tests_properties(cli:stress-needs-assumptions PROPERTIES WILL_FAIL TRUE)
+  add_test(NAME cli:stress-unknown-run COMMAND retiretier-cli stress ${PROJECT_SOURCE_DIR}/rules
+    ${PROJECT_SOURCE_DIR}/data/returns/us-annual.json ${PROJECT_SOURCE_DIR}/docs/example-brokerage.json
+    --stocks 0.6 --inflation 0.025 --show 1900-1909)
+  set_tests_properties(cli:stress-unknown-run PROPERTIES WILL_FAIL TRUE)
   add_test(NAME cli:household-wi-conservative COMMAND retiretier-cli household ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/tests/golden/household/example-household.json --wi-exclude-conversions)
   set_tests_properties(cli:household-wi-conservative PROPERTIES PASS_REGULAR_EXPRESSION
