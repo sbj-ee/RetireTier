@@ -1,0 +1,38 @@
+{
+  "case_id": "irmaa-poms-2027-lookback",
+  "area": "irmaa",
+  "calc": "irmaa_lookback",
+  "summary": "2027 premium uses the 2025 return",
+  "source": {
+    "title": "HI 01101.010 Modified Adjusted Gross Income (MAGI)",
+    "document_id": "POMS HI 01101.010",
+    "publisher": "Social Security Administration",
+    "url": "https://secure.ssa.gov/poms.nsf/lnx/0601101010",
+    "retrieved": "2026-12-14",
+    "locator": "Section A (\"2027 premiums are generally based on 2025 tax return information\")"
+  },
+  "rules_file": "rules/us-federal/2027.json",
+  "tolerance_cents": 0,
+  "assumptions": [
+    "Birth date and MAGI amounts are illustrative inputs needed to run the lookup; the published fact checked is only which tax year sets 2027 premiums."
+  ],
+  "differences_from_tierline_model": [],
+  "inputs": {
+    "premium_year": 2027,
+    "birth_date": "1960-03-10",
+    "magi": {
+      "2025": {
+        "magi": "230000",
+        "filing": "joint"
+      },
+      "2024": {
+        "magi": "100000",
+        "filing": "joint"
+      }
+    }
+  },
+  "expected": {
+    "lookback_tax_year": 2025,
+    "tier": 1
+  }
+}

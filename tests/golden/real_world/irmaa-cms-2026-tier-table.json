@@ -1,0 +1,193 @@
+{
+  "case_id": "irmaa-cms-2026-tier-table",
+  "area": "irmaa",
+  "calc": "irmaa_table",
+  "summary": "Every published 2026 Part B tier: add-on and total premium at the boundaries",
+  "source": {
+    "title": "2026 Medicare Parts A & B Premiums and Deductibles (fact sheet)",
+    "document_id": "CMS 2026 fact sheet",
+    "publisher": "Centers for Medicare & Medicaid Services",
+    "url": "https://www.cms.gov/newsroom/fact-sheets/2026-medicare-parts-b-premiums-deductibles",
+    "retrieved": "2026-12-15",
+    "locator": "Part B income-related monthly adjustment amounts tables (individual, joint, married filing separately); standard premium $202.90"
+  },
+  "rules_file": "rules/us-federal/2026.json",
+  "tolerance_cents": 0,
+  "assumptions": [
+    "MAGI values are chosen at the published boundaries (\"less than or equal to\", \"less than\", \"greater than or equal to\"); the fact sheet gives the tier table, not a worked household."
+  ],
+  "differences_from_tierline_model": [],
+  "inputs": {},
+  "expected": {
+    "lookups": [
+      {
+        "filing": "individual",
+        "magi": "109000",
+        "tier": 0,
+        "monthly_addon": "0.00",
+        "total_monthly_premium": "202.90"
+      },
+      {
+        "filing": "individual",
+        "magi": "109001",
+        "tier": 1,
+        "monthly_addon": "81.20",
+        "total_monthly_premium": "284.10"
+      },
+      {
+        "filing": "individual",
+        "magi": "137000",
+        "tier": 1,
+        "monthly_addon": "81.20",
+        "total_monthly_premium": "284.10"
+      },
+      {
+        "filing": "individual",
+        "magi": "137001",
+        "tier": 2,
+        "monthly_addon": "202.90",
+        "total_monthly_premium": "405.80"
+      },
+      {
+        "filing": "individual",
+        "magi": "171000",
+        "tier": 2,
+        "monthly_addon": "202.90",
+        "total_monthly_premium": "405.80"
+      },
+      {
+        "filing": "individual",
+        "magi": "171001",
+        "tier": 3,
+        "monthly_addon": "324.60",
+        "total_monthly_premium": "527.50"
+      },
+      {
+        "filing": "individual",
+        "magi": "205000",
+        "tier": 3,
+        "monthly_addon": "324.60",
+        "total_monthly_premium": "527.50"
+      },
+      {
+        "filing": "individual",
+        "magi": "205001",
+        "tier": 4,
+        "monthly_addon": "446.30",
+        "total_monthly_premium": "649.20"
+      },
+      {
+        "filing": "individual",
+        "magi": "499999",
+        "tier": 4,
+        "monthly_addon": "446.30",
+        "total_monthly_premium": "649.20"
+      },
+      {
+        "filing": "individual",
+        "magi": "500000",
+        "tier": 5,
+        "monthly_addon": "487.00",
+        "total_monthly_premium": "689.90"
+      },
+      {
+        "filing": "joint",
+        "magi": "218000",
+        "tier": 0,
+        "monthly_addon": "0.00",
+        "total_monthly_premium": "202.90"
+      },
+      {
+        "filing": "joint",
+        "magi": "218001",
+        "tier": 1,
+        "monthly_addon": "81.20",
+        "total_monthly_premium": "284.10"
+      },
+      {
+        "filing": "joint",
+        "magi": "274000",
+        "tier": 1,
+        "monthly_addon": "81.20",
+        "total_monthly_premium": "284.10"
+      },
+      {
+        "filing": "joint",
+        "magi": "274001",
+        "tier": 2,
+        "monthly_addon": "202.90",
+        "total_monthly_premium": "405.80"
+      },
+      {
+        "filing": "joint",
+        "magi": "342000",
+        "tier": 2,
+        "monthly_addon": "202.90",
+        "total_monthly_premium": "405.80"
+      },
+      {
+        "filing": "joint",
+        "magi": "342001",
+        "tier": 3,
+        "monthly_addon": "324.60",
+        "total_monthly_premium": "527.50"
+      },
+      {
+        "filing": "joint",
+        "magi": "410000",
+        "tier": 3,
+        "monthly_addon": "324.60",
+        "total_monthly_premium": "527.50"
+      },
+      {
+        "filing": "joint",
+        "magi": "410001",
+        "tier": 4,
+        "monthly_addon": "446.30",
+        "total_monthly_premium": "649.20"
+      },
+      {
+        "filing": "joint",
+        "magi": "749999",
+        "tier": 4,
+        "monthly_addon": "446.30",
+        "total_monthly_premium": "649.20"
+      },
+      {
+        "filing": "joint",
+        "magi": "750000",
+        "tier": 5,
+        "monthly_addon": "487.00",
+        "total_monthly_premium": "689.90"
+      },
+      {
+        "filing": "mfs_lived_with_spouse",
+        "magi": "109000",
+        "tier": 0,
+        "monthly_addon": "0.00",
+        "total_monthly_premium": "202.90"
+      },
+      {
+        "filing": "mfs_lived_with_spouse",
+        "magi": "109001",
+        "tier": 4,
+        "monthly_addon": "446.30",
+        "total_monthly_premium": "649.20"
+      },
+      {
+        "filing": "mfs_lived_with_spouse",
+        "magi": "390999",
+        "tier": 4,
+        "monthly_addon": "446.30",
+        "total_monthly_premium": "649.20"
+      },
+      {
+        "filing": "mfs_lived_with_spouse",
+        "magi": "391000",
+        "tier": 5,
+        "monthly_addon": "487.00",
+        "total_monthly_premium": "689.90"
+      }
+    ]
+  }
+}

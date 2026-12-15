@@ -1,0 +1,141 @@
+{
+  "case_id": "staggered-medicare-joint-couple",
+  "kind": "constructed",
+  "summary": "Married filing jointly couple whose Medicare starts 34 months apart. Each spouse gets IRMAA only for their own Medicare months, using the household MAGI from two years earlier.",
+  "rules_file": "rules/us-federal/2027.json",
+  "assumptions": [
+    "Constructed test, not a published case. Medicare timing mirrors the planning household (one spouse reaches 65 in November 2031, the other in August 2034); names and birth days are placeholders so the repository holds no personal data.",
+    "Birth days are placeholders (the 15th); any day except the 1st gives the same Medicare start month.",
+    "2027 IRMAA tiers and Part B premium are applied to 2031-2035 unchanged (constant 2027 dollars). Real future years will need projected or published rules.",
+    "Both enroll in Part B during their initial enrollment period, before their birthday month.",
+    "MAGI values are illustrative."
+  ],
+  "people": [
+    {
+      "name": "Spouse A",
+      "birth_date": "1969-08-15"
+    },
+    {
+      "name": "Spouse B",
+      "birth_date": "1966-11-15"
+    }
+  ],
+  "magi": {
+    "2029": {
+      "magi": "230000",
+      "filing": "joint"
+    },
+    "2030": {
+      "magi": "300000",
+      "filing": "joint"
+    },
+    "2031": {
+      "magi": "200000",
+      "filing": "joint"
+    },
+    "2032": {
+      "magi": "360000",
+      "filing": "joint"
+    }
+  },
+  "expected": {
+    "medicare_start": {
+      "Spouse A": "2034-08",
+      "Spouse B": "2031-11"
+    },
+    "rmd": {
+      "Spouse A": {
+        "applicable_age_years": 75,
+        "first_rmd_year": 2044,
+        "required_beginning_date": "2045-04-01"
+      },
+      "Spouse B": {
+        "applicable_age_years": 75,
+        "first_rmd_year": 2041,
+        "required_beginning_date": "2042-04-01"
+      }
+    },
+    "irmaa": [
+      {
+        "person": "Spouse B",
+        "premium_year": 2030,
+        "none": true
+      },
+      {
+        "person": "Spouse A",
+        "premium_year": 2030,
+        "none": true
+      },
+      {
+        "person": "Spouse B",
+        "premium_year": 2031,
+        "lookback_tax_year": 2029,
+        "tier": 1,
+        "months": 2,
+        "annual_addon": "167.40",
+        "annual_part_b_premium": "586.20",
+        "used_fallback": false
+      },
+      {
+        "person": "Spouse A",
+        "premium_year": 2031,
+        "none": true
+      },
+      {
+        "person": "Spouse B",
+        "premium_year": 2032,
+        "lookback_tax_year": 2030,
+        "tier": 2,
+        "months": 12,
+        "annual_addon": "2512.80",
+        "annual_part_b_premium": "5025.60",
+        "used_fallback": false
+      },
+      {
+        "person": "Spouse A",
+        "premium_year": 2032,
+        "none": true
+      },
+      {
+        "person": "Spouse B",
+        "premium_year": 2033,
+        "lookback_tax_year": 2031,
+        "tier": 0,
+        "months": 12,
+        "annual_addon": "0.00",
+        "annual_part_b_premium": "2512.80",
+        "used_fallback": false
+      },
+      {
+        "person": "Spouse B",
+        "premium_year": 2034,
+        "lookback_tax_year": 2032,
+        "tier": 3,
+        "months": 12,
+        "annual_addon": "4020.00",
+        "annual_part_b_premium": "6532.80",
+        "used_fallback": false
+      },
+      {
+        "person": "Spouse A",
+        "premium_year": 2034,
+        "lookback_tax_year": 2032,
+        "tier": 3,
+        "months": 5,
+        "annual_addon": "1675.00",
+        "annual_part_b_premium": "2722.00",
+        "used_fallback": false
+      },
+      {
+        "person": "Spouse A",
+        "premium_year": 2035,
+        "lookback_tax_year": 2032,
+        "tier": 3,
+        "months": 12,
+        "annual_addon": "4020.00",
+        "annual_part_b_premium": "6532.80",
+        "used_fallback": true
+      }
+    ]
+  }
+}

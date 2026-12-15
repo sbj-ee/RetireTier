@@ -1,0 +1,52 @@
+include(Catch)
+
+add_library(tierline-test-support INTERFACE)
+target_compile_definitions(tierline-test-support INTERFACE
+  TIERLINE_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+target_link_libraries(tierline-test-support INTERFACE tierline::core Catch2::Catch2WithMain)
+
+add_executable(tierline-unit-tests
+  unit/test_money.cpp
+  unit/test_decimal.cpp
+  unit/test_rules.cpp
+  unit/test_federal_tax.cpp
+  unit/test_medicare_irmaa.cpp
+  unit/test_rmd.cpp
+  unit/test_social_security_tax.cpp)
+target_link_libraries(tierline-unit-tests PRIVATE tierline-test-support)
+tierline_set_warnings(tierline-unit-tests)
+catch_discover_tests(tierline-unit-tests TEST_PREFIX "unit:")
+
+add_executable(tierline-golden-tests
+  golden/test_household.cpp
+  golden/test_real_world.cpp)
+target_link_libraries(tierline-golden-tests PRIVATE tierline-test-support)
+tierline_set_warnings(tierline-golden-tests)
+catch_discover_tests(tierline-golden-tests TEST_PREFIX "golden:")
+
+if(TIERLINE_BUILD_CLI)
+  file(GLOB TIERLINE_RULE_FILES CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/rules/us-*/*.json)
+  add_test(NAME cli:validate-rules COMMAND tierline-cli validate ${TIERLINE_RULE_FILES})
+
+  # "tax" uses the schedule that belongs to the rules file's jurisdiction.
+  add_test(NAME cli:tax-federal COMMAND tierline-cli tax
+    ${PROJECT_SOURCE_DIR}/rules/us-federal/2026.json mfj 24800)
+  set_tests_properties(cli:tax-federal PROPERTIES PASS_REGULAR_EXPRESSION "tax 2480.00")
+  add_test(NAME cli:tax-wisconsin COMMAND tierline-cli tax
+    ${PROJECT_SOURCE_DIR}/rules/us-wi/2026.json mfj 100000)
+  set_tests_properties(cli:tax-wisconsin PROPERTIES PASS_REGULAR_EXPRESSION "tax 4495.31")
+  add_test(NAME cli:tax-wisconsin-single COMMAND tierline-cli tax
+    ${PROJECT_SOURCE_DIR}/rules/us-wi/2026.json single 15110)
+  set_tests_properties(cli:tax-wisconsin-single PROPERTIES PASS_REGULAR_EXPRESSION "tax 528.85")
+
+  # Negative taxable income is an error: non-zero exit (WILL_FAIL) ...
+  add_test(NAME cli:tax-negative-exit COMMAND tierline-cli tax
+    ${PROJECT_SOURCE_DIR}/rules/us-federal/2026.json single -500)
+  set_tests_properties(cli:tax-negative-exit PROPERTIES WILL_FAIL TRUE)
+  # ... and a clear message, with no "tax 0" line.
+  add_test(NAME cli:tax-negative-message COMMAND tierline-cli tax
+    ${PROJECT_SOURCE_DIR}/rules/us-wi/2026.json mfj -500)
+  set_tests_properties(cli:tax-negative-message PROPERTIES
+    PASS_REGULAR_EXPRESSION "error: taxable income must not be negative"
+    FAIL_REGULAR_EXPRESSION "tax 0")
+endif()

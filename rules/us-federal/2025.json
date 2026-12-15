@@ -1,0 +1,184 @@
+{
+  "$schema": "../schema/rules.schema.json",
+  "schema_version": 1,
+  "jurisdiction": "us-federal",
+  "tax_year": 2025,
+  "status": "partial",
+  "status_note": "Only the 2025 rate schedules, used to check the engine against the IRS 2025 Tax Table. The 2025 standard deduction in Rev. Proc. 2024-40 was later changed by Public Law 119-21, so it is deliberately left out.",
+  "references": {
+    "irs-rp-2024-40": {
+      "ref_id": "irs-rp-2024-40",
+      "source_type": "irs_rev_proc",
+      "title": "Revenue Procedure 2024-40 (2025 inflation adjustments)",
+      "document_id": "Rev. Proc. 2024-40",
+      "publisher": "Internal Revenue Service",
+      "url": "https://www.irs.gov/pub/irs-drop/rp-24-40.pdf",
+      "effective_tax_year": 2025,
+      "retrieved": "2026-12-14",
+      "locator": "Section 3.01 Tables 1-4",
+      "content_sha256": "4de9db6b6662b5c305a59100a027051628823b42fd5817ea4e383ad4c302af1f"
+    }
+  },
+  "rules": [
+    {
+      "rule_id": "fed.brackets.mfj",
+      "value": [
+        {
+          "over": "0",
+          "rate": "0.10"
+        },
+        {
+          "over": "23850",
+          "rate": "0.12"
+        },
+        {
+          "over": "96950",
+          "rate": "0.22"
+        },
+        {
+          "over": "206700",
+          "rate": "0.24"
+        },
+        {
+          "over": "394600",
+          "rate": "0.32"
+        },
+        {
+          "over": "501050",
+          "rate": "0.35"
+        },
+        {
+          "over": "751600",
+          "rate": "0.37"
+        }
+      ],
+      "unit": "table",
+      "effective_year": 2025,
+      "kind": "published",
+      "refs": [
+        "irs-rp-2024-40"
+      ],
+      "locator": "Section 3.01, Table 1"
+    },
+    {
+      "rule_id": "fed.brackets.hoh",
+      "value": [
+        {
+          "over": "0",
+          "rate": "0.10"
+        },
+        {
+          "over": "17000",
+          "rate": "0.12"
+        },
+        {
+          "over": "64850",
+          "rate": "0.22"
+        },
+        {
+          "over": "103350",
+          "rate": "0.24"
+        },
+        {
+          "over": "197300",
+          "rate": "0.32"
+        },
+        {
+          "over": "250500",
+          "rate": "0.35"
+        },
+        {
+          "over": "626350",
+          "rate": "0.37"
+        }
+      ],
+      "unit": "table",
+      "effective_year": 2025,
+      "kind": "published",
+      "refs": [
+        "irs-rp-2024-40"
+      ],
+      "locator": "Section 3.01, Table 2"
+    },
+    {
+      "rule_id": "fed.brackets.single",
+      "value": [
+        {
+          "over": "0",
+          "rate": "0.10"
+        },
+        {
+          "over": "11925",
+          "rate": "0.12"
+        },
+        {
+          "over": "48475",
+          "rate": "0.22"
+        },
+        {
+          "over": "103350",
+          "rate": "0.24"
+        },
+        {
+          "over": "197300",
+          "rate": "0.32"
+        },
+        {
+          "over": "250525",
+          "rate": "0.35"
+        },
+        {
+          "over": "626350",
+          "rate": "0.37"
+        }
+      ],
+      "unit": "table",
+      "effective_year": 2025,
+      "kind": "published",
+      "refs": [
+        "irs-rp-2024-40"
+      ],
+      "locator": "Section 3.01, Table 3"
+    },
+    {
+      "rule_id": "fed.brackets.mfs",
+      "value": [
+        {
+          "over": "0",
+          "rate": "0.10"
+        },
+        {
+          "over": "11925",
+          "rate": "0.12"
+        },
+        {
+          "over": "48475",
+          "rate": "0.22"
+        },
+        {
+          "over": "103350",
+          "rate": "0.24"
+        },
+        {
+          "over": "197300",
+          "rate": "0.32"
+        },
+        {
+          "over": "250525",
+          "rate": "0.35"
+        },
+        {
+          "over": "375800",
+          "rate": "0.37"
+        }
+      ],
+      "unit": "table",
+      "effective_year": 2025,
+      "kind": "published",
+      "refs": [
+        "irs-rp-2024-40"
+      ],
+      "locator": "Section 3.01, Table 4"
+    }
+  ]
+}

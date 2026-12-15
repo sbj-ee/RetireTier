@@ -1,0 +1,481 @@
+{
+  "$schema": "../schema/rules.schema.json",
+  "schema_version": 1,
+  "jurisdiction": "us-federal",
+  "tax_year": 2026,
+  "status": "published",
+  "description": "2026 federal income tax rate schedules and standard deductions (Rev. Proc. 2025-32, which incorporates P.L. 119-21) and Medicare Part B premium and IRMAA tiers (CMS). Every value cites an official source.",
+  "references": {
+    "irs-rp-2025-32": {
+      "ref_id": "irs-rp-2025-32",
+      "source_type": "irs_rev_proc",
+      "title": "Revenue Procedure 2025-32 (2026 inflation adjustments, incorporating P.L. 119-21)",
+      "document_id": "Rev. Proc. 2025-32",
+      "publisher": "Internal Revenue Service",
+      "url": "https://www.irs.gov/pub/irs-drop/rp-25-32.pdf",
+      "effective_tax_year": 2026,
+      "retrieved": "2026-12-15",
+      "locator": "Section 4.01 Tables 1-4; Section 4.14 (standard deduction); Section 2 (changes made by Public Law 119-21, the One Big Beautiful Bill Act) and Section 3 (modifications of Rev. Proc. 2024-40)",
+      "content_sha256": "e9ada115fb43a4af5ea326ca91edd40ab0bf29b9be01d2c13d7b8fa96214635b"
+    },
+    "cms-2026-partb": {
+      "ref_id": "cms-2026-partb",
+      "source_type": "cms_fact_sheet",
+      "title": "2026 Medicare Parts A & B Premiums and Deductibles",
+      "document_id": "CMS fact sheet, 2026 Medicare Parts A & B premiums and deductibles",
+      "publisher": "Centers for Medicare & Medicaid Services",
+      "url": "https://www.cms.gov/newsroom/fact-sheets/2026-medicare-parts-b-premiums-deductibles",
+      "effective_tax_year": 2026,
+      "retrieved": "2026-12-15",
+      "locator": "Medicare Part B premium and deductible; Part B income-related monthly adjustment amounts tables",
+      "published": "2025-11-14"
+    },
+    "medicare-gov-start": {
+      "ref_id": "medicare-gov-start",
+      "source_type": "medicare_gov",
+      "title": "When does Medicare coverage start?",
+      "document_id": "Medicare.gov: When does Medicare coverage start",
+      "publisher": "Centers for Medicare & Medicaid Services",
+      "url": "https://www.medicare.gov/basics/get-started-with-medicare/sign-up/when-does-medicare-coverage-start",
+      "effective_tax_year": 2026,
+      "retrieved": "2026-12-15",
+      "locator": "Initial Enrollment Period: coverage starts the month you turn 65 (month before if birthday is the 1st)"
+    },
+    "ecfr-20-418-1135": {
+      "ref_id": "ecfr-20-418-1135",
+      "source_type": "cfr",
+      "title": "20 CFR 418.1135 - What modified adjusted gross income information will SSA use",
+      "document_id": "20 CFR 418.1135",
+      "publisher": "Electronic Code of Federal Regulations",
+      "url": "https://www.ecfr.gov/current/title-20/chapter-III/part-418/subpart-B/section-418.1135",
+      "effective_tax_year": 2026,
+      "retrieved": "2026-12-15",
+      "locator": "Paragraphs (a)-(c): tax year two years prior; three years prior if two-year data unavailable"
+    },
+    "ssa-poms-hi-01101010": {
+      "ref_id": "ssa-poms-hi-01101010",
+      "source_type": "ssa_poms",
+      "title": "HI 01101.010 Modified Adjusted Gross Income (MAGI)",
+      "document_id": "POMS HI 01101.010",
+      "publisher": "Social Security Administration",
+      "url": "https://secure.ssa.gov/poms.nsf/lnx/0601101010",
+      "effective_tax_year": 2026,
+      "retrieved": "2026-12-15",
+      "locator": "Section A: MAGI = AGI plus tax-exempt interest"
+    }
+  },
+  "rules": [
+    {
+      "rule_id": "fed.brackets.single",
+      "value": [
+        {
+          "over": "0",
+          "rate": "0.10"
+        },
+        {
+          "over": "12400",
+          "rate": "0.12"
+        },
+        {
+          "over": "50400",
+          "rate": "0.22"
+        },
+        {
+          "over": "105700",
+          "rate": "0.24"
+        },
+        {
+          "over": "201775",
+          "rate": "0.32"
+        },
+        {
+          "over": "256225",
+          "rate": "0.35"
+        },
+        {
+          "over": "640600",
+          "rate": "0.37"
+        }
+      ],
+      "unit": "table",
+      "effective_year": 2026,
+      "kind": "published",
+      "refs": [
+        "irs-rp-2025-32"
+      ],
+      "locator": "Section 4.01, Table 3"
+    },
+    {
+      "rule_id": "fed.brackets.mfj",
+      "value": [
+        {
+          "over": "0",
+          "rate": "0.10"
+        },
+        {
+          "over": "24800",
+          "rate": "0.12"
+        },
+        {
+          "over": "100800",
+          "rate": "0.22"
+        },
+        {
+          "over": "211400",
+          "rate": "0.24"
+        },
+        {
+          "over": "403550",
+          "rate": "0.32"
+        },
+        {
+          "over": "512450",
+          "rate": "0.35"
+        },
+        {
+          "over": "768700",
+          "rate": "0.37"
+        }
+      ],
+      "unit": "table",
+      "effective_year": 2026,
+      "kind": "published",
+      "refs": [
+        "irs-rp-2025-32"
+      ],
+      "locator": "Section 4.01, Table 1"
+    },
+    {
+      "rule_id": "fed.brackets.hoh",
+      "value": [
+        {
+          "over": "0",
+          "rate": "0.10"
+        },
+        {
+          "over": "17700",
+          "rate": "0.12"
+        },
+        {
+          "over": "67450",
+          "rate": "0.22"
+        },
+        {
+          "over": "105700",
+          "rate": "0.24"
+        },
+        {
+          "over": "201750",
+          "rate": "0.32"
+        },
+        {
+          "over": "256200",
+          "rate": "0.35"
+        },
+        {
+          "over": "640600",
+          "rate": "0.37"
+        }
+      ],
+      "unit": "table",
+      "effective_year": 2026,
+      "kind": "published",
+      "refs": [
+        "irs-rp-2025-32"
+      ],
+      "locator": "Section 4.01, Table 2"
+    },
+    {
+      "rule_id": "fed.brackets.mfs",
+      "value": [
+        {
+          "over": "0",
+          "rate": "0.10"
+        },
+        {
+          "over": "12400",
+          "rate": "0.12"
+        },
+        {
+          "over": "50400",
+          "rate": "0.22"
+        },
+        {
+          "over": "105700",
+          "rate": "0.24"
+        },
+        {
+          "over": "201775",
+          "rate": "0.32"
+        },
+        {
+          "over": "256225",
+          "rate": "0.35"
+        },
+        {
+          "over": "384350",
+          "rate": "0.37"
+        }
+      ],
+      "unit": "table",
+      "effective_year": 2026,
+      "kind": "published",
+      "refs": [
+        "irs-rp-2025-32"
+      ],
+      "locator": "Section 4.01, Table 4"
+    },
+    {
+      "rule_id": "fed.standard_deduction.mfj",
+      "value": "32200",
+      "unit": "usd",
+      "effective_year": 2026,
+      "kind": "published",
+      "refs": [
+        "irs-rp-2025-32"
+      ],
+      "locator": "Section 4.14(1)"
+    },
+    {
+      "rule_id": "fed.standard_deduction.hoh",
+      "value": "24150",
+      "unit": "usd",
+      "effective_year": 2026,
+      "kind": "published",
+      "refs": [
+        "irs-rp-2025-32"
+      ],
+      "locator": "Section 4.14(1)"
+    },
+    {
+      "rule_id": "fed.standard_deduction.single",
+      "value": "16100",
+      "unit": "usd",
+      "effective_year": 2026,
+      "kind": "published",
+      "refs": [
+        "irs-rp-2025-32"
+      ],
+      "locator": "Section 4.14(1)"
+    },
+    {
+      "rule_id": "fed.standard_deduction.mfs",
+      "value": "16100",
+      "unit": "usd",
+      "effective_year": 2026,
+      "kind": "published",
+      "refs": [
+        "irs-rp-2025-32"
+      ],
+      "locator": "Section 4.14(1)"
+    },
+    {
+      "rule_id": "fed.additional_standard_deduction.married",
+      "value": "1650",
+      "unit": "usd",
+      "effective_year": 2026,
+      "kind": "published",
+      "refs": [
+        "irs-rp-2025-32"
+      ],
+      "locator": "Section 4.14(3)"
+    },
+    {
+      "rule_id": "fed.additional_standard_deduction.unmarried",
+      "value": "2050",
+      "unit": "usd",
+      "effective_year": 2026,
+      "kind": "published",
+      "refs": [
+        "irs-rp-2025-32"
+      ],
+      "locator": "Section 4.14(3)"
+    },
+    {
+      "rule_id": "medicare.eligibility_age",
+      "value": "65",
+      "unit": "age",
+      "effective_year": 2026,
+      "kind": "statutory",
+      "refs": [
+        "medicare-gov-start"
+      ]
+    },
+    {
+      "rule_id": "medicare.partb.standard_premium",
+      "value": "202.90",
+      "unit": "usd",
+      "effective_year": 2026,
+      "kind": "published",
+      "refs": [
+        "cms-2026-partb"
+      ],
+      "locator": "Medicare Part B Premium and Deductible"
+    },
+    {
+      "rule_id": "medicare.partb.deductible",
+      "value": "283",
+      "unit": "usd",
+      "effective_year": 2026,
+      "kind": "published",
+      "refs": [
+        "cms-2026-partb"
+      ],
+      "locator": "Medicare Part B Premium and Deductible"
+    },
+    {
+      "rule_id": "irmaa.lookback_years",
+      "value": "2",
+      "unit": "years",
+      "effective_year": 2026,
+      "kind": "statutory",
+      "refs": [
+        "ecfr-20-418-1135",
+        "ssa-poms-hi-01101010"
+      ]
+    },
+    {
+      "rule_id": "irmaa.fallback_lookback_years",
+      "value": "3",
+      "unit": "years",
+      "effective_year": 2026,
+      "kind": "statutory",
+      "refs": [
+        "ecfr-20-418-1135"
+      ]
+    },
+    {
+      "rule_id": "irmaa.magi_definition",
+      "value": "agi_plus_tax_exempt_interest",
+      "unit": "enum",
+      "effective_year": 2026,
+      "kind": "statutory",
+      "refs": [
+        "ssa-poms-hi-01101010"
+      ]
+    },
+    {
+      "rule_id": "irmaa.partb.tiers.individual",
+      "value": [
+        {
+          "tier": 0,
+          "magi_max": "109000",
+          "max_inclusive": true,
+          "monthly_addon": "0.00"
+        },
+        {
+          "tier": 1,
+          "magi_max": "137000",
+          "max_inclusive": true,
+          "monthly_addon": "81.20"
+        },
+        {
+          "tier": 2,
+          "magi_max": "171000",
+          "max_inclusive": true,
+          "monthly_addon": "202.90"
+        },
+        {
+          "tier": 3,
+          "magi_max": "205000",
+          "max_inclusive": true,
+          "monthly_addon": "324.60"
+        },
+        {
+          "tier": 4,
+          "magi_max": "500000",
+          "max_inclusive": false,
+          "monthly_addon": "446.30"
+        },
+        {
+          "tier": 5,
+          "magi_max": null,
+          "monthly_addon": "487.00"
+        }
+      ],
+      "unit": "table",
+      "effective_year": 2026,
+      "kind": "published",
+      "refs": [
+        "cms-2026-partb"
+      ],
+      "locator": "Table: beneficiaries who file an individual tax return"
+    },
+    {
+      "rule_id": "irmaa.partb.tiers.joint",
+      "value": [
+        {
+          "tier": 0,
+          "magi_max": "218000",
+          "max_inclusive": true,
+          "monthly_addon": "0.00"
+        },
+        {
+          "tier": 1,
+          "magi_max": "274000",
+          "max_inclusive": true,
+          "monthly_addon": "81.20"
+        },
+        {
+          "tier": 2,
+          "magi_max": "342000",
+          "max_inclusive": true,
+          "monthly_addon": "202.90"
+        },
+        {
+          "tier": 3,
+          "magi_max": "410000",
+          "max_inclusive": true,
+          "monthly_addon": "324.60"
+        },
+        {
+          "tier": 4,
+          "magi_max": "750000",
+          "max_inclusive": false,
+          "monthly_addon": "446.30"
+        },
+        {
+          "tier": 5,
+          "magi_max": null,
+          "monthly_addon": "487.00"
+        }
+      ],
+      "unit": "table",
+      "effective_year": 2026,
+      "kind": "published",
+      "refs": [
+        "cms-2026-partb"
+      ],
+      "locator": "Table: beneficiaries who file a joint tax return"
+    },
+    {
+      "rule_id": "irmaa.partb.tiers.mfs_lived_with_spouse",
+      "value": [
+        {
+          "tier": 0,
+          "magi_max": "109000",
+          "max_inclusive": true,
+          "monthly_addon": "0.00"
+        },
+        {
+          "tier": 4,
+          "magi_max": "391000",
+          "max_inclusive": false,
+          "monthly_addon": "446.30"
+        },
+        {
+          "tier": 5,
+          "magi_max": null,
+          "monthly_addon": "487.00"
+        }
+      ],
+      "unit": "table",
+      "effective_year": 2026,
+      "kind": "published",
+      "refs": [
+        "cms-2026-partb"
+      ],
+      "locator": "Table: married, lived with spouse, filing separately"
+    }
+  ]
+}

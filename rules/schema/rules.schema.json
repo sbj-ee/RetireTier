@@ -1,0 +1,282 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/sbj-ee/Tierline/rules/schema/rules.schema.json",
+  "title": "Tierline rules file",
+  "description": "One jurisdiction and tax year of rules. Every rule cites at least one reference; every reference records where and when it was retrieved. The C++ loader enforces the same constraints plus cross-references (each cited ref_id must exist).",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "jurisdiction",
+    "tax_year",
+    "status",
+    "references",
+    "rules"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "jurisdiction": {
+      "type": "string",
+      "pattern": "^[a-z]{2}(-[a-z]+)?$|^us-[a-z]+$"
+    },
+    "tax_year": {
+      "type": "integer",
+      "minimum": 1900,
+      "maximum": 2200
+    },
+    "status": {
+      "enum": [
+        "published",
+        "partial",
+        "pending"
+      ]
+    },
+    "status_note": {
+      "type": "string",
+      "minLength": 1
+    },
+    "fallback_tax_year": {
+      "type": "integer"
+    },
+    "description": {
+      "type": "string"
+    },
+    "references": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/definitions/reference"
+      }
+    },
+    "rules": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/rule"
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "enum": [
+              "pending",
+              "partial"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "status_note"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "pending"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "fallback_tax_year"
+        ]
+      },
+      "else": {
+        "properties": {
+          "rules": {
+            "minItems": 1
+          }
+        }
+      }
+    }
+  ],
+  "definitions": {
+    "date": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "https": {
+      "type": "string",
+      "pattern": "^https://.+"
+    },
+    "decimal": {
+      "type": "string",
+      "pattern": "^-?[0-9]+(\\.[0-9]{1,9})?$"
+    },
+    "reference": {
+      "type": "object",
+      "required": [
+        "ref_id",
+        "source_type",
+        "title",
+        "document_id",
+        "publisher",
+        "url",
+        "effective_tax_year",
+        "retrieved",
+        "locator"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "ref_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_type": {
+          "enum": [
+            "irs_publication",
+            "irs_rev_proc",
+            "irs_news_release",
+            "irs_form_instructions",
+            "irs_bulletin",
+            "irc_section",
+            "cfr",
+            "cms_notice",
+            "cms_fact_sheet",
+            "ssa_notice",
+            "ssa_poms",
+            "ssa_web",
+            "medicare_gov",
+            "wi_dor_document",
+            "other_official"
+          ]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "document_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "publisher": {
+          "type": "string",
+          "minLength": 1
+        },
+        "url": {
+          "$ref": "#/definitions/https"
+        },
+        "effective_tax_year": {
+          "type": "integer"
+        },
+        "published": {
+          "$ref": "#/definitions/date"
+        },
+        "retrieved": {
+          "$ref": "#/definitions/date"
+        },
+        "locator": {
+          "type": "string",
+          "minLength": 1
+        },
+        "content_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "archive_url": {
+          "$ref": "#/definitions/https"
+        },
+        "status": {
+          "enum": [
+            "current",
+            "superseded",
+            "stale"
+          ]
+        }
+      }
+    },
+    "rule": {
+      "type": "object",
+      "required": [
+        "rule_id",
+        "value",
+        "unit",
+        "effective_year",
+        "kind",
+        "refs"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "rule_id": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]+(\\.[a-z0-9_]+)*$"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/decimal"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "array"
+            },
+            {
+              "type": "object"
+            }
+          ]
+        },
+        "unit": {
+          "enum": [
+            "usd",
+            "rate",
+            "decimal",
+            "integer",
+            "age",
+            "table",
+            "enum",
+            "years"
+          ]
+        },
+        "effective_year": {
+          "type": "integer"
+        },
+        "kind": {
+          "enum": [
+            "published",
+            "statutory",
+            "projected"
+          ]
+        },
+        "method": {
+          "type": "string"
+        },
+        "refs": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "locator": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "projected"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "method"
+        ]
+      }
+    }
+  }
+}

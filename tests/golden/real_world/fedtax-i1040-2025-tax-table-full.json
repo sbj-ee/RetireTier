@@ -1,0 +1,32 @@
+{
+  "case_id": "fedtax-i1040-2025-tax-table-full",
+  "area": "federal_tax",
+  "calc": "tax_table_csv",
+  "summary": "2,062 rows x 4 statuses = 8,248 published amounts",
+  "source": {
+    "title": "1040 and 1040-SR Instructions (2025), 2025 Tax Table",
+    "document_id": "Instructions for Form 1040 (2025)",
+    "publisher": "Internal Revenue Service",
+    "url": "https://www.irs.gov/instructions/i1040gi",
+    "retrieved": "2026-12-14",
+    "locator": "2025 Tax Table, every row from $0 to $100,000, all four filing-status columns"
+  },
+  "rules_file": "rules/us-federal/2025.json",
+  "tolerance_cents": 0,
+  "assumptions": [
+    "Rows were extracted from the HTML instructions page on the retrieved date; the qualifying surviving spouse column is the same as MFJ and is not separate."
+  ],
+  "differences_from_tierline_model": [],
+  "inputs": {
+    "csv": "data/irs-2025-tax-table.csv"
+  },
+  "expected": {
+    "rows": 2062,
+    "columns": [
+      "single",
+      "mfj",
+      "mfs",
+      "hoh"
+    ]
+  }
+}

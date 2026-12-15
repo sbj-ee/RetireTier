@@ -8,13 +8,40 @@ claiming, RMDs and QCDs, year by year, with side-by-side scenarios.
 
 - **Local only.** No cloud, no bank linking, no telemetry.
 - **Rules as data.** Every tax and Medicare value lives in a dated, versioned
-  rules file with its official source cited.
+  rules file with its official source cited (see [rules/](rules/README.md)).
 - **Explainable.** Every number can be traced to the rules and sources used.
 
-> **Status:** early development. Nothing here is usable yet.
+> **Status:** early development (0.1.0 engine scaffold). There is no app yet:
+> only the calculation library, its tests and a small developer CLI.
 >
 > **Not tax, legal or investment advice.** Tierline produces planning
 > estimates only.
+
+## What 0.1.0 contains
+
+- tierline-core: a Qt-free C++20 library.
+  - Integer-cent money and exact decimal rates (no floating point).
+  - A rules loader that rejects any value without a source.
+  - Federal bracket tax, the IRS Tax Table method, and standard deduction.
+  - Wisconsin rate schedules.
+  - Medicare start month and per-spouse Part B IRMAA with the two-year lookback (three-year fallback).
+  - RMD applicable age, first year, required beginning date, and Uniform Lifetime amounts.
+  - Taxable Social Security (Pub. 915 Worksheet 1).
+- Rules: 2027 federal / IRMAA / Social Security / RMD, 2025 rate schedules, and Wisconsin 2026 (2027 is pending and falls back to 2026, flagged stale).
+- Tests: unit tests, a constructed staggered-Medicare couple, and real-world published cases in [tests/golden/real_world](tests/golden/real_world/README.md).
+
+## Build
+
+Requires CMake 3.21+, a C++20 compiler (GCC 12+, Clang 15+ / Apple Clang) and Ninja. Dependencies (nlohmann/json, Catch2) are fetched from pinned, SHA-256-verified release archives at configure time.
+
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+cmake --build build
+ctest --test-dir build --output-on-failure
+./build/cli/tierline-cli tax rules/us-federal/2027.json mfj 150000
+```
+
+The Qt 6 shell is a placeholder behind -DTIERLINE_BUILD_QT=ON.
 
 ## License
 
