@@ -47,6 +47,11 @@ Decimal Decimal::parse(std::string_view text) {
   return Decimal(static_cast<std::int64_t>(negative ? -units : units), scale);
 }
 
+Decimal Decimal::from_units(std::int64_t units, int scale) {
+  if (scale < 0 || scale > kMaxScale) throw std::invalid_argument("decimal scale out of range");
+  return Decimal(units, scale);
+}
+
 std::int64_t Decimal::denominator() const { return pow10(scale_); }
 
 std::string Decimal::to_string() const {

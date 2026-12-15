@@ -245,6 +245,85 @@ void validate_table(const std::string& id, const json& v, const std::string& whe
   }
 }
 
+constexpr std::array<const char*, 4> kIndexes = {"cpi_u", "chained_cpi_u", "part_b_premium", "awi"};
+constexpr std::array<const char*, 3> kRoundings = {"down", "up", "nearest"};
+
+// One index spec: {"index", "round", "to", ["fields"]}. Fields name the
+// usd columns of a table to index; a scalar spec indexes the usd value.
+void validate_index_spec(const json& spec, const json& rule, const std::string& where, std::vector<std::string>& out) {
+  if (!spec.is_object()) {
+    out.push_back(where + "indexing must be \"none\", \"not_projected\", an index spec or an array of them");
+    return;
+  }
+  for (const auto& [k, v] : spec.items()) {
+    if (k != "index" && k != "round" && k != "to" && k != "fields") out.push_back(where + "indexing has unknown key '" + k + "'");
+  }
+  if (!nonempty_string(spec, "index") || !one_of(spec["index"].get<std::string>(), kIndexes)) {
+    out.push_back(where + "indexing index must be cpi_u, chained_cpi_u, part_b_premium or awi");
+  }
+  if (!nonempty_string(spec, "round") || !one_of(spec["round"].get<std::string>(), kRoundings)) {
+    out.push_back(where + "indexing round must be down, up or nearest");
+  }
+  if (!spec.contains("to") || !is_nonnegative_money_string(spec["to"]) || money_of(spec["to"]) <= Money{}) {
+    out.push_back(where + "indexing 'to' must be a positive usd string");
+  }
+  const std::string unit = nonempty_string(rule, "unit") ? rule["unit"].get<std::string>() : "";
+  if (unit == "table") {
+    if (!spec.contains("fields") || !spec["fields"].is_array() || spec["fields"].empty()) {
+      out.push_back(where + "indexing a table needs 'fields'");
+      return;
+    }
+    if (!rule.contains("value")) return;
+    const json& v = rule["value"];
+    const json rows = v.is_array() ? v : json::array({v});
+    for (const auto& f : spec["fields"]) {
+      if (!f.is_string()) {
+        out.push_back(where + "indexing fields must be strings");
+        continue;
+      }
+      const auto name = f.get<std::string>();
+      bool seen = false;
+      for (const auto& row : rows) {
+        if (!row.is_object() || !row.contains(name)) continue;
+        seen = true;
+        if (!row[name].is_null() && !is_money_string(row[name])) {
+          out.push_back(where + "indexed field '" + name + "' must hold usd strings (or null)");
+          break;
+        }
+      }
+      if (!seen) out.push_back(where + "indexed field '" + name + "' does not appear in the table");
+    }
+  } else {
+    if (spec.contains("fields")) out.push_back(where + "indexing 'fields' applies only to tables");
+    if (unit != "usd") out.push_back(where + "only usd values and table fields can be indexed");
+  }
+}
+
+void validate_indexing(const json& rule, const std::string& where, std::vector<std::string>& out) {
+  if (!rule.contains("indexing")) {
+    out.push_back(where + "missing indexing (none, not_projected, or an index spec)");
+    return;
+  }
+  const json& ix = rule["indexing"];
+  if (ix.is_string()) {
+    if (ix != "none" && ix != "not_projected") out.push_back(where + "indexing must be \"none\" or \"not_projected\" when a string");
+  } else if (ix.is_array()) {
+    if (ix.empty()) out.push_back(where + "indexing array must not be empty");
+    for (const auto& spec : ix) validate_index_spec(spec, rule, where, out);
+  } else {
+    validate_index_spec(ix, rule, where, out);
+  }
+  if (rule.contains("effective_through")) {
+    const json& t = rule["effective_through"];
+    if (!t.is_number_integer()) {
+      out.push_back(where + "effective_through must be an integer year");
+    } else if (rule.contains("effective_year") && rule["effective_year"].is_number_integer() &&
+               t.get<int>() < rule["effective_year"].get<int>()) {
+      out.push_back(where + "effective_through is before effective_year");
+    }
+  }
+}
+
 void validate_rule(const json& rule, std::size_t index, const json& refs,
                    std::set<std::string>& seen, std::vector<std::string>& out) {
   std::string where = "rule #" + std::to_string(index) + ": ";
@@ -281,6 +360,7 @@ void validate_rule(const json& rule, std::size_t index, const json& refs,
   if (!rule.contains("effective_year") || !rule["effective_year"].is_number_integer()) {
     out.push_back(where + "missing integer effective_year");
   }
+  validate_indexing(rule, where, out);
   if (!rule.contains("value")) {
     out.push_back(where + "missing value");
   } else if (nonempty_string(rule, "unit")) {
@@ -381,6 +461,9 @@ RuleSet RuleSet::from_json(const json& doc, std::string origin) {
     rule.unit = j["unit"].get<std::string>();
     rule.effective_year = j["effective_year"].get<int>();
     rule.kind = j["kind"].get<std::string>();
+    rule.indexing = j["indexing"];
+    if (j.contains("effective_through")) rule.effective_through = j["effective_through"].get<int>();
+    rule.method = j.value("method", "");
     rule.refs = j["refs"].get<std::vector<std::string>>();
     rule.locator = j.value("locator", "");
     rule.note = j.value("note", "");
@@ -463,12 +546,17 @@ void Trace::clear() {
 const Rule& Rules::get(const std::string& rule_id) const {
   const Rule* r = set_->find(rule_id);
   if (r == nullptr) {
+    const auto om = set_->omitted().find(rule_id);
+    if (om != set_->omitted().end()) {
+      throw RulesError(set_->origin() + ": rule '" + rule_id + "' is not available for " + set_->jurisdiction() + " " +
+                       std::to_string(set_->tax_year()) + ": " + om->second);
+    }
     throw RulesError(set_->origin() + ": no rule '" + rule_id + "' for " + set_->jurisdiction() + " " +
                      std::to_string(set_->tax_year()));
   }
   if (trace_ != nullptr) {
-    trace_->record(RuleUse{rule_id, r->refs, r->kind, r->effective_year, set_->jurisdiction(), set_->tax_year(),
-                           set_->stale()});
+    trace_->record(RuleUse{rule_id, r->refs, r->kind, r->method, r->effective_year, set_->jurisdiction(),
+                           set_->tax_year(), set_->stale()});
   }
   return *r;
 }

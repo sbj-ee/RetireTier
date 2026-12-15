@@ -178,6 +178,14 @@
       "unit": "table",
       "effective_year": 2027,
       "kind": "published",
+      "indexing": {
+        "index": "chained_cpi_u",
+        "round": "down",
+        "to": "25",
+        "fields": [
+          "over"
+        ]
+      },
       "refs": [
         "irs-rp-2026-35"
       ],
@@ -218,6 +226,14 @@
       "unit": "table",
       "effective_year": 2027,
       "kind": "published",
+      "indexing": {
+        "index": "chained_cpi_u",
+        "round": "down",
+        "to": "25",
+        "fields": [
+          "over"
+        ]
+      },
       "refs": [
         "irs-rp-2026-35"
       ],
@@ -258,6 +274,14 @@
       "unit": "table",
       "effective_year": 2027,
       "kind": "published",
+      "indexing": {
+        "index": "chained_cpi_u",
+        "round": "down",
+        "to": "25",
+        "fields": [
+          "over"
+        ]
+      },
       "refs": [
         "irs-rp-2026-35"
       ],
@@ -298,6 +322,14 @@
       "unit": "table",
       "effective_year": 2027,
       "kind": "published",
+      "indexing": {
+        "index": "chained_cpi_u",
+        "round": "down",
+        "to": "25",
+        "fields": [
+          "over"
+        ]
+      },
       "refs": [
         "irs-rp-2026-35"
       ],
@@ -309,6 +341,11 @@
       "unit": "usd",
       "effective_year": 2027,
       "kind": "published",
+      "indexing": {
+        "index": "chained_cpi_u",
+        "round": "down",
+        "to": "50"
+      },
       "refs": [
         "irs-rp-2026-35",
         "irs-ir-2026-133"
@@ -321,6 +358,11 @@
       "unit": "usd",
       "effective_year": 2027,
       "kind": "published",
+      "indexing": {
+        "index": "chained_cpi_u",
+        "round": "down",
+        "to": "50"
+      },
       "refs": [
         "irs-rp-2026-35",
         "irs-ir-2026-133"
@@ -333,6 +375,11 @@
       "unit": "usd",
       "effective_year": 2027,
       "kind": "published",
+      "indexing": {
+        "index": "chained_cpi_u",
+        "round": "down",
+        "to": "50"
+      },
       "refs": [
         "irs-rp-2026-35",
         "irs-ir-2026-133"
@@ -345,6 +392,11 @@
       "unit": "usd",
       "effective_year": 2027,
       "kind": "published",
+      "indexing": {
+        "index": "chained_cpi_u",
+        "round": "down",
+        "to": "50"
+      },
       "refs": [
         "irs-rp-2026-35",
         "irs-ir-2026-133"
@@ -357,6 +409,11 @@
       "unit": "usd",
       "effective_year": 2027,
       "kind": "published",
+      "indexing": {
+        "index": "chained_cpi_u",
+        "round": "down",
+        "to": "50"
+      },
       "refs": [
         "irs-rp-2026-35"
       ],
@@ -368,6 +425,11 @@
       "unit": "usd",
       "effective_year": 2027,
       "kind": "published",
+      "indexing": {
+        "index": "chained_cpi_u",
+        "round": "down",
+        "to": "50"
+      },
       "refs": [
         "irs-rp-2026-35"
       ],
@@ -379,6 +441,7 @@
       "unit": "age",
       "effective_year": 2027,
       "kind": "statutory",
+      "indexing": "none",
       "refs": [
         "medicare-gov-start"
       ]
@@ -389,6 +452,11 @@
       "unit": "usd",
       "effective_year": 2027,
       "kind": "published",
+      "indexing": {
+        "index": "part_b_premium",
+        "round": "nearest",
+        "to": "0.10"
+      },
       "refs": [
         "cms-2027-partb"
       ]
@@ -399,6 +467,11 @@
       "unit": "usd",
       "effective_year": 2027,
       "kind": "published",
+      "indexing": {
+        "index": "part_b_premium",
+        "round": "nearest",
+        "to": "1"
+      },
       "refs": [
         "cms-2027-partb"
       ]
@@ -409,6 +482,7 @@
       "unit": "years",
       "effective_year": 2027,
       "kind": "statutory",
+      "indexing": "none",
       "refs": [
         "ecfr-20-418-1135",
         "ssa-poms-hi-01101010"
@@ -420,6 +494,7 @@
       "unit": "years",
       "effective_year": 2027,
       "kind": "statutory",
+      "indexing": "none",
       "refs": [
         "ecfr-20-418-1135"
       ]
@@ -430,6 +505,7 @@
       "unit": "enum",
       "effective_year": 2027,
       "kind": "statutory",
+      "indexing": "none",
       "refs": [
         "ssa-poms-hi-01101010"
       ]
@@ -476,6 +552,24 @@
       "unit": "table",
       "effective_year": 2027,
       "kind": "published",
+      "indexing": [
+        {
+          "index": "cpi_u",
+          "round": "nearest",
+          "to": "1000",
+          "fields": [
+            "magi_max"
+          ]
+        },
+        {
+          "index": "part_b_premium",
+          "round": "nearest",
+          "to": "0.10",
+          "fields": [
+            "monthly_addon"
+          ]
+        }
+      ],
       "refs": [
         "cms-2027-partb"
       ],
@@ -523,6 +617,24 @@
       "unit": "table",
       "effective_year": 2027,
       "kind": "published",
+      "indexing": [
+        {
+          "index": "cpi_u",
+          "round": "nearest",
+          "to": "1000",
+          "fields": [
+            "magi_max"
+          ]
+        },
+        {
+          "index": "part_b_premium",
+          "round": "nearest",
+          "to": "0.10",
+          "fields": [
+            "monthly_addon"
+          ]
+        }
+      ],
       "refs": [
         "cms-2027-partb"
       ],
@@ -552,6 +664,24 @@
       "unit": "table",
       "effective_year": 2027,
       "kind": "published",
+      "indexing": [
+        {
+          "index": "cpi_u",
+          "round": "nearest",
+          "to": "1000",
+          "fields": [
+            "magi_max"
+          ]
+        },
+        {
+          "index": "part_b_premium",
+          "round": "nearest",
+          "to": "0.10",
+          "fields": [
+            "monthly_addon"
+          ]
+        }
+      ],
       "refs": [
         "cms-2027-partb"
       ],
@@ -563,6 +693,7 @@
       "unit": "rate",
       "effective_year": 2027,
       "kind": "statutory",
+      "indexing": "none",
       "refs": [
         "usc-26-86"
       ],
@@ -574,6 +705,7 @@
       "unit": "rate",
       "effective_year": 2027,
       "kind": "statutory",
+      "indexing": "none",
       "refs": [
         "usc-26-86"
       ],
@@ -585,6 +717,7 @@
       "unit": "usd",
       "effective_year": 2027,
       "kind": "statutory",
+      "indexing": "none",
       "refs": [
         "usc-26-86",
         "irs-p915-2026"
@@ -597,6 +730,7 @@
       "unit": "usd",
       "effective_year": 2027,
       "kind": "statutory",
+      "indexing": "none",
       "refs": [
         "usc-26-86",
         "irs-p915-2026"
@@ -609,6 +743,7 @@
       "unit": "usd",
       "effective_year": 2027,
       "kind": "statutory",
+      "indexing": "none",
       "refs": [
         "usc-26-86"
       ],
@@ -620,6 +755,7 @@
       "unit": "usd",
       "effective_year": 2027,
       "kind": "statutory",
+      "indexing": "none",
       "refs": [
         "usc-26-86"
       ],
@@ -631,6 +767,7 @@
       "unit": "usd",
       "effective_year": 2027,
       "kind": "statutory",
+      "indexing": "none",
       "refs": [
         "usc-26-86"
       ],
@@ -642,6 +779,7 @@
       "unit": "usd",
       "effective_year": 2027,
       "kind": "statutory",
+      "indexing": "none",
       "refs": [
         "usc-26-86"
       ],
@@ -653,6 +791,7 @@
       "unit": "rate",
       "effective_year": 2027,
       "kind": "published",
+      "indexing": "not_projected",
       "refs": [
         "ssa-cola-2027"
       ]
@@ -663,6 +802,11 @@
       "unit": "usd",
       "effective_year": 2027,
       "kind": "published",
+      "indexing": {
+        "index": "awi",
+        "round": "nearest",
+        "to": "300"
+      },
       "refs": [
         "ssa-cola-2027"
       ]
@@ -673,6 +817,11 @@
       "unit": "usd",
       "effective_year": 2027,
       "kind": "published",
+      "indexing": {
+        "index": "awi",
+        "round": "nearest",
+        "to": "10"
+      },
       "refs": [
         "ssa-cola-2027"
       ]
@@ -683,6 +832,11 @@
       "unit": "usd",
       "effective_year": 2027,
       "kind": "published",
+      "indexing": {
+        "index": "awi",
+        "round": "nearest",
+        "to": "120"
+      },
       "refs": [
         "ssa-cola-2027"
       ]
@@ -693,6 +847,11 @@
       "unit": "usd",
       "effective_year": 2027,
       "kind": "published",
+      "indexing": {
+        "index": "awi",
+        "round": "nearest",
+        "to": "120"
+      },
       "refs": [
         "ssa-cola-2027"
       ]
@@ -703,6 +862,7 @@
       "unit": "usd",
       "effective_year": 2027,
       "kind": "published",
+      "indexing": "not_projected",
       "refs": [
         "ssa-cola-2027"
       ]
@@ -713,6 +873,7 @@
       "unit": "age",
       "effective_year": 2027,
       "kind": "statutory",
+      "indexing": "none",
       "refs": [
         "ssa-fra"
       ]
@@ -748,6 +909,7 @@
       "unit": "table",
       "effective_year": 2024,
       "kind": "statutory",
+      "indexing": "none",
       "refs": [
         "irs-irb-2024-33"
       ]
@@ -812,6 +974,7 @@
       "unit": "table",
       "effective_year": 2022,
       "kind": "published",
+      "indexing": "none",
       "refs": [
         "irs-p590b-2025"
       ],

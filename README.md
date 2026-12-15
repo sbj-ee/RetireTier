@@ -27,6 +27,8 @@ claiming, RMDs and QCDs, year by year, with side-by-side scenarios.
   - Medicare start month and per-spouse Part B IRMAA with the two-year lookback (three-year fallback).
   - RMD applicable age, first year, required beginning date, and Uniform Lifetime amounts.
   - Taxable Social Security (Pub. 915 Worksheet 1).
+  - Rules for any future year: published values carried or indexed forward by scenario growth assumptions with statutory rounding, every projected value flagged and explained (see [rules/](rules/README.md#future-years-indexing)).
+  - A per-calculation trace of every rule a result used.
 - Rules: 2027 federal / IRMAA / Social Security / RMD, 2025 rate schedules, and Wisconsin 2026 (2027 is pending and falls back to 2026, flagged stale).
 - Tests: unit tests, a constructed staggered-Medicare couple, and real-world published cases in [tests/golden/real_world](tests/golden/real_world/README.md).
 
