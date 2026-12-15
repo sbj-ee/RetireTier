@@ -316,6 +316,9 @@ void print_plan(const retiretier::Plan& plan, const retiretier::PlanResult& r) {
   if (returns) std::cout << "  return ";
   std::cout << "      RMDs       QCDs  withdrawn  converted    Soc.Sec        AGI    federal"
                "      state      IRMAA  total tax";
+  bool marketplace = false;
+  for (const auto& p : plan.people) marketplace = marketplace || p.marketplace_benchmark_premium.has_value();
+  if (marketplace) std::cout << "        PTC     health";
   if (cash_flow) std::cout << "   spending   cash end   unfunded";
   const bool brokerage = plan.brokerage.has_value();
   if (brokerage) std::cout << "  dividends       sold  gain/loss  brok. end  loss c/o";
@@ -344,6 +347,10 @@ void print_plan(const retiretier::Plan& plan, const retiretier::PlanResult& r) {
       cell(y.irmaa_surcharge);
     }
     cell(y.total_tax);
+    if (marketplace) {
+      cell(y.premium_tax_credit ? y.premium_tax_credit->credit : retiretier::Money{});
+      cell(y.health_premiums);
+    }
     if (cash_flow) {
       for (auto m : {y.spending, y.cash_end, y.unfunded}) cell(m);
     }
@@ -361,6 +368,10 @@ void print_plan(const retiretier::Plan& plan, const retiretier::PlanResult& r) {
   }
   std::cout << "  totals: federal " << r.total_federal.to_string() << ", state " << r.total_state.to_string()
             << ", IRMAA " << r.total_irmaa.to_string() << ", all " << r.total.to_string() << '\n';
+  if (marketplace) {
+    std::cout << "  Marketplace: premiums less the premium tax credit " << r.total_health_premiums.to_string()
+              << " (credit " << r.total_premium_tax_credit.to_string() << "), paid like spending, not tax\n";
+  }
   std::cout << "  ending balances: traditional " << r.ending_traditional.to_string() << ", Roth "
             << r.ending_roth.to_string();
   if (cash_flow) std::cout << ", cash " << r.ending_cash.to_string();
@@ -388,6 +399,18 @@ void print_plan(const retiretier::Plan& plan, const retiretier::PlanResult& r) {
     } else if (y.conversion_stopped_by == "bracket") {
       std::cout << "  " << y.year << ": conversion stopped at the top of the "
                 << y.conversion_limit_rate->to_string() << " federal bracket\n";
+    } else if (y.conversion_stopped_by == "aca") {
+      retiretier::Money converted;
+      for (const auto& p : y.people) converted += p.conversion;
+      if (converted == retiretier::Money{}) {
+        std::cout << "  " << y.year << ": no conversion: household income is already over "
+                  << *plan.conversions.max_aca_income_percent << "% of the poverty line ("
+                  << y.aca_income_cap->to_string() << ")\n";
+      } else {
+        std::cout << "  " << y.year << ": conversion stopped at " << *plan.conversions.max_aca_income_percent
+                  << "% of the poverty line (household income " << y.aca_income_cap->to_string()
+                  << "), to keep the premium tax credit\n";
+      }
     } else if (y.conversion_stopped_by == "balance") {
       std::cout << "  " << y.year << ": converted the whole remaining traditional balance\n";
     }

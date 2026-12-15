@@ -44,6 +44,8 @@ json year_json(const PlanYear& y) {
          {"spending", cents(y.spending)},
          {"cash_end", cents(y.cash_end)},
          {"unfunded", cents(y.unfunded)},
+         {"health_premiums", cents(y.health_premiums)},
+         {"premium_tax_credit", y.premium_tax_credit ? cents(y.premium_tax_credit->credit) : json(0)},
          {"dividends", cents(y.dividends)},
          {"brokerage_sale", cents(y.brokerage_sale)},
          {"realized_gain", cents(y.realized_gain)},
@@ -68,6 +70,8 @@ json plan_json(const NamedPlan& np, const PlanResult& r) {
   }
   json years = json::array();
   for (const auto& y : r.years) years.push_back(year_json(y));
+  bool has_marketplace = false;
+  for (const auto& person : p.people) has_marketplace = has_marketplace || person.marketplace_benchmark_premium.has_value();
   json j{{"name", np.name},
          {"start_year", p.start_year},
          {"end_year", p.end_year},
@@ -76,12 +80,15 @@ json plan_json(const NamedPlan& np, const PlanResult& r) {
          {"people", people},
          {"has_spending", p.spending.has_value()},
          {"has_brokerage", p.brokerage.has_value()},
+         {"has_marketplace", has_marketplace},
          {"totals",
           {{"federal", cents(r.total_federal)},
            {"state", cents(r.total_state)},
            {"irmaa", cents(r.total_irmaa)},
            {"tax", cents(r.total)},
-           {"unfunded", cents(r.total_unfunded)}}},
+           {"unfunded", cents(r.total_unfunded)},
+           {"health_premiums", cents(r.total_health_premiums)},
+           {"premium_tax_credit", cents(r.total_premium_tax_credit)}}},
          {"irmaa_unknown", r.irmaa_unknown},
          {"any_projected_rules", r.any_projected_rules},
          {"ending",

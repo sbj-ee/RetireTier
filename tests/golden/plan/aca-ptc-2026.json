@@ -1,0 +1,433 @@
+{
+ "case_id": "aca-ptc-2026",
+ "kind": "constructed",
+ "summary": "Marketplace coverage before Medicare in plans: the premium tax credit by Form 8962 (annual and monthly methods), age-rated and growing premiums, Medicare starting mid-year, a death, coverage starting mid-year, income over 400% and under 100% of the poverty line, and conversions capped at 400%.",
+ "assumptions": [
+  "Constructed test, not a published case. Expected values come from an independent script written from the 2026 Form 8962 instructions (draft), 26 CFR 1.36B-1 to -3, Rev. Procs. 2025-25 and 2026-26, the HHS poverty guidelines and the CMS default age curve, with exact fractions.",
+  "No Social Security, so household income is AGI plus tax-exempt interest. Years after 2027 use the 2027 values carried forward (no growth assumptions).",
+  "Advance payments equal the credit, so nothing is repaid at filing."
+ ],
+ "scenarios": [
+  {
+   "name": "A single, 60, covered all year: annual method; premiums grow and age",
+   "plan": {
+    "start_year": 2026,
+    "end_year": 2028,
+    "filing_status": "single",
+    "people": [
+     {
+      "name": "Ari",
+      "birth_date": "1966-03-10",
+      "marketplace_benchmark_premium": "900",
+      "marketplace_premium": "700"
+     }
+    ],
+    "recurring_income": {
+     "pensions_annuities": "40000"
+    },
+    "health_premium_growth": "0.05"
+   },
+   "expected": {
+    "2026": {
+     "covered": true,
+     "months": {
+      "Ari": 12
+     },
+     "income_percent": 255,
+     "premiums": "8400.00",
+     "figure": "0.0859",
+     "annual_contribution": "3436.00",
+     "monthly_contribution": "286.00",
+     "credit": "7364.00",
+     "health": "1036.00"
+    },
+    "2027": {
+     "covered": true,
+     "months": {
+      "Ari": 12
+     },
+     "income_percent": 250,
+     "premiums": "9196.08",
+     "figure": "0.0866",
+     "annual_contribution": "3464.00",
+     "monthly_contribution": "289.00",
+     "credit": "8359.60",
+     "health": "836.48"
+    },
+    "2028": {
+     "covered": true,
+     "months": {
+      "Ari": 12
+     },
+     "income_percent": 250,
+     "premiums": "9997.44",
+     "figure": "0.0866",
+     "annual_contribution": "3464.00",
+     "monthly_contribution": "289.00",
+     "credit": "9389.92",
+     "health": "607.52"
+    }
+   }
+  },
+  {
+   "name": "B couple; Medicare starts mid-2026 for one, December 2028 for the other (born on the 1st): monthly method",
+   "plan": {
+    "start_year": 2026,
+    "end_year": 2029,
+    "filing_status": "mfj",
+    "people": [
+     {
+      "name": "Pat",
+      "birth_date": "1961-08-15",
+      "marketplace_benchmark_premium": "1100",
+      "marketplace_premium": "1000"
+     },
+     {
+      "name": "Lee",
+      "birth_date": "1964-01-01",
+      "marketplace_benchmark_premium": "950",
+      "marketplace_premium": "800"
+     }
+    ],
+    "recurring_income": {
+     "pensions_annuities": "60000",
+     "taxable_interest": "3000",
+     "tax_exempt_interest": "5000"
+    },
+    "health_premium_growth": "0.04"
+   },
+   "expected": {
+    "2026": {
+     "covered": true,
+     "months": {
+      "Pat": 7,
+      "Lee": 12
+     },
+     "income_percent": 321,
+     "premiums": "16600.00",
+     "figure": "0.0996",
+     "annual_contribution": "6773.00",
+     "monthly_contribution": "564.00",
+     "credit": "12332.00",
+     "health": "4268.00"
+    },
+    "2027": {
+     "covered": true,
+     "months": {
+      "Pat": 0,
+      "Lee": 12
+     },
+     "income_percent": 314,
+     "premiums": "10258.56",
+     "figure": "0.1022",
+     "annual_contribution": "6950.00",
+     "monthly_contribution": "579.00",
+     "credit": "5232.04",
+     "health": "5026.52"
+    },
+    "2028": {
+     "covered": true,
+     "months": {
+      "Pat": 0,
+      "Lee": 11
+     },
+     "income_percent": 314,
+     "premiums": "9938.83",
+     "figure": "0.1022",
+     "annual_contribution": "6950.00",
+     "monthly_contribution": "579.00",
+     "credit": "5433.34",
+     "health": "4505.49"
+    },
+    "2029": {
+     "covered": false,
+     "months": {
+      "Pat": 0,
+      "Lee": 0
+     }
+    }
+   }
+  },
+  {
+   "name": "C couple over 400% of the poverty line: no credit",
+   "plan": {
+    "start_year": 2026,
+    "end_year": 2028,
+    "filing_status": "mfj",
+    "people": [
+     {
+      "name": "Sam",
+      "birth_date": "1964-05-02",
+      "marketplace_benchmark_premium": "1300"
+     },
+     {
+      "name": "Robin",
+      "birth_date": "1966-09-09",
+      "marketplace_benchmark_premium": "1150"
+     }
+    ],
+    "recurring_income": {
+     "pensions_annuities": "90000"
+    },
+    "health_premium_growth": "0.06"
+   },
+   "expected": {
+    "2026": {
+     "covered": true,
+     "months": {
+      "Sam": 12,
+      "Robin": 12
+     },
+     "income_percent": 401,
+     "premiums": "29400.00",
+     "figure": null,
+     "credit": "0.00",
+     "health": "29400.00"
+    },
+    "2027": {
+     "covered": true,
+     "months": {
+      "Sam": 12,
+      "Robin": 12
+     },
+     "income_percent": 401,
+     "premiums": "32158.44",
+     "figure": null,
+     "credit": "0.00",
+     "health": "32158.44"
+    },
+    "2028": {
+     "covered": true,
+     "months": {
+      "Sam": 12,
+      "Robin": 12
+     },
+     "income_percent": 401,
+     "premiums": "35152.68",
+     "figure": null,
+     "credit": "0.00",
+     "health": "35152.68"
+    }
+   }
+  },
+  {
+   "name": "D bracket-filling conversions stop at 400% of the poverty line",
+   "plan": {
+    "start_year": 2026,
+    "end_year": 2028,
+    "filing_status": "single",
+    "people": [
+     {
+      "name": "Dee",
+      "birth_date": "1964-05-20",
+      "traditional_balance": "500000",
+      "marketplace_benchmark_premium": "1000"
+     }
+    ],
+    "recurring_income": {
+     "pensions_annuities": "20000"
+    },
+    "health_premium_growth": "0.05",
+    "conversions": {
+     "strategy": "fill_bracket",
+     "fill_rate": "0.22",
+     "max_aca_income_percent": 400
+    }
+   },
+   "expected": {
+    "2026": {
+     "covered": true,
+     "months": {
+      "Dee": 12
+     },
+     "income_percent": 400,
+     "premiums": "12000.00",
+     "conversion": "42600.00",
+     "figure": "0.0996",
+     "annual_contribution": "6235.00",
+     "monthly_contribution": "520.00",
+     "credit": "5765.00",
+     "health": "6235.00"
+    },
+    "2027": {
+     "covered": true,
+     "months": {
+      "Dee": 12
+     },
+     "income_percent": 400,
+     "premiums": "12882.48",
+     "conversion": "43840.00",
+     "figure": "0.1022",
+     "annual_contribution": "6524.00",
+     "monthly_contribution": "544.00",
+     "credit": "6358.48",
+     "health": "6524.00"
+    },
+    "2028": {
+     "covered": true,
+     "months": {
+      "Dee": 12
+     },
+     "income_percent": 400,
+     "premiums": "13898.52",
+     "conversion": "43840.00",
+     "figure": "0.1022",
+     "annual_contribution": "6524.00",
+     "monthly_contribution": "544.00",
+     "credit": "7374.52",
+     "health": "6524.00"
+    }
+   }
+  },
+  {
+   "name": "E a death in June 2027: covered through the month of death, then a family of one",
+   "plan": {
+    "start_year": 2026,
+    "end_year": 2028,
+    "filing_status": "mfj",
+    "people": [
+     {
+      "name": "Ash",
+      "birth_date": "1963-02-14",
+      "marketplace_benchmark_premium": "1250",
+      "death_date": "2027-06-10"
+     },
+     {
+      "name": "Kit",
+      "birth_date": "1965-10-05",
+      "marketplace_benchmark_premium": "1050",
+      "marketplace_premium": "900"
+     }
+    ],
+    "recurring_income": {
+     "pensions_annuities": "50000"
+    },
+    "health_premium_growth": "0.05"
+   },
+   "expected": {
+    "2026": {
+     "covered": true,
+     "months": {
+      "Ash": 12,
+      "Kit": 12
+     },
+     "income_percent": 236,
+     "premiums": "25800.00",
+     "figure": "0.0792",
+     "annual_contribution": "3960.00",
+     "monthly_contribution": "330.00",
+     "credit": "23640.00",
+     "health": "2160.00"
+    },
+    "2027": {
+     "covered": true,
+     "months": {
+      "Ash": 6,
+      "Kit": 12
+     },
+     "income_percent": 231,
+     "premiums": "19832.70",
+     "figure": "0.0795",
+     "annual_contribution": "3975.00",
+     "monthly_contribution": "331.00",
+     "credit": "17817.54",
+     "health": "2015.16"
+    },
+    "2028": {
+     "covered": true,
+     "months": {
+      "Kit": 12
+     },
+     "income_percent": 313,
+     "premiums": "12604.56",
+     "figure": "0.1022",
+     "annual_contribution": "5110.00",
+     "monthly_contribution": "426.00",
+     "credit": "9595.40",
+     "health": "3009.16"
+    }
+   }
+  },
+  {
+   "name": "F coverage from July 2026 (retiring mid-year)",
+   "plan": {
+    "start_year": 2026,
+    "end_year": 2027,
+    "filing_status": "single",
+    "people": [
+     {
+      "name": "Flo",
+      "birth_date": "1967-11-30",
+      "marketplace_benchmark_premium": "820",
+      "marketplace_premium": "760",
+      "marketplace_from": "2026-07"
+     }
+    ],
+    "recurring_income": {
+     "pensions_annuities": "30000"
+    },
+    "health_premium_growth": "0.05"
+   },
+   "expected": {
+    "2026": {
+     "covered": true,
+     "months": {
+      "Flo": 6
+     },
+     "income_percent": 191,
+     "premiums": "4560.00",
+     "figure": "0.0617",
+     "annual_contribution": "1851.00",
+     "monthly_contribution": "154.00",
+     "credit": "3996.00",
+     "health": "564.00"
+    },
+    "2027": {
+     "covered": true,
+     "months": {
+      "Flo": 12
+     },
+     "income_percent": 187,
+     "premiums": "9782.76",
+     "figure": "0.0614",
+     "annual_contribution": "1842.00",
+     "monthly_contribution": "154.00",
+     "credit": "8713.08",
+     "health": "1069.68"
+    }
+   }
+  },
+  {
+   "name": "G under 100% of the poverty line: no credit",
+   "plan": {
+    "start_year": 2026,
+    "end_year": 2026,
+    "filing_status": "single",
+    "people": [
+     {
+      "name": "Gil",
+      "birth_date": "1968-04-04",
+      "marketplace_benchmark_premium": "700"
+     }
+    ],
+    "recurring_income": {
+     "taxable_interest": "12000"
+    },
+    "health_premium_growth": "0.05"
+   },
+   "expected": {
+    "2026": {
+     "covered": true,
+     "months": {
+      "Gil": 12
+     },
+     "income_percent": 76,
+     "premiums": "8400.00",
+     "figure": null,
+     "credit": "0.00",
+     "health": "8400.00"
+    }
+   }
+  }
+ ]
+}

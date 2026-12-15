@@ -43,10 +43,13 @@ An index spec is {"index", "round", "to"}, plus "fields" for a table (the usd co
 | ss.max_taxable_earnings | awi | nearest $300 | SSA 230(b) |
 | ss.quarter_of_coverage | awi | nearest $10 | SSA 213(d) |
 | ss.earnings_test.* | awi | nearest $120 (monthly $10) | SSA 203(f)(8) |
+| aca.poverty_line.* | cpi_u | nearest $10 | HHS updates the guidelines by CPI-U; approximate |
 | wi.brackets.* (over) | cpi_u | nearest $10 | Wis. Stat. 71.06(2e) |
 | wi.standard_deduction.* (over, base, minus_over) | cpi_u | nearest $10 | Wis. Stat. 71.05(22); phase-out end points are derived, so projected ones are approximate |
 
 The growth rates themselves (cpi_u, chained_cpi_u, part_b_premium, awi) are scenario assumptions, never rules data. All zero is "constant dollars" and reproduces the last published values exactly. A projected value has kind "projected", keeps the base value's references, and records its method ("projected from 2027 over 2 years (chained_cpi_u 3%/yr, rounded down to $50.00)"); a calculation's Trace reports it.
+
+aca.applicable_percentage is published by the IRS each year from premium growth against income growth, which has no scenario assumption here: it is carried forward unchanged ("none"), and its note says so.
 
 Known simplifications: indexing compounds the last published amount rather than re-deriving from each statute's original base and index month, so projections can differ from the eventual published figure by a rounding step. The $500k/$750k IRMAA top-tier bounds are indexed only from 2028 under the statute; projecting from 2027 indexes them like the others.
 

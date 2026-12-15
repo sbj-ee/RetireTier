@@ -8,6 +8,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "retiretier/aca.hpp"
 #include "retiretier/date.hpp"
 #include "retiretier/decimal.hpp"
 #include "retiretier/filing.hpp"
@@ -66,6 +67,19 @@ struct PlanPerson {
   // (spousal rollover, so RMDs use the survivor's age), and keeps the larger
   // of the two Social Security benefits.
   std::optional<Date> death_date;
+  // Marketplace (ACA) health insurance before Medicare, with the premium
+  // tax credit (aca.hpp). The monthly premium of the benchmark plan (the
+  // second-lowest-cost silver plan, from healthcare.gov) for this person
+  // alone, in start_year at their age on January 1 of start_year. Each
+  // later year it follows the federal default age curve and grows by
+  // Plan::health_premium_growth. Coverage runs from marketplace_from
+  // (default January of start_year) to the month before Medicare starts,
+  // or through the month of death.
+  std::optional<Money> marketplace_benchmark_premium;
+  // The premium of the plan actually bought, on the same basis. Default:
+  // the benchmark premium.
+  std::optional<Money> marketplace_premium;
+  std::optional<YearMonth> marketplace_from;
 };
 
 struct ConversionStrategy {
@@ -81,6 +95,10 @@ struct ConversionStrategy {
   // IRMAA tier for the premium year the conversion year sets (two years
   // on, using that year's rules, usually projected). 0 = stay out of IRMAA.
   std::optional<int> max_irmaa_tier;
+  // FillBracket only: in years with Marketplace coverage, also keep
+  // household income for the premium tax credit at or under this
+  // percentage of the poverty line (400 keeps the credit).
+  std::optional<int> max_aca_income_percent;
   // Years conversions may happen (inclusive); unset = every plan year.
   std::optional<int> first_year;
   std::optional<int> last_year;
@@ -185,6 +203,10 @@ struct Plan {
   // cash_return and brokerage.price_return. Not read from JSON: set by the
   // stress test (stress.hpp) to run the plan on a return sequence.
   std::map<int, YearReturns> returns_by_year;
+  // Annual growth of Marketplace premiums apart from age (required when
+  // anyone has marketplace_benchmark_premium). Premiums less the premium
+  // tax credit are paid like spending, but are not part of `spending`.
+  std::optional<Decimal> health_premium_growth;
 };
 
 struct PlanPersonYear {
@@ -206,6 +228,11 @@ struct PlanPersonYear {
   // the year (zero if none).
   Money social_security_monthly;
   IrmaaResult irmaa;
+  // Marketplace coverage this year: months, and premiums (enrolled plan and
+  // benchmark) for this person.
+  int marketplace_months = 0;
+  Money marketplace_premium;
+  Money marketplace_benchmark;
 };
 
 struct PlanYear {
@@ -217,7 +244,8 @@ struct PlanYear {
   bool ss_cola_published = false;  // this year's COLA came from the rules
   std::optional<Decimal> conversion_limit_rate;  // FillBracket: the rate filled to
   std::optional<Money> irmaa_magi_cap;           // FillBracket with max_irmaa_tier
-  // FillBracket: what stopped the conversion: "bracket", "irmaa" or
+  std::optional<Money> aca_income_cap;           // FillBracket with max_aca_income_percent, in a covered year
+  // FillBracket: what stopped the conversion: "bracket", "irmaa", "aca" or
   // "balance" (nothing left to convert).
   std::string conversion_stopped_by;
   std::vector<PlanPersonYear> people;
@@ -227,6 +255,10 @@ struct PlanYear {
   Money irmaa_surcharge;   // Part B IRMAA add-ons, people with a computed tier
   bool irmaa_unknown = false;  // someone on Medicare had no MAGI on record
   Money total_tax;  // federal (income tax + NIIT) + state + IRMAA surcharge
+  // Marketplace coverage (in years with any): the household's credit (Form
+  // 8962), and premiums less the credit, paid from cash like spending.
+  std::optional<PremiumTaxCredit> premium_tax_credit;
+  Money health_premiums;
   // Cash flow (all zero without Plan::spending).
   Money spending;
   Money cash_start;
@@ -252,6 +284,8 @@ struct PlanResult {
   Money total_state;
   Money total_irmaa;
   Money total;
+  Money total_health_premiums;       // Marketplace premiums less the credit
+  Money total_premium_tax_credit;
   bool irmaa_unknown = false;
   bool any_projected_rules = false;
   Money ending_traditional;
@@ -288,8 +322,9 @@ struct PlanResult {
 //      the start of the year. After the year of death the survivor holds
 //      both accounts.
 // Not modeled: short-term gains and losses in the brokerage account,
-// IRMAA appeals (life-changing events), Part D IRMAA, the
-// survivor benefit reduction for claiming before full retirement age.
+// IRMAA appeals (life-changing events), Part D IRMAA; with
+// social_security_annual, the survivor benefit reduction for claiming
+// before full retirement age.
 PlanResult run_plan(const Plan& plan, const std::filesystem::path& rules_dir, Trace* trace = nullptr);
 // The same, reading rules through a cache that can be shared by many runs.
 PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace = nullptr);

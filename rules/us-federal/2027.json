@@ -362,6 +362,90 @@
       "retrieved": "2026-12-15",
       "locator": "A.2 the limit is the larger of 82 1/2 percent of the death PIA and the reduced benefit the insured would receive; C example: 82 1/2 percent of $374.90 is $309.20 (rounded down to the dime)",
       "content_sha256": "864fec1510445a230bc310314d7c9445e7fa500bd3b0a2a795a11f8a66ce22cd"
+    },
+    "ecfr-26-1-36b-1": {
+      "ref_id": "ecfr-26-1-36b-1",
+      "source_type": "cfr",
+      "title": "26 CFR 1.36B-1 - Premium tax credit definitions",
+      "document_id": "26 CFR 1.36B-1",
+      "publisher": "Electronic Code of Federal Regulations (eCFR API render, current)",
+      "url": "https://www.ecfr.gov/api/renderer/v1/content/enhanced/current/title-26?part=1&section=1.36B-1",
+      "effective_tax_year": 2027,
+      "retrieved": "2026-12-15",
+      "locator": "(e)(2) modified adjusted gross income: AGI plus excluded foreign income, tax-exempt interest and Social Security benefits not included in gross income; (h) federal poverty line: the guidelines in effect on the first day of open enrollment for the year",
+      "content_sha256": "236c58d5861933b673726be43802a62e2aed21c6435cc6c7f57dd7b5b67fa382"
+    },
+    "ecfr-26-1-36b-2": {
+      "ref_id": "ecfr-26-1-36b-2",
+      "source_type": "cfr",
+      "title": "26 CFR 1.36B-2 - Eligibility for premium tax credit",
+      "document_id": "26 CFR 1.36B-2",
+      "publisher": "Electronic Code of Federal Regulations (eCFR API render, current)",
+      "url": "https://www.ecfr.gov/api/renderer/v1/content/enhanced/current/title-26?part=1&section=1.36B-2",
+      "effective_tax_year": 2027,
+      "retrieved": "2026-12-15",
+      "locator": "(b)(1) an applicable taxpayer has household income at least 100 percent but not more than 400 percent of the federal poverty line; (b)(2) married taxpayers must file jointly",
+      "content_sha256": "449d99ef5c149d6ee7f3edfc07bd5c3170fc502292e53c7792888551005267aa"
+    },
+    "ecfr-26-1-36b-3": {
+      "ref_id": "ecfr-26-1-36b-3",
+      "source_type": "cfr",
+      "title": "26 CFR 1.36B-3 - Computing the premium assistance credit amount",
+      "document_id": "26 CFR 1.36B-3",
+      "publisher": "Electronic Code of Federal Regulations (eCFR API render, current)",
+      "url": "https://www.ecfr.gov/api/renderer/v1/content/enhanced/current/title-26?part=1&section=1.36B-3",
+      "effective_tax_year": 2027,
+      "retrieved": "2026-12-15",
+      "locator": "(a) the credit is the sum of the premium assistance amounts for all coverage months; (c) coverage month; (d)(1) premium assistance amount: the lesser of the enrollment premiums and the benchmark premium less the contribution amount; (g)(1) the applicable percentage increases on a sliding scale in a linear manner within each band and is rounded to the nearest one-hundredth of one percent",
+      "content_sha256": "316030e64bbaceba78dba684f5747bde1b6a01bbaeffff45f1948c545d76a27b"
+    },
+    "irs-i8962-2026-draft": {
+      "ref_id": "irs-i8962-2026-draft",
+      "source_type": "irs_form_instructions",
+      "title": "2026 Instructions for Form 8962, Premium Tax Credit (early release draft)",
+      "document_id": "Instructions for Form 8962 (2026), draft",
+      "publisher": "Internal Revenue Service",
+      "url": "https://www.irs.gov/pub/irs-dft/i8962--dft.pdf",
+      "effective_tax_year": 2026,
+      "retrieved": "2026-12-15",
+      "locator": "Line 4 and Table 1-1 (2025 poverty lines used for 2026; 48 states and DC: $15,650 plus $5,500 a person); Worksheet 2 (household income as a percentage of the poverty line: drop numbers after the decimal point; over 400%: 401); Table 2 (applicable figure); lines 8a and 8b (rounded to the nearest whole dollar)",
+      "content_sha256": "06eb732540186302b2146e0ac61d86e39e4c9d28dc8b05969043e940797459fe"
+    },
+    "cms-age-curves-2017": {
+      "ref_id": "cms-age-curves-2017",
+      "source_type": "cms_notice",
+      "title": "State Specific Age Curve Variations (federal default standard age curve)",
+      "document_id": "StateSpecAgeCrv053117",
+      "publisher": "Centers for Medicare & Medicaid Services, CCIIO",
+      "url": "https://www.cms.gov/CCIIO/Programs-and-Initiatives/Health-Insurance-Market-Reforms/Downloads/StateSpecAgeCrv053117.pdf",
+      "effective_tax_year": 2027,
+      "retrieved": "2026-12-15",
+      "locator": "Column \"Default Premium Ratio\": ages 0-14 through 64 and older (applies in states not listed, including Wisconsin)",
+      "content_sha256": "08b09f2824b04626b93cdcb5964a6ea068fcba5bce5e38a0f0ea9f92c7f28720"
+    },
+    "irs-rp-2026-26": {
+      "ref_id": "irs-rp-2026-26",
+      "source_type": "irs_rev_proc",
+      "title": "Rev. Proc. 2026-26: 2027 indexing adjustments for section 36B",
+      "document_id": "Rev. Proc. 2026-26",
+      "publisher": "Internal Revenue Service",
+      "url": "https://www.irs.gov/pub/irs-drop/rp-26-26.pdf",
+      "effective_tax_year": 2027,
+      "retrieved": "2026-12-15",
+      "locator": "Section 3.01, Applicable Percentage Table for 2027",
+      "content_sha256": "b3ce6c8c10450371df5c07921de4c32c8e8ceff79fa57a42e6362c09e727ed60"
+    },
+    "hhs-poverty-guidelines-2026": {
+      "ref_id": "hhs-poverty-guidelines-2026",
+      "source_type": "other_official",
+      "title": "Annual Update of the HHS Poverty Guidelines (2026)",
+      "document_id": "91 FR 1797, FR Doc. 2026-00755",
+      "publisher": "Department of Health and Human Services",
+      "url": "https://www.govinfo.gov/content/pkg/FR-2026-01-15/html/2026-00755.htm",
+      "effective_tax_year": 2027,
+      "retrieved": "2026-12-15",
+      "locator": "2026 Poverty Guidelines for the 48 Contiguous States and the District of Columbia: $15,960 for 1 person; add $5,680 for each additional person (in effect on November 1, 2026, so used for 2027 coverage)",
+      "content_sha256": "9376d32e41f50d8def1a5450829df19bb7a248b2b3cf799b0ea11fb61d13d15b"
     }
   },
   "rules": [
@@ -1981,6 +2065,379 @@
       ],
       "locator": "404.338(c); RS 00615.320",
       "note": "When the insured took reduced benefits, the survivor's benefit is limited to the larger of what the insured would receive and this share of the PIA (rounded down to the dime). Fixed in the Social Security Act; not indexed."
+    },
+    {
+      "rule_id": "aca.poverty_line.first_person",
+      "value": "15960",
+      "unit": "usd",
+      "effective_year": 2027,
+      "kind": "published",
+      "indexing": {
+        "index": "cpi_u",
+        "round": "nearest",
+        "to": "10"
+      },
+      "refs": [
+        "hhs-poverty-guidelines-2026",
+        "ecfr-26-1-36b-1"
+      ],
+      "locator": "household of 1",
+      "note": "Household income is compared with the guideline in effect when open enrollment for the year begins (26 CFR 1.36B-1(h)): the previous year's HHS guideline. 48 contiguous states and DC (Alaska and Hawaii are higher). Projected by CPI-U to the nearest $10, as HHS updates it; approximate."
+    },
+    {
+      "rule_id": "aca.poverty_line.each_additional",
+      "value": "5680",
+      "unit": "usd",
+      "effective_year": 2027,
+      "kind": "published",
+      "indexing": {
+        "index": "cpi_u",
+        "round": "nearest",
+        "to": "10"
+      },
+      "refs": [
+        "hhs-poverty-guidelines-2026",
+        "ecfr-26-1-36b-1"
+      ],
+      "locator": "each additional person",
+      "note": "Household income is compared with the guideline in effect when open enrollment for the year begins (26 CFR 1.36B-1(h)): the previous year's HHS guideline. 48 contiguous states and DC (Alaska and Hawaii are higher). Projected by CPI-U to the nearest $10, as HHS updates it; approximate."
+    },
+    {
+      "rule_id": "aca.applicable_percentage",
+      "unit": "table",
+      "effective_year": 2027,
+      "kind": "published",
+      "indexing": "none",
+      "value": [
+        {
+          "percent_at_least": 0,
+          "percent_below": 133,
+          "initial": "0.0215",
+          "final": "0.0215"
+        },
+        {
+          "percent_at_least": 133,
+          "percent_below": 150,
+          "initial": "0.0323",
+          "final": "0.0430"
+        },
+        {
+          "percent_at_least": 150,
+          "percent_below": 200,
+          "initial": "0.0430",
+          "final": "0.0678"
+        },
+        {
+          "percent_at_least": 200,
+          "percent_below": 250,
+          "initial": "0.0678",
+          "final": "0.0866"
+        },
+        {
+          "percent_at_least": 250,
+          "percent_below": 300,
+          "initial": "0.0866",
+          "final": "0.1022"
+        },
+        {
+          "percent_at_least": 300,
+          "percent_at_most": 400,
+          "initial": "0.1022",
+          "final": "0.1022"
+        }
+      ],
+      "refs": [
+        "irs-rp-2026-26",
+        "ecfr-26-1-36b-3",
+        "irs-i8962-2026-draft"
+      ],
+      "locator": "Applicable Percentage Table; linear within a band (1.36B-3(g)(1)); Form 8962 Table 2",
+      "note": "Household income as a whole percentage of the poverty line (fractions dropped). Within a band the figure is initial + (percent - percent_at_least) / (band width) x (final - initial), rounded to the nearest 0.0001. The IRS re-indexes the table each year by premium growth against income growth; RetireTier carries the latest table forward unchanged."
+    },
+    {
+      "rule_id": "aca.household_income_percent",
+      "unit": "table",
+      "effective_year": 2027,
+      "kind": "statutory",
+      "indexing": "none",
+      "value": {
+        "minimum": 100,
+        "maximum": 400
+      },
+      "refs": [
+        "ecfr-26-1-36b-2",
+        "irs-i8962-2026-draft"
+      ],
+      "locator": "1.36B-2(b)(1); Form 8962 line 6",
+      "note": "Premium tax credit only for household income at least 100% and not more than 400% of the poverty line (the 2021-2025 removal of the 400% limit expired). Below 100% there are exceptions that RetireTier does not model."
+    },
+    {
+      "rule_id": "aca.age_rating_curve",
+      "unit": "table",
+      "effective_year": 2027,
+      "kind": "published",
+      "indexing": "none",
+      "value": [
+        {
+          "age_at_least": 0,
+          "age_at_most": 14,
+          "factor": "0.765"
+        },
+        {
+          "age_at_least": 15,
+          "age_at_most": 15,
+          "factor": "0.833"
+        },
+        {
+          "age_at_least": 16,
+          "age_at_most": 16,
+          "factor": "0.859"
+        },
+        {
+          "age_at_least": 17,
+          "age_at_most": 17,
+          "factor": "0.885"
+        },
+        {
+          "age_at_least": 18,
+          "age_at_most": 18,
+          "factor": "0.913"
+        },
+        {
+          "age_at_least": 19,
+          "age_at_most": 19,
+          "factor": "0.941"
+        },
+        {
+          "age_at_least": 20,
+          "age_at_most": 20,
+          "factor": "0.970"
+        },
+        {
+          "age_at_least": 21,
+          "age_at_most": 21,
+          "factor": "1.000"
+        },
+        {
+          "age_at_least": 22,
+          "age_at_most": 22,
+          "factor": "1.000"
+        },
+        {
+          "age_at_least": 23,
+          "age_at_most": 23,
+          "factor": "1.000"
+        },
+        {
+          "age_at_least": 24,
+          "age_at_most": 24,
+          "factor": "1.000"
+        },
+        {
+          "age_at_least": 25,
+          "age_at_most": 25,
+          "factor": "1.004"
+        },
+        {
+          "age_at_least": 26,
+          "age_at_most": 26,
+          "factor": "1.024"
+        },
+        {
+          "age_at_least": 27,
+          "age_at_most": 27,
+          "factor": "1.048"
+        },
+        {
+          "age_at_least": 28,
+          "age_at_most": 28,
+          "factor": "1.087"
+        },
+        {
+          "age_at_least": 29,
+          "age_at_most": 29,
+          "factor": "1.119"
+        },
+        {
+          "age_at_least": 30,
+          "age_at_most": 30,
+          "factor": "1.135"
+        },
+        {
+          "age_at_least": 31,
+          "age_at_most": 31,
+          "factor": "1.159"
+        },
+        {
+          "age_at_least": 32,
+          "age_at_most": 32,
+          "factor": "1.183"
+        },
+        {
+          "age_at_least": 33,
+          "age_at_most": 33,
+          "factor": "1.198"
+        },
+        {
+          "age_at_least": 34,
+          "age_at_most": 34,
+          "factor": "1.214"
+        },
+        {
+          "age_at_least": 35,
+          "age_at_most": 35,
+          "factor": "1.222"
+        },
+        {
+          "age_at_least": 36,
+          "age_at_most": 36,
+          "factor": "1.230"
+        },
+        {
+          "age_at_least": 37,
+          "age_at_most": 37,
+          "factor": "1.238"
+        },
+        {
+          "age_at_least": 38,
+          "age_at_most": 38,
+          "factor": "1.246"
+        },
+        {
+          "age_at_least": 39,
+          "age_at_most": 39,
+          "factor": "1.262"
+        },
+        {
+          "age_at_least": 40,
+          "age_at_most": 40,
+          "factor": "1.278"
+        },
+        {
+          "age_at_least": 41,
+          "age_at_most": 41,
+          "factor": "1.302"
+        },
+        {
+          "age_at_least": 42,
+          "age_at_most": 42,
+          "factor": "1.325"
+        },
+        {
+          "age_at_least": 43,
+          "age_at_most": 43,
+          "factor": "1.357"
+        },
+        {
+          "age_at_least": 44,
+          "age_at_most": 44,
+          "factor": "1.397"
+        },
+        {
+          "age_at_least": 45,
+          "age_at_most": 45,
+          "factor": "1.444"
+        },
+        {
+          "age_at_least": 46,
+          "age_at_most": 46,
+          "factor": "1.500"
+        },
+        {
+          "age_at_least": 47,
+          "age_at_most": 47,
+          "factor": "1.563"
+        },
+        {
+          "age_at_least": 48,
+          "age_at_most": 48,
+          "factor": "1.635"
+        },
+        {
+          "age_at_least": 49,
+          "age_at_most": 49,
+          "factor": "1.706"
+        },
+        {
+          "age_at_least": 50,
+          "age_at_most": 50,
+          "factor": "1.786"
+        },
+        {
+          "age_at_least": 51,
+          "age_at_most": 51,
+          "factor": "1.865"
+        },
+        {
+          "age_at_least": 52,
+          "age_at_most": 52,
+          "factor": "1.952"
+        },
+        {
+          "age_at_least": 53,
+          "age_at_most": 53,
+          "factor": "2.040"
+        },
+        {
+          "age_at_least": 54,
+          "age_at_most": 54,
+          "factor": "2.135"
+        },
+        {
+          "age_at_least": 55,
+          "age_at_most": 55,
+          "factor": "2.230"
+        },
+        {
+          "age_at_least": 56,
+          "age_at_most": 56,
+          "factor": "2.333"
+        },
+        {
+          "age_at_least": 57,
+          "age_at_most": 57,
+          "factor": "2.437"
+        },
+        {
+          "age_at_least": 58,
+          "age_at_most": 58,
+          "factor": "2.548"
+        },
+        {
+          "age_at_least": 59,
+          "age_at_most": 59,
+          "factor": "2.603"
+        },
+        {
+          "age_at_least": 60,
+          "age_at_most": 60,
+          "factor": "2.714"
+        },
+        {
+          "age_at_least": 61,
+          "age_at_most": 61,
+          "factor": "2.810"
+        },
+        {
+          "age_at_least": 62,
+          "age_at_most": 62,
+          "factor": "2.873"
+        },
+        {
+          "age_at_least": 63,
+          "age_at_most": 63,
+          "factor": "2.952"
+        },
+        {
+          "age_at_least": 64,
+          "factor": "3.000"
+        }
+      ],
+      "refs": [
+        "cms-age-curves-2017"
+      ],
+      "locator": "Default Premium Ratio",
+      "note": "Federal default standard age curve for plan years from 2018 (45 CFR 147.102(e)); a person's premium is the 21-year-old rate times this factor, by age at the start of the plan year."
     }
   ]
 }

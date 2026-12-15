@@ -7,7 +7,8 @@ stay exact. Unknown fields are errors. Examples:
 [example-plan.json](example-plan.json) (taxes only),
 [example-compare.json](example-compare.json) (spending and variants) and
 [example-brokerage.json](example-brokerage.json) (a brokerage account and the
-order of withdrawals).
+order of withdrawals) and [example-aca.json](example-aca.json) (Marketplace
+coverage before Medicare and the premium tax credit).
 
 | Field | Meaning |
 |---|---|
@@ -27,6 +28,7 @@ order of withdrawals).
 | `spending_growth` | Annual growth of spending. |
 | `cash_balance`, `cash_return` | A cash / taxable account and its interest rate; the interest is taxable each year. |
 | `brokerage` | A taxable brokerage account (below); needs `spending`. |
+| `health_premium_growth` | Annual growth of Marketplace premiums, apart from age. Required with Marketplace coverage. See [aca.md](aca.md). |
 | `withdrawal_order` | `brokerage_first` (default) or `traditional_first`: which funds spending first after income and the cash account. Roth is always last. |
 | `ending_traditional_tax_rate` | Tax rate assumed on traditional money left at the end, for the after-tax ending value. |
 | `ending_capital_gains_tax_rate` | Tax rate assumed on the brokerage account's unrealized gain at the end. Default 0: heirs get a step-up in basis. |
@@ -44,6 +46,7 @@ Each person:
 | `rmd_applicable_age` | Only needed when the rules leave it unresolved (born in 1959): `73` or `75`. |
 | `qcd_annual`, `qcds` | Qualified charitable distributions: every year, or `{"2027": "5000"}` by year (wins). Only from the year the person reaches 70½ by December 31, at most `qcd.annual_limit` (per person), counted toward the RMD, not taxable. |
 | `death_date` | Joint plans, one person at most. |
+| `marketplace_benchmark_premium`, `marketplace_premium`, `marketplace_from` | Marketplace health insurance before Medicare: the monthly benchmark (second-lowest-cost silver) premium and the premium of the plan bought, for this person in the start year, and the first month of coverage. The premium tax credit is worked out each year as on Form 8962. See [aca.md](aca.md). |
 
 The brokerage account (held jointly in a joint plan):
 
@@ -80,7 +83,7 @@ Conversion strategies:
 |---|---|---|
 | `none` | | nothing |
 | `fixed` | `amounts: {"2026": "50000"}` | the amount each year, up to the balance left after withdrawals |
-| `fill_bracket` | `fill_rate: "0.12"`, optional `max_irmaa_tier: 0` | the most (whole dollars) that keeps ordinary taxable income (taxable income less qualified dividends and long-term gains) at or under the top of that bracket, and, with `max_irmaa_tier`, IRMAA MAGI within that tier for the premium year two years on (rules for that year, usually projected) |
+| `fill_bracket` | `fill_rate: "0.12"`, optional `max_irmaa_tier: 0` and `max_aca_income_percent: 400` | the most (whole dollars) that keeps ordinary taxable income (taxable income less qualified dividends and long-term gains) at or under the top of that bracket, and, with `max_irmaa_tier`, IRMAA MAGI within that tier for the premium year two years on (rules for that year, usually projected), and, with `max_aca_income_percent`, household income for the premium tax credit at or under that percentage of the poverty line in years with Marketplace coverage |
 
 `first_year` and `last_year` limit any strategy to a window. Conversions come
 from the primary's traditional account first, after that year's withdrawals.
@@ -97,8 +100,9 @@ the conversion's real cost includes that.
 5. With `spending`, after the cash account: a brokerage sale and extra traditional withdrawals, in `withdrawal_order`. Each source is used in full if needed, and the one that finishes the job is sized to the smallest whole-dollar amount that funds the year, including its own tax; the conversion is recomputed for each candidate.
 6. Roth conversion, per the strategy, from what is left.
 7. Federal tax (regular tax with 0/15/20% on qualified dividends and long-term gains, plus the 3.8% net investment income tax), state tax (Wisconsin subtracts 30% of long-term gains), and IRMAA (each person on Medicare, tier from the household MAGI two years back).
-8. Cash: income + dividends + brokerage sale + withdrawals (less QCDs) - spending - taxes - IRMAA. A surplus goes to the cash account; a shortfall the cash account and traditional accounts cannot cover comes from Roth, then is reported as unfunded.
-9. Balances: flows at the start of the year, then growth.
+8. Marketplace coverage: the premium tax credit from the year's household income, as on Form 8962 ([aca.md](aca.md)).
+9. Cash: income + dividends + brokerage sale + withdrawals (less QCDs) - spending - taxes - IRMAA - Marketplace premiums less the credit. A surplus goes to the cash account; a shortfall the cash account and traditional accounts cannot cover comes from Roth, then is reported as unfunded.
+10. Balances: flows at the start of the year, then growth.
 
 ## A death
 
