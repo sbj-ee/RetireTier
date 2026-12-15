@@ -60,6 +60,30 @@
       "effective_tax_year": 2026,
       "retrieved": "2026-12-15",
       "locator": "s. 71.05(6)(b)9.: 30 percent of the capital gain on assets held more than one year (and assets acquired from a decedent), after netting all capital gains and losses; farm assets 60 percent under subd. 9m."
+    },
+    "wi-dor-2025-schedule-wd-inst": {
+      "ref_id": "wi-dor-2025-schedule-wd-inst",
+      "source_type": "wi_dor_document",
+      "title": "2025 Wisconsin Schedule WD Instructions (I-170, R. 10-25)",
+      "document_id": "I-170 (R. 10-25)",
+      "publisher": "Wisconsin Department of Revenue",
+      "url": "https://www.revenue.wi.gov/TaxForms2025/2025-ScheduleWD-Inst.pdf",
+      "effective_tax_year": 2025,
+      "retrieved": "2026-12-15",
+      "locator": "General Instructions (net capital loss limited to $3,000, $1,500 if married and not filing a joint return; unused losses carried over); Line 28; Part V",
+      "content_sha256": "fe0c05ea58367c9ed278c548305f1db31b522265958fbe91a212cec6daa0b0e5"
+    },
+    "wi-dor-2025-schedule-wd": {
+      "ref_id": "wi-dor-2025-schedule-wd",
+      "source_type": "wi_dor_document",
+      "title": "2025 Wisconsin Schedule WD, Capital Gains and Losses (I-070i, R. 05-25)",
+      "document_id": "I-070i (R. 05-25)",
+      "publisher": "Wisconsin Department of Revenue",
+      "url": "https://www.revenue.wi.gov/TaxForms2025/2025-ScheduleWD.pdf",
+      "effective_tax_year": 2025,
+      "retrieved": "2026-12-15",
+      "locator": "Part III lines 18-20 and 28 (smaller of the loss, $3,000/$1,500, or Wisconsin ordinary income); Part V lines 30-39 (carryovers)",
+      "content_sha256": "a773f39a4b9ec840cfc335a322e079157c3041fd5bd1a1df8e883ba73320c7a7"
     }
   },
   "rules": [
@@ -457,6 +481,34 @@
       ],
       "locator": "s. 71.05(6)(b)9.",
       "note": "Share of net long-term capital gain subtracted from Wisconsin income (Schedule WD). Farm assets (60 percent) are not modeled."
+    },
+    {
+      "rule_id": "wi.capital_loss_limit.married_separate",
+      "value": "1500",
+      "unit": "usd",
+      "effective_year": 2026,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "wi-dor-2025-schedule-wd-inst",
+        "wi-dor-2025-schedule-wd"
+      ],
+      "locator": "Schedule WD line 28(b) and its instructions",
+      "note": "Most net capital loss deductible against Wisconsin income each year; also capped at Wisconsin ordinary income (line 28(c)); the rest carries over (Part V). Fixed amount, not indexed. From DOR's 2025 instructions (ch. 71 as enacted October 1, 2025): the statutes site did not respond when checked on 2026-12-15. Married at year end and not filing a joint return (modeled as married filing separately)."
+    },
+    {
+      "rule_id": "wi.capital_loss_limit.other",
+      "value": "3000",
+      "unit": "usd",
+      "effective_year": 2026,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "wi-dor-2025-schedule-wd-inst",
+        "wi-dor-2025-schedule-wd"
+      ],
+      "locator": "Schedule WD line 28(b) and its instructions",
+      "note": "Most net capital loss deductible against Wisconsin income each year; also capped at Wisconsin ordinary income (line 28(c)); the rest carries over (Part V). Fixed amount, not indexed. From DOR's 2025 instructions (ch. 71 as enacted October 1, 2025): the statutes site did not respond when checked on 2026-12-15. Every other filer."
     }
   ]
 }

@@ -76,8 +76,10 @@ struct ConversionStrategy {
 // dividends = start-of-year value x dividend_yield, paid out in cash (not
 // reinvested); a sale for spending realizes gain in proportion to the
 // account's average basis (sale x (1 - basis / value)), all long-term;
-// what is left grows by price_return. A realized loss is not deducted
-// (capital losses are not modeled) and is noted.
+// what is left grows by price_return. A sale below basis realizes a
+// long-term loss: it offsets gains, up to $3,000 a year offsets other
+// income, and the rest carries over (federal and Wisconsin, see
+// household_tax.hpp and wisconsin_tax.hpp).
 struct Brokerage {
   Money balance;  // market value, December 31 before start_year
   Money basis;    // total cost basis, same date
@@ -92,6 +94,15 @@ struct Brokerage {
   // when the plan has both a brokerage account and a death.
   enum class StepUp { Half, Full, None };
   std::optional<StepUp> step_up_at_death;
+};
+
+// Capital loss carryovers, as positive amounts: federal (Schedule D) and
+// Wisconsin (Schedule WD) are kept separately.
+struct CapitalLossCarryovers {
+  Money short_term;
+  Money long_term;
+  Money wi_short_term;
+  Money wi_long_term;
 };
 
 // Where money for spending and tax comes from after income and the cash
@@ -150,6 +161,12 @@ struct Plan {
   // For comparisons: the tax rate assumed on the brokerage account's
   // unrealized gain at the end (0 if unset: heirs get a step-up in basis).
   Decimal ending_capital_gains_tax_rate;
+  // Capital loss carryovers into start_year (from last year's return). In
+  // a joint plan they belong to both spouses equally: after a death the
+  // survivor keeps half (IRS Pub. 550: a decedent's loss is deductible only
+  // on the final return; a joint-return carryover only by the spouse who
+  // had the loss; Wisconsin Schedule WD instructions likewise).
+  CapitalLossCarryovers capital_loss_carryover;
   // Returns for particular years, in place of investment_return,
   // cash_return and brokerage.price_return. Not read from JSON: set by the
   // stress test (stress.hpp) to run the plan on a return sequence.
@@ -203,7 +220,10 @@ struct PlanYear {
   Money brokerage_start;
   Money dividends;
   Money brokerage_sale;
-  Money realized_gain;  // long-term; 0 for a loss
+  Money realized_gain;  // long-term; negative for a loss
+  // Capital loss carryovers left after this year, into the next (halved
+  // at the end of the year of death).
+  CapitalLossCarryovers capital_loss_carryover_next;
   Money brokerage_end;
   Money brokerage_basis_end;
   std::vector<std::string> notes;
@@ -250,7 +270,7 @@ struct PlanResult {
 //      (Roth start + conversion - Roth withdrawal) x (1 + return): flows at
 //      the start of the year. After the year of death the survivor holds
 //      both accounts.
-// Not modeled: capital losses, short-term gains in the brokerage account,
+// Not modeled: short-term gains and losses in the brokerage account,
 // IRMAA appeals (life-changing events), Part D IRMAA, the
 // survivor benefit reduction for claiming before full retirement age.
 PlanResult run_plan(const Plan& plan, const std::filesystem::path& rules_dir, Trace* trace = nullptr);

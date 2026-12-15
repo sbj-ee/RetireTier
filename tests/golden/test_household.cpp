@@ -205,3 +205,57 @@ TEST_CASE("investment income: gains rates, NIIT, Wisconsin exclusion", "[golden]
     CHECK(wi.tax == m("wi_tax"));
   }
 }
+
+TEST_CASE("household: capital losses, limits and carryovers, 2026", "[golden][household][capital]") {
+  const auto doc = test::read_json(test::source_dir() / "tests/golden/household/capital-losses-2026.json");
+  const auto fed_set = RuleSet::load_file(test::source_dir() / doc["federal_rules_file"].get<std::string>());
+  const auto wi_set = RuleSet::load_file(test::source_dir() / doc["wisconsin_rules_file"].get<std::string>());
+  const std::map<std::string, Money HouseholdIncome::*> slots{
+      {"taxable_interest", &HouseholdIncome::taxable_interest},
+      {"ordinary_dividends", &HouseholdIncome::ordinary_dividends},
+      {"qualified_dividends", &HouseholdIncome::qualified_dividends},
+      {"long_term_capital_gains", &HouseholdIncome::long_term_capital_gains},
+      {"short_term_capital_gains", &HouseholdIncome::short_term_capital_gains},
+      {"capital_loss_carryover_short", &HouseholdIncome::capital_loss_carryover_short},
+      {"capital_loss_carryover_long", &HouseholdIncome::capital_loss_carryover_long},
+      {"wi_capital_loss_carryover_short", &HouseholdIncome::wi_capital_loss_carryover_short},
+      {"wi_capital_loss_carryover_long", &HouseholdIncome::wi_capital_loss_carryover_long},
+      {"ira_distributions", &HouseholdIncome::ira_distributions},
+      {"social_security_benefits", &HouseholdIncome::social_security_benefits}};
+  REQUIRE(doc["scenarios"].size() == 8);
+  for (const auto& s : doc["scenarios"]) {
+    INFO(s["name"].get<std::string>());
+    HouseholdYear h;
+    h.tax_year = 2026;
+    h.filing = Filing{parse_filing_status(s["filing_status"].get<std::string>()), false};
+    h.primary = Filer{Date::parse(s["births"][0].get<std::string>()), false};
+    if (s["births"].size() > 1) h.spouse = Filer{Date::parse(s["births"][1].get<std::string>()), false};
+    for (const auto& [k, v] : s["income"].items()) h.income.*(slots.at(k)) = Money::parse(v.get<std::string>());
+    const auto fed = federal_household_tax(Rules::untraced(fed_set), h);
+    const auto wi = wisconsin_household_tax(Rules::untraced(wi_set), h, fed);
+    const auto& e = s["expected"];
+    const auto m = [&](const char* k) { return Money::parse(e[k].get<std::string>()); };
+    CHECK(fed.net_short_term == m("net_short_term"));
+    CHECK(fed.net_long_term == m("net_long_term"));
+    CHECK(fed.capital_gain_or_loss == m("capital_gain_or_loss"));
+    CHECK(fed.agi == m("agi"));
+    CHECK(fed.taxable_social_security == m("taxable_social_security"));
+    CHECK(fed.taxable_income == m("taxable_income"));
+    CHECK(fed.ordinary_taxable_income == m("ordinary_taxable_income"));
+    CHECK(fed.preferential_income == m("preferential_income"));
+    CHECK(fed.federal_income_tax == m("federal_income_tax"));
+    CHECK(fed.net_investment_income == m("net_investment_income"));
+    CHECK(fed.niit == m("niit"));
+    CHECK(fed.capital_loss_carryover_short_next == m("carryover_short_next"));
+    CHECK(fed.capital_loss_carryover_long_next == m("carryover_long_next"));
+    CHECK(wi.subtraction_capital_gain == m("wi_capital_gain_subtraction"));
+    CHECK(wi.capital_gain_or_loss == m("wi_capital_gain_or_loss"));
+    CHECK(wi.capital_gain_adjustment == m("wi_capital_gain_adjustment"));
+    CHECK(wi.capital_loss_carryover_short_next == m("wi_carryover_short_next"));
+    CHECK(wi.capital_loss_carryover_long_next == m("wi_carryover_long_next"));
+    CHECK(wi.wisconsin_income == m("wisconsin_income"));
+    CHECK(wi.standard_deduction == m("wi_standard_deduction"));
+    CHECK(wi.taxable_income == m("wi_taxable_income"));
+    CHECK(wi.tax == m("wi_tax"));
+  }
+}

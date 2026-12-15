@@ -64,10 +64,6 @@ WisconsinTax wisconsin_household_tax(Rules rules, const HouseholdYear& h, const 
   // Subtractions.
   out.subtraction_social_security = federal.taxable_social_security;
   out.subtraction_us_government_interest = in.us_government_interest;
-  if (in.long_term_capital_gains > Money{}) {
-    out.subtraction_capital_gain =
-        multiply(in.long_term_capital_gains, rules.decimal("wi.capital_gain_exclusion.rate"));
-  }
 
   const std::int64_t age67 = rules.integer("wi.retirement_subtraction.age");
   const bool primary67 = at_least_age_by_dec_31(h.primary.birth, age67, h.tax_year);
@@ -87,9 +83,45 @@ WisconsinTax wisconsin_household_tax(Rules rules, const HouseholdYear& h, const 
   out.roth_conversions_counted = options.roth_conversions_qualify_for_retirement_subtraction &&
                                  in.roth_conversions > Money{} && out.retirement_subtraction_limit > Money{};
 
-  out.wisconsin_income = federal.agi + out.addition_state_municipal_interest - out.subtraction_social_security -
-                         out.subtraction_us_government_interest - out.subtraction_capital_gain -
-                         out.subtraction_retirement;
+  // Schedule WD, with Wisconsin's own carryovers.
+  const Money zero;
+  out.wd_net_short_term = in.short_term_capital_gains - in.wi_capital_loss_carryover_short;  // line 8
+  out.wd_net_long_term = in.long_term_capital_gains - in.wi_capital_loss_carryover_long;     // line 17
+  out.wd_net_gain_or_loss = out.wd_net_short_term + out.wd_net_long_term;                   // line 18
+  out.ordinary_income = federal.agi - federal.capital_gain_or_loss + out.addition_state_municipal_interest -
+                        out.subtraction_social_security - out.subtraction_us_government_interest -
+                        out.subtraction_retirement;
+  if (out.wd_net_gain_or_loss >= zero) {
+    const Money line19 = out.wd_net_long_term > zero ? min(out.wd_net_long_term, out.wd_net_gain_or_loss) : zero;
+    if (line19 > zero) {
+      out.subtraction_capital_gain = multiply(line19, rules.decimal("wi.capital_gain_exclusion.rate"));  // line 20
+    }
+    out.capital_gain_or_loss = out.wd_net_gain_or_loss - out.subtraction_capital_gain;  // line 27
+  } else {
+    // Line 28: the smallest of the loss, the limit, and ordinary income (0 if that is a loss).
+    const Money limit = rules.money(h.filing.status == FilingStatus::MarriedSeparate
+                                        ? "wi.capital_loss_limit.married_separate"
+                                        : "wi.capital_loss_limit.other");
+    const Money line28 = min(min(-out.wd_net_gain_or_loss, limit), clamp_zero(out.ordinary_income));
+    out.capital_gain_or_loss = -line28;
+    // Part V.
+    const Money line30 = clamp_zero(-out.wd_net_short_term);
+    Money line33;
+    if (line30 > zero) {
+      const Money line32 = line30 - clamp_zero(out.wd_net_long_term);
+      line33 = min(line28, line32);
+      out.capital_loss_carryover_short_next = clamp_zero(line32 - line33);  // line 34
+    }
+    const Money line35 = clamp_zero(-out.wd_net_long_term);
+    if (line35 > zero) {
+      const Money line37 = line35 - clamp_zero(out.wd_net_short_term);
+      const Money line38 = line28 - line33;
+      out.capital_loss_carryover_long_next = clamp_zero(line37 - line38);  // line 39
+    }
+  }
+  out.capital_gain_adjustment = out.capital_gain_or_loss - federal.capital_gain_or_loss;
+
+  out.wisconsin_income = out.ordinary_income + out.capital_gain_or_loss;
 
   // Standard deduction and exemptions.
   out.standard_deduction = wisconsin_standard_deduction(rules, h.filing.status, clamp_zero(out.wisconsin_income));

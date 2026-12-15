@@ -164,3 +164,41 @@ TEST_CASE("plan: brokerage first, fill 12%, gains and dividends", "[golden][plan
   CHECK(r.total == m(doc["expected"]["total_tax"]));
   CHECK(r.ending_brokerage == m(expected.back()["brokerage_end"]));
 }
+
+TEST_CASE("plan: brokerage losses and carryovers 2026-2028", "[golden][plan][capital]") {
+  const auto doc = test::read_json(test::source_dir() / "tests/golden/plan/brokerage-losses-2026-2028.json");
+  const PlanResult r = run_plan(plan_from_json(doc["plan"]), test::rules_dir());
+  const auto m = [](const nlohmann::json& j) { return Money::parse(j.get<std::string>()); };
+  const auto& expected = doc["expected"]["years"];
+  REQUIRE(r.years.size() == expected.size());
+  for (std::size_t i = 0; i < expected.size(); ++i) {
+    const auto& e = expected[i];
+    const PlanYear& y = r.years[i];
+    INFO("year " << y.year);
+    Money conversion, traditional_end, roth_end;
+    for (const auto& py : y.people) {
+      conversion += py.conversion;
+      traditional_end += py.traditional_end;
+      roth_end += py.roth_end;
+    }
+    CHECK(y.brokerage_sale == m(e["brokerage_sale"]));
+    CHECK(y.realized_gain == m(e["realized_gain"]));
+    CHECK(y.federal.capital_gain_or_loss == m(e["capital_gain_or_loss"]));
+    CHECK(y.capital_loss_carryover_next.long_term == m(e["carryover_long_next"]));
+    CHECK(y.capital_loss_carryover_next.short_term == Money{});
+    CHECK(y.state->capital_gain_or_loss == m(e["wi_capital_gain_or_loss"]));
+    CHECK(y.capital_loss_carryover_next.wi_long_term == m(e["wi_carryover_long_next"]));
+    CHECK(conversion == m(e["conversion"]));
+    CHECK(y.federal.agi == m(e["agi"]));
+    CHECK(y.federal.federal_income_tax == m(e["federal_income_tax"]));
+    CHECK(y.federal.niit == m(e["niit"]));
+    CHECK(y.state->tax == m(e["wi_tax"]));
+    CHECK(y.total_tax == m(e["total_tax"]));
+    CHECK(y.cash_end == m(e["cash_end"]));
+    CHECK(y.brokerage_end == m(e["brokerage_end"]));
+    CHECK(y.brokerage_basis_end == m(e["brokerage_basis_end"]));
+    CHECK(traditional_end == m(e["traditional_end"]));
+    CHECK(roth_end == m(e["roth_end"]));
+  }
+  CHECK(r.total == m(doc["expected"]["total_tax"]));
+}

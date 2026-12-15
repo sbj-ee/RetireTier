@@ -1,0 +1,321 @@
+{
+ "case_id": "capital-losses-2026",
+ "kind": "constructed",
+ "summary": "Capital losses on 2026 federal and Wisconsin returns: netting short- and long-term results with carryovers, the $3,000 ($1,500 married filing separately) loss limit, carryovers to 2027, the preferential rate on what survives netting, net investment income reduced by the allowed loss, and Wisconsin's own Schedule WD (30% exclusion after netting, the ordinary-income cap on the loss, separate carryovers).",
+ "assumptions": [
+  "Constructed test, not a published case. Expected values come from an independent script written from the statutes rather than the forms the engine follows: IRC 1211(b) for the allowed loss; IRC 1212(b)(1)-(2) for carryovers (the allowed amount, up to adjusted taxable income, treated as a short-term gain); IRC 1(h) net capital gain for the preferential rates, stacked on ordinary taxable income by band; Reg. 1.1411-4(d)(3) Example 1 for net investment income; the 2025 Wisconsin Schedule WD and its instructions for Wisconsin.",
+  "Adjusted taxable income for IRC 1212(b)(2) is taxable income before the zero floor plus the allowed loss (no section 151 deduction in 2026).",
+  "Wisconsin ordinary income for Schedule WD line 28(c) is Wisconsin income without capital gains and losses: federal AGI less Form 1040 line 7, less taxable Social Security and the retirement subtraction.",
+  "Ages: births are January 1 of the year given."
+ ],
+ "federal_rules_file": "rules/us-federal/2026.json",
+ "wisconsin_rules_file": "rules/us-wi/2026.json",
+ "scenarios": [
+  {
+   "name": "A single 68, long-term loss over the limit",
+   "filing_status": "single",
+   "births": [
+    "1958-01-01"
+   ],
+   "income": {
+    "social_security_benefits": "24000",
+    "ira_distributions": "40000",
+    "taxable_interest": "2000",
+    "long_term_capital_gains": "-10000"
+   },
+   "expected": {
+    "net_short_term": "0",
+    "net_long_term": "-10000",
+    "capital_gain_or_loss": "-3000",
+    "agi": "57950.00",
+    "taxable_social_security": "18950.00",
+    "taxable_income": "33800.00",
+    "ordinary_taxable_income": "33800.00",
+    "preferential_income": "0",
+    "federal_income_tax": "3808.00",
+    "net_investment_income": "0",
+    "niit": "0.00",
+    "carryover_short_next": "0",
+    "carryover_long_next": "7000",
+    "wi_capital_gain_subtraction": "0",
+    "wi_capital_gain_or_loss": "-3000",
+    "wi_capital_gain_adjustment": "0",
+    "wi_carryover_short_next": "0",
+    "wi_carryover_long_next": "7000",
+    "wisconsin_income": "15000.00",
+    "wi_standard_deduction": "13960",
+    "wi_taxable_income": "90.00",
+    "wi_tax": "3.15"
+   }
+  },
+  {
+   "name": "B joint 67+, short-term loss nets against long-term gain",
+   "filing_status": "mfj",
+   "births": [
+    "1958-01-01",
+    "1959-01-01"
+   ],
+   "income": {
+    "social_security_benefits": "50000",
+    "ira_distributions": "60000",
+    "ordinary_dividends": "6000",
+    "qualified_dividends": "5000",
+    "long_term_capital_gains": "20000",
+    "short_term_capital_gains": "-5000"
+   },
+   "expected": {
+    "net_short_term": "-5000",
+    "net_long_term": "20000",
+    "capital_gain_or_loss": "15000",
+    "agi": "123500.00",
+    "taxable_social_security": "42500.00",
+    "taxable_income": "76000.00",
+    "ordinary_taxable_income": "56000.00",
+    "preferential_income": "20000",
+    "federal_income_tax": "6224.00",
+    "net_investment_income": "21000",
+    "niit": "0.00",
+    "carryover_short_next": "0",
+    "carryover_long_next": "0",
+    "wi_capital_gain_subtraction": "4500.00",
+    "wi_capital_gain_or_loss": "10500.00",
+    "wi_capital_gain_adjustment": "-4500.00",
+    "wi_carryover_short_next": "0",
+    "wi_carryover_long_next": "0",
+    "wisconsin_income": "28500.00",
+    "wi_standard_deduction": "25840",
+    "wi_taxable_income": "760.00",
+    "wi_tax": "26.60"
+   }
+  },
+  {
+   "name": "C joint 67+, short-term gain larger than the long-term loss",
+   "filing_status": "mfj",
+   "births": [
+    "1958-01-01",
+    "1959-01-01"
+   ],
+   "income": {
+    "social_security_benefits": "50000",
+    "ira_distributions": "60000",
+    "long_term_capital_gains": "-3000",
+    "short_term_capital_gains": "8000"
+   },
+   "expected": {
+    "net_short_term": "8000",
+    "net_long_term": "-3000",
+    "capital_gain_or_loss": "5000",
+    "agi": "107500.00",
+    "taxable_social_security": "42500.00",
+    "taxable_income": "60000.00",
+    "ordinary_taxable_income": "60000.00",
+    "preferential_income": "0",
+    "federal_income_tax": "6704.00",
+    "net_investment_income": "5000",
+    "niit": "0.00",
+    "carryover_short_next": "0",
+    "carryover_long_next": "0",
+    "wi_capital_gain_subtraction": "0.00",
+    "wi_capital_gain_or_loss": "5000.00",
+    "wi_capital_gain_adjustment": "0.00",
+    "wi_carryover_short_next": "0",
+    "wi_carryover_long_next": "0",
+    "wisconsin_income": "17000.00",
+    "wi_standard_deduction": "25840",
+    "wi_taxable_income": "0",
+    "wi_tax": "0.00"
+   }
+  },
+  {
+   "name": "D joint 67+, carryovers in, gain this year, still a net loss",
+   "filing_status": "mfj",
+   "births": [
+    "1958-01-01",
+    "1959-01-01"
+   ],
+   "income": {
+    "social_security_benefits": "50000",
+    "ira_distributions": "70000",
+    "long_term_capital_gains": "4000",
+    "capital_loss_carryover_short": "2000",
+    "capital_loss_carryover_long": "12000",
+    "wi_capital_loss_carryover_short": "2000",
+    "wi_capital_loss_carryover_long": "12000"
+   },
+   "expected": {
+    "net_short_term": "-2000",
+    "net_long_term": "-8000",
+    "capital_gain_or_loss": "-3000",
+    "agi": "109500.00",
+    "taxable_social_security": "42500.00",
+    "taxable_income": "62000.00",
+    "ordinary_taxable_income": "62000.00",
+    "preferential_income": "0",
+    "federal_income_tax": "6944.00",
+    "net_investment_income": "0",
+    "niit": "0.00",
+    "carryover_short_next": "0",
+    "carryover_long_next": "7000",
+    "wi_capital_gain_subtraction": "0",
+    "wi_capital_gain_or_loss": "-3000",
+    "wi_capital_gain_adjustment": "0",
+    "wi_carryover_short_next": "0",
+    "wi_carryover_long_next": "7000",
+    "wisconsin_income": "19000.00",
+    "wi_standard_deduction": "25840",
+    "wi_taxable_income": "0",
+    "wi_tax": "0.00"
+   }
+  },
+  {
+   "name": "E single 70, low income: the loss outruns taxable income",
+   "filing_status": "single",
+   "births": [
+    "1956-01-01"
+   ],
+   "income": {
+    "social_security_benefits": "20000",
+    "taxable_interest": "2000",
+    "long_term_capital_gains": "-8000",
+    "short_term_capital_gains": "-1000"
+   },
+   "expected": {
+    "net_short_term": "-1000",
+    "net_long_term": "-8000",
+    "capital_gain_or_loss": "-3000",
+    "agi": "-1000",
+    "taxable_social_security": "0",
+    "taxable_income": "0",
+    "ordinary_taxable_income": "0",
+    "preferential_income": "0",
+    "federal_income_tax": "0.00",
+    "net_investment_income": "0",
+    "niit": "0.00",
+    "carryover_short_next": "1000",
+    "carryover_long_next": "8000",
+    "wi_capital_gain_subtraction": "0",
+    "wi_capital_gain_or_loss": "-2000",
+    "wi_capital_gain_adjustment": "1000",
+    "wi_carryover_short_next": "0",
+    "wi_carryover_long_next": "7000",
+    "wisconsin_income": "0",
+    "wi_standard_deduction": "13960",
+    "wi_taxable_income": "0",
+    "wi_tax": "0.00"
+   }
+  },
+  {
+   "name": "F married filing separately, $1,500 limit",
+   "filing_status": "mfs",
+   "births": [
+    "1960-01-01"
+   ],
+   "income": {
+    "taxable_interest": "5000",
+    "ira_distributions": "50000",
+    "long_term_capital_gains": "-5000"
+   },
+   "expected": {
+    "net_short_term": "0",
+    "net_long_term": "-5000",
+    "capital_gain_or_loss": "-1500",
+    "agi": "53500.00",
+    "taxable_social_security": "0.00",
+    "taxable_income": "35750.00",
+    "ordinary_taxable_income": "35750.00",
+    "preferential_income": "0",
+    "federal_income_tax": "4042.00",
+    "net_investment_income": "3500",
+    "niit": "0.00",
+    "carryover_short_next": "0",
+    "carryover_long_next": "3500",
+    "wi_capital_gain_subtraction": "0",
+    "wi_capital_gain_or_loss": "-1500",
+    "wi_capital_gain_adjustment": "0",
+    "wi_carryover_short_next": "0",
+    "wi_carryover_long_next": "3500",
+    "wisconsin_income": "53500.00",
+    "wi_standard_deduction": "4424.18",
+    "wi_taxable_income": "48125.82",
+    "wi_tax": "2148.28"
+   }
+  },
+  {
+   "name": "G joint, high income: the allowed loss reduces NIIT",
+   "filing_status": "mfj",
+   "births": [
+    "1958-01-01",
+    "1959-01-01"
+   ],
+   "income": {
+    "social_security_benefits": "60000",
+    "ira_distributions": "250000",
+    "taxable_interest": "60000",
+    "long_term_capital_gains": "-20000"
+   },
+   "expected": {
+    "net_short_term": "0",
+    "net_long_term": "-20000",
+    "capital_gain_or_loss": "-3000",
+    "agi": "358000.00",
+    "taxable_social_security": "51000.00",
+    "taxable_income": "322500.00",
+    "ordinary_taxable_income": "322500.00",
+    "preferential_income": "0",
+    "federal_income_tax": "62596.00",
+    "net_investment_income": "57000",
+    "niit": "2166.00",
+    "carryover_short_next": "0",
+    "carryover_long_next": "17000",
+    "wi_capital_gain_subtraction": "0",
+    "wi_capital_gain_or_loss": "-3000",
+    "wi_capital_gain_adjustment": "0",
+    "wi_carryover_short_next": "0",
+    "wi_carryover_long_next": "17000",
+    "wisconsin_income": "259000.00",
+    "wi_standard_deduction": "0",
+    "wi_taxable_income": "257100.00",
+    "wi_tax": "12821.61"
+   }
+  },
+  {
+   "name": "H joint 67+, carryover wiped out by this year's gain",
+   "filing_status": "mfj",
+   "births": [
+    "1958-01-01",
+    "1959-01-01"
+   ],
+   "income": {
+    "social_security_benefits": "50000",
+    "ira_distributions": "60000",
+    "long_term_capital_gains": "30000",
+    "capital_loss_carryover_long": "12000",
+    "wi_capital_loss_carryover_long": "9000"
+   },
+   "expected": {
+    "net_short_term": "0",
+    "net_long_term": "18000",
+    "capital_gain_or_loss": "18000",
+    "agi": "120500.00",
+    "taxable_social_security": "42500.00",
+    "taxable_income": "73000.00",
+    "ordinary_taxable_income": "55000.00",
+    "preferential_income": "18000",
+    "federal_income_tax": "6104.00",
+    "net_investment_income": "18000",
+    "niit": "0.00",
+    "carryover_short_next": "0",
+    "carryover_long_next": "0",
+    "wi_capital_gain_subtraction": "6300.00",
+    "wi_capital_gain_or_loss": "14700.00",
+    "wi_capital_gain_adjustment": "-3300.00",
+    "wi_carryover_short_next": "0",
+    "wi_carryover_long_next": "0",
+    "wisconsin_income": "26700.00",
+    "wi_standard_deduction": "25840",
+    "wi_taxable_income": "0",
+    "wi_tax": "0.00"
+   }
+  }
+ ]
+}

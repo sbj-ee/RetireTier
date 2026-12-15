@@ -116,6 +116,10 @@ retiretier::HouseholdYear read_household(const std::string& path) {
       {"qualified_dividends", &retiretier::HouseholdIncome::qualified_dividends},
       {"long_term_capital_gains", &retiretier::HouseholdIncome::long_term_capital_gains},
       {"short_term_capital_gains", &retiretier::HouseholdIncome::short_term_capital_gains},
+      {"capital_loss_carryover_short", &retiretier::HouseholdIncome::capital_loss_carryover_short},
+      {"capital_loss_carryover_long", &retiretier::HouseholdIncome::capital_loss_carryover_long},
+      {"wi_capital_loss_carryover_short", &retiretier::HouseholdIncome::wi_capital_loss_carryover_short},
+      {"wi_capital_loss_carryover_long", &retiretier::HouseholdIncome::wi_capital_loss_carryover_long},
       {"social_security_benefits", &retiretier::HouseholdIncome::social_security_benefits},
       {"adjustments", &retiretier::HouseholdIncome::adjustments}};
   const json income = j.value("income", json::object());
@@ -171,7 +175,7 @@ void print_plan(const retiretier::Plan& plan, const retiretier::PlanResult& r) {
                "      state      IRMAA  total tax";
   if (cash_flow) std::cout << "   spending   cash end   unfunded";
   const bool brokerage = plan.brokerage.has_value();
-  if (brokerage) std::cout << "  dividends       sold    LT gain  brok. end";
+  if (brokerage) std::cout << "  dividends       sold  gain/loss  brok. end  loss c/o";
   std::cout << "  trad. end   Roth end  rules\n";
   for (const auto& y : r.years) {
     retiretier::Money rmd, qcd, withdrawn, converted, ss, trad, roth;
@@ -201,7 +205,10 @@ void print_plan(const retiretier::Plan& plan, const retiretier::PlanResult& r) {
       for (auto m : {y.spending, y.cash_end, y.unfunded}) cell(m);
     }
     if (brokerage) {
-      for (auto m : {y.dividends, y.brokerage_sale, y.realized_gain, y.brokerage_end}) cell(m);
+      for (auto m : {y.dividends, y.brokerage_sale, y.realized_gain, y.brokerage_end,
+                     y.capital_loss_carryover_next.short_term + y.capital_loss_carryover_next.long_term}) {
+        cell(m);
+      }
     }
     cell(trad);
     cell(roth);
@@ -301,12 +308,20 @@ int main(int argc, char** argv) {
       retiretier::Trace trace;
       const auto t = retiretier::federal_household_tax(retiretier::Rules{rs, trace}, h);
       const auto line = [](const char* label, retiretier::Money m) {
-        std::cout << "  " << label << std::string(34 - std::string(label).size(), ' ') << m.to_string() << '\n';
+        const std::size_t n = std::string(label).size();
+        std::cout << "  " << label << std::string(n < 34 ? 34 - n : 1, ' ') << m.to_string() << '\n';
       };
       std::cout << "federal " << h.tax_year << ' ' << retiretier::status_key(h.filing.status) << " (rules: "
                 << rs.status();
       if (rs.projected_from()) std::cout << " from " << *rs.projected_from();
       std::cout << ")\n";
+      const retiretier::Money zero;
+      const bool capital = t.net_short_term != zero || t.net_long_term != zero;
+      if (capital) {
+        line("net short-term (Sch. D line 7)", t.net_short_term);
+        line("net long-term (Sch. D line 15)", t.net_long_term);
+        line("capital gain/loss (1040 line 7)", t.capital_gain_or_loss);
+      }
       line("income before Social Security", t.income_before_social_security);
       line("provisional income", t.provisional_income);
       line("taxable Social Security", t.taxable_social_security);
@@ -326,6 +341,10 @@ int main(int argc, char** argv) {
         line("net investment income tax", t.niit);
       }
       line("IRMAA MAGI (sets tier 2 years on)", t.irmaa_magi);
+      if (t.capital_loss_carryover_short_next != zero || t.capital_loss_carryover_long_next != zero) {
+        line("loss carryover to next, short", t.capital_loss_carryover_short_next);
+        line("loss carryover to next, long", t.capital_loss_carryover_long_next);
+      }
 
       const auto wi_rules = retiretier::resolve_rules(args[1], "us-wi", h.tax_year, a);
       const auto w = retiretier::wisconsin_household_tax(retiretier::Rules{wi_rules, trace}, h, t, wi_options);
@@ -336,13 +355,20 @@ int main(int argc, char** argv) {
       line("+ state/municipal interest", w.addition_state_municipal_interest);
       line("- taxable Social Security", w.subtraction_social_security);
       line("- U.S. government interest", w.subtraction_us_government_interest);
-      if (w.subtraction_capital_gain > retiretier::Money{}) line("- 30% of long-term gain", w.subtraction_capital_gain);
+      if (capital || w.wd_net_gain_or_loss != zero) {
+        line("capital gain adjustment (Sch. WD)", w.capital_gain_adjustment);
+        if (w.subtraction_capital_gain > zero) line("  (30% of LT gain excluded)", w.subtraction_capital_gain);
+      }
       line("- retirement subtraction (67+)", w.subtraction_retirement);
       line("Wisconsin income", w.wisconsin_income);
       line("standard deduction", w.standard_deduction);
       line("exemptions", w.exemptions);
       line("taxable income", w.taxable_income);
       line("Wisconsin tax (before credits)", w.tax);
+      if (w.capital_loss_carryover_short_next != zero || w.capital_loss_carryover_long_next != zero) {
+        line("WI loss carryover, short", w.capital_loss_carryover_short_next);
+        line("WI loss carryover, long", w.capital_loss_carryover_long_next);
+      }
       if (w.credits_barred) std::cout << "  note: the 67+ subtraction bars all Wisconsin credits this year\n";
       if (w.roth_conversions_counted) {
         std::cout << "  note: Roth conversions counted toward the 67+ subtraction (plain reading of\n"

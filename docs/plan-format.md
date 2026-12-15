@@ -15,7 +15,8 @@ order of withdrawals).
 | `filing_status` | `single`, `mfj`, `mfs`, `hoh` or `qss`; the same every year until a death. `lived_with_spouse` for `mfs`. |
 | `survivor_filing_status` | After a death: `single` (default) or `qss` (only with a dependent child; used for the two years after the year of death, then `single`). |
 | `people` | One person, or two for `mfj` (primary first). |
-| `recurring_income` | The same every year (not grown): `wages`, `taxable_interest`, `us_government_interest`, `tax_exempt_interest`, `tax_exempt_interest_wi_exempt`, `pensions_annuities`, `other_ordinary_income`, `adjustments`, `ordinary_dividends`, `qualified_dividends` (part of `ordinary_dividends`), `long_term_capital_gains`, `short_term_capital_gains` (net gains, non-negative). |
+| `recurring_income` | The same every year (not grown): `wages`, `taxable_interest`, `us_government_interest`, `tax_exempt_interest`, `tax_exempt_interest_wi_exempt`, `pensions_annuities`, `other_ordinary_income`, `adjustments`, `ordinary_dividends`, `qualified_dividends` (part of `ordinary_dividends`), `long_term_capital_gains`, `short_term_capital_gains` (net gains received in cash, non-negative). |
+| `capital_loss_carryover` | Capital loss carryovers into `start_year`, as positive amounts: `short_term`, `long_term` (federal, Schedule D lines 6 and 14) and `wi_short_term`, `wi_long_term` (Wisconsin keeps its own, Schedule WD lines 7 and 16). Default 0. |
 | `state` | `"us-wi"` or omitted. `wisconsin_exclude_conversions: true` takes the conservative reading of the 67+ subtraction. |
 | `conversions` | Roth conversion strategy (below). |
 | `magi_history` | `{"2024": {"magi": "...", "filing_status": "mfj"}, ...}`: MAGI already on record. IRMAA looks back two years, so the first two plan years need it; without it IRMAA is reported unknown, never $0. |
@@ -54,8 +55,23 @@ The brokerage account (held jointly in a joint plan):
 | `step_up_at_death` | Required with a `death_date`: `half` (the decedent's half steps up to value, joint tenancy in a common-law state, IRC 2040(b)), `full` (community property, including Wisconsin marital property, IRC 1014(b)(6)), or `none`. The step-up uses the account's value at the end of the year of death. |
 
 A sale's basis is its share of the account's average basis, and every gain is
-long-term. A sale below basis realizes a loss, which is not deducted (capital
-losses are not modeled) and is noted.
+long-term. A sale below basis realizes a long-term loss. Each year's gains
+and losses are netted with the carryovers in, as on Schedule D:
+
+- A net gain is taxed as usual. The 0/15/20% rates apply to the long-term
+  gain that is left after any short-term loss (IRC 1(h)).
+- A net loss offsets up to $3,000 of other income ($1,500 married filing
+  separately; IRC 1211(b)). That deduction also reduces net investment income
+  for the NIIT (Reg. 1.1411-4(d)(3) Example 1).
+- The rest carries to the next year with its character (IRC 1212(b),
+  Capital Loss Carryover Worksheet). When taxable income would be below
+  zero, the unused part of the $3,000 carries over too.
+- Wisconsin runs its own Schedule WD. It excludes 30% of the long-term gain
+  that survives netting. A loss is allowed up to the smallest of $3,000
+  ($1,500 married filing separately) and Wisconsin income without capital
+  gains and losses. Wisconsin keeps its own carryovers.
+
+Each year reports the gain or loss and the carryovers left for the next year.
 
 Conversion strategies:
 
@@ -88,6 +104,7 @@ the conversion's real cost includes that.
 - The year of death: the joint return is still filed; the deceased's RMD and QCD are taken; their IRMAA runs through the month of death.
 - From the next year: the survivor files as `survivor_filing_status` (Wisconsin has no qualifying surviving spouse status, so the state return is single), holds both accounts as their own (spousal rollover: RMDs follow the survivor's age), and receives the larger of the two Social Security benefits.
 - IRMAA for the next two years still comes from the joint returns. SSA can redetermine it after a death (a life-changing event, Form SSA-44); that appeal is not modeled.
+- Capital loss carryovers: the brokerage account is joint, so the survivor keeps half of what is left after the year of death (federal and Wisconsin). A decedent's loss is deductible only on the final return, and a joint-return carryover only by the spouse who had the loss (IRS Pub. 550, "Decedent's capital loss" and "Joint and separate returns"; Wisconsin Schedule WD instructions).
 - Not modeled: the survivor benefit reduction for claiming before full retirement age, the deceased's own planned withdrawals after death.
 
 ## Comparing strategies
@@ -103,5 +120,6 @@ one in the first.
 `stress` runs the same plans on historical return sequences instead of the
 fixed returns; see [stress-test.md](stress-test.md).
 
-Not modeled yet: capital losses and carryovers, short-term gains in the
-brokerage account, specific-lot sales, IRMAA appeals, Part D IRMAA.
+Not modeled yet: short-term gains and losses in the brokerage account,
+specific-lot sales (such as harvesting losses on purpose), wash sales,
+IRMAA appeals, Part D IRMAA.

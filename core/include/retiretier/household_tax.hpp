@@ -17,7 +17,7 @@ struct Filer {
 };
 
 // A household's income for one tax year. All amounts are for the whole
-// return and must be non-negative.
+// return and must be non-negative, except the two capital gain amounts.
 struct HouseholdIncome {
   Money wages;
   Money taxable_interest;
@@ -33,11 +33,18 @@ struct HouseholdIncome {
   Money other_ordinary_income;   // anything else taxed at ordinary rates
   Money ordinary_dividends;      // Form 1040 line 3b, all dividends
   Money qualified_dividends;     // line 3a, the part of ordinary_dividends taxed at capital gain rates
-  // Net gains for the year, after netting within each holding period
-  // (losses are not modeled, so both are non-negative). Long-term gains
-  // include capital gain distributions.
+  // Net gain (or, negative, loss) for the year within each holding period,
+  // before carryovers: Schedule D lines 1a-5 and 8a-13. Long-term includes
+  // capital gain distributions.
   Money long_term_capital_gains;
-  Money short_term_capital_gains;  // taxed at ordinary rates
+  Money short_term_capital_gains;  // a net short-term gain is taxed at ordinary rates
+  // Capital loss carryovers from last year, as positive amounts (Schedule D
+  // lines 6 and 14; see HouseholdTax for this year's).
+  Money capital_loss_carryover_short;
+  Money capital_loss_carryover_long;
+  // Wisconsin keeps its own carryovers (Schedule WD lines 7 and 16).
+  Money wi_capital_loss_carryover_short;
+  Money wi_capital_loss_carryover_long;
   Money social_security_benefits;  // net benefits, all SSA-1099s (box 5)
   Money adjustments;             // Schedule 1 adjustments to income
 };
@@ -53,6 +60,17 @@ struct HouseholdYear {
 
 // Every step from income to tax, as on Form 1040.
 struct HouseholdTax {
+  // Schedule D: net short-term (line 7) and long-term (line 15) gain or
+  // loss after carryovers, and their total (line 16).
+  Money net_short_term;
+  Money net_long_term;
+  Money net_capital_gain_or_loss;
+  // Form 1040 line 7: the net gain, or the loss allowed this year (Schedule
+  // D line 21: at most $3,000, $1,500 married filing separately).
+  Money capital_gain_or_loss;
+  // Capital Loss Carryover Worksheet: what carries to next year.
+  Money capital_loss_carryover_short_next;
+  Money capital_loss_carryover_long_next;
   Money income_before_social_security;  // all income but Social Security, QCDs excluded
   Money provisional_income;             // Pub. 915 Worksheet 1 line 8
   Money taxable_social_security;
@@ -65,7 +83,8 @@ struct HouseholdTax {
   Money taxable_income;
   // Qualified Dividends and Capital Gain Tax Worksheet (Form 1040 line 16):
   // taxable income splits into ordinary income (rate schedule) and
-  // preferential income (qualified dividends + net long-term gain) stacked
+  // preferential income (qualified dividends + the smaller of net long-term
+  // gain and net gain, when both are gains) stacked
   // on top of it, taxed at 0%, 15% and 20%.
   Money ordinary_taxable_income;  // worksheet line 5
   Money preferential_income;      // line 10: the part of taxable income taxed at 0/15/20
@@ -75,7 +94,7 @@ struct HouseholdTax {
   Money federal_income_tax;       // line 16: regular tax (worksheet line 25)
   // Net investment income tax (Form 8960): 3.8% of the lesser of net
   // investment income and MAGI over the threshold.
-  Money net_investment_income;  // taxable interest + dividends + gains
+  Money net_investment_income;  // taxable interest + dividends + line 7 (an allowed loss reduces it), not below 0
   Money niit;
   Money total_federal_tax() const { return federal_income_tax + niit; }
   // AGI + tax-exempt interest: what SSA uses for IRMAA two years later.
@@ -90,7 +109,10 @@ void validate_household(const HouseholdYear& household);
 
 // Federal income tax for one household year, using the federal rules for
 // that year (load or resolve them for household.tax_year). Steps:
-//   1. income = wages + interest + dividends + capital gains + pensions
+//   1. capital gains and losses (Schedule D): each holding period less its
+//      carryover, then netted; a net loss is allowed up to $3,000 ($1,500
+//      married filing separately) and the rest carries over
+//      income = wages + interest + dividends + Form 1040 line 7 + pensions
 //      + (IRA - QCD) + Roth conversions + other
 //   2. taxable Social Security (Pub. 915 Worksheet 1), with tax-exempt
 //      interest counted
@@ -99,14 +121,16 @@ void validate_household(const HouseholdYear& household);
 //   5. senior deduction (2025-2028) on MAGI = AGI
 //   6. taxable income = AGI - deduction - senior deduction, not below 0
 //   7. regular tax: the rate schedule on ordinary taxable income, plus
-//      0/15/20% on qualified dividends and net long-term gain stacked on
+//      0/15/20% on qualified dividends and net capital gain stacked on
 //      top (Qualified Dividends and Capital Gain Tax Worksheet)
 //   8. NIIT on the lesser of net investment income and AGI over the
 //      threshold (IRA distributions and Social Security are not investment
-//      income; no deductions are allocated against it)
+//      income; no deductions are allocated against it; the allowed capital
+//      loss reduces it, Reg. 1.1411-4(d)(3) Example 1)
 //   9. IRMAA MAGI = AGI + tax-exempt interest
-// Out of scope so far, so not computed: capital losses (and the $3,000
-// ordinary offset and carryovers), 25%/28% gains (collectibles,
+//  10. carryovers to next year (Capital Loss Carryover Worksheet, from
+//      taxable income before the zero floor)
+// Out of scope so far, so not computed: 25%/28% gains (collectibles,
 // unrecaptured section 1250 gain), credits, AMT, the QCD annual limit and
 // age test, after-tax IRA basis, and foreign income exclusions. State
 // tax is separate: see wisconsin_tax.hpp. Throws std::invalid_argument for inconsistent input (negative
