@@ -14,8 +14,23 @@ add_library(retiretier-core
   src/household_tax.cpp
   src/wisconsin_tax.cpp
   src/plan.cpp
-  src/stress.cpp)
+  src/stress.cpp
+  src/report.cpp
+  ${PROJECT_BINARY_DIR}/generated/retiretier/report_template.hpp)
 add_library(retiretier::core ALIAS retiretier-core)
+
+# The report page is a template in report/; it is compiled in so the CLI
+# needs no files at run time.
+add_custom_command(
+  OUTPUT ${PROJECT_BINARY_DIR}/generated/retiretier/report_template.hpp
+  COMMAND ${CMAKE_COMMAND}
+    -DINPUT=${CMAKE_CURRENT_SOURCE_DIR}/report/report.html
+    -DOUTPUT=${PROJECT_BINARY_DIR}/generated/retiretier/report_template.hpp
+    -DNAME=kReportTemplate
+    -P ${PROJECT_SOURCE_DIR}/cmake/embed_file.cmake
+  DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/report/report.html ${PROJECT_SOURCE_DIR}/cmake/embed_file.cmake
+  COMMENT "Embedding the report template"
+  VERBATIM)
 
 target_include_directories(retiretier-core
   PUBLIC
