@@ -38,7 +38,7 @@ FilingStatus parse_filing_status(const std::string& key) {
   throw std::invalid_argument("unknown filing status '" + key + "'");
 }
 
-Schedule schedule_from_rule(const RuleSet& rules, const std::string& rule_id) {
+Schedule schedule_from_rule(Rules rules, const std::string& rule_id) {
   const auto& t = rules.table(rule_id);
   if (!t.is_array() || t.empty()) throw RulesError("bracket table '" + rule_id + "' is empty");
   Schedule s;
@@ -100,12 +100,12 @@ void require_non_negative(Money taxable_income) {
 }
 }  // namespace
 
-Money federal_income_tax(const RuleSet& rules, FilingStatus status, Money taxable_income) {
+Money federal_income_tax(Rules rules, FilingStatus status, Money taxable_income) {
   require_non_negative(taxable_income);
   return tax_from_schedule(taxable_income, schedule_from_rule(rules, "fed.brackets." + status_key(status)));
 }
 
-Money standard_deduction(const RuleSet& rules, FilingStatus status, int aged_or_blind_boxes) {
+Money standard_deduction(Rules rules, FilingStatus status, int aged_or_blind_boxes) {
   // Unmarried filers have only their own two boxes (65+, blind); married
   // filers can also count their spouse's.
   const bool unmarried = status == FilingStatus::Single || status == FilingStatus::HeadOfHousehold;
@@ -123,19 +123,19 @@ Money standard_deduction(const RuleSet& rules, FilingStatus status, int aged_or_
   return total;
 }
 
-Money state_tax_from_rule(const RuleSet& rules, const std::string& rule_id, Money taxable_income) {
+Money state_tax_from_rule(Rules rules, const std::string& rule_id, Money taxable_income) {
   require_non_negative(taxable_income);
   return tax_from_schedule(taxable_income, schedule_from_rule(rules, rule_id));
 }
 
-std::string bracket_rule_id(const RuleSet& rules, FilingStatus status) {
+std::string bracket_rule_id(Rules rules, FilingStatus status) {
   const std::string& j = rules.jurisdiction();
   if (j == "us-federal") return "fed.brackets." + status_key(status);
   if (j == "us-wi") return "wi.brackets." + status_key(status);
   throw RulesError("no income tax rate schedule is defined for jurisdiction '" + j + "'");
 }
 
-Money income_tax(const RuleSet& rules, FilingStatus status, Money taxable_income) {
+Money income_tax(Rules rules, FilingStatus status, Money taxable_income) {
   require_non_negative(taxable_income);
   return tax_from_schedule(taxable_income, schedule_from_rule(rules, bracket_rule_id(rules, status)));
 }

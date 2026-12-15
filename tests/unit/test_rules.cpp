@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <type_traits>
 
 #include "../test_support.hpp"
 #include "tierline/rules.hpp"
@@ -41,9 +42,10 @@ bool mentions(const std::vector<std::string>& problems, const std::string& needl
 
 TEST_CASE("a minimal valid rules document loads", "[rules]") {
   const auto rs = RuleSet::from_json(minimal_doc());
-  CHECK(rs.money("a.b") == tierline::Money::dollars(100));
-  REQUIRE(rs.uses().size() == 1);
-  CHECK(rs.uses()[0].refs == std::vector<std::string>{"r1"});
+  tierline::Trace trace;
+  CHECK(tierline::Rules(rs, trace).money("a.b") == tierline::Money::dollars(100));
+  REQUIRE(trace.uses().size() == 1);
+  CHECK(trace.uses()[0].refs == std::vector<std::string>{"r1"});
 }
 
 TEST_CASE("a rule without a reference fails validation", "[rules]") {
@@ -115,7 +117,8 @@ TEST_CASE("pending Wisconsin 2027 falls back to 2026 and is marked stale", "[rul
 }
 
 TEST_CASE("looking up a missing rule throws", "[rules]") {
-  CHECK_THROWS_AS(tierline::test::federal_2027().get("no.such.rule"), RulesError);
+  CHECK_THROWS_AS(tierline::Rules::untraced(tierline::test::federal_2027()).get("no.such.rule"), RulesError);
+  CHECK(tierline::test::federal_2027().find("no.such.rule") == nullptr);
 }
 
 namespace {
@@ -245,4 +248,54 @@ TEST_CASE("load_for_year refuses a bad fallback", "[rules]") {
   CHECK(rs.tax_year() == 2025);
   CHECK(rs.stale());
   CHECK_THAT(rs.stale_reason(), Catch::Matchers::ContainsSubstring("not out yet"));
+}
+
+// A view over a temporary RuleSet would dangle; it must not compile.
+static_assert(!std::is_constructible_v<tierline::Rules, RuleSet&&, tierline::Trace&>);
+static_assert(std::is_constructible_v<tierline::Rules, const RuleSet&, tierline::Trace&>);
+
+TEST_CASE("a trace keeps each rule once, in first-use order", "[rules][trace]") {
+  const auto& rs = tierline::test::federal_2027();
+  tierline::Trace trace;
+  const tierline::Rules rules{rs, trace};
+  (void)rules.money("medicare.partb.standard_premium");
+  (void)rules.integer("irmaa.lookback_years");
+  (void)rules.money("medicare.partb.standard_premium");
+  REQUIRE(trace.uses().size() == 2);
+  CHECK(trace.uses()[0].rule_id == "medicare.partb.standard_premium");
+  CHECK(trace.uses()[1].rule_id == "irmaa.lookback_years");
+  CHECK(trace.uses()[1].kind == "statutory");
+  trace.clear();
+  CHECK(trace.empty());
+  (void)rules.money("medicare.partb.standard_premium");
+  CHECK(trace.uses().size() == 1);
+}
+
+TEST_CASE("the same rule from two years is two entries in one trace", "[rules][trace]") {
+  tierline::Trace trace;
+  (void)tierline::Rules(tierline::test::federal_2026(), trace).money("medicare.partb.standard_premium");
+  (void)tierline::Rules(tierline::test::federal_2027(), trace).money("medicare.partb.standard_premium");
+  REQUIRE(trace.uses().size() == 2);
+  CHECK(trace.uses()[0].rules_tax_year == 2026);
+  CHECK(trace.uses()[1].rules_tax_year == 2027);
+}
+
+TEST_CASE("values from a fallback rule set are traced as stale", "[rules][trace]") {
+  const auto wi = RuleSet::load_for_year(tierline::test::rules_dir(), "us-wi", 2027);
+  tierline::Trace trace;
+  (void)tierline::Rules(wi, trace).table("wi.brackets.single");
+  REQUIRE(trace.uses().size() == 1);
+  CHECK(trace.uses()[0].stale);
+  CHECK(trace.uses()[0].rules_tax_year == 2026);
+  CHECK(trace.any_stale());
+  CHECK_FALSE(trace.any_projected());
+}
+
+TEST_CASE("an untraced view and untraced lookups record nothing", "[rules][trace]") {
+  const auto& rs = tierline::test::federal_2027();
+  tierline::Trace trace;
+  CHECK(tierline::Rules::untraced(rs).trace() == nullptr);
+  CHECK(tierline::Rules::untraced(rs).money("medicare.partb.standard_premium") == tierline::Money::parse("209.40"));
+  REQUIRE(rs.find("medicare.partb.standard_premium") != nullptr);
+  CHECK(trace.empty());
 }

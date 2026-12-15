@@ -15,7 +15,7 @@ std::string irmaa_key(IrmaaFiling f) {
   throw std::logic_error("unknown IRMAA filing");
 }
 
-IrmaaTier irmaa_tier(const RuleSet& rules, IrmaaFiling filing, Money magi) {
+IrmaaTier irmaa_tier(Rules rules, IrmaaFiling filing, Money magi) {
   const auto& table = rules.table("irmaa.partb.tiers." + irmaa_key(filing));
   for (const auto& row : table) {
     const auto& max = row.at("magi_max");
@@ -40,7 +40,7 @@ const IrmaaYear& IrmaaResult::year() const {
   return year_;
 }
 
-IrmaaResult irmaa_for_person(const RuleSet& rules, const Person& person, int premium_year,
+IrmaaResult irmaa_for_person(Rules rules, const Person& person, int premium_year,
                              const std::map<int, MagiRecord>& magi_by_tax_year, bool allow_fallback) {
   IrmaaResult result;
   result.premium_year = premium_year;

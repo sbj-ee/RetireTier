@@ -14,7 +14,7 @@ YearMonth medicare_start(const Date& birth, int eligibility_age) {
   return start;
 }
 
-YearMonth medicare_start(const RuleSet& rules, const Date& birth) {
+YearMonth medicare_start(Rules rules, const Date& birth) {
   const auto age = rules.integer("medicare.eligibility_age");
   if (age < 0 || age > 120) throw RulesError("medicare.eligibility_age out of range");
   return medicare_start(birth, static_cast<int>(age));

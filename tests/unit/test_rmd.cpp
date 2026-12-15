@@ -6,7 +6,7 @@
 using tierline::Date;
 
 TEST_CASE("RMD applicable age by birth date", "[rmd]") {
-  const auto& rs = tierline::test::federal_2027();
+  const auto rs = tierline::Rules::untraced(tierline::test::federal_2027());
   const auto age = [&](Date d) { return tierline::rmd_applicable_age(rs, d); };
   CHECK(age(Date{1949, 6, 30})->years == 70);
   CHECK(age(Date{1949, 6, 30})->months == 6);
@@ -19,7 +19,7 @@ TEST_CASE("RMD applicable age by birth date", "[rmd]") {
 }
 
 TEST_CASE("first RMD year and required beginning date", "[rmd]") {
-  const auto& rs = tierline::test::federal_2027();
+  const auto rs = tierline::Rules::untraced(tierline::test::federal_2027());
   const Date born_1969{1969, 8, 15};
   const auto a = tierline::rmd_applicable_age(rs, born_1969);
   REQUIRE(a);
@@ -33,7 +33,7 @@ TEST_CASE("first RMD year and required beginning date", "[rmd]") {
 }
 
 TEST_CASE("Uniform Lifetime divisors", "[rmd]") {
-  const auto& rs = tierline::test::federal_2027();
+  const auto rs = tierline::Rules::untraced(tierline::test::federal_2027());
   CHECK(tierline::uniform_lifetime_divisor(rs, 72).to_string() == "27.4");
   CHECK(tierline::uniform_lifetime_divisor(rs, 75).to_string() == "24.6");
   CHECK(tierline::uniform_lifetime_divisor(rs, 96).to_string() == "8.4");

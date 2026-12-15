@@ -3,8 +3,10 @@
 #include <filesystem>
 #include <map>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -46,6 +48,30 @@ struct Rule {
 struct RuleUse {
   std::string rule_id;
   std::vector<std::string> refs;
+  std::string kind;          // published | statutory | projected
+  int effective_year = 0;    // the rule's own effective_year
+  std::string jurisdiction;  // of the rule set the value came from
+  int rules_tax_year = 0;    // tax year of that rule set
+  bool stale = false;        // that rule set stands in for a pending year
+};
+
+// The rules one calculation depended on. A Trace belongs to a calculation,
+// not to the rules: create one per result you want to explain, pass it in
+// through a Rules view, and read it afterwards. A rule looked up again from
+// the same rule set is kept once, in first-use order; the same rule from
+// two different years is two entries.
+class Trace {
+ public:
+  void record(RuleUse use);
+  const std::vector<RuleUse>& uses() const { return uses_; }
+  bool empty() const { return uses_.empty(); }
+  bool any_stale() const;
+  bool any_projected() const;
+  void clear();
+
+ private:
+  std::vector<RuleUse> uses_;
+  std::set<std::tuple<std::string, int, std::string>> seen_;  // jurisdiction, tax year, rule_id
 };
 
 class RulesError : public std::runtime_error {
@@ -84,18 +110,13 @@ class RuleSet {
   const std::string& stale_reason() const { return stale_reason_; }
 
   bool has(const std::string& rule_id) const;
-  const Rule& get(const std::string& rule_id) const;  // records a RuleUse
-  Money money(const std::string& rule_id) const;
-  Decimal decimal(const std::string& rule_id) const;
-  std::int64_t integer(const std::string& rule_id) const;
-  const nlohmann::json& table(const std::string& rule_id) const;
+  // Untraced lookup, for tooling (validation, reports). Calculations read
+  // rules through a Rules view, which records what they used.
+  const Rule* find(const std::string& rule_id) const;
 
   const Reference& reference(const std::string& ref_id) const;
   const std::map<std::string, Rule>& rules() const { return rules_; }
   const std::map<std::string, Reference>& references() const { return references_; }
-
-  const std::vector<RuleUse>& uses() const { return uses_; }
-  void clear_uses() const { uses_.clear(); }
 
  private:
   std::string origin_;
@@ -108,7 +129,43 @@ class RuleSet {
   std::optional<int> fallback_year_;
   std::map<std::string, Rule> rules_;
   std::map<std::string, Reference> references_;
-  mutable std::vector<RuleUse> uses_;
+};
+
+// What a calculation reads rules through: an immutable RuleSet plus the
+// Trace that records each lookup. Two pointers; pass it by value. The
+// RuleSet and Trace must outlive the view.
+//
+//   Trace trace;
+//   const Money tax = income_tax(Rules{rule_set, trace}, status, income);
+//   for (const RuleUse& u : trace.uses()) ...
+//
+// Rules::untraced(rule_set) gives a view that records nothing; it is
+// spelled out so a missing trace is a visible choice.
+class Rules {
+ public:
+  Rules(const RuleSet& set, Trace& trace) : set_(&set), trace_(&trace) {}
+  Rules(const RuleSet&& set, Trace& trace) = delete;  // would dangle
+  static Rules untraced(const RuleSet& set) { return Rules(set, nullptr); }
+  static Rules untraced(const RuleSet&& set) = delete;
+
+  const RuleSet& set() const { return *set_; }
+  Trace* trace() const { return trace_; }
+  const std::string& jurisdiction() const { return set_->jurisdiction(); }
+  int tax_year() const { return set_->tax_year(); }
+  bool has(const std::string& rule_id) const { return set_->has(rule_id); }
+
+  // Each of these records a RuleUse in the trace (if any). Throws
+  // RulesError for a missing rule or a value of the wrong unit.
+  const Rule& get(const std::string& rule_id) const;
+  Money money(const std::string& rule_id) const;
+  Decimal decimal(const std::string& rule_id) const;
+  std::int64_t integer(const std::string& rule_id) const;
+  const nlohmann::json& table(const std::string& rule_id) const;
+
+ private:
+  Rules(const RuleSet& set, Trace* trace) : set_(&set), trace_(trace) {}
+  const RuleSet* set_;
+  Trace* trace_;
 };
 
 }  // namespace tierline
