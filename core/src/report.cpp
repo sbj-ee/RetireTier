@@ -1,5 +1,7 @@
 #include "retiretier/report.hpp"
 
+#include "retiretier/real_dollars.hpp"
+
 #include <stdexcept>
 #include <string_view>
 
@@ -175,7 +177,7 @@ json claiming_json(const Plan& plan, const ReportClaiming& c) {
 }  // namespace
 
 json report_data(const std::vector<NamedPlan>& plans, const std::vector<PlanResult>& results,
-                 const ReportStress* stress, const ReportClaiming* claiming) {
+                 const ReportStress* stress, const ReportClaiming* claiming, const std::optional<Decimal>& inflation) {
   if (plans.empty() || plans.size() != results.size()) throw std::invalid_argument("report: one result per plan");
   json j{{"format", 1}, {"generator", std::string("RetireTier ") + kVersion}};
   json ps = json::array();
@@ -183,6 +185,21 @@ json report_data(const std::vector<NamedPlan>& plans, const std::vector<PlanResu
   j["plans"] = ps;
   j["stress"] = stress ? stress_json(*stress) : json(nullptr);
   j["claiming"] = claiming ? claiming_json(plans[0].plan, *claiming) : json(nullptr);
+  j["real"] = nullptr;
+  if (inflation && !inflation->is_zero()) {
+    json real_plans = json::array();
+    for (std::size_t i = 0; i < plans.size(); ++i) {
+      real_plans.push_back(plan_json(plans[i], to_start_year_dollars(plans[i].plan, results[i], *inflation)));
+    }
+    json real_claiming = nullptr;
+    if (claiming && claiming->real_result) {
+      real_claiming = claiming_json(plans[0].plan, ReportClaiming{claiming->spec, *claiming->real_result, std::nullopt});
+    }
+    j["real"] = {{"inflation", inflation->to_string()},
+                 {"start_year", plans[0].plan.start_year},
+                 {"plans", real_plans},
+                 {"claiming", real_claiming}};
+  }
   return j;
 }
 

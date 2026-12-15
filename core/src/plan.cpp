@@ -240,6 +240,7 @@ void validate_plan(const Plan& p) {
   }
   for (const auto& [y, m] : c.fixed_by_year) require_non_negative("conversions.fixed_by_year", m);
   if (c.max_irmaa_tier && *c.max_irmaa_tier < 0) throw std::invalid_argument("conversions.max_irmaa_tier < 0");
+  if (p.inflation && !(Decimal::parse("-1") < *p.inflation)) throw std::invalid_argument("inflation must be above -1");
   const auto& wl = p.withdrawal_limits;
   if (wl.any() && !p.spending) throw std::invalid_argument("withdrawal_limits need spending (use \"0\" for none)");
   if (wl.max_irmaa_tier && *wl.max_irmaa_tier < 0) throw std::invalid_argument("withdrawal_limits.max_irmaa_tier < 0");
@@ -999,7 +1000,7 @@ Plan plan_from_json(const json& doc) {
               "magi_history", "investment_return", "ss_cola", "rules_growth", "spending", "spending_growth",
               "cash_balance", "cash_return", "ending_traditional_tax_rate", "brokerage", "withdrawal_order",
               "ending_capital_gains_tax_rate", "capital_loss_carryover", "health_premium_growth",
-              "withdrawal_limits"},
+              "withdrawal_limits", "inflation"},
              "plan");
   Plan p;
   p.start_year = doc.at("start_year").get<int>();
@@ -1105,6 +1106,7 @@ Plan plan_from_json(const json& doc) {
   p.investment_return = rate_field(doc, "investment_return", "");
   p.ss_cola = rate_field(doc, "ss_cola", "");
   if (doc.contains("health_premium_growth")) p.health_premium_growth = rate_field(doc, "health_premium_growth", "");
+  if (doc.contains("inflation")) p.inflation = rate_field(doc, "inflation", "");
   if (doc.contains("rules_growth")) {
     const auto& g = doc.at("rules_growth");
     check_keys(g, {"cpi_u", "chained_cpi_u", "part_b_premium", "awi"}, "rules_growth");

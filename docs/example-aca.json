@@ -21,6 +21,7 @@
   "health_premium_growth": "0.05",
   "spending": "70000",
   "spending_growth": "0.025",
+  "inflation": "0.025",
   "cash_balance": "150000",
   "cash_return": "0.03",
   "ending_traditional_tax_rate": "0.22",

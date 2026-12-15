@@ -17,6 +17,7 @@
   "ss_cola": "0.025",
   "spending": "90000",
   "spending_growth": "0.025",
+  "inflation": "0.025",
   "cash_balance": "60000",
   "cash_return": "0.03",
   "ending_traditional_tax_rate": "0.22"

@@ -4,6 +4,7 @@
 #include <string>
 
 #include "../test_support.hpp"
+#include "retiretier/real_dollars.hpp"
 #include "retiretier/report.hpp"
 
 using namespace retiretier;
@@ -195,4 +196,43 @@ TEST_CASE("report: claiming comparison", "[report][claiming]") {
   CHECK(j["runs"][4]["value"][1] == c.result.runs[4].value[1].cents());
   CHECK(j["runs"][4]["social_security"][0] == c.result.runs[4].social_security[0].cents());
   CHECK(report_data(plans, results)["claiming"].is_null());
+
+  // In start-year dollars, when the real result is there.
+  ClaimingSpec real_spec = c.spec;
+  real_spec.inflation = Decimal::parse("0.025");
+  c.real_result = compare_claiming(plans[0].plan, real_spec, cache);
+  const auto real = report_data(plans, results, nullptr, &c, Decimal::parse("0.025"))["real"]["claiming"];
+  REQUIRE(real["runs"].size() == 6);
+  CHECK(real["runs"][4]["value"][1] == c.real_result->runs[4].value[1].cents());
+  CHECK(real["runs"][4]["value"][1].get<std::int64_t>() < j["runs"][4]["value"][1].get<std::int64_t>());
+  CHECK(real["horizons"] == j["horizons"]);
+}
+
+TEST_CASE("report: start-year dollars for the toggle", "[report][real]") {
+  const auto plans = plans_from_json(plan_doc());
+  std::vector<PlanResult> results;
+  for (const auto& np : plans) results.push_back(run_plan(np.plan, test::rules_dir()));
+  const Decimal inflation = Decimal::parse("0.03");
+
+  CHECK(report_data(plans, results)["real"].is_null());
+  CHECK(report_data(plans, results, nullptr, nullptr, Decimal{})["real"].is_null());
+
+  const auto data = report_data(plans, results, nullptr, nullptr, inflation);
+  const auto& real = data["real"];
+  CHECK(real["inflation"] == "0.03");
+  CHECK(real["start_year"] == 2026);
+  CHECK(real["claiming"].is_null());
+  REQUIRE(real["plans"].size() == 2);
+  const Deflator d(inflation, 2026, 2028);
+  for (std::size_t k = 0; k < 2; ++k) {
+    const auto& p = real["plans"][k];
+    const auto& r = results[k];
+    CHECK(p["name"] == data["plans"][k]["name"]);
+    CHECK(p["ending"]["after_tax"] == d.end_of_year(*r.ending_after_tax, 2028).cents());
+    CHECK(p["years"][2]["total_tax"] == d.flow(r.years[2].total_tax, 2028).cents());
+    CHECK(p["years"][0]["total_tax"] == r.years[0].total_tax.cents());  // the first year is unchanged
+    CHECK(p["years"][2]["notes"] == data["plans"][k]["years"][2]["notes"]);
+  }
+  // The page gets it too.
+  CHECK(embedded(report_html(data))["real"] == real);
 }

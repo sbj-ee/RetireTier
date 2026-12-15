@@ -2,7 +2,8 @@
 
 `retiretier-cli plan <rules-dir> <plan.json>` runs a plan year by year.
 `retiretier-cli compare <rules-dir> <plan.json>` runs it and its variants side
-by side. Amounts and rates are JSON strings (`"1234.56"`, `"0.05"`), so they
+by side. Add `--real` to either to show the results in start-year dollars
+([below](#start-year-dollars)). Amounts and rates are JSON strings (`"1234.56"`, `"0.05"`), so they
 stay exact. Unknown fields are errors. Examples:
 [example-plan.json](example-plan.json) (taxes only),
 [example-compare.json](example-compare.json) (spending and variants) and
@@ -29,6 +30,7 @@ coverage before Medicare and the premium tax credit).
 | `cash_balance`, `cash_return` | A cash / taxable account and its interest rate; the interest is taxable each year. |
 | `brokerage` | A taxable brokerage account (below); needs `spending`. |
 | `health_premium_growth` | Annual growth of Marketplace premiums, apart from age. Required with Marketplace coverage. See [aca.md](aca.md). |
+| `inflation` | Annual inflation that `--real` and the report take out to show start-year dollars (below). Default: `rules_growth.cpi_u`. Changes nothing else. |
 | `withdrawal_order` | `brokerage_first` (default) or `traditional_first`: which funds spending first after income and the cash account. Roth is always last, unless `withdrawal_limits` bring it forward. |
 | `withdrawal_limits` | Limits on the income that spending withdrawals and sales may create; Roth pays past them (below). Needs `spending`. |
 | `ending_traditional_tax_rate` | Tax rate assumed on traditional money left at the end, for the after-tax ending value. |
@@ -91,6 +93,32 @@ from the primary's traditional account first, after that year's withdrawals.
 Qualified dividends and long-term gains stack above ordinary income, so a
 conversion that fills the 12% bracket can push them from the 0% rate into 15%:
 the conversion's real cost includes that.
+
+## Start-year dollars
+
+A plan runs in nominal dollars: each year's own. Over 15 or 30 years that
+makes years hard to compare: at 2.5% inflation a dollar in 2056 buys about
+half what it does in 2026. `--real` (on `plan`, `compare` and `claiming`) and
+the report's toggle show every figure in start-year dollars instead:
+
+- an amount paid during year Y (tax, spending, Social Security, a withdrawal,
+  a balance at the start of the year) is divided by (1 + inflation) once for
+  each year after the start year: Y − start_year times;
+- a balance at the end of year Y is divided once more, since it is the
+  balance at the start of Y + 1 (the stress test values its ending balances
+  the same way);
+- totals are the sums of the converted years.
+
+Each amount is rounded to the cent once; the factors carry 18 decimals. The
+inflation is the plan's `inflation`, or else `rules_growth.cpi_u`, at a
+constant rate; `--real` warns when both are zero, as the figures are then
+nominal. `compare` uses the first plan's inflation for every variant, so
+they stay comparable. Not converted: the amounts quoted in the year's notes,
+and the tax inputs behind the federal and Wisconsin returns, which stay as
+filed.
+
+With `spending_growth` equal to `inflation`, spending is the same in every
+year in start-year dollars (to the cent), which is a quick check.
 
 ## Withdrawal limits
 

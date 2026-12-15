@@ -20,6 +20,8 @@ struct ClaimingSpec {
   // Empty: end_year only.
   std::vector<int> horizons;
   unsigned threads = 0;  // 0: hardware concurrency
+  // Set: every figure in start-year dollars at this inflation (real_dollars.hpp).
+  std::optional<Decimal> inflation;
 };
 
 struct ClaimingRun {

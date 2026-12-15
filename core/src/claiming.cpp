@@ -1,5 +1,7 @@
 #include "retiretier/claiming.hpp"
 
+#include "retiretier/real_dollars.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <exception>
@@ -59,7 +61,8 @@ ClaimingResult compare_claiming(const Plan& plan, const ClaimingSpec& spec, Rule
       try {
         Plan p = plan;
         for (std::size_t i = 0; i < p.people.size(); ++i) p.people[i].social_security_claim_age = combos[k][i];
-        const PlanResult r = run_plan(p, rules);
+        const PlanResult r = spec.inflation ? to_start_year_dollars(p, run_plan(p, rules), *spec.inflation)
+                                            : run_plan(p, rules);
         ClaimingRun run;
         run.ages = combos[k];
         for (int horizon : result.horizons) {

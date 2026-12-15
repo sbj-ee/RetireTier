@@ -42,6 +42,13 @@ button). Hovering over a chart shows that year's figures. You can also tab to
 a chart and use the arrow keys, Home and End. The page follows the
 system's light or dark setting; the **Light / dark** button switches it.
 
+When the first plan has an `inflation` (or `rules_growth.cpi_u`), the
+**Nominal / 2026 dollars** buttons switch every figure on the page, the
+claiming grid included, to start-year dollars (see
+[plan-format.md](plan-format.md#start-year-dollars)); the address keeps the
+choice (`#plan=1&real=1`). The stress test is always in start-year dollars,
+at the inflation given with `--inflation`.
+
 ## Privacy
 
 The page holds the plan's figures: names, birth years, balances and taxes.
@@ -55,7 +62,9 @@ you send it to anyone.
 The page is `core/report/report.html`, compiled into the program at build
 time (`cmake/embed_file.cmake`). `report_data()` (core/include/retiretier/report.hpp)
 builds the JSON it shows. Money is in whole cents, so the page rounds once,
-to whole dollars. `report_html()` puts the JSON into the page with every
+to whole dollars. With a non-zero inflation, `real` holds the plans (and the
+claiming comparison) again in start-year dollars, so the toggle only swaps
+which data the page draws. `report_html()` puts the JSON into the page with every
 `<` escaped, so a name in the plan cannot end the script element. Opening the
 template on its own shows a note that it has no plan in it.
 
