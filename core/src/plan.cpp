@@ -179,6 +179,18 @@ void validate_plan(const Plan& p) {
         "recurring income must not include IRA distributions, QCDs, Roth conversions or Social Security: the plan "
         "computes those");
   }
+  // Recurring gains arrive as cash each year, so they cannot be losses.
+  require_non_negative("recurring_income.long_term_capital_gains", r.long_term_capital_gains);
+  require_non_negative("recurring_income.short_term_capital_gains", r.short_term_capital_gains);
+  if (r.capital_loss_carryover_short != Money{} || r.capital_loss_carryover_long != Money{} ||
+      r.wi_capital_loss_carryover_short != Money{} || r.wi_capital_loss_carryover_long != Money{}) {
+    throw std::invalid_argument("recurring income must not include capital loss carryovers: use capital_loss_carryover");
+  }
+  const auto& lc = p.capital_loss_carryover;
+  require_non_negative("capital_loss_carryover.short_term", lc.short_term);
+  require_non_negative("capital_loss_carryover.long_term", lc.long_term);
+  require_non_negative("capital_loss_carryover.wi_short_term", lc.wi_short_term);
+  require_non_negative("capital_loss_carryover.wi_long_term", lc.wi_long_term);
   if (p.state && *p.state != "us-wi") throw std::invalid_argument("state: only us-wi is supported");
   const auto& c = p.conversions;
   if (c.kind == ConversionStrategy::Kind::FillBracket && c.fill_rate.is_zero()) {
@@ -243,6 +255,7 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
   Money spending = plan.spending.value_or(Money{});
   Money brokerage = plan.brokerage ? plan.brokerage->balance : Money{};
   Money basis = plan.brokerage ? plan.brokerage->basis : Money{};
+  CapitalLossCarryovers carry = plan.capital_loss_carryover;
 
   for (int year = plan.start_year; year <= plan.end_year; ++year) {
     PlanYear out;
@@ -304,6 +317,10 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
       h0.spouse = Filer{plan.people[order[1]].birth, plan.people[order[1]].blind};
     }
     h0.income = plan.recurring;
+    h0.income.capital_loss_carryover_short = carry.short_term;
+    h0.income.capital_loss_carryover_long = carry.long_term;
+    h0.income.wi_capital_loss_carryover_short = carry.wi_short_term;
+    h0.income.wi_capital_loss_carryover_long = carry.wi_long_term;
     if (plan.spending) {
       out.cash_start = cash;
       out.cash_interest = multiply(cash, rates.cash);
@@ -413,8 +430,8 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
     }
     const Money room_total = sum(room);
 
-    // Long-term gain realized by a brokerage sale (0 for a loss).
-    const auto gain_of = [&](Money sale) { return max(sale - basis_of_sale(sale, brokerage, basis), Money{}); };
+    // Long-term gain (negative: loss) realized by a brokerage sale.
+    const auto gain_of = [&](Money sale) { return sale - basis_of_sale(sale, brokerage, basis); };
 
     // Taxes, given an extra (spending) traditional withdrawal and brokerage
     // sale; the conversion is recomputed for them.
@@ -494,6 +511,26 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
     out.state = e.state;
     magi[year] = out.federal.irmaa_record();
 
+    // Capital loss carryovers into next year; after a death the survivor
+    // keeps their half (the account is joint).
+    carry = CapitalLossCarryovers{out.federal.capital_loss_carryover_short_next,
+                                  out.federal.capital_loss_carryover_long_next,
+                                  out.state ? out.state->capital_loss_carryover_short_next : Money{},
+                                  out.state ? out.state->capital_loss_carryover_long_next : Money{}};
+    if (deceased && year == death_year) {
+      const Decimal half = Decimal::parse("0.5");
+      const CapitalLossCarryovers before = carry;
+      for (Money* m : {&carry.short_term, &carry.long_term, &carry.wi_short_term, &carry.wi_long_term}) {
+        *m = multiply(*m, half);
+      }
+      if (before.short_term + before.long_term + before.wi_short_term + before.wi_long_term > Money{}) {
+        out.notes.push_back("the survivor keeps half the capital loss carryover (federal " +
+                            (carry.short_term + carry.long_term).to_string() + " of " +
+                            (before.short_term + before.long_term).to_string() + ")");
+      }
+    }
+    out.capital_loss_carryover_next = carry;
+
     // Who the extra withdrawal, the conversion and any Roth withdrawal come from.
     const std::vector<Money> extra_from = take_in_order(extra, room, order);
     for (std::size_t i = 0; i < n; ++i) {
@@ -528,10 +565,6 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
       const Money sold_basis = basis_of_sale(sale, brokerage, basis);
       out.brokerage_sale = sale;
       out.realized_gain = gain_of(sale);
-      if (sale > Money{} && sale < sold_basis) {
-        out.notes.push_back("brokerage sale realizes a loss of " + (sold_basis - sale).to_string() +
-                            " (capital losses are not modeled; not deducted)");
-      }
       basis -= sold_basis;
       brokerage = grow(brokerage - sale, rates.brokerage_price);
       if (deceased && year == death_year && brokerage > Money{}) {
@@ -655,7 +688,7 @@ Plan plan_from_json(const json& doc) {
               "survivor_filing_status", "recurring_income", "state", "wisconsin_exclude_conversions", "conversions",
               "magi_history", "investment_return", "ss_cola", "rules_growth", "spending", "spending_growth",
               "cash_balance", "cash_return", "ending_traditional_tax_rate", "brokerage", "withdrawal_order",
-              "ending_capital_gains_tax_rate"},
+              "ending_capital_gains_tax_rate", "capital_loss_carryover"},
              "plan");
   Plan p;
   p.start_year = doc.at("start_year").get<int>();
@@ -788,6 +821,14 @@ Plan plan_from_json(const json& doc) {
     } else {
       throw std::invalid_argument("withdrawal_order: \"" + v + "\" (expected brokerage_first or traditional_first)");
     }
+  }
+  if (doc.contains("capital_loss_carryover")) {
+    const auto& c = doc.at("capital_loss_carryover");
+    check_keys(c, {"short_term", "long_term", "wi_short_term", "wi_long_term"}, "capital_loss_carryover");
+    const std::string w = "capital_loss_carryover.";
+    p.capital_loss_carryover = CapitalLossCarryovers{money_field(c, "short_term", w), money_field(c, "long_term", w),
+                                                     money_field(c, "wi_short_term", w),
+                                                     money_field(c, "wi_long_term", w)};
   }
   validate_plan(p);
   return p;

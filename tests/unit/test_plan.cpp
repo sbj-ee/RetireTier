@@ -347,16 +347,20 @@ TEST_CASE("plan: brokerage sale order, losses and after-tax value", "[plan][brok
   CHECK(y.people[0].spending_withdrawal > Money{});
   CHECK(y.brokerage_end == Money::dollars(105000));
 
-  // A sale below basis: no gain, no deduction, and a note.
+  // A sale below basis: a long-term loss, $3,000 of it against other income, the rest carried over.
   doc["withdrawal_order"] = "brokerage_first";
   doc["brokerage"]["basis"] = "150000";
   r = run(doc);
   y = r.years[0];
-  CHECK(y.brokerage_sale > Money{});
-  CHECK(y.realized_gain == Money{});
-  CHECK(y.household.income.long_term_capital_gains == Money{});
-  REQUIRE_FALSE(y.notes.empty());
-  CHECK_THAT(y.notes.back(), ContainsSubstring("realizes a loss"));
+  REQUIRE(y.brokerage_sale > Money::dollars(6000));
+  CHECK(y.realized_gain == y.brokerage_sale - multiply(y.brokerage_sale, Decimal::parse("1.5")));
+  CHECK(y.household.income.long_term_capital_gains == y.realized_gain);
+  CHECK(y.federal.capital_gain_or_loss == Money::dollars(-3000));
+  // Carryover worksheet: line 4 = min(3,000, max(taxable income before the floor + 3,000, 0)).
+  const Money before_floor = y.federal.agi - y.federal.deduction - y.federal.senior_deduction;
+  const Money line4 = min(Money::dollars(3000), max(before_floor + Money::dollars(3000), Money{}));
+  CHECK(y.capital_loss_carryover_next.long_term == -y.realized_gain - line4);
+  CHECK(y.capital_loss_carryover_next.short_term == Money{});
 
   // After tax: brokerage less its unrealized gain at the given rate.
   doc["brokerage"]["basis"] = "50000";
@@ -424,4 +428,57 @@ TEST_CASE("plan: brokerage input checks", "[plan][brokerage]") {
   doc["withdrawal_order"] = "traditional_first";
   doc["ending_capital_gains_tax_rate"] = "-0.1";
   CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("between 0 and 1"));
+}
+
+TEST_CASE("plan: capital loss carryovers run from year to year", "[plan][brokerage][capital]") {
+  auto doc = single_doc();
+  doc["spending"] = "0";
+  doc["capital_loss_carryover"] = {{"long_term", "7000"}, {"wi_long_term", "5000"}};
+  doc["state"] = "us-wi";
+  doc["recurring_income"] = {{"pensions_annuities", "60000"}};  // taxable income well above zero
+  auto r = run(doc);
+  // No gains: $3,000 a year against income (taxable income stays positive), the rest carried.
+  const auto& y0 = r.years[0];
+  CHECK(y0.household.income.capital_loss_carryover_long == Money::dollars(7000));
+  CHECK(y0.federal.capital_gain_or_loss == Money::dollars(-3000));
+  CHECK(y0.capital_loss_carryover_next.long_term == Money::dollars(4000));
+  CHECK(y0.capital_loss_carryover_next.wi_long_term == Money::dollars(2000));
+  const auto& y1 = r.years[1];
+  CHECK(y1.household.income.capital_loss_carryover_long == Money::dollars(4000));
+  CHECK(y1.household.income.wi_capital_loss_carryover_long == Money::dollars(2000));
+  CHECK(y1.capital_loss_carryover_next.long_term == Money::dollars(1000));
+  CHECK(y1.capital_loss_carryover_next.wi_long_term == Money{});
+  CHECK(y1.state->capital_gain_or_loss == Money::dollars(-2000));
+
+  // Without a state, Wisconsin carryovers are not tracked.
+  doc.erase("state");
+  r = run(doc);
+  CHECK(r.years[0].capital_loss_carryover_next.wi_long_term == Money{});
+
+  // Input checks.
+  doc["capital_loss_carryover"] = {{"short_term", "-1"}};
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("capital_loss_carryover.short_term"));
+  doc["capital_loss_carryover"] = {{"long", "1"}};
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("unknown field \"long\""));
+  doc.erase("capital_loss_carryover");
+  doc["recurring_income"]["long_term_capital_gains"] = "-500";
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("recurring_income.long_term_capital_gains"));
+}
+
+TEST_CASE("plan: the survivor keeps half the capital loss carryover", "[plan][capital][survivor]") {
+  auto doc = couple_doc();
+  doc["end_year"] = 2027;
+  doc["spending"] = "0";
+  doc["capital_loss_carryover"] = {{"short_term", "1000"}, {"long_term", "20000"}};
+  doc["recurring_income"] = {{"pensions_annuities", "80000"}};  // taxable income well above zero
+  const auto r = run(doc);
+  // 2026 (joint, year of death): $3,000 used, short-term first: 18,000 long-term left, halved.
+  const auto& y0 = r.years[0];
+  CHECK(y0.federal.capital_gain_or_loss == Money::dollars(-3000));
+  CHECK(y0.capital_loss_carryover_next.short_term == Money{});
+  CHECK(y0.capital_loss_carryover_next.long_term == Money::dollars(9000));
+  bool noted = false;
+  for (const auto& n : y0.notes) noted = noted || n.find("keeps half the capital loss carryover") != std::string::npos;
+  CHECK(noted);
+  CHECK(r.years[1].household.income.capital_loss_carryover_long == Money::dollars(9000));
 }

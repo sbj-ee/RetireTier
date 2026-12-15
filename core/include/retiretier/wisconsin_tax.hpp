@@ -24,7 +24,21 @@ struct WisconsinTax {
   // Subtractions (Schedule SB).
   Money subtraction_social_security;       // line 4: all taxable Social Security
   Money subtraction_us_government_interest;  // line 2
-  Money subtraction_capital_gain;          // 30% of net long-term gain (Schedule WD)
+  // Schedule WD: net short-term (line 8) and long-term (line 17) gain or
+  // loss after Wisconsin's own carryovers, and their total (line 18).
+  Money wd_net_short_term;
+  Money wd_net_long_term;
+  Money wd_net_gain_or_loss;
+  Money subtraction_capital_gain;          // line 20: 30% of the smaller of lines 17 and 18 (gains)
+  Money ordinary_income;                   // line 28(c): Wisconsin income without capital gains and losses
+  Money capital_gain_or_loss;              // line 27 (gain after the exclusion) or -line 28 (allowed loss)
+  // Part IV: Wisconsin's gain or loss less federal Form 1040 line 7; added
+  // to (positive, Schedule AD line 2) or subtracted from (negative,
+  // Schedule SB line 5) federal AGI.
+  Money capital_gain_adjustment;
+  // Part V: Wisconsin carryovers to next year.
+  Money capital_loss_carryover_short_next;
+  Money capital_loss_carryover_long_next;
   Money qualifying_retirement_income;      // pensions + (IRA - QCD) [+ conversions]
   Money retirement_subtraction_limit;      // $0, $24,000 or $48,000
   Money subtraction_retirement;            // line 16, age 67+
@@ -43,9 +57,18 @@ struct WisconsinTax {
 // Wisconsin income tax for a full-year resident household, after federal
 // AGI is known. Wisconsin income = federal AGI + federally tax-exempt
 // interest Wisconsin taxes - taxable Social Security - U.S. government
-// interest - 30% of net long-term capital gain - the 67+ retirement
-// subtraction. Wisconsin has no preferential rate on dividends. Then the sliding-scale standard
-// deduction and exemptions, and the rate schedule.
+// interest + the capital gain adjustment - the 67+ retirement subtraction.
+// Wisconsin has no preferential rate on dividends. Then the sliding-scale
+// standard deduction and exemptions, and the rate schedule.
+//
+// Capital gains and losses (Schedule WD, 2025 form and instructions): each
+// holding period less Wisconsin's own carryover; a net gain loses 30% of
+// the smaller of the net long-term gain and the net gain; a net loss is
+// allowed up to the smallest of $3,000 ($1,500 married filing separately)
+// and Wisconsin ordinary income (Wisconsin income without capital gains and
+// losses, taken here as federal AGI less Form 1040 line 7 plus the other
+// modifications; taxable Social Security is not refigured without the
+// gains), and the rest carries over (Part V).
 //
 // Retirement subtraction (s. 71.05(6)(b)54m.): qualifying income is
 // pensions_annuities (assumed to be from qualified plans), IRA
@@ -61,7 +84,10 @@ struct WisconsinTax {
 //
 // Not modeled: credits (itemized deduction, school property tax, etc.),
 // the $5,000 subtraction for 65+ under $15,000/$30,000 AGI, the 60%
-// exclusion for farm assets, the $500 capital loss limit, dependents, part-year residency, other modifications.
+// exclusion for farm assets, federal/Wisconsin basis differences,
+// dependents, part-year residency, other modifications. A married person
+// filing as head of household (married, not filing jointly: $1,500 loss
+// limit) is not distinguished: head of household gets $3,000.
 // Wisconsin has no qualifying surviving spouse status: RulesError.
 WisconsinTax wisconsin_household_tax(Rules wi_rules, const HouseholdYear& household, const HouseholdTax& federal,
                                      const WisconsinOptions& options = {});

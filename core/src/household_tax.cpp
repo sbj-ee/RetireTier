@@ -30,8 +30,10 @@ void validate_household(const HouseholdYear& h) {
   require_non_negative("adjustments", in.adjustments);
   require_non_negative("ordinary_dividends", in.ordinary_dividends);
   require_non_negative("qualified_dividends", in.qualified_dividends);
-  require_non_negative("long_term_capital_gains", in.long_term_capital_gains);
-  require_non_negative("short_term_capital_gains", in.short_term_capital_gains);
+  require_non_negative("capital_loss_carryover_short", in.capital_loss_carryover_short);
+  require_non_negative("capital_loss_carryover_long", in.capital_loss_carryover_long);
+  require_non_negative("wi_capital_loss_carryover_short", in.wi_capital_loss_carryover_short);
+  require_non_negative("wi_capital_loss_carryover_long", in.wi_capital_loss_carryover_long);
   if (in.ordinary_dividends < in.qualified_dividends) {
     throw std::invalid_argument("qualified_dividends is part of ordinary_dividends and cannot exceed it");
   }
@@ -84,8 +86,11 @@ std::string niit_threshold_id(FilingStatus s) {
 // to the rate schedule on all of taxable income, and no gains rules are read.
 void apply_capital_gain_worksheet(Rules rules, FilingStatus status, const HouseholdIncome& in, HouseholdTax& out) {
   const Money line1 = out.taxable_income;
-  // Line 3: with no capital losses, the smaller of Schedule D lines 15 and 16 is the long-term gain.
-  const Money line4 = in.qualified_dividends + in.long_term_capital_gains;
+  // Line 3: the smaller of Schedule D lines 15 and 16, if both are gains.
+  const Money line3 = out.net_long_term > Money{} && out.net_capital_gain_or_loss > Money{}
+                          ? min(out.net_long_term, out.net_capital_gain_or_loss)
+                          : Money{};
+  const Money line4 = in.qualified_dividends + line3;
   const Money line5 = max(line1 - line4, Money{});
   out.ordinary_taxable_income = line5;
   if (line4 == Money{}) {
@@ -118,6 +123,29 @@ void apply_capital_gain_worksheet(Rules rules, FilingStatus status, const Househ
   out.federal_income_tax = min(line23, line24);
 }
 
+// Capital Loss Carryover Worksheet (Schedule D instructions), lines 1-13,
+// computed for this year's return: what carries to next year.
+// `taxable_before_floor` is Form 1040 line 15 as it would be if it could be
+// negative.
+void carryovers(Money taxable_before_floor, HouseholdTax& out) {
+  if (out.net_capital_gain_or_loss >= Money{}) return;
+  const Money zero;
+  const Money line2 = -out.capital_gain_or_loss;
+  const Money line3 = max(taxable_before_floor + line2, zero);
+  const Money line4 = min(line2, line3);
+  const Money line5 = max(-out.net_short_term, zero);
+  if (line5 > zero) {
+    const Money line6 = max(out.net_long_term, zero);
+    out.capital_loss_carryover_short_next = max(line5 - (line4 + line6), zero);  // line 8
+  }
+  const Money line9 = max(-out.net_long_term, zero);
+  if (line9 > zero) {
+    const Money line10 = max(out.net_short_term, zero);
+    const Money line11 = max(line4 - line5, zero);
+    out.capital_loss_carryover_long_next = max(line9 - (line10 + line11), zero);  // line 13
+  }
+}
+
 int senior_individuals(const HouseholdYear& h) {
   int n = attained_age_by_year_end(h.primary.birth, 65, h.tax_year) ? 1 : 0;
   if (h.spouse && attained_age_by_year_end(h.spouse->birth, 65, h.tax_year)) ++n;
@@ -139,11 +167,21 @@ HouseholdTax federal_household_tax(Rules rules, const HouseholdYear& h) {
   HouseholdTax out;
   out.filing = h.filing;
 
-  // 1. Income other than Social Security. QCDs are excluded from income
+  // 1. Capital gains and losses (Schedule D lines 7, 15, 16, 21; IRC 1211(b)).
+  out.net_short_term = in.short_term_capital_gains - in.capital_loss_carryover_short;
+  out.net_long_term = in.long_term_capital_gains - in.capital_loss_carryover_long;
+  out.net_capital_gain_or_loss = out.net_short_term + out.net_long_term;
+  out.capital_gain_or_loss = out.net_capital_gain_or_loss;
+  if (out.net_capital_gain_or_loss < Money{}) {
+    const Money limit = rules.money(h.filing.status == FilingStatus::MarriedSeparate ? "fed.capital_loss_limit.mfs"
+                                                                                       : "fed.capital_loss_limit.other");
+    out.capital_gain_or_loss = -min(-out.net_capital_gain_or_loss, limit);
+  }
+
+  // Income other than Social Security. QCDs are excluded from income
   // (IRC 408(d)(8)).
   out.income_before_social_security = in.wages + in.taxable_interest + in.ordinary_dividends +
-                                      in.long_term_capital_gains + in.short_term_capital_gains +
-                                      in.pensions_annuities +
+                                      out.capital_gain_or_loss + in.pensions_annuities +
                                       (in.ira_distributions - in.qualified_charitable_distributions) +
                                       in.roth_conversions + in.other_ordinary_income;
 
@@ -175,7 +213,7 @@ HouseholdTax federal_household_tax(Rules rules, const HouseholdYear& h) {
 
   // 8. NIIT (IRC 1411). MAGI is AGI: no foreign exclusions are modeled.
   out.net_investment_income =
-      in.taxable_interest + in.ordinary_dividends + in.long_term_capital_gains + in.short_term_capital_gains;
+      max(in.taxable_interest + in.ordinary_dividends + out.capital_gain_or_loss, Money{});
   if (out.net_investment_income > Money{}) {
     const Money threshold = rules.money(niit_threshold_id(h.filing.status));
     const Money over = out.agi - threshold;
@@ -184,6 +222,9 @@ HouseholdTax federal_household_tax(Rules rules, const HouseholdYear& h) {
 
   // 9. IRMAA MAGI.
   out.irmaa_magi = out.agi + in.tax_exempt_interest;
+
+  // 10. Carryovers to next year.
+  carryovers(taxable, out);
   return out;
 }
 

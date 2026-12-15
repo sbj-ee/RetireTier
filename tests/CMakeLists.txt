@@ -84,7 +84,7 @@ if(RETIRETIER_BUILD_CLI)
     ${PROJECT_SOURCE_DIR}/data/returns/us-annual.json ${PROJECT_SOURCE_DIR}/docs/example-brokerage.json
     --stocks 0.6 --inflation 0.025 --bootstrap 20 --seed 3)
   set_tests_properties(cli:stress-bootstrap PROPERTIES PASS_REGULAR_EXPRESSION
-    "20 bootstrap runs of 10 years drawn from 1928-2025 \\(seed 3\\).*brokerage first +100.0% +778790 +1311770 +2246537.*traditional first, fill 12% +100.0% +802890")
+    "20 bootstrap runs of 10 years drawn from 1928-2025 \\(seed 3\\).*brokerage first +100.0% +779239 +1311770 +2246537.*traditional first, fill 12% +100.0% +802890")
   add_test(NAME cli:stress-show COMMAND retiretier-cli stress ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/data/returns/us-annual.json ${PROJECT_SOURCE_DIR}/docs/example-brokerage.json
     --stocks 0.6 --inflation 0.025 --show 1973-1982)

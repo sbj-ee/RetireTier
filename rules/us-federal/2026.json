@@ -163,6 +163,39 @@
       "effective_tax_year": 2013,
       "retrieved": "2026-12-15",
       "locator": "1411(a)(1) 3.8 percent of the lesser of net investment income or MAGI over the threshold; 1411(b) thresholds $250,000 (joint or surviving spouse), half that for married filing separately, $200,000 otherwise, not indexed; 1411(c)(1) interest, dividends and net gain; 1411(c)(5) excludes distributions from plans under 401(a), 403(a), 403(b), 408, 408A, 457(b)"
+    },
+    "usc-26-1211": {
+      "ref_id": "usc-26-1211",
+      "source_type": "irc_section",
+      "title": "26 U.S.C. 1211: limitation on capital losses",
+      "document_id": "IRC 1211",
+      "publisher": "Office of the Law Revision Counsel (via Cornell LII)",
+      "url": "https://www.law.cornell.edu/uscode/text/26/1211",
+      "effective_tax_year": 2026,
+      "retrieved": "2026-12-15",
+      "locator": "1211(b): losses allowed to the extent of gains plus the lower of (1) $3,000 ($1,500 for a married individual filing a separate return) or (2) the excess of losses over gains"
+    },
+    "usc-26-1212": {
+      "ref_id": "usc-26-1212",
+      "source_type": "irc_section",
+      "title": "26 U.S.C. 1212: capital loss carrybacks and carryovers",
+      "document_id": "IRC 1212",
+      "publisher": "Office of the Law Revision Counsel (via Cornell LII)",
+      "url": "https://www.law.cornell.edu/uscode/text/26/1212",
+      "effective_tax_year": 2026,
+      "retrieved": "2026-12-15",
+      "locator": "1212(b)(1) net short-term (long-term) loss over net long-term (short-term) gain carries over with its character; 1212(b)(2) the 1211(b) amount, up to adjusted taxable income, treated as short-term gain"
+    },
+    "irs-i1040sd-2025": {
+      "ref_id": "irs-i1040sd-2025",
+      "source_type": "irs_form_instructions",
+      "title": "2025 Instructions for Schedule D (Form 1040)",
+      "document_id": "Instructions for Schedule D (Form 1040) (2025)",
+      "publisher": "Internal Revenue Service",
+      "url": "https://www.irs.gov/instructions/i1040sd",
+      "effective_tax_year": 2025,
+      "retrieved": "2026-12-15",
+      "locator": "General Instructions, Capital Losses ($3,000 / $1,500); Capital Loss Carryover Worksheet (lines 6 and 14), lines 1-13; line 21"
     }
   },
   "rules": [
@@ -1217,6 +1250,34 @@
       ],
       "locator": "1411(b)(3)",
       "note": "Single and head of household. Not indexed."
+    },
+    {
+      "rule_id": "fed.capital_loss_limit.mfs",
+      "value": "1500",
+      "unit": "usd",
+      "effective_year": 2026,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-1211",
+        "irs-i1040sd-2025"
+      ],
+      "locator": "1211(b)(1); Schedule D instructions, Capital Losses",
+      "note": "Net capital loss deductible against other income each year; the rest carries over (IRC 1212(b)). Not indexed. Married filing separately."
+    },
+    {
+      "rule_id": "fed.capital_loss_limit.other",
+      "value": "3000",
+      "unit": "usd",
+      "effective_year": 2026,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-1211",
+        "irs-i1040sd-2025"
+      ],
+      "locator": "1211(b)(1); Schedule D instructions, Capital Losses",
+      "note": "Net capital loss deductible against other income each year; the rest carries over (IRC 1212(b)). Not indexed. Every other filing status."
     }
   ]
 }
