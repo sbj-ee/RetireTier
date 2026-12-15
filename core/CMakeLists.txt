@@ -13,13 +13,15 @@ add_library(retiretier-core
   src/senior_deduction.cpp
   src/household_tax.cpp
   src/wisconsin_tax.cpp
-  src/plan.cpp)
+  src/plan.cpp
+  src/stress.cpp)
 add_library(retiretier::core ALIAS retiretier-core)
 
 target_include_directories(retiretier-core
   PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
     ${PROJECT_BINARY_DIR}/generated)
-target_link_libraries(retiretier-core PUBLIC nlohmann_json::nlohmann_json)
+find_package(Threads REQUIRED)
+target_link_libraries(retiretier-core PUBLIC nlohmann_json::nlohmann_json PRIVATE Threads::Threads)
 target_compile_features(retiretier-core PUBLIC cxx_std_20)
 retiretier_set_warnings(retiretier-core)

@@ -208,9 +208,20 @@ void validate_plan(const Plan& p) {
           "Wisconsin marital property) or none");
     }
   }
+  for (const auto& [y, yr] : p.returns_by_year) {
+    const Decimal minus_one = Decimal::parse("-1");
+    if (!(minus_one < yr.investment) || !(minus_one < yr.cash) || !(minus_one < yr.brokerage_price)) {
+      throw std::invalid_argument("returns_by_year " + std::to_string(y) + ": every return must be above -1");
+    }
+  }
 }
 
 PlanResult run_plan(const Plan& plan, const std::filesystem::path& rules_dir, Trace* trace) {
+  RulesCache rules(rules_dir);
+  return run_plan(plan, rules, trace);
+}
+
+PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
   validate_plan(plan);
   const std::size_t n = plan.people.size();
   PlanResult result;
@@ -236,13 +247,17 @@ PlanResult run_plan(const Plan& plan, const std::filesystem::path& rules_dir, Tr
   for (int year = plan.start_year; year <= plan.end_year; ++year) {
     PlanYear out;
     out.year = year;
-    const RuleSet fed_set = resolve_rules(rules_dir, "us-federal", year, plan.rules_growth);
+    YearReturns rates{plan.investment_return, plan.cash_return,
+                      plan.brokerage ? plan.brokerage->price_return : Decimal{}};
+    if (auto it = plan.returns_by_year.find(year); it != plan.returns_by_year.end()) rates = it->second;
+    out.investment_return = rates.investment;
+    const RuleSet& fed_set = rules.get("us-federal", year, plan.rules_growth);
     const Rules fed = view(fed_set, trace);
     out.federal_rules = rules_label(fed_set);
     result.any_projected_rules = result.any_projected_rules || fed_set.projected_from().has_value();
-    std::optional<RuleSet> state_set;
+    const RuleSet* state_set = nullptr;
     if (plan.state) {
-      state_set = resolve_rules(rules_dir, *plan.state, year, plan.rules_growth);
+      state_set = &rules.get(*plan.state, year, plan.rules_growth);
       out.state_rules = rules_label(*state_set);
       result.any_projected_rules = result.any_projected_rules || state_set->projected_from().has_value();
     }
@@ -291,9 +306,10 @@ PlanResult run_plan(const Plan& plan, const std::filesystem::path& rules_dir, Tr
     h0.income = plan.recurring;
     if (plan.spending) {
       out.cash_start = cash;
-      out.cash_interest = multiply(cash, plan.cash_return);
+      out.cash_interest = multiply(cash, rates.cash);
       out.spending = spending;
-      h0.income.taxable_interest += out.cash_interest;
+      // A negative return (possible in returns_by_year) is a loss of value, not negative interest.
+      h0.income.taxable_interest += max(out.cash_interest, Money{});
     }
     if (plan.brokerage) {
       out.brokerage_start = brokerage;
@@ -391,7 +407,7 @@ PlanResult run_plan(const Plan& plan, const std::filesystem::path& rules_dir, Tr
       out.conversion_limit_rate = c.fill_rate;
       if (c.max_irmaa_tier) {
         const int lookback = static_cast<int>(fed.integer("irmaa.lookback_years"));
-        const RuleSet premium_set = resolve_rules(rules_dir, "us-federal", year + lookback, plan.rules_growth);
+        const RuleSet& premium_set = rules.get("us-federal", year + lookback, plan.rules_growth);
         out.irmaa_magi_cap = irmaa_tier_ceiling(view(premium_set, trace), filing, *c.max_irmaa_tier);
       }
     }
@@ -517,7 +533,7 @@ PlanResult run_plan(const Plan& plan, const std::filesystem::path& rules_dir, Tr
                             " (capital losses are not modeled; not deducted)");
       }
       basis -= sold_basis;
-      brokerage = grow(brokerage - sale, plan.brokerage->price_return);
+      brokerage = grow(brokerage - sale, rates.brokerage_price);
       if (deceased && year == death_year && brokerage > Money{}) {
         const auto step = *plan.brokerage->step_up_at_death;
         if (step == Brokerage::StepUp::Full) {
@@ -540,8 +556,8 @@ PlanResult run_plan(const Plan& plan, const std::filesystem::path& rules_dir, Tr
     // Balances; after the year of death the survivor holds both accounts.
     for (std::size_t i = 0; i < n; ++i) {
       auto& py = out.people[i];
-      traditional[i] = grow(traditional[i] - py.withdrawal - py.conversion, plan.investment_return);
-      roth[i] = grow(roth[i] + py.conversion - py.roth_withdrawal, plan.investment_return);
+      traditional[i] = grow(traditional[i] - py.withdrawal - py.conversion, rates.investment);
+      roth[i] = grow(roth[i] + py.conversion - py.roth_withdrawal, rates.investment);
     }
     if (deceased && year == death_year) {
       const std::size_t s = *deceased == 0 ? 1 : 0;

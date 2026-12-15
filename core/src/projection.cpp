@@ -215,4 +215,14 @@ RuleSet resolve_rules(const std::filesystem::path& rules_dir, const std::string&
                    " and no earlier published year to project from in " + dir.string());
 }
 
+const RuleSet& RulesCache::get(const std::string& jurisdiction, int year, const ProjectionAssumptions& assumptions) {
+  std::string key = jurisdiction + "/" + std::to_string(year);
+  for (const Decimal* d : {&assumptions.cpi_u, &assumptions.chained_cpi_u, &assumptions.part_b_premium, &assumptions.awi}) {
+    key += "/" + d->to_string();
+  }
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (auto it = sets_.find(key); it != sets_.end()) return it->second;
+  return sets_.emplace(key, resolve_rules(dir_, jurisdiction, year, assumptions)).first->second;
+}
+
 }  // namespace retiretier

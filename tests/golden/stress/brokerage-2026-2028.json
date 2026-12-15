@@ -1,0 +1,270 @@
+{
+ "case_id": "stress-brokerage-2026-2028",
+ "kind": "constructed",
+ "summary": "The brokerage-2026-2028 golden plan run on historical return sequences: five three-year windows (including 1929-1931 and the 1973-1975 inflation years) and three bootstrap runs, with returns made real against each year's inflation and put on 2.5% assumed inflation, 60% stocks.",
+ "assumptions": [
+  "Constructed test, not a published case. Expected values come from an independent script: the return arithmetic is computed with exact fractions and rounded half away from zero to 9 places (growth factors, then the stock/bond mix, then the factor on assumed inflation); bootstrap draws use MT19937-64 written from the published algorithm (checked against the standard's 10000th-output value) and reject the top 2^64 mod n outputs; the plan itself is the brokerage-2026-2028 reference with each year's rates in place of the fixed ones.",
+  "A negative cash return reduces the cash account and is not taxable interest (1974's T-bill return was below inflation).",
+  "Ending after-tax value counts traditional money at 24% and unrealized brokerage gain at 0%; the real figure divides it by 1.025 three times, rounding to the cent each time.",
+  "Plan: tests/golden/plan/brokerage-2026-2028.json with ending_traditional_tax_rate 0.24."
+ ],
+ "plan_fixture": "tests/golden/plan/brokerage-2026-2028.json",
+ "ending_traditional_tax_rate": "0.24",
+ "spec": {
+  "stock_share": "0.6",
+  "inflation": "0.025"
+ },
+ "expected": {
+  "historical_count": 96,
+  "historical": {
+   "1929-1931": {
+    "years": [
+     1929,
+     1930,
+     1931
+    ],
+    "rates": {
+     "2026": [
+      "-0.014559362",
+      "0.051242335",
+      "-0.034559362"
+     ],
+     "2027": [
+      "-0.050145452",
+      "0.144855595",
+      "-0.070145452"
+     ],
+     "2028": [
+      "-0.178560213",
+      "0.15641872",
+      "-0.198560213"
+     ]
+    },
+    "ending_after_tax": "560971.56",
+    "ending_after_tax_real": "520917.86",
+    "total_tax": "50037.20"
+   },
+   "1931-1933": {
+    "years": [
+     1931,
+     1932,
+     1933
+    ],
+    "rates": {
+     "2026": [
+      "-0.178560213",
+      "0.15641872",
+      "-0.198560213"
+     ],
+     "2027": [
+      "0.123297004",
+      "0.154590086",
+      "0.103297004"
+     ],
+     "2028": [
+      "0.329845221",
+      "0.026999883",
+      "0.309845221"
+     ]
+    },
+    "ending_after_tax": "891752.42",
+    "ending_after_tax_real": "828080.77",
+    "total_tax": "48572.05"
+   },
+   "1973-1975": {
+    "years": [
+     1973,
+     1974,
+     1975
+    ],
+    "rates": {
+     "2026": [
+      "-0.124236614",
+      "0.00924867",
+      "-0.144236614"
+     ],
+     "2027": [
+      "-0.222115826",
+      "-0.015985328",
+      "-0.242115826"
+     ],
+     "2028": [
+      "0.185098428",
+      "0.013977093",
+      "0.165098428"
+     ]
+    },
+    "ending_after_tax": "578956.86",
+    "ending_after_tax_real": "537619.00",
+    "total_tax": "47157.07"
+   },
+   "2007-2009": {
+    "years": [
+     2007,
+     2008,
+     2009
+    ],
+    "rates": {
+     "2026": [
+      "0.057434424",
+      "0.028926425",
+      "0.037434424"
+     ],
+     "2027": [
+      "-0.118187291",
+      "0.038400901",
+      "-0.138187291"
+     ],
+     "2028": [
+      "0.10875058",
+      "-0.000657604",
+      "0.08875058"
+     ]
+    },
+    "ending_after_tax": "756726.36",
+    "ending_after_tax_real": "702695.65",
+    "total_tax": "50490.99"
+   },
+   "2023-2025": {
+    "years": [
+     2023,
+     2024,
+     2025
+    ],
+    "rates": {
+     "2026": [
+      "0.162222446",
+      "0.044120052",
+      "0.142222446"
+     ],
+     "2027": [
+      "0.138412382",
+      "0.047832548",
+      "0.118412382"
+     ],
+     "2028": [
+      "0.134921079",
+      "0.039715249",
+      "0.114921079"
+     ]
+    },
+    "ending_after_tax": "1117839.78",
+    "ending_after_tax_real": "1038025.37",
+    "total_tax": "52325.18"
+   }
+  },
+  "bootstrap": {
+   "seed": 7,
+   "years": [
+    [
+     1929,
+     1932,
+     2020
+    ],
+    [
+     1986,
+     1975,
+     2006
+    ],
+    [
+     1935,
+     2002,
+     1947
+    ],
+    [
+     1964,
+     1962,
+     1987
+    ],
+    [
+     1987,
+     1928,
+     1958
+    ]
+   ],
+   "runs": [
+    {
+     "years": [
+      1929,
+      1932,
+      2020
+     ],
+     "rates": {
+      "2026": [
+       "-0.014559362",
+       "0.051242335",
+       "-0.034559362"
+      ],
+      "2027": [
+       "0.123297004",
+       "0.154590086",
+       "0.103297004"
+      ],
+      "2028": [
+       "0.166416873",
+       "0.014867505",
+       "0.146416873"
+      ]
+     },
+     "ending_after_tax": "949949.53",
+     "ending_after_tax_real": "882122.58",
+     "total_tax": "50788.48"
+    },
+    {
+     "years": [
+      1986,
+      1975,
+      2006
+     ],
+     "rates": {
+      "2026": [
+       "0.22485928",
+       "0.076221663",
+       "0.20485928"
+      ],
+      "2027": [
+       "0.185098428",
+       "0.013977093",
+       "0.165098428"
+      ],
+      "2028": [
+       "0.10108239",
+       "0.048083834",
+       "0.08108239"
+      ]
+     },
+     "ending_after_tax": "1195763.49",
+     "ending_after_tax_real": "1110385.28",
+     "total_tax": "52746.73"
+    },
+    {
+     "years": [
+      1935,
+      2002,
+      1947
+     ],
+     "rates": {
+      "2026": [
+       "0.292214757",
+       "-0.00304328",
+       "0.272214757"
+      ],
+      "2027": [
+       "-0.07021375",
+       "0.017622139",
+       "-0.09021375"
+      ],
+      "2028": [
+       "-0.025378482",
+       "-0.052568239",
+       "-0.045378482"
+      ]
+     },
+     "ending_after_tax": "870169.13",
+     "ending_after_tax_real": "808038.54",
+     "total_tax": "52686.05"
+    }
+   ]
+  }
+ }
+}

@@ -17,6 +17,13 @@
 //   retiretier-cli compare <rules-dir> <plan.json>
 //     Runs the plan and each of its "variants" and prints one row per plan:
 //     total taxes, unfunded spending, ending balances and after-tax value.
+//   retiretier-cli stress <rules-dir> <returns.json> <plan.json> --stocks S --inflation R
+//                       [--bootstrap N] [--seed N] [--threads N] [--show RUN]
+//     Runs the plan and its variants on historical return sequences
+//     (data/returns/us-annual.json): every window of the plan's length, or
+//     N bootstrap samples. S is the stock share (the rest 10-year
+//     Treasuries); R the inflation assumed. --show prints the year-by-year
+//     tables for one run ("1966-1995" or "#17"). See docs/stress-test.md.
 // "tax" uses the rate schedule for the rules file's own jurisdiction
 // (federal or Wisconsin). Negative taxable income is an error.
 #include <algorithm>
@@ -24,6 +31,7 @@
 #include <iomanip>
 #include <iostream>
 #include <map>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -35,6 +43,7 @@
 #include "retiretier/plan.hpp"
 #include "retiretier/wisconsin_tax.hpp"
 #include "retiretier/projection.hpp"
+#include "retiretier/stress.hpp"
 #include "retiretier/rules.hpp"
 #include "retiretier/version.hpp"
 
@@ -49,7 +58,9 @@ int usage() {
                "  retiretier-cli household <rules-dir> <household.json> [rate flags as for resolve]\n"
                "                         [--wi-exclude-conversions]\n"
                "  retiretier-cli plan <rules-dir> <plan.json>\n"
-               "  retiretier-cli compare <rules-dir> <plan.json>\n";
+               "  retiretier-cli compare <rules-dir> <plan.json>\n"
+               "  retiretier-cli stress <rules-dir> <returns.json> <plan.json> --stocks S --inflation R\n"
+               "                      [--bootstrap N] [--seed N] [--threads N] [--show RUN]\n";
   return 2;
 }
 
@@ -114,6 +125,124 @@ retiretier::HouseholdYear read_household(const std::string& path) {
     h.income.*(it->second) = money(v);
   }
   return h;
+}
+// Whole dollars keep the tables narrow; every figure is exact to the cent underneath.
+std::int64_t whole_dollars(retiretier::Money m) {
+  const std::int64_t c = m.cents();
+  return (c >= 0 ? c + 50 : c - 50) / 100;
+}
+
+void cell(retiretier::Money m) { std::cout << std::setw(10) << whole_dollars(m) << ' '; }
+
+// A rate as a percentage with two decimals, e.g. "-12.34%".
+std::string percent(const retiretier::Decimal& d) {
+  const std::int64_t n = d.units() * 10000;  // rates are small: no overflow
+  const std::int64_t den = d.denominator();
+  const std::int64_t bp = (n >= 0 ? n + den / 2 : n - den / 2) / den;  // basis points, half away from zero
+  const std::int64_t a = bp < 0 ? -bp : bp;
+  const std::string frac = std::to_string(a % 100);
+  return (bp < 0 ? "-" : "") + std::to_string(a / 100) + "." + (frac.size() < 2 ? "0" : "") + frac + "%";
+}
+
+// percent() without trailing zeros: "60%", "2.5%".
+std::string short_percent(const retiretier::Decimal& d) {
+  std::string p = percent(d);
+  p.pop_back();  // '%'
+  while (p.back() == '0') p.pop_back();
+  if (p.back() == '.') p.pop_back();
+  return p + "%";
+}
+
+// part / whole as a percentage with one decimal, half up.
+std::string share(std::size_t part, std::size_t whole) {
+  const std::size_t tenths = (part * 2000 + whole) / (2 * whole);
+  return std::to_string(tenths / 10) + "." + std::to_string(tenths % 10) + "%";
+}
+
+// The year-by-year table for one plan run.
+void print_plan(const retiretier::Plan& plan, const retiretier::PlanResult& r) {
+  const bool cash_flow = plan.spending.has_value();
+  std::cout << "plan " << plan.start_year << "-" << plan.end_year << ' ' << retiretier::status_key(plan.filing.status)
+            << (plan.state ? " + " + *plan.state : std::string()) << "  (whole dollars)\n";
+  const bool returns = !plan.returns_by_year.empty();
+  std::cout << "  year filing ";
+  if (returns) std::cout << "  return ";
+  std::cout << "      RMDs       QCDs  withdrawn  converted    Soc.Sec        AGI    federal"
+               "      state      IRMAA  total tax";
+  if (cash_flow) std::cout << "   spending   cash end   unfunded";
+  const bool brokerage = plan.brokerage.has_value();
+  if (brokerage) std::cout << "  dividends       sold    LT gain  brok. end";
+  std::cout << "  trad. end   Roth end  rules\n";
+  for (const auto& y : r.years) {
+    retiretier::Money rmd, qcd, withdrawn, converted, ss, trad, roth;
+    for (const auto& p : y.people) {
+      rmd += p.rmd;
+      qcd += p.qcd;
+      withdrawn += p.withdrawal;
+      converted += p.conversion;
+      ss += p.social_security;
+      trad += p.traditional_end;
+      roth += p.roth_end;
+    }
+    std::cout << "  " << y.year << ' ' << std::left << std::setw(6) << retiretier::status_key(y.filing.status)
+              << std::right << ' ';
+    if (returns) std::cout << std::setw(8) << percent(y.investment_return) << ' ';
+    for (auto m : {rmd, qcd, withdrawn, converted, ss, y.federal.agi, y.federal.total_federal_tax(),
+                   y.state ? y.state->tax : retiretier::Money{}}) {
+      cell(m);
+    }
+    if (y.irmaa_unknown) {
+      std::cout << std::setw(10) << "unknown" << ' ';
+    } else {
+      cell(y.irmaa_surcharge);
+    }
+    cell(y.total_tax);
+    if (cash_flow) {
+      for (auto m : {y.spending, y.cash_end, y.unfunded}) cell(m);
+    }
+    if (brokerage) {
+      for (auto m : {y.dividends, y.brokerage_sale, y.realized_gain, y.brokerage_end}) cell(m);
+    }
+    cell(trad);
+    cell(roth);
+    std::cout << ' ' << y.federal_rules;
+    if (!y.ss_cola_published && y.year > plan.start_year) std::cout << ", assumed COLA";
+    std::cout << '\n';
+  }
+  std::cout << "  totals: federal " << r.total_federal.to_string() << ", state " << r.total_state.to_string()
+            << ", IRMAA " << r.total_irmaa.to_string() << ", all " << r.total.to_string() << '\n';
+  std::cout << "  ending balances: traditional " << r.ending_traditional.to_string() << ", Roth "
+            << r.ending_roth.to_string();
+  if (cash_flow) std::cout << ", cash " << r.ending_cash.to_string();
+  if (brokerage) {
+    std::cout << ", brokerage " << r.ending_brokerage.to_string() << " (basis " << r.ending_brokerage_basis.to_string()
+              << ")";
+  }
+  std::cout << '\n';
+  if (r.ending_after_tax) std::cout << "  ending value after tax: " << r.ending_after_tax->to_string() << '\n';
+  if (cash_flow && r.total_unfunded > retiretier::Money{}) {
+    std::cout << "  WARNING: " << r.total_unfunded.to_string() << " of spending and tax could not be funded\n";
+  }
+  if (!cash_flow) std::cout << "  note: no spending given, so taxes are reported, not paid from the accounts\n";
+  if (r.irmaa_unknown) {
+    std::cout << "  note: IRMAA is unknown where no MAGI is on record for the lookback year (add magi_history);\n"
+                 "        the totals leave those years' IRMAA out\n";
+  }
+  if (r.any_projected_rules) {
+    std::cout << "  note: some years use projected rules (" << plan.rules_growth.describe() << ")\n";
+  }
+  for (const auto& y : r.years) {
+    if (y.conversion_stopped_by == "irmaa") {
+      std::cout << "  " << y.year << ": conversion stopped at the IRMAA tier " << *plan.conversions.max_irmaa_tier
+                << " ceiling for " << y.year + 2 << " (MAGI " << y.irmaa_magi_cap->to_string() << ")\n";
+    } else if (y.conversion_stopped_by == "bracket") {
+      std::cout << "  " << y.year << ": conversion stopped at the top of the "
+                << y.conversion_limit_rate->to_string() << " federal bracket\n";
+    } else if (y.conversion_stopped_by == "balance") {
+      std::cout << "  " << y.year << ": converted the whole remaining traditional balance\n";
+    }
+    for (const auto& note : y.notes) std::cout << "  " << y.year << ": " << note << '\n';
+  }
 }
 }  // namespace
 
@@ -231,12 +360,6 @@ int main(int argc, char** argv) {
       std::ifstream in(args[2]);
       if (!in) throw std::runtime_error("cannot open " + args[2]);
       const auto doc = nlohmann::json::parse(in);
-      const auto cell = [](retiretier::Money m) {
-        // Whole dollars keep the table narrow; every figure is exact to the cent underneath.
-        const std::int64_t c = m.cents();
-        const std::int64_t d = (c >= 0 ? c + 50 : c - 50) / 100;
-        std::cout << std::setw(10) << d << ' ';
-      };
       if (args[0] == "compare") {
         const auto plans = retiretier::plans_from_json(doc);
         std::size_t width = 8;
@@ -277,84 +400,137 @@ int main(int argc, char** argv) {
       }
       const auto plan = retiretier::plan_from_json(doc);
       const auto r = retiretier::run_plan(plan, args[1]);
-      const bool cash_flow = plan.spending.has_value();
-      std::cout << "plan " << plan.start_year << "-" << plan.end_year << ' ' << retiretier::status_key(plan.filing.status)
-                << (plan.state ? " + " + *plan.state : std::string()) << "  (whole dollars)\n";
-      std::cout << "  year filing       RMDs       QCDs  withdrawn  converted    Soc.Sec        AGI    federal"
-                   "      state      IRMAA  total tax";
-      if (cash_flow) std::cout << "   spending   cash end   unfunded";
-      const bool brokerage = plan.brokerage.has_value();
-      if (brokerage) std::cout << "  dividends       sold    LT gain  brok. end";
-      std::cout << "  trad. end   Roth end  rules\n";
-      for (const auto& y : r.years) {
-        retiretier::Money rmd, qcd, withdrawn, converted, ss, trad, roth;
-        for (const auto& p : y.people) {
-          rmd += p.rmd;
-          qcd += p.qcd;
-          withdrawn += p.withdrawal;
-          converted += p.conversion;
-          ss += p.social_security;
-          trad += p.traditional_end;
-          roth += p.roth_end;
-        }
-        std::cout << "  " << y.year << ' ' << std::left << std::setw(6) << retiretier::status_key(y.filing.status)
-                  << std::right << ' ';
-        for (auto m : {rmd, qcd, withdrawn, converted, ss, y.federal.agi, y.federal.total_federal_tax(),
-                       y.state ? y.state->tax : retiretier::Money{}}) {
-          cell(m);
-        }
-        if (y.irmaa_unknown) {
-          std::cout << std::setw(10) << "unknown" << ' ';
+      print_plan(plan, r);
+      return 0;
+    }
+    if (args[0] == "stress" && args.size() >= 4) {
+      retiretier::StressSpec spec;
+      std::optional<std::string> show;
+      bool have_stocks = false, have_inflation = false;
+      for (std::size_t i = 4; i < args.size(); i += 2) {
+        if (i + 1 >= args.size()) return usage();
+        const std::string& flag = args[i];
+        const std::string& v = args[i + 1];
+        const auto count = [&](const std::string& what) {
+          std::size_t used = 0;
+          const unsigned long long n = std::stoull(v, &used);
+          if (used != v.size()) throw std::invalid_argument(what + ": a whole number");
+          return n;
+        };
+        if (flag == "--stocks") {
+          spec.stock_share = retiretier::Decimal::parse(v);
+          have_stocks = true;
+        } else if (flag == "--inflation") {
+          spec.inflation = retiretier::Decimal::parse(v);
+          have_inflation = true;
+        } else if (flag == "--bootstrap") {
+          spec.method = retiretier::StressSpec::Method::Bootstrap;
+          const auto n = count("--bootstrap");
+          if (n < 1 || n > 100000) throw std::invalid_argument("--bootstrap: 1 to 100000 runs");
+          spec.runs = static_cast<int>(n);
+        } else if (flag == "--seed") {
+          spec.seed = count("--seed");
+        } else if (flag == "--threads") {
+          spec.threads = static_cast<unsigned>(std::min<unsigned long long>(count("--threads"), 1024));
+        } else if (flag == "--show") {
+          show = v;
         } else {
-          cell(y.irmaa_surcharge);
+          return usage();
         }
-        cell(y.total_tax);
-        if (cash_flow) {
-          for (auto m : {y.spending, y.cash_end, y.unfunded}) cell(m);
+      }
+      if (!have_stocks || !have_inflation) {
+        std::cerr << "error: stress needs --stocks and --inflation\n";
+        return 2;
+      }
+      const auto history = retiretier::load_return_history(args[2]);
+      std::ifstream in(args[3]);
+      if (!in) throw std::runtime_error("cannot open " + args[3]);
+      const auto plans = retiretier::plans_from_json(nlohmann::json::parse(in));
+      const auto& base = plans[0].plan;
+      const int length = base.end_year - base.start_year + 1;
+
+      if (show) {
+        const auto sequences = retiretier::stress_sequences(history, spec, length);
+        const auto it = std::find_if(sequences.begin(), sequences.end(),
+                                     [&](const retiretier::ReturnSequence& q) { return q.label == *show; });
+        if (it == sequences.end()) throw std::invalid_argument("--show: no run " + *show);
+        std::cout << "stress run " << it->label << ": history years";
+        for (int y : it->years) std::cout << ' ' << y;
+        std::cout << "\n";
+        for (const auto& np : plans) {
+          retiretier::Plan plan = np.plan;
+          plan.returns_by_year = retiretier::sequence_returns(history, spec, *it, plan);
+          std::cout << "\n== " << np.name << " ==\n";
+          print_plan(plan, retiretier::run_plan(plan, args[1]));
         }
-        if (brokerage) {
-          for (auto m : {y.dividends, y.brokerage_sale, y.realized_gain, y.brokerage_end}) cell(m);
+        return 0;
+      }
+
+      const auto result = retiretier::run_stress(plans, history, spec, args[1]);
+      const std::size_t runs = result.sequences.size();
+      const std::string src = std::to_string(history.years.front().year) + "-" +
+                              std::to_string(history.years.back().year);
+      std::cout << "stress " << base.start_year << "-" << base.end_year << ": ";
+      if (spec.method == retiretier::StressSpec::Method::Historical) {
+        std::cout << runs << " historical runs of " << length << " years (every window in " << src << ")\n";
+      } else {
+        std::cout << runs << " bootstrap runs of " << length << " years drawn from " << src << " (seed " << spec.seed
+                  << ")\n";
+      }
+      std::cout << "  " << short_percent(spec.stock_share) << " stocks (S&P 500), the rest 10-year Treasuries, rebalanced "
+                   "yearly; cash earns T-bill returns\n"
+                << "  returns are real (net of each year's inflation), then put on " << short_percent(spec.inflation)
+                << " assumed inflation\n"
+                << "  after tax at the end, in " << base.start_year << " dollars (whole dollars)\n";
+      std::size_t width = 8;
+      for (const auto& np : plans) width = std::max(width, np.name.size());
+      std::cout << "  " << std::left << std::setw(static_cast<int>(width)) << "plan" << std::right
+                << "   funded     10th   median     90th  median tax  worst run";
+      if (plans.size() > 1) std::cout << "                beats base";
+      std::cout << '\n';
+      const auto& base_runs = result.plans[0].runs;
+      for (const auto& pr : result.plans) {
+        std::vector<retiretier::Money> ending, tax;
+        std::size_t funded = 0, beats = 0, worst = 0;
+        for (std::size_t i = 0; i < runs; ++i) {
+          const auto& run = pr.runs[i];
+          ending.push_back(run.ending_after_tax_real);
+          tax.push_back(run.total_tax);
+          if (run.funded()) ++funded;
+          if (run.ending_after_tax_real > base_runs[i].ending_after_tax_real) ++beats;
+          const auto& w = pr.runs[worst];
+          if (run.ending_after_tax_real < w.ending_after_tax_real ||
+              (run.ending_after_tax_real == w.ending_after_tax_real && run.total_unfunded > w.total_unfunded)) {
+            worst = i;
+          }
         }
-        cell(trad);
-        cell(roth);
-        std::cout << ' ' << y.federal_rules;
-        if (!y.ss_cola_published && y.year > plan.start_year) std::cout << ", assumed COLA";
+        std::cout << "  " << std::left << std::setw(static_cast<int>(width)) << pr.name << std::right << ' '
+                  << std::setw(8) << share(funded, runs) << ' ';
+        for (int p : {10, 50, 90}) std::cout << std::setw(8) << whole_dollars(retiretier::percentile(ending, p)) << ' ';
+        std::cout << std::setw(11) << whole_dollars(retiretier::percentile(tax, 50)) << "  " << std::left
+                  << std::setw(10) << result.sequences[worst].label << std::right << std::setw(9)
+                  << whole_dollars(pr.runs[worst].ending_after_tax_real);
+        if (plans.size() > 1 && &pr != &result.plans[0]) std::cout << std::setw(14) << share(beats, runs);
         std::cout << '\n';
       }
-      std::cout << "  totals: federal " << r.total_federal.to_string() << ", state " << r.total_state.to_string()
-                << ", IRMAA " << r.total_irmaa.to_string() << ", all " << r.total.to_string() << '\n';
-      std::cout << "  ending balances: traditional " << r.ending_traditional.to_string() << ", Roth "
-                << r.ending_roth.to_string();
-      if (cash_flow) std::cout << ", cash " << r.ending_cash.to_string();
-      if (brokerage) {
-        std::cout << ", brokerage " << r.ending_brokerage.to_string() << " (basis " << r.ending_brokerage_basis.to_string()
-                  << ")";
-      }
-      std::cout << '\n';
-      if (r.ending_after_tax) std::cout << "  ending value after tax: " << r.ending_after_tax->to_string() << '\n';
-      if (cash_flow && r.total_unfunded > retiretier::Money{}) {
-        std::cout << "  WARNING: " << r.total_unfunded.to_string() << " of spending and tax could not be funded\n";
-      }
-      if (!cash_flow) std::cout << "  note: no spending given, so taxes are reported, not paid from the accounts\n";
-      if (r.irmaa_unknown) {
-        std::cout << "  note: IRMAA is unknown where no MAGI is on record for the lookback year (add magi_history);\n"
-                     "        the totals leave those years' IRMAA out\n";
-      }
-      if (r.any_projected_rules) {
-        std::cout << "  note: some years use projected rules (" << plan.rules_growth.describe() << ")\n";
-      }
-      for (const auto& y : r.years) {
-        if (y.conversion_stopped_by == "irmaa") {
-          std::cout << "  " << y.year << ": conversion stopped at the IRMAA tier " << *plan.conversions.max_irmaa_tier
-                    << " ceiling for " << y.year + 2 << " (MAGI " << y.irmaa_magi_cap->to_string() << ")\n";
-        } else if (y.conversion_stopped_by == "bracket") {
-          std::cout << "  " << y.year << ": conversion stopped at the top of the "
-                    << y.conversion_limit_rate->to_string() << " federal bracket\n";
-        } else if (y.conversion_stopped_by == "balance") {
-          std::cout << "  " << y.year << ": converted the whole remaining traditional balance\n";
+      for (const auto& pr : result.plans) {
+        std::vector<std::string> short_runs;
+        for (std::size_t i = 0; i < runs; ++i) {
+          if (pr.runs[i].first_unfunded_year) {
+            short_runs.push_back(result.sequences[i].label + " (" + std::to_string(*pr.runs[i].first_unfunded_year) +
+                                 ")");
+          }
         }
-        for (const auto& note : y.notes) std::cout << "  " << y.year << ": " << note << '\n';
+        if (short_runs.empty()) continue;
+        std::cout << "  " << pr.name << ": runs short of money (first unfunded year):";
+        const std::size_t listed = std::min<std::size_t>(short_runs.size(), 8);
+        for (std::size_t i = 0; i < listed; ++i) std::cout << (i ? ", " : " ") << short_runs[i];
+        if (short_runs.size() > listed) std::cout << ", and " << short_runs.size() - listed << " more";
+        std::cout << '\n';
       }
+      std::cout << "  funded: no year left spending or tax unfunded. median tax: lifetime federal, state and\n"
+                   "  IRMAA, nominal. worst run: lowest ending value (then most unfunded). beats base: runs where\n"
+                   "  the plan ends above the base plan on the same returns. --show RUN prints a run year by year.\n";
       return 0;
     }
     if (args[0] == "tax" && args.size() == 4) {

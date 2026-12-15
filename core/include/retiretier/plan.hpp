@@ -99,6 +99,14 @@ struct Brokerage {
 // the other next, Roth last.
 enum class WithdrawalOrder { BrokerageFirst, TraditionalFirst };
 
+// One year's returns, replacing the plan's fixed rates (see
+// Plan::returns_by_year).
+struct YearReturns {
+  Decimal investment;       // traditional and Roth accounts
+  Decimal cash;             // the cash account's interest; below 0, a loss of value that is not taxed
+  Decimal brokerage_price;  // the brokerage account's price return (dividends aside)
+};
+
 struct Plan {
   int start_year = 0;
   int end_year = 0;  // inclusive
@@ -142,6 +150,10 @@ struct Plan {
   // For comparisons: the tax rate assumed on the brokerage account's
   // unrealized gain at the end (0 if unset: heirs get a step-up in basis).
   Decimal ending_capital_gains_tax_rate;
+  // Returns for particular years, in place of investment_return,
+  // cash_return and brokerage.price_return. Not read from JSON: set by the
+  // stress test (stress.hpp) to run the plan on a return sequence.
+  std::map<int, YearReturns> returns_by_year;
 };
 
 struct PlanPersonYear {
@@ -164,6 +176,7 @@ struct PlanPersonYear {
 
 struct PlanYear {
   int year = 0;
+  Decimal investment_return;  // the year's return on traditional and Roth money
   Filing filing;  // the return filed this year
   std::string federal_rules;  // "published", or "projected from 2027"
   std::string state_rules;    // same, or empty
@@ -183,7 +196,7 @@ struct PlanYear {
   // Cash flow (all zero without Plan::spending).
   Money spending;
   Money cash_start;
-  Money cash_interest;
+  Money cash_interest;  // negative for a negative return (returns_by_year)
   Money cash_end;
   Money unfunded;  // spending and tax no account could cover
   // Brokerage account (all zero without one).
@@ -241,6 +254,8 @@ struct PlanResult {
 // IRMAA appeals (life-changing events), Part D IRMAA, the
 // survivor benefit reduction for claiming before full retirement age.
 PlanResult run_plan(const Plan& plan, const std::filesystem::path& rules_dir, Trace* trace = nullptr);
+// The same, reading rules through a cache that can be shared by many runs.
+PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace = nullptr);
 
 // Reads a plan from JSON (format: see docs/plan-format.md). Throws
 // std::invalid_argument with the offending field.
