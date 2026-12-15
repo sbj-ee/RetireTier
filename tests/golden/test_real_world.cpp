@@ -56,7 +56,8 @@ IrmaaFiling irmaa_filing(const std::string& s) {
 std::string str(const json& j) { return j.get<std::string>(); }
 
 void run_case(const json& c) {
-  const auto rules = RuleSet::load_file(test::source_dir() / str(c["rules_file"]));
+  const auto rule_set = RuleSet::load_file(test::source_dir() / str(c["rules_file"]));
+  const auto rules = Rules::untraced(rule_set);
   const std::int64_t tol = c["tolerance_cents"].get<std::int64_t>();
   const std::string calc = c["calc"];
   const auto& in = c["inputs"];

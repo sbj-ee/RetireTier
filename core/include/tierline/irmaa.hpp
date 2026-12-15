@@ -22,7 +22,7 @@ struct IrmaaTier {
   Money part_b_monthly_addon;  // per person, per month
 };
 
-IrmaaTier irmaa_tier(const RuleSet& rules, IrmaaFiling filing, Money magi);
+IrmaaTier irmaa_tier(Rules rules, IrmaaFiling filing, Money magi);
 
 // Household MAGI as reported on the tax return for one tax year.
 struct MagiRecord {
@@ -70,7 +70,7 @@ struct IrmaaResult {
   const IrmaaYear& year() const;
 
  private:
-  friend IrmaaResult irmaa_for_person(const RuleSet&, const Person&, int,
+  friend IrmaaResult irmaa_for_person(Rules, const Person&, int,
                                       const std::map<int, MagiRecord>&, bool);
   IrmaaYear year_;
 };
@@ -80,7 +80,7 @@ struct IrmaaResult {
 // picks the tier. The result says whether the person is not on Medicare
 // that year, is on Medicare but has no usable MAGI record, or has a computed
 // tier (see IrmaaStatus).
-IrmaaResult irmaa_for_person(const RuleSet& rules, const Person& person, int premium_year,
+IrmaaResult irmaa_for_person(Rules rules, const Person& person, int premium_year,
                              const std::map<int, MagiRecord>& magi_by_tax_year,
                              bool allow_fallback = true);
 

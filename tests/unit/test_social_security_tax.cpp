@@ -7,7 +7,7 @@ using tierline::Money;
 using tierline::SsFiling;
 
 TEST_CASE("Social Security taxation thresholds", "[ss]") {
-  const auto& rs = tierline::test::federal_2027();
+  const auto rs = tierline::Rules::untraced(tierline::test::federal_2027());
   const auto taxable = [&](std::int64_t ben, std::int64_t other, SsFiling f) {
     return tierline::taxable_social_security(rs, {Money::dollars(ben), Money::dollars(other), Money{}, f})
         .taxable_benefits;

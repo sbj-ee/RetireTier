@@ -53,10 +53,12 @@ int main(int argc, char** argv) {
         std::cerr << "error: taxable income must not be negative (got " << income.to_string() << ")\n";
         return 1;
       }
-      const auto tax = tierline::income_tax(rs, status, income);
+      tierline::Trace trace;
+      const auto tax = tierline::income_tax(tierline::Rules{rs, trace}, status, income);
       std::cout << "tax " << tax.to_string() << '\n';
-      for (const auto& use : rs.uses()) {
-        std::cout << "  used " << use.rule_id << '\n';
+      for (const auto& use : trace.uses()) {
+        std::cout << "  used " << use.rule_id << " (" << use.kind << ", " << use.jurisdiction << ' '
+                  << use.rules_tax_year << (use.stale ? ", STALE" : "") << ")\n";
         for (const auto& id : use.refs) {
           const auto& ref = rs.reference(id);
           std::cout << "    from " << ref.document_id << " (" << ref.locator << ") " << ref.url << '\n';

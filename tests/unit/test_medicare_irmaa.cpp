@@ -2,6 +2,7 @@
 
 #include <map>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 #include "../test_support.hpp"
@@ -24,7 +25,7 @@ TEST_CASE("Medicare starts the 65th-birthday month, or the month before on the 1
 }
 
 TEST_CASE("IRMAA tier edges follow the CMS wording", "[irmaa]") {
-  const auto& rs = tierline::test::federal_2027();
+  const auto rs = tierline::Rules::untraced(tierline::test::federal_2027());
   const auto tier = [&](IrmaaFiling f, std::int64_t magi) { return tierline::irmaa_tier(rs, f, Money::dollars(magi)).tier; };
   CHECK(tier(IrmaaFiling::Joint, 224000) == 0);
   CHECK(tier(IrmaaFiling::Joint, 224001) == 1);
@@ -40,7 +41,7 @@ TEST_CASE("IRMAA tier edges follow the CMS wording", "[irmaa]") {
 }
 
 TEST_CASE("IRMAA uses the two-year lookback, three years as fallback", "[irmaa]") {
-  const auto& rs = tierline::test::federal_2027();
+  const auto rs = tierline::Rules::untraced(tierline::test::federal_2027());
   const tierline::Person p{"P", Date{1960, 3, 10}};  // Medicare from March 2025
   std::map<int, tierline::MagiRecord> magi;
   magi[2024] = {Money::dollars(300000), IrmaaFiling::Joint};
@@ -58,7 +59,7 @@ TEST_CASE("IRMAA uses the two-year lookback, three years as fallback", "[irmaa]"
 }
 
 TEST_CASE("IRMAA tells 'not on Medicare' apart from 'MAGI missing'", "[irmaa]") {
-  const auto& rs = tierline::test::federal_2027();
+  const auto rs = tierline::Rules::untraced(tierline::test::federal_2027());
   const std::map<int, tierline::MagiRecord> none;  // no MAGI on record at all
 
   // Born 1969-08-15: Medicare starts August 2034. In 2033 there are no
@@ -102,7 +103,7 @@ TEST_CASE("IRMAA tells 'not on Medicare' apart from 'MAGI missing'", "[irmaa]") 
 }
 
 TEST_CASE("2026 rules: IRMAA and Part B premium", "[irmaa][2026]") {
-  const auto& rs = tierline::test::federal_2026();
+  const auto rs = tierline::Rules::untraced(tierline::test::federal_2026());
   CHECK(rs.money("medicare.partb.standard_premium") == Money::parse("202.90"));
   CHECK(tierline::irmaa_tier(rs, IrmaaFiling::Joint, Money::dollars(218000)).tier == 0);
   CHECK(tierline::irmaa_tier(rs, IrmaaFiling::Joint, Money::dollars(218001)).tier == 1);
@@ -119,4 +120,16 @@ TEST_CASE("2026 rules: IRMAA and Part B premium", "[irmaa][2026]") {
   CHECK(r.year().months_on_medicare == 12);
   CHECK(r.year().monthly_addon == Money::parse("202.90"));
   CHECK(r.year().annual_part_b_premium == Money::parse("4869.60"));  // (202.90 + 202.90) * 12
+}
+
+TEST_CASE("an IRMAA result's trace names every rule behind it", "[irmaa][trace]") {
+  const auto& rs = tierline::test::federal_2027();
+  tierline::Trace trace;
+  const std::map<int, tierline::MagiRecord> magi{{2025, {Money::dollars(300000), IrmaaFiling::Joint}}};
+  const auto r = tierline::irmaa_for_person(tierline::Rules{rs, trace}, {"A", Date{1960, 3, 15}}, 2027, magi);
+  REQUIRE(r.computed());
+  std::vector<std::string> ids;
+  for (const auto& u : trace.uses()) ids.push_back(u.rule_id);
+  CHECK(ids == std::vector<std::string>{"medicare.eligibility_age", "irmaa.lookback_years",
+                                        "irmaa.partb.tiers.joint", "medicare.partb.standard_premium"});
 }

@@ -16,7 +16,7 @@ std::string key(SsFiling f) {
 }  // namespace
 
 // Mirrors IRS Pub 915 Worksheet 1 line by line (amounts in cents).
-SsTaxResult taxable_social_security(const RuleSet& rules, const SsTaxInput& in) {
+SsTaxResult taxable_social_security(Rules rules, const SsTaxInput& in) {
   const Decimal lower = rules.decimal("ss.inclusion_rate.lower");  // 50%
   const Decimal upper = rules.decimal("ss.inclusion_rate.upper");  // 85%
   SsTaxResult out;
