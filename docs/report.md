@@ -24,6 +24,10 @@ retiretier-cli report rules docs/example-stress.json -o report.html \
   and the ending balances by account.
 - **Strategies compared** (plan files with `variants`): ending value and
   lifetime tax for each plan.
+- **Strategy search** (with `--search`): the best ten combinations of
+  conversion and withdrawal settings for the first plan, and where the plan
+  as written ranks; every result is in the table view. See
+  [strategy-search.md](strategy-search.md).
 - **Stress test** (with `--returns`): for each plan, the median ending value,
   the middle half of runs, the 10th to 90th percentile, the share of runs
   fully funded, and the runs that ran short.

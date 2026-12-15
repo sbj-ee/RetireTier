@@ -23,7 +23,8 @@ add_executable(retiretier-unit-tests
   unit/test_ss_benefits.cpp
   unit/test_claiming.cpp
   unit/test_aca.cpp
-  unit/test_real_dollars.cpp)
+  unit/test_real_dollars.cpp
+  unit/test_strategy_search.cpp)
 target_link_libraries(retiretier-unit-tests PRIVATE retiretier-test-support)
 retiretier_set_warnings(retiretier-unit-tests)
 catch_discover_tests(retiretier-unit-tests TEST_PREFIX "unit:")
@@ -133,6 +134,16 @@ if(RETIRETIER_BUILD_CLI)
     ${PROJECT_SOURCE_DIR}/docs/example-plan.json --real)
   set_tests_properties(cli:plan-real-no-inflation PROPERTIES PASS_REGULAR_EXPRESSION
     "warning: --real with no inflation")
+  add_test(NAME cli:search-aca COMMAND retiretier-cli search ${PROJECT_SOURCE_DIR}/rules
+    ${PROJECT_SOURCE_DIR}/docs/example-aca.json --top 3)
+  set_tests_properties(cli:search-aca PROPERTIES PASS_REGULAR_EXPRESSION
+    "50 combinations, 20 different results.*1  fill 12%, ACA 400%, withdrawals limited +770743 +0 .*the plan as written ranks 15 of 20")
+  add_test(NAME cli:search-flags COMMAND retiretier-cli search ${PROJECT_SOURCE_DIR}/rules
+    ${PROJECT_SOURCE_DIR}/docs/example-brokerage.json --fill-rates none,0.12 --irmaa none,0 --limit-withdrawals no --nominal)
+  set_tests_properties(cli:search-flags PROPERTIES PASS_REGULAR_EXPRESSION "search 2026-[0-9]+: 6 combinations.*\\(whole dollars\\)")
+  add_test(NAME cli:report-search-flag-alone COMMAND retiretier-cli report ${PROJECT_SOURCE_DIR}/rules
+    ${PROJECT_SOURCE_DIR}/docs/example-aca.json -o report-unused.html --irmaa none,0)
+  set_tests_properties(cli:report-search-flag-alone PROPERTIES PASS_REGULAR_EXPRESSION "error: search flags need --search")
   add_test(NAME cli:plan-aca COMMAND retiretier-cli plan ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/docs/example-aca.json)
   set_tests_properties(cli:plan-aca PROPERTIES PASS_REGULAR_EXPRESSION

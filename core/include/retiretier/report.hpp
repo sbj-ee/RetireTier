@@ -8,6 +8,7 @@
 
 #include "retiretier/claiming.hpp"
 #include "retiretier/plan.hpp"
+#include "retiretier/strategy_search.hpp"
 #include "retiretier/stress.hpp"
 
 namespace retiretier {
@@ -27,6 +28,12 @@ struct ReportClaiming {
   std::optional<ClaimingResult> real_result;  // the same in start-year dollars, for the report's toggle
 };
 
+// A strategy search of the first plan to include in a report.
+struct ReportSearch {
+  SearchResult result;
+  std::optional<SearchResult> real_result;  // the same in start-year dollars, for the report's toggle
+};
+
 // Everything a report shows, as JSON: the plans (the first is the base) with
 // their year-by-year results, and the stress test and claiming comparison if
 // run. Money is in whole cents (integers), so nothing is rounded twice. With
@@ -35,7 +42,8 @@ struct ReportClaiming {
 // See docs/report.md.
 nlohmann::json report_data(const std::vector<NamedPlan>& plans, const std::vector<PlanResult>& results,
                            const ReportStress* stress = nullptr, const ReportClaiming* claiming = nullptr,
-                           const std::optional<Decimal>& inflation = std::nullopt);
+                           const std::optional<Decimal>& inflation = std::nullopt,
+                           const ReportSearch* search = nullptr);
 
 // One self-contained HTML page showing the data: no network access, no
 // external files. The data is embedded as JSON with every '<' escaped, so
