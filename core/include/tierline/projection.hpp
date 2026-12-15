@@ -1,0 +1,68 @@
+#pragma once
+
+#include <filesystem>
+#include <string>
+
+#include "tierline/decimal.hpp"
+#include "tierline/money.hpp"
+#include "tierline/rules.hpp"
+
+namespace tierline {
+
+// Annual growth rates used to project indexed rule values into years with
+// no published rules file. These are scenario assumptions, not rules: they
+// never live in the rules files. All zero (the default) is "constant
+// dollars": every indexed value stays at its last published amount.
+//
+//   cpi_u           CPI-U (IRMAA thresholds, Wisconsin brackets)
+//   chained_cpi_u   chained CPI-U (federal brackets, standard deduction)
+//   part_b_premium  Medicare Part B premium growth (premium, deductible,
+//                   IRMAA add-ons); follows program cost, not CPI
+//   awi             national average wage index (Social Security wage
+//                   base, earnings test, quarter of coverage)
+struct ProjectionAssumptions {
+  Decimal cpi_u;
+  Decimal chained_cpi_u;
+  Decimal part_b_premium;
+  Decimal awi;
+
+  static ProjectionAssumptions constant_dollars() { return {}; }
+  // The rate for an index name used in rules files; throws RulesError for
+  // an unknown name.
+  const Decimal& rate_for(const std::string& index) const;
+  // "cpi_u 2.5%, chained_cpi_u 2.3%, ..." for method strings and reports.
+  std::string describe() const;
+};
+
+enum class Rounding { Down, Up, Nearest };
+
+// Rounds to a multiple of `to` (> 0). Nearest rounds halves away from zero.
+Money round_to_multiple(Money value, Money to, Rounding mode);
+
+// Grows `value` by `rate` per year for `years` years (rounding to the cent
+// each year), then applies the statutory rounding. If the amount did not
+// grow at all it is returned unchanged, so constant dollars is an exact
+// identity even for a published amount that is off the rounding grid.
+Money project_amount(Money value, const Decimal& rate, int years, Money to, Rounding mode);
+
+// Builds the rule set for `year` (> base.tax_year()) from a published or
+// partial base. Per rule, by its "indexing":
+//   none            carried forward unchanged (kind and refs kept)
+//   not_projected   left out; looking it up says why
+//   index spec(s)   grown by the matching assumption over the gap, then
+//                   rounded as the statute says; kind becomes "projected"
+//                   and method records how
+// A rule whose effective_through is before `year` is left out (expired).
+// The result has status "projected" and projected_from() == base year.
+RuleSet project_rules(const RuleSet& base, int year, const ProjectionAssumptions& assumptions);
+
+// The planner's entry point: the rule set for any year.
+//   - <dir>/<jurisdiction>/<year>.json exists and is not pending: load it.
+//   - otherwise: project from the latest earlier year whose file is not
+//     pending.
+// Throws RulesError if there is no earlier usable year, or a file's
+// jurisdiction / tax_year disagree with its path.
+RuleSet resolve_rules(const std::filesystem::path& rules_dir, const std::string& jurisdiction, int year,
+                      const ProjectionAssumptions& assumptions);
+
+}  // namespace tierline

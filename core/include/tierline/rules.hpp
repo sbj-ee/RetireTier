@@ -39,6 +39,11 @@ struct Rule {
   std::string unit;
   int effective_year = 0;
   std::string kind;  // published | statutory | projected
+  // How the value moves in a year with no published file: "none",
+  // "not_projected", or an index spec / array of specs (see projection.hpp).
+  nlohmann::json indexing;
+  std::optional<int> effective_through;  // last tax year the rule applies
+  std::string method;                    // how a projected value was made
   std::vector<std::string> refs;
   std::string locator;  // optional, overrides the reference locator
   std::string note;
@@ -49,6 +54,7 @@ struct RuleUse {
   std::string rule_id;
   std::vector<std::string> refs;
   std::string kind;          // published | statutory | projected
+  std::string method;        // projected values only: how they were made
   int effective_year = 0;    // the rule's own effective_year
   std::string jurisdiction;  // of the rule set the value came from
   int rules_tax_year = 0;    // tax year of that rule set
@@ -89,6 +95,8 @@ class RulesError : public std::runtime_error {
 // required field, is a validation failure.
 std::vector<std::string> validate_rules_json(const nlohmann::json& doc);
 
+struct ProjectionAssumptions;  // projection.hpp
+
 class RuleSet {
  public:
   static RuleSet from_json(const nlohmann::json& doc, std::string origin = "<memory>");
@@ -107,18 +115,28 @@ class RuleSet {
   const std::string& status_note() const { return status_note_; }
   const std::string& origin() const { return origin_; }
   bool stale() const { return stale_; }
+  // Set when this rule set was projected (status "projected") from an
+  // earlier published one; see projection.hpp.
+  std::optional<int> projected_from() const { return projected_from_; }
   const std::string& stale_reason() const { return stale_reason_; }
 
   bool has(const std::string& rule_id) const;
   // Untraced lookup, for tooling (validation, reports). Calculations read
   // rules through a Rules view, which records what they used.
   const Rule* find(const std::string& rule_id) const;
+  // Rules a projected set deliberately left out (expired, or not
+  // projectable), with the reason; lookups of these fail with that reason.
+  const std::map<std::string, std::string>& omitted() const { return omitted_; }
 
   const Reference& reference(const std::string& ref_id) const;
   const std::map<std::string, Rule>& rules() const { return rules_; }
   const std::map<std::string, Reference>& references() const { return references_; }
 
  private:
+  friend RuleSet project_rules(const RuleSet& base, int year, const ProjectionAssumptions& assumptions);
+  friend RuleSet resolve_rules(const std::filesystem::path& rules_dir, const std::string& jurisdiction, int year,
+                               const ProjectionAssumptions& assumptions);
+
   std::string origin_;
   std::string jurisdiction_;
   int tax_year_ = 0;
@@ -127,7 +145,9 @@ class RuleSet {
   bool stale_ = false;
   std::string stale_reason_;
   std::optional<int> fallback_year_;
+  std::optional<int> projected_from_;
   std::map<std::string, Rule> rules_;
+  std::map<std::string, std::string> omitted_;
   std::map<std::string, Reference> references_;
 };
 

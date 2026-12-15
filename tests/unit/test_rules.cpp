@@ -29,7 +29,8 @@ json minimal_doc() {
       }
     },
     "rules": [
-      {"rule_id": "a.b", "value": "100", "unit": "usd", "effective_year": 2027, "kind": "published", "refs": ["r1"]}
+      {"rule_id": "a.b", "value": "100", "unit": "usd", "effective_year": 2027, "kind": "published",
+       "indexing": "none", "refs": ["r1"]}
     ]
   })");
 }
@@ -124,8 +125,9 @@ TEST_CASE("looking up a missing rule throws", "[rules]") {
 namespace {
 json with_table(const std::string& id, const json& value) {
   auto doc = minimal_doc();
-  doc["rules"][0] = {{"rule_id", id},     {"value", value},           {"unit", "table"},
-                     {"effective_year", 2027}, {"kind", "published"}, {"refs", {"r1"}}};
+  doc["rules"][0] = {{"rule_id", id},         {"value", value},         {"unit", "table"},
+                     {"effective_year", 2027}, {"kind", "published"}, {"indexing", "none"},
+                     {"refs", {"r1"}}};
   return doc;
 }
 

@@ -7,7 +7,8 @@ add_library(tierline-core
   src/irmaa.cpp
   src/medicare.cpp
   src/rmd.cpp
-  src/social_security_tax.cpp)
+  src/social_security_tax.cpp
+  src/projection.cpp)
 add_library(tierline::core ALIAS tierline-core)
 
 target_include_directories(tierline-core

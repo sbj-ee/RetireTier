@@ -42,6 +42,14 @@
       "unit": "table",
       "effective_year": 2026,
       "kind": "published",
+      "indexing": {
+        "index": "cpi_u",
+        "round": "nearest",
+        "to": "10",
+        "fields": [
+          "over"
+        ]
+      },
       "refs": [
         "wi-dor-taxrates"
       ],
@@ -70,6 +78,14 @@
       "unit": "table",
       "effective_year": 2026,
       "kind": "published",
+      "indexing": {
+        "index": "cpi_u",
+        "round": "nearest",
+        "to": "10",
+        "fields": [
+          "over"
+        ]
+      },
       "refs": [
         "wi-dor-taxrates"
       ],
@@ -98,6 +114,14 @@
       "unit": "table",
       "effective_year": 2026,
       "kind": "published",
+      "indexing": {
+        "index": "cpi_u",
+        "round": "nearest",
+        "to": "10",
+        "fields": [
+          "over"
+        ]
+      },
       "refs": [
         "wi-dor-taxrates"
       ],
@@ -126,6 +150,14 @@
       "unit": "table",
       "effective_year": 2026,
       "kind": "published",
+      "indexing": {
+        "index": "cpi_u",
+        "round": "nearest",
+        "to": "10",
+        "fields": [
+          "over"
+        ]
+      },
       "refs": [
         "wi-dor-taxrates"
       ],

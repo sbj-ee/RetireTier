@@ -1,0 +1,252 @@
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
+
+#include <algorithm>
+#include <string>
+#include <vector>
+
+#include "../test_support.hpp"
+#include "tierline/federal_tax.hpp"
+#include "tierline/projection.hpp"
+
+using Catch::Matchers::ContainsSubstring;
+using nlohmann::json;
+using tierline::Decimal;
+using tierline::FilingStatus;
+using tierline::Money;
+using tierline::ProjectionAssumptions;
+using tierline::Rounding;
+using tierline::RuleSet;
+using tierline::Rules;
+using tierline::RulesError;
+
+namespace {
+ProjectionAssumptions rates(const char* cpi, const char* chained, const char* part_b, const char* awi) {
+  return {Decimal::parse(cpi), Decimal::parse(chained), Decimal::parse(part_b), Decimal::parse(awi)};
+}
+
+const RuleSet& fed_2027() { return tierline::test::federal_2027(); }
+
+bool mentions(const std::vector<std::string>& problems, const std::string& needle) {
+  return std::any_of(problems.begin(), problems.end(),
+                     [&](const std::string& p) { return p.find(needle) != std::string::npos; });
+}
+
+json doc_with_rule(json rule) {
+  return json{{"schema_version", 1},
+              {"jurisdiction", "us-federal"},
+              {"tax_year", 2026},
+              {"status", "published"},
+              {"references",
+               {{"r1",
+                 {{"ref_id", "r1"},
+                  {"source_type", "irc_section"},
+                  {"title", "T"},
+                  {"document_id", "IRC"},
+                  {"publisher", "Congress"},
+                  {"url", "https://example.gov/x"},
+                  {"effective_tax_year", 2026},
+                  {"retrieved", "2026-12-15"},
+                  {"locator", "s"}}}}},
+              {"rules", json::array({rule})}};
+}
+
+json usd_rule(const char* id, json indexing) {
+  return {{"rule_id", id},        {"value", "6000"},    {"unit", "usd"},       {"effective_year", 2026},
+          {"kind", "statutory"},  {"indexing", indexing}, {"refs", {"r1"}}};
+}
+}  // namespace
+
+TEST_CASE("rounding to a statutory multiple", "[projection]") {
+  using tierline::round_to_multiple;
+  const Money d25 = Money::dollars(25);
+  CHECK(round_to_multiple(Money::parse("13179.52"), d25, Rounding::Down) == Money::dollars(13175));
+  CHECK(round_to_multiple(Money::parse("13175.01"), d25, Rounding::Up) == Money::dollars(13200));
+  CHECK(round_to_multiple(Money::dollars(13175), d25, Rounding::Up) == Money::dollars(13175));
+  CHECK(round_to_multiple(Money::dollars(237500), Money::dollars(1000), Rounding::Nearest) == Money::dollars(238000));
+  CHECK(round_to_multiple(Money::parse("237499.99"), Money::dollars(1000), Rounding::Nearest) ==
+        Money::dollars(237000));
+  CHECK(round_to_multiple(Money::parse("235.28"), Money::parse("0.10"), Rounding::Nearest) == Money::parse("235.30"));
+  CHECK(round_to_multiple(Money::parse("-10.01"), Money::dollars(5), Rounding::Down) == Money::dollars(-15));
+  CHECK_THROWS(round_to_multiple(Money::dollars(1), Money{}, Rounding::Down));
+}
+
+TEST_CASE("an amount grows yearly, then takes the statutory rounding", "[projection]") {
+  // 12,800 x 1.03 = 13,184; x 1.03 = 13,579.52; down to $25 = 13,575.
+  CHECK(tierline::project_amount(Money::dollars(12800), Decimal::parse("0.03"), 2, Money::dollars(25),
+                                 Rounding::Down) == Money::dollars(13575));
+  CHECK(tierline::project_amount(Money::dollars(12800), Decimal{}, 5, Money::dollars(25), Rounding::Down) ==
+        Money::dollars(12800));
+  // Zero growth leaves an off-grid published amount alone ...
+  CHECK(tierline::project_amount(Money::dollars(24925), Decimal{}, 3, Money::dollars(50), Rounding::Down) ==
+        Money::dollars(24925));
+  // ... but any growth applies the statutory rounding.
+  CHECK(tierline::project_amount(Money::dollars(24925), Decimal::parse("0.01"), 1, Money::dollars(50),
+                                 Rounding::Down) == Money::dollars(25150));  // 25,174.25
+  CHECK_THROWS(tierline::project_amount(Money::dollars(1), Decimal{}, -1, Money::dollars(1), Rounding::Down));
+}
+
+TEST_CASE("projecting 2027 federal rules to 2029", "[projection]") {
+  const auto rs = tierline::project_rules(fed_2027(), 2029, rates("0.03", "0.03", "0.06", "0.04"));
+  const auto r = Rules::untraced(rs);
+  CHECK(rs.tax_year() == 2029);
+  CHECK(rs.status() == "projected");
+  CHECK(rs.projected_from() == 2027);
+  CHECK_THAT(rs.status_note(), ContainsSubstring("projected from 2027 (2 years)"));
+
+  // chained CPI, down to $50: 33,200 -> 34,196 -> 35,221.88 -> 35,200.
+  CHECK(r.money("fed.standard_deduction.mfj") == Money::dollars(35200));
+  // Brackets: "over" grows, rates do not.
+  const auto sched = tierline::schedule_from_rule(r, "fed.brackets.single");
+  CHECK(sched.at(0).start == Money{});
+  CHECK(sched.at(1).start == Money::dollars(13575));
+  CHECK(sched.at(1).rate == Decimal::parse("0.12"));
+  // Part B premium, nearest $0.10: 209.40 -> 221.96 -> 235.28 -> 235.30.
+  CHECK(r.money("medicare.partb.standard_premium") == Money::parse("235.30"));
+
+  // IRMAA: thresholds by CPI-U to $1,000; add-ons by Part B growth to $0.10.
+  const auto& joint = r.table("irmaa.partb.tiers.joint");
+  CHECK(joint.at(0).at("magi_max") == "238000.00");  // 224,000 x 1.03^2 = 237,641.60
+  CHECK(joint.at(1).at("monthly_addon") == "94.00");  // 83.70 -> 88.72 -> 94.04
+  CHECK(joint.at(0).at("monthly_addon") == "0.00");
+  CHECK(joint.back().at("magi_max").is_null());  // open-ended top tier stays open
+  CHECK(joint.at(0).at("max_inclusive") == true);
+
+  // Fixed in law: carried forward with its kind.
+  CHECK(r.money("ss.base_amount.joint") == Money::dollars(32000));
+  CHECK(r.get("ss.base_amount.joint").kind == "statutory");
+  CHECK(r.get("rmd.uniform_lifetime").kind == "published");
+
+  // Indexed values are marked projected and say how.
+  const auto& sd = r.get("fed.standard_deduction.mfj");
+  CHECK(sd.kind == "projected");
+  CHECK(sd.effective_year == 2029);
+  CHECK(sd.method == "projected from 2027 over 2 years (chained_cpi_u 3%/yr, rounded down to $50.00)");
+  CHECK_THAT(r.get("irmaa.partb.tiers.joint").method,
+             ContainsSubstring("magi_max: cpi_u 3%/yr, rounded nearest to $1000.00; monthly_addon: part_b_premium"));
+  // The base value's sources stay attached.
+  CHECK(sd.refs == fed_2027().find("fed.standard_deduction.mfj")->refs);
+}
+
+TEST_CASE("not_projected rules are absent and say why", "[projection]") {
+  const auto rs = tierline::project_rules(fed_2027(), 2028, ProjectionAssumptions::constant_dollars());
+  CHECK_FALSE(rs.has("ss.cola"));
+  REQUIRE(rs.omitted().count("ss.cola") == 1);
+  CHECK_THROWS_WITH(Rules::untraced(rs).decimal("ss.cola"), ContainsSubstring("not projected"));
+  CHECK_THROWS_WITH(Rules::untraced(rs).money("no.such.rule"), ContainsSubstring("no rule 'no.such.rule'"));
+}
+
+TEST_CASE("constant dollars reproduces the base year's numbers", "[projection]") {
+  const auto rs = tierline::project_rules(fed_2027(), 2032, ProjectionAssumptions::constant_dollars());
+  REQUIRE(rs.rules().size() == fed_2027().rules().size() - rs.omitted().size());
+  for (const auto& [id, rule] : rs.rules()) {
+    INFO(id);
+    const auto* original = fed_2027().find(id);
+    REQUIRE(original != nullptr);
+    CHECK(rule.value == original->value);
+  }
+  for (const char* status : {"single", "mfj", "mfs", "hoh"}) {
+    const auto fs = tierline::parse_filing_status(status);
+    CHECK(tierline::income_tax(Rules::untraced(rs), fs, Money::dollars(250000)) ==
+          tierline::income_tax(Rules::untraced(fed_2027()), fs, Money::dollars(250000)));
+  }
+}
+
+TEST_CASE("a trace marks projected values and carries their method", "[projection][trace]") {
+  const auto rs = tierline::project_rules(fed_2027(), 2030, rates("0.025", "0.025", "0.05", "0.035"));
+  tierline::Trace trace;
+  (void)tierline::income_tax(Rules{rs, trace}, FilingStatus::MarriedJoint, Money::dollars(150000));
+  REQUIRE(trace.uses().size() == 1);
+  CHECK(trace.any_projected());
+  CHECK_FALSE(trace.any_stale());
+  CHECK(trace.uses()[0].kind == "projected");
+  CHECK(trace.uses()[0].rules_tax_year == 2030);
+  CHECK_THAT(trace.uses()[0].method, ContainsSubstring("chained_cpi_u 2.5%/yr"));
+}
+
+TEST_CASE("effective_through drops a rule after its sunset", "[projection]") {
+  auto rule = usd_rule("fed.senior_deduction", "none");
+  rule["effective_through"] = 2028;
+  const auto base = RuleSet::from_json(doc_with_rule(rule));
+  CHECK(tierline::project_rules(base, 2028, {}).has("fed.senior_deduction"));
+  const auto after = tierline::project_rules(base, 2029, {});
+  CHECK_FALSE(after.has("fed.senior_deduction"));
+  CHECK_THROWS_WITH(Rules::untraced(after).money("fed.senior_deduction"),
+                    ContainsSubstring("expired after tax year 2028"));
+}
+
+TEST_CASE("project_rules refuses bad requests", "[projection]") {
+  CHECK_THROWS_AS(tierline::project_rules(fed_2027(), 2027, {}), RulesError);
+  CHECK_THROWS_AS(tierline::project_rules(fed_2027(), 2026, {}), RulesError);
+  const auto projected = tierline::project_rules(fed_2027(), 2028, {});
+  CHECK_THROWS_WITH(tierline::project_rules(projected, 2029, {}), ContainsSubstring("published or partial"));
+  CHECK_THROWS(tierline::project_rules(fed_2027(), 2028, rates("1.5", "0", "0", "0")));
+  CHECK_THROWS(tierline::project_rules(fed_2027(), 2028, rates("0", "-0.6", "0", "0")));
+}
+
+TEST_CASE("resolve_rules loads published years and projects the rest", "[projection]") {
+  const auto dir = tierline::test::rules_dir();
+  const auto a = ProjectionAssumptions::constant_dollars();
+
+  const auto y2027 = tierline::resolve_rules(dir, "us-federal", 2027, a);
+  CHECK(y2027.status() == "published");
+  CHECK_FALSE(y2027.projected_from());
+
+  const auto y2026 = tierline::resolve_rules(dir, "us-federal", 2026, a);
+  CHECK(y2026.status() == "published");
+
+  const auto y2035 = tierline::resolve_rules(dir, "us-federal", 2035, a);
+  CHECK(y2035.projected_from() == 2027);
+  CHECK(y2035.tax_year() == 2035);
+
+  // Wisconsin 2027 is pending: projected from 2026, and the note says so.
+  const auto wi = tierline::resolve_rules(dir, "us-wi", 2027, a);
+  CHECK(wi.projected_from() == 2026);
+  CHECK_THAT(wi.status_note(), ContainsSubstring("us-wi 2027 is pending"));
+  CHECK(Rules::untraced(wi).get("wi.brackets.single").kind == "projected");
+
+  CHECK_THROWS_WITH(tierline::resolve_rules(dir, "us-federal", 2020, a),
+                    ContainsSubstring("no earlier published year"));
+  CHECK_THROWS_AS(tierline::resolve_rules(dir, "us-zz", 2030, a), RulesError);
+}
+
+TEST_CASE("indexing is validated", "[projection][rules]") {
+  const auto problems = [](json rule) { return tierline::validate_rules_json(doc_with_rule(std::move(rule))); };
+  CHECK(problems(usd_rule("a", "none")).empty());
+  CHECK(problems(usd_rule("a", "not_projected")).empty());
+  CHECK(problems(usd_rule("a", {{"index", "cpi_u"}, {"round", "down"}, {"to", "50"}})).empty());
+
+  auto missing = usd_rule("a", "none");
+  missing.erase("indexing");
+  CHECK(mentions(problems(missing), "missing indexing"));
+  CHECK(mentions(problems(usd_rule("a", "sometimes")), "\"none\" or \"not_projected\""));
+  CHECK(mentions(problems(usd_rule("a", {{"index", "gdp"}, {"round", "down"}, {"to", "50"}})), "index must be"));
+  CHECK(mentions(problems(usd_rule("a", {{"index", "cpi_u"}, {"round", "sideways"}, {"to", "50"}})), "round must"));
+  CHECK(mentions(problems(usd_rule("a", {{"index", "cpi_u"}, {"round", "down"}, {"to", "0"}})), "positive"));
+  CHECK(mentions(problems(usd_rule("a", {{"index", "cpi_u"}, {"round", "down"}, {"to", "50"}, {"fields", {"x"}}})),
+                 "only to tables"));
+  CHECK(mentions(problems(usd_rule("a", {{"index", "cpi_u"}, {"round", "down"}, {"to", "50"}, {"extra", 1}})),
+                 "unknown key"));
+
+  auto rate = usd_rule("a", {{"index", "cpi_u"}, {"round", "down"}, {"to", "50"}});
+  rate["unit"] = "rate";
+  rate["value"] = "0.05";
+  CHECK(mentions(problems(rate), "only usd values"));
+
+  json table = {{"rule_id", "fed.brackets.single"},
+                {"value", json::array({{{"over", "0"}, {"rate", "0.10"}}, {{"over", "100"}, {"rate", "0.12"}}})},
+                {"unit", "table"},
+                {"effective_year", 2026},
+                {"kind", "published"},
+                {"indexing", {{"index", "chained_cpi_u"}, {"round", "down"}, {"to", "25"}}},
+                {"refs", {"r1"}}};
+  CHECK(mentions(problems(table), "needs 'fields'"));
+  table["indexing"]["fields"] = {"over"};
+  CHECK(problems(table).empty());
+  table["indexing"]["fields"] = {"under"};
+  CHECK(mentions(problems(table), "does not appear"));
+
+  auto sunset = usd_rule("a", "none");
+  sunset["effective_through"] = 2025;
+  CHECK(mentions(problems(sunset), "before effective_year"));
+}

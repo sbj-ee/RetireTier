@@ -6,10 +6,17 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Rules for future years. Every rule now declares indexing: "none" (fixed in law, carried forward), "not_projected" (absent in projected years), or an index spec naming the index (cpi_u, chained_cpi_u, part_b_premium, awi) and the statutory rounding. Rules may set effective_through (a sunset). The schema and loader require and check these fields.
+- project_rules / resolve_rules (tierline/projection.hpp): build the rule set for any year from the latest published one, using ProjectionAssumptions (annual growth rates; all zero = constant dollars, an exact identity). Projected values have kind "projected", keep their references and record their method; lookups of omitted rules say why.
+- tierline-cli resolve <rules-dir> <jurisdiction> <year> [--cpi-u R] [--chained-cpi-u R] [--part-b R] [--awi R].
+- The staggered-Medicare household golden test also checks that resolving each premium year in constant dollars gives the same IRMAA results.
+
 ### Changed
 
 - **Breaking (engine API):** calculations take a `Rules` view (an immutable `RuleSet` plus a per-calculation `Trace`) instead of `const RuleSet&`. `RuleSet` no longer records lookups (`uses()` / `clear_uses()` and its `get` / `money` / `decimal` / `integer` / `table` are gone; `find()` is an untraced lookup for tooling), so one loaded rule set can be shared across years, scenarios and threads. `Rules::untraced(set)` makes an explicitly untraced view; a view over a temporary `RuleSet` does not compile.
-- Each `RuleUse` now carries the rule's kind, effective year, and the jurisdiction, tax year and stale flag of the rule set it came from. A trace keeps each rule once per rule set; `Trace::any_stale()` / `any_projected()` summarize it.
+- Each `RuleUse` now carries the rule's kind, method, effective year, and the jurisdiction, tax year and stale flag of the rule set it came from. A trace keeps each rule once per rule set; `Trace::any_stale()` / `any_projected()` summarize it.
 - tierline-cli tax prints each rule's kind and year, and STALE for fallback values.
 
 - The rules loader now checks the shape of every table the engine reads (rate schedules, IRMAA tiers, RMD applicable age, Uniform Lifetime): missing fields, rates outside 0-1, non-ascending rows and a missing open-ended IRMAA top tier are load-time validation errors.

@@ -55,6 +55,14 @@
       "unit": "table",
       "effective_year": 2025,
       "kind": "published",
+      "indexing": {
+        "index": "chained_cpi_u",
+        "round": "down",
+        "to": "25",
+        "fields": [
+          "over"
+        ]
+      },
       "refs": [
         "irs-rp-2024-40"
       ],
@@ -95,6 +103,14 @@
       "unit": "table",
       "effective_year": 2025,
       "kind": "published",
+      "indexing": {
+        "index": "chained_cpi_u",
+        "round": "down",
+        "to": "25",
+        "fields": [
+          "over"
+        ]
+      },
       "refs": [
         "irs-rp-2024-40"
       ],
@@ -135,6 +151,14 @@
       "unit": "table",
       "effective_year": 2025,
       "kind": "published",
+      "indexing": {
+        "index": "chained_cpi_u",
+        "round": "down",
+        "to": "25",
+        "fields": [
+          "over"
+        ]
+      },
       "refs": [
         "irs-rp-2024-40"
       ],
@@ -175,6 +199,14 @@
       "unit": "table",
       "effective_year": 2025,
       "kind": "published",
+      "indexing": {
+        "index": "chained_cpi_u",
+        "round": "down",
+        "to": "25",
+        "fields": [
+          "over"
+        ]
+      },
       "refs": [
         "irs-rp-2024-40"
       ],
