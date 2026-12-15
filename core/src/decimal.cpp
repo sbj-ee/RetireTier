@@ -69,13 +69,13 @@ std::strong_ordering Decimal::operator<=>(const Decimal& o) const {
 
 Money multiply(Money m, const Decimal& rate) {
   const detail::i128 n = static_cast<detail::i128>(m.cents()) * rate.units();
-  return Money::from_cents(static_cast<std::int64_t>(detail::round_div(n, rate.denominator())));
+  return Money::from_cents(detail::to_i64(detail::round_div(n, rate.denominator())));
 }
 
 Money divide(Money m, const Decimal& divisor) {
   if (divisor.units() <= 0) throw std::invalid_argument("divisor must be positive");
   const detail::i128 n = static_cast<detail::i128>(m.cents()) * divisor.denominator();
-  return Money::from_cents(static_cast<std::int64_t>(detail::round_div(n, divisor.units())));
+  return Money::from_cents(detail::to_i64(detail::round_div(n, divisor.units())));
 }
 
 }  // namespace tierline

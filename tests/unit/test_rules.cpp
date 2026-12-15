@@ -2,7 +2,9 @@
 #include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <algorithm>
+#include <cstdint>
 #include <filesystem>
+#include <fstream>
 
 #include "../test_support.hpp"
 #include "tierline/rules.hpp"
@@ -114,4 +116,133 @@ TEST_CASE("pending Wisconsin 2027 falls back to 2026 and is marked stale", "[rul
 
 TEST_CASE("looking up a missing rule throws", "[rules]") {
   CHECK_THROWS_AS(tierline::test::federal_2027().get("no.such.rule"), RulesError);
+}
+
+namespace {
+json with_table(const std::string& id, const json& value) {
+  auto doc = minimal_doc();
+  doc["rules"][0] = {{"rule_id", id},     {"value", value},           {"unit", "table"},
+                     {"effective_year", 2027}, {"kind", "published"}, {"refs", {"r1"}}};
+  return doc;
+}
+
+json brackets(std::initializer_list<std::pair<const char*, const char*>> rows) {
+  json out = json::array();
+  for (const auto& [over, rate] : rows) out.push_back({{"over", over}, {"rate", rate}});
+  return out;
+}
+}  // namespace
+
+TEST_CASE("bracket tables are checked at load time", "[rules]") {
+  const auto problems = [](const json& v) { return tierline::validate_rules_json(with_table("fed.brackets.single", v)); };
+  CHECK(problems(brackets({{"0", "0.10"}, {"12800", "0.12"}})).empty());
+  CHECK(mentions(problems(brackets({{"100", "0.10"}})), "start at 0"));
+  CHECK(mentions(problems(brackets({{"0", "0.10"}, {"500", "0.12"}, {"500", "0.22"}})), "ascending"));
+  CHECK(mentions(problems(brackets({{"0", "1.5"}})), "between 0 and 1"));
+  CHECK(mentions(problems(brackets({{"0", "-0.1"}})), "between 0 and 1"));
+  CHECK(mentions(problems(json::array({{{"rate", "0.10"}}})), "'over'"));
+  CHECK(mentions(problems(json::array({{{"over", "0"}}})), "'rate'"));
+  CHECK(mentions(problems(json::array()), "non-empty"));
+  CHECK_THROWS_AS(RuleSet::from_json(with_table("wi.brackets.mfj", brackets({{"0", "2"}}))), RulesError);
+}
+
+TEST_CASE("IRMAA tier tables are checked at load time", "[rules]") {
+  const auto problems = [](const json& v) {
+    return tierline::validate_rules_json(with_table("irmaa.partb.tiers.joint", v));
+  };
+  const json good = json::parse(R"([
+    {"tier": 0, "magi_max": "224000", "max_inclusive": true, "monthly_addon": "0.00"},
+    {"tier": 1, "magi_max": null, "monthly_addon": "83.70"}])");
+  CHECK(problems(good).empty());
+  auto no_top = good;
+  no_top[1]["magi_max"] = "300000";
+  no_top[1]["max_inclusive"] = true;
+  CHECK(mentions(problems(no_top), "must be open-ended"));
+  auto open_middle = json::array({good[1], good[1]});
+  CHECK(mentions(problems(open_middle), "only the last tier"));
+  auto descending = json::array({good[0], good[0], good[1]});
+  CHECK(mentions(problems(descending), "ascending"));
+  auto no_inclusive = good;
+  no_inclusive[0].erase("max_inclusive");
+  CHECK(mentions(problems(no_inclusive), "max_inclusive"));
+  auto bad_addon = good;
+  bad_addon[1]["monthly_addon"] = "83.701";
+  CHECK(mentions(problems(bad_addon), "monthly_addon"));
+}
+
+TEST_CASE("RMD tables are checked at load time", "[rules]") {
+  const auto age = [](const json& v) { return tierline::validate_rules_json(with_table("rmd.applicable_age", v)); };
+  CHECK(age(json::parse(R"([{"born_before": "1949-07-01", "age": "70.5"}, {"reserved": true}])")).empty());
+  CHECK(mentions(age(json::parse(R"([{"age": "70.3"}])")), "whole or half"));
+  CHECK(mentions(age(json::parse(R"([{"born_before": "1949-13-01", "age": "72"}])")), "born_before"));
+  CHECK(mentions(age(json::parse(R"([{"born_before": "1949-07-01"}])")), "'age'"));
+
+  const auto ult = [](const json& v) { return tierline::validate_rules_json(with_table("rmd.uniform_lifetime", v)); };
+  CHECK(ult(json::parse(R"({"max_age": 73, "divisors": {"72": "27.4", "73": "26.5"}})")).empty());
+  CHECK(mentions(ult(json::parse(R"({"max_age": 74, "divisors": {"72": "27.4"}})")), "max_age"));
+  CHECK(mentions(ult(json::parse(R"({"max_age": 72, "divisors": {"72": "0"}})")), "positive"));
+  CHECK(mentions(ult(json::parse(R"({"max_age": 72, "divisors": {"72": "27.4", "x": "1"}})")), "not an age"));
+}
+
+namespace {
+// A scratch rules tree under the system temp directory, removed on exit.
+struct TempRules {
+  std::filesystem::path root;
+  TempRules() {
+    root = std::filesystem::temp_directory_path() /
+           ("tierline-rules-test-" + std::to_string(reinterpret_cast<std::uintptr_t>(this)));
+    std::filesystem::create_directories(root / "us-wi");
+  }
+  ~TempRules() { std::filesystem::remove_all(root); }
+  TempRules(const TempRules&) = delete;
+  TempRules& operator=(const TempRules&) = delete;
+  void write(int year, const json& doc) const {
+    std::ofstream(root / "us-wi" / (std::to_string(year) + ".json")) << doc.dump();
+  }
+};
+
+json wi_doc(int year) {
+  auto doc = minimal_doc();
+  doc["jurisdiction"] = "us-wi";
+  doc["tax_year"] = year;
+  return doc;
+}
+
+json pending_doc(int year, int fallback) {
+  auto doc = wi_doc(year);
+  doc["status"] = "pending";
+  doc["status_note"] = "not out yet";
+  doc["fallback_tax_year"] = fallback;
+  doc["rules"] = json::array();
+  return doc;
+}
+}  // namespace
+
+TEST_CASE("load_for_year checks the file matches its path", "[rules]") {
+  TempRules t;
+  auto doc = wi_doc(2026);
+  doc["tax_year"] = 2025;
+  t.write(2026, doc);
+  CHECK_THROWS_WITH(RuleSet::load_for_year(t.root, "us-wi", 2026),
+                    Catch::Matchers::ContainsSubstring("its path says us-wi 2026"));
+  doc = wi_doc(2026);
+  doc["jurisdiction"] = "us-federal";
+  t.write(2026, doc);
+  CHECK_THROWS_AS(RuleSet::load_for_year(t.root, "us-wi", 2026), RulesError);
+}
+
+TEST_CASE("load_for_year refuses a bad fallback", "[rules]") {
+  TempRules t;
+  t.write(2026, pending_doc(2026, 2025));
+  t.write(2025, pending_doc(2025, 2024));
+  CHECK_THROWS_WITH(RuleSet::load_for_year(t.root, "us-wi", 2026),
+                    Catch::Matchers::ContainsSubstring("itself pending"));
+  t.write(2026, pending_doc(2026, 2026));
+  CHECK_THROWS_WITH(RuleSet::load_for_year(t.root, "us-wi", 2026), Catch::Matchers::ContainsSubstring("earlier"));
+  t.write(2026, pending_doc(2026, 2025));
+  t.write(2025, wi_doc(2025));
+  const auto rs = RuleSet::load_for_year(t.root, "us-wi", 2026);
+  CHECK(rs.tax_year() == 2025);
+  CHECK(rs.stale());
+  CHECK_THAT(rs.stale_reason(), Catch::Matchers::ContainsSubstring("not out yet"));
 }
