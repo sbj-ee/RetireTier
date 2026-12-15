@@ -142,6 +142,22 @@ struct CapitalLossCarryovers {
 // the other next, Roth last.
 enum class WithdrawalOrder { BrokerageFirst, TraditionalFirst };
 
+// Limits on the income that brokerage sales and traditional withdrawals for
+// spending may create (needs Plan::spending). Within them those sources go
+// first; past them Roth pays; only when Roth is empty do withdrawals go past
+// the limits. Measured without the year's conversion (a conversion then
+// fills what room is left, by its own strategy).
+struct WithdrawalLimits {
+  // Ordinary taxable income at or under the top of the bracket at this rate.
+  std::optional<Decimal> max_bracket_rate;
+  // IRMAA MAGI within this tier for the premium year two years on.
+  std::optional<int> max_irmaa_tier;
+  // In years with Marketplace coverage: household income at or under this
+  // percentage of the poverty line (400 keeps the premium tax credit).
+  std::optional<int> max_aca_income_percent;
+  bool any() const { return max_bracket_rate || max_irmaa_tier || max_aca_income_percent; }
+};
+
 // One year's returns, replacing the plan's fixed rates (see
 // Plan::returns_by_year).
 struct YearReturns {
@@ -187,6 +203,7 @@ struct Plan {
   Decimal cash_return;            // its interest is taxable interest each year
   std::optional<Brokerage> brokerage;  // needs spending
   WithdrawalOrder withdrawal_order = WithdrawalOrder::BrokerageFirst;
+  WithdrawalLimits withdrawal_limits;
   // For comparisons: the tax rate assumed on traditional money left at the
   // end, so ending balances can be compared after tax.
   std::optional<Decimal> ending_traditional_tax_rate;
@@ -265,6 +282,12 @@ struct PlanYear {
   Money cash_interest;  // negative for a negative return (returns_by_year)
   Money cash_end;
   Money unfunded;  // spending and tax no account could cover
+  // With withdrawal_limits: the limit that held sales and withdrawals back
+  // ("bracket", "irmaa" or "aca"; empty if none did), the Roth money spent
+  // because of it, and whether Roth ran out so they went past it.
+  std::string withdrawal_limited_by;
+  Money roth_for_limit;
+  bool withdrawal_limit_exceeded = false;
   // Brokerage account (all zero without one).
   Money brokerage_start;
   Money dividends;

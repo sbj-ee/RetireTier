@@ -119,7 +119,7 @@ if(RETIRETIER_BUILD_CLI)
   add_test(NAME cli:compare-aca COMMAND retiretier-cli compare ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/docs/example-aca.json)
   set_tests_properties(cli:compare-aca PROPERTIES PASS_REGULAR_EXPRESSION
-    "fill 12%, no ACA cap +143579 .* 883643 .*fill 12%, keep the credit \\(400%\\) +148888 .* 951803")
+    "fill 12%, no ACA cap +143579 .* 883643 .*fill 12%, keep the credit \\(400%\\) +148888 .* 951803 .*fill 12%, keep the credit, spending too +129593 .* 1116265")
   add_test(NAME cli:plan-aca COMMAND retiretier-cli plan ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/docs/example-aca.json)
   set_tests_properties(cli:plan-aca PROPERTIES PASS_REGULAR_EXPRESSION

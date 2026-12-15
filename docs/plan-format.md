@@ -29,7 +29,8 @@ coverage before Medicare and the premium tax credit).
 | `cash_balance`, `cash_return` | A cash / taxable account and its interest rate; the interest is taxable each year. |
 | `brokerage` | A taxable brokerage account (below); needs `spending`. |
 | `health_premium_growth` | Annual growth of Marketplace premiums, apart from age. Required with Marketplace coverage. See [aca.md](aca.md). |
-| `withdrawal_order` | `brokerage_first` (default) or `traditional_first`: which funds spending first after income and the cash account. Roth is always last. |
+| `withdrawal_order` | `brokerage_first` (default) or `traditional_first`: which funds spending first after income and the cash account. Roth is always last, unless `withdrawal_limits` bring it forward. |
+| `withdrawal_limits` | Limits on the income that spending withdrawals and sales may create; Roth pays past them (below). Needs `spending`. |
 | `ending_traditional_tax_rate` | Tax rate assumed on traditional money left at the end, for the after-tax ending value. |
 | `ending_capital_gains_tax_rate` | Tax rate assumed on the brokerage account's unrealized gain at the end. Default 0: heirs get a step-up in basis. |
 | `name`, `variants` | For `compare`: the base plan's name, and `[{"name": ..., "patch": {...}}]`. Each variant is the base with the patch applied as a JSON merge patch (RFC 7386): objects merge, `null` removes a field. |
@@ -91,13 +92,40 @@ Qualified dividends and long-term gains stack above ordinary income, so a
 conversion that fills the 12% bracket can push them from the 0% rate into 15%:
 the conversion's real cost includes that.
 
+## Withdrawal limits
+
+Once the cash account is spent, the money for spending comes from brokerage
+sales and traditional withdrawals, which add to income. `withdrawal_limits`
+keeps that income under a line and pays the rest from Roth, which adds
+nothing to income:
+
+| Field | Keeps |
+|---|---|
+| `max_bracket_rate: "0.12"` | ordinary taxable income at or under the top of that federal bracket (long-term gains and qualified dividends stack above it, so sales are not held back by this one) |
+| `max_irmaa_tier: 0` | IRMAA MAGI within that tier for the premium year two years on |
+| `max_aca_income_percent: 400` | household income for the premium tax credit at or under that percentage of the poverty line, in years with Marketplace coverage ([aca.md](aca.md)) |
+
+Each year: the sources go in `withdrawal_order`, each only as far as every
+limit allows (the earlier one at its most), measured without the year's
+conversion. If that does not fund the year, Roth pays the rest. If Roth runs
+out, the sources go past the limits rather than leave spending unfunded. A
+conversion then fills what room is left by its own strategy, so give it the
+same limit (for example `conversions.max_aca_income_percent`) or it can undo
+the limit's effect.
+
+The year's notes say how much came from Roth because of a limit, or that
+Roth ran out. Roth withdrawals are treated as tax-free (qualified: the owner
+59 1/2 and the account five years old). A withdrawal before 59 1/2 is noted,
+because earnings taken early can be taxed and penalized; that is not
+modeled, nor is the five-year rule.
+
 ## How a year runs
 
 1. Rules for the year: published, or projected from the latest published year.
 2. Filing status: the plan's, or after the year of a death the survivor's.
 3. Social Security grows by the published COLA for the year if there is one, otherwise `ss_cola`; spending grows by `spending_growth`.
 4. Brokerage dividends (taxable, paid in cash). Per person: RMD (prior year-end balance / Uniform Lifetime divisor for the age reached that year, from the first RMD year; the first-year deferral to April 1 is not used), QCD, and withdrawal = max(RMD, planned + QCD).
-5. With `spending`, after the cash account: a brokerage sale and extra traditional withdrawals, in `withdrawal_order`. Each source is used in full if needed, and the one that finishes the job is sized to the smallest whole-dollar amount that funds the year, including its own tax; the conversion is recomputed for each candidate.
+5. With `spending`, after the cash account: a brokerage sale and extra traditional withdrawals, in `withdrawal_order`. Each source is used in full if needed, and the one that finishes the job is sized to the smallest whole-dollar amount that funds the year, including its own tax; the conversion is recomputed for each candidate. With `withdrawal_limits`, each source goes only as far as the limits allow, then Roth pays, and only if Roth runs out do the sources go past the limits.
 6. Roth conversion, per the strategy, from what is left.
 7. Federal tax (regular tax with 0/15/20% on qualified dividends and long-term gains, plus the 3.8% net investment income tax), state tax (Wisconsin subtracts 30% of long-term gains), and IRMAA (each person on Medicare, tier from the household MAGI two years back).
 8. Marketplace coverage: the premium tax credit from the year's household income, as on Form 8962 ([aca.md](aca.md)).
