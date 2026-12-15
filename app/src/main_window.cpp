@@ -1,6 +1,7 @@
 #include "main_window.hpp"
 
 #include <QAction>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDir>
 #include <QFileDialog>
@@ -10,6 +11,7 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QMenuBar>
+#include <QProgressBar>
 #include <QSettings>
 #include <QSortFilterProxyModel>
 #include <QStatusBar>
@@ -132,6 +134,17 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent) : QMainWindow(
   form->addRow(tr("Notes"), summary_notes_);
   tabs_->addTab(summary_page_, tr("Summary"));
 
+  // Charts.
+  charts_page_ = new QWidget(tabs_);
+  auto* charts_layout = new QVBoxLayout(charts_page_);
+  balances_chart_ = new StackedBarChart(charts_page_);
+  tax_chart_ = new StackedBarChart(charts_page_);
+  charts_note_ = make_label(charts_page_);
+  charts_layout->addWidget(balances_chart_, 3);
+  charts_layout->addWidget(tax_chart_, 2);
+  charts_layout->addWidget(charts_note_);
+  tabs_->addTab(charts_page_, tr("Charts"));
+
   // Year by year.
   years_sorted_ = new QSortFilterProxyModel(this);
   years_sorted_->setSourceModel(&years_);
@@ -143,11 +156,39 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent) : QMainWindow(
   compare_page_ = make_table(tabs_, compare_sorted_);
   tabs_->addTab(compare_page_, tr("Strategies compared"));
 
+  // Strategy search.
+  search_page_ = new QWidget(tabs_);
+  auto* search_layout = new QVBoxLayout(search_page_);
+  search_toggle_ = new QCheckBox(tr("Search strategies: run the base plan with every combination of conversion and "
+                                    "withdrawal settings, now and on each save"),
+                                 search_page_);
+  search_layout->addWidget(search_toggle_);
+  search_summary_ = make_label(search_page_);
+  search_layout->addWidget(search_summary_);
+  search_sorted_ = new QSortFilterProxyModel(this);
+  search_sorted_->setSourceModel(&search_model_);
+  search_view_ = make_table(search_page_, search_sorted_);
+  search_layout->addWidget(search_view_, 1);
+  tabs_->addTab(search_page_, tr("Strategy search"));
+  connect(search_toggle_, &QCheckBox::toggled, this, [this](bool on) {
+    session_.set_search(on);
+    fill_search();
+  });
+  fill_search();
+
   setCentralWidget(central);
   status_ = new QLabel(this);
   statusBar()->addWidget(status_, 1);
+  busy_ = new QProgressBar(this);
+  busy_->setRange(0, 0);  // no measure of progress: just busy
+  busy_->setMaximumWidth(120);
+  busy_->hide();
+  statusBar()->addPermanentWidget(busy_);
 
-  connect(&session_, &PlanSession::started, this, [this] { status_->setText(tr("Running…")); });
+  connect(&session_, &PlanSession::started, this, [this] {
+    status_->setText(session_.search() ? tr("Running and searching strategies…") : tr("Running…"));
+    busy_->show();
+  });
   connect(&session_, &PlanSession::finished, this, [this](std::shared_ptr<const SessionResult> r) { finished(std::move(r)); });
   connect(&session_, &PlanSession::failed, this, [this](const QString& m) { failed(m); });
 }
@@ -186,6 +227,7 @@ void MainWindow::finished(std::shared_ptr<const SessionResult> result) {
   const QString keep_plan = plan_picker_->currentText();
   const bool keep_real = units_picker_->currentIndex() == 1;
   result_ = std::move(result);
+  busy_->hide();
   error_->hide();
   empty_->hide();
   tabs_->show();
@@ -213,14 +255,17 @@ void MainWindow::finished(std::shared_ptr<const SessionResult> result) {
   tabs_->setTabEnabled(tabs_->indexOf(compare_page_), result_->plans.size() > 1);
   show_selection();
   const auto n = result_->plans.size();
-  status_->setText((n == 1 ? tr("Ran 1 plan in %1 ms at %2. Rules: %3") : tr("Ran %4 plans in %1 ms at %2. Rules: %3"))
+  QString ran = n == 1 ? tr("Ran 1 plan") : tr("Ran %1 plans").arg(n);
+  if (result_->search) ran += tr(" and %1 strategies").arg(result_->search->combinations);
+  status_->setText(tr("%4 in %1 ms at %2. Rules: %3")
                        .arg(result_->milliseconds)
                        .arg(QTime::currentTime().toString(QStringLiteral("HH:mm:ss")))
                        .arg(QDir::toNativeSeparators(session_.rules_dir()))
-                       .arg(n));
+                       .arg(ran));
 }
 
 void MainWindow::failed(const QString& message) {
+  busy_->hide();
   error_->setText(result_ ? tr("The plan could not run: %1\nShowing the last results that ran.").arg(message)
                           : tr("The plan could not run: %1").arg(message));
   error_->show();
@@ -236,6 +281,74 @@ void MainWindow::show_selection() {
   years_.set_plan(np.plan, r);
   compare_.set_plans(result_->plans, results);
   fill_summary(np.plan, r);
+  fill_charts(np.plan, r);
+  fill_search();
+}
+
+void MainWindow::fill_charts(const Plan& plan, const PlanResult& r) {
+  std::vector<int> years;
+  ChartSeries trad{tr("Traditional"), 0, {}}, roth{tr("Roth"), 1, {}}, brokerage{tr("Brokerage"), 2, {}},
+      cash{tr("Cash"), 3, {}};
+  ChartSeries federal{tr("Federal"), 0, {}}, state{tr("State"), 1, {}}, irmaa{tr("IRMAA"), 2, {}};
+  for (const auto& y : r.years) {
+    years.push_back(y.year);
+    Money t, ro;
+    for (const auto& p : y.people) {
+      t += p.traditional_end;
+      ro += p.roth_end;
+    }
+    trad.cents.push_back(t.cents());
+    roth.cents.push_back(ro.cents());
+    brokerage.cents.push_back(y.brokerage_end.cents());
+    cash.cents.push_back(y.cash_end.cents());
+    federal.cents.push_back(y.federal.total_federal_tax().cents());
+    state.cents.push_back(y.state ? y.state->tax.cents() : 0);
+    irmaa.cents.push_back(y.irmaa_surcharge.cents());
+  }
+  std::vector<ChartSeries> balances{trad, roth};
+  if (plan.brokerage) balances.push_back(brokerage);
+  if (plan.spending) balances.push_back(cash);
+  const QString units = showing_real() ? tr(" (%1 dollars)").arg(plan.start_year) : QString();
+  balances_chart_->set_data(tr("Balances at the end of each year") + units, years, std::move(balances));
+  tax_chart_->set_data(tr("Tax each year") + units, years, {federal, state, irmaa});
+  charts_note_->setText(r.irmaa_unknown ? tr("IRMAA is unknown in some years (no MAGI on record) and shows as $0 "
+                                             "there. Hover a year for its figures; the year-by-year tab has them all.")
+                                        : tr("Hover a year for its figures; the year-by-year tab has them all."));
+}
+
+void MainWindow::fill_search() {
+  const bool real = showing_real();
+  const SearchResult* r = !result_ ? nullptr : real && result_->search_real ? &*result_->search_real
+                                              : result_->search ? &*result_->search : nullptr;
+  search_model_.set_result(r);
+  if (!r) {
+    search_summary_->setText(search_toggle_->isChecked()
+                                 ? tr("Searching…")
+                                 : tr("Turn the search on to rank every combination of conversion fill rate and "
+                                      "window, IRMAA and premium-tax-credit caps, withdrawal limits and withdrawal "
+                                      "order by what is left at the end. See docs/strategy-search.md."));
+    return;
+  }
+  const auto& best = r->runs.front();
+  const QString measure = r->after_tax ? tr("the value after tax at the end") : tr("the total of the ending balances");
+  const QString units = real ? tr("in %1 dollars").arg(result_->plans.front().plan.start_year) : tr("in nominal dollars");
+  QString text = tr("Tried %1 combinations: %2 different results, ranked by %3, %4. Best: %5, %6.")
+                     .arg(r->combinations)
+                     .arg(r->runs.size())
+                     .arg(measure, units, QString::fromStdString(best.strategy.label()), dollars(best.value));
+  if (r->as_written_rank == 1) {
+    text += tr(" The plan as written is already the best.");
+  } else if (r->as_written_rank > 0) {
+    text += tr(" The plan as written ranks %1 of %2").arg(r->as_written_rank).arg(r->runs.size());
+    if (best.unfunded == Money{} && r->as_written.unfunded == Money{}) {
+      text += tr(", %1 behind the best.").arg(dollars(best.value - r->as_written.value));
+    } else {
+      text += QLatin1Char('.');
+    }
+  }
+  if (result_->plans.size() > 1) text += tr(" Searched the base plan; its variants are not used.");
+  text += tr(" Best only under the plan's assumptions (returns, inflation, tax law).");
+  search_summary_->setText(text);
 }
 
 void MainWindow::fill_summary(const Plan& plan, const PlanResult& r) {

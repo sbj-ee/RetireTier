@@ -1,6 +1,8 @@
 // Desktop app tests (Qt Test, offscreen): what the app shows must be what the
 // engine computes, and saving the plan file must run it again.
+#include <QCheckBox>
 #include <QComboBox>
+#include <QProgressBar>
 #include <QMenu>
 #include <QMenuBar>
 #include <QFile>
@@ -13,11 +15,13 @@
 #include <fstream>
 #include <nlohmann/json.hpp>
 
+#include "chart.hpp"
 #include "format.hpp"
 #include "main_window.hpp"
 #include "models.hpp"
 #include "plan_session.hpp"
 #include "retiretier/real_dollars.hpp"
+#include "retiretier/strategy_search.hpp"
 
 using namespace retiretier;
 using namespace retiretier::app;
@@ -221,7 +225,7 @@ class AppTest : public QObject {
     QCOMPARE(w.plan_picker()->count(), 1);
     QVERIFY(!w.units_picker()->isEnabled());
     QVERIFY(!w.showing_real());
-    QVERIFY(!w.tabs()->isTabEnabled(2));
+    QVERIFY(!w.tabs()->isTabEnabled(w.tabs()->indexOf(w.compare_page())));
   }
 
   void menu_has_open_and_run_again() {
@@ -238,6 +242,142 @@ class AppTest : public QObject {
     }
     QVERIFY(shortcuts.contains(QKeySequence(QKeySequence::Open).toString()));
     QVERIFY(shortcuts.contains(QKeySequence(QKeySequence::Refresh).toString()));
+  }
+
+  void chart_basics() {
+    QCOMPARE(compact_dollars(0), QStringLiteral("$0"));
+    QCOMPARE(compact_dollars(99900), QStringLiteral("$999"));
+    QCOMPARE(compact_dollars(25000000), QStringLiteral("$250K"));
+    QCOMPARE(compact_dollars(150000000), QStringLiteral("$1.5M"));
+    QCOMPARE(compact_dollars(-120000), QStringLiteral("\u2212$1.2K"));
+    StackedBarChart c;
+    c.resize(600, 300);
+    c.set_data(QStringLiteral("t"), {2026, 2027, 2028},
+               {{QStringLiteral("A"), 0, {100000, 0, 5000000}}, {QStringLiteral("B"), 1, {50000, -10, 0}}});
+    QCOMPARE(c.total(0), qint64{150000});
+    QCOMPARE(c.total(1), qint64{0});  // a negative draws as zero
+    // The axis clears the tallest bar at a round step: $50,000 tallest, 5 ticks of $10,000.
+    QCOMPARE(c.axis_max(), qint64{5000000});
+    QCOMPARE(c.axis_ticks(), 5);
+    c.set_data(QStringLiteral("t"), {2026}, {{QStringLiteral("A"), 0, {4100000}}});  // $41,000: 5 x $10,000
+    QCOMPARE(c.axis_max(), qint64{5000000});
+    c.set_data(QStringLiteral("t"), {2026}, {{QStringLiteral("A"), 0, {88300000}}});  // $883,000: 4 x $250,000 = $1M
+    QCOMPARE(c.axis_max(), qint64{100000000});
+    c.set_data(QStringLiteral("t"), {2026, 2027, 2028},
+               {{QStringLiteral("A"), 0, {100000, 0, 5000000}}, {QStringLiteral("B"), 1, {50000, -10, 0}}});
+    QVERIFY(c.bar_rect(1).isEmpty());
+    QVERIFY(c.bar_rect(2).height() > c.bar_rect(0).height());
+    QCOMPARE(c.bar_at(c.bar_rect(2).center()), 2);
+    QCOMPARE(c.bar_at(QPoint(1, 1)), -1);
+    QCOMPARE(c.hover_text(0), QStringLiteral("2026\nB  $500\nA  $1,000\nTotal  $1,500"));
+
+    // Light and dark: the palette's own steps for each, on its own surface.
+    const QRect bar = c.bar_rect(2);
+    const QPoint inside(bar.center().x(), bar.bottom() - 2);
+    QCOMPARE(c.grab().toImage().pixelColor(inside).name(), QStringLiteral("#257de0"));
+    QCOMPARE(c.grab().toImage().pixelColor(2, 2).name(), QStringLiteral("#ffffff"));
+    QPalette dark = c.palette();
+    dark.setColor(QPalette::Window, QColor("#202020"));
+    c.setPalette(dark);
+    QCOMPARE(c.grab().toImage().pixelColor(inside).name(), QStringLiteral("#338ced"));
+    QCOMPARE(c.grab().toImage().pixelColor(2, 2).name(), QStringLiteral("#191919"));
+  }
+
+  void charts_match_the_engine() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("plan.json"));
+    write(path, read(kSource + QStringLiteral("/docs/example-aca.json")));
+    MainWindow w(kRules);
+    w.resize(1100, 720);
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    w.open(path);
+    QVERIFY(done.wait(20000));
+    w.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&w));
+    w.tabs()->setCurrentWidget(w.charts_page());
+
+    const auto& years = w.result()->nominal[0].years;
+    auto* bal = w.balances_chart();
+    auto* tax = w.tax_chart();
+    QCOMPARE(bal->years(), static_cast<int>(years.size()));
+    QCOMPARE(bal->series().size(), std::size_t{3});  // traditional, Roth, cash: no brokerage account
+    for (int i = 0; i < bal->years(); ++i) {
+      const auto& y = years[static_cast<std::size_t>(i)];
+      Money t;
+      for (const auto& p : y.people) t += p.traditional_end + p.roth_end;
+      QCOMPARE(bal->total(i), (t + y.cash_end).cents());
+      QCOMPARE(tax->total(i), y.total_tax.cents());
+    }
+
+    // Hover a year: its figures.
+    QTest::mouseMove(tax, tax->bar_rect(2).center());
+    QTRY_COMPARE(tax->hovered(), 2);
+    QVERIFY(tax->hover_text(2).startsWith(QString::number(years[2].year)));
+    QVERIFY(tax->hover_text(2).contains(dollars(years[2].total_tax)));
+
+    // The bottom segment wears slot 1 (the report's traditional / federal blue).
+    const QImage img = bal->grab().toImage();
+    const QRect bar = bal->bar_rect(0);
+    QCOMPARE(img.pixelColor(bar.center().x(), bar.bottom() - 2).name(), QStringLiteral("#257de0"));
+
+    // Start-year dollars: the engine's own conversion.
+    w.units_picker()->setCurrentIndex(1);
+    const auto& real = w.result()->real[0].years;
+    QCOMPARE(tax->total(static_cast<int>(real.size()) - 1), real.back().total_tax.cents());
+  }
+
+  void search_matches_the_engine() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("plan.json"));
+    write(path, read(kSource + QStringLiteral("/docs/example-aca.json")));
+    MainWindow w(kRules);
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    w.open(path);
+    QVERIFY(done.wait(20000));
+    QVERIFY(!w.result()->search);
+    QCOMPARE(w.search_model().rowCount(), 0);
+
+    w.search_toggle()->setChecked(true);
+    QVERIFY(w.busy()->isVisibleTo(&w));
+    QVERIFY(done.wait(60000));
+    QVERIFY(!w.busy()->isVisibleTo(&w));
+    QVERIFY(w.result()->search && w.result()->search_real);
+
+    // The same as running the search directly.
+    RulesCache cache(kRules.toStdString());
+    SearchSpec spec;
+    spec.inflation = w.result()->inflation;
+    const auto direct = search_strategies(w.result()->plans[0].plan, spec, cache);
+    w.units_picker()->setCurrentIndex(1);
+    const auto& m = w.search_model();
+    QCOMPARE(m.rowCount(), static_cast<int>(direct.runs.size()));
+    for (int row = 0; row < m.rowCount(); ++row) {
+      const auto& run = direct.runs[static_cast<std::size_t>(row)];
+      QCOMPARE(m.data(m.index(row, SearchModel::Value), kRawRole).toLongLong(), run.value.cents());
+      QCOMPARE(m.data(m.index(row, SearchModel::Tax), kRawRole).toLongLong(), run.tax.cents());
+    }
+    // As the CLI reports it (docs/strategy-search.md).
+    QCOMPARE(direct.combinations, std::size_t{182});
+    QCOMPARE(m.rowCount(), 43);
+    QCOMPARE(m.data(m.index(0, SearchModel::Value)).toString(), QStringLiteral("$770,743"));
+    QCOMPARE(m.as_written_row(), 29);
+    QVERIFY(m.data(m.index(29, SearchModel::Strategy)).toString().contains(QStringLiteral("as written")));
+    QVERIFY(w.search_summary()->text().contains(QStringLiteral("ranks 30 of 43")));
+    QVERIFY(w.search_summary()->text().contains(QStringLiteral("variants are not used")));
+
+    // Nominal: the nominal search.
+    w.units_picker()->setCurrentIndex(0);
+    QCOMPARE(m.data(m.index(0, SearchModel::Value), kRawRole).toLongLong(), w.result()->search->runs[0].value.cents());
+
+    // A save reruns the search too; turning it off clears it.
+    write(path, read(kSource + QStringLiteral("/docs/example-aca.json")));
+    QVERIFY(done.wait(60000));
+    QVERIFY(w.result()->search);
+    w.search_toggle()->setChecked(false);
+    QVERIFY(done.wait(20000));
+    QVERIFY(!w.result()->search);
+    QCOMPARE(m.rowCount(), 0);
+    QVERIFY(w.search_summary()->text().contains(QStringLiteral("Turn the search on")));
   }
 
   void finds_the_rules() {

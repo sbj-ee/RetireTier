@@ -1,8 +1,11 @@
 #include "models.hpp"
 
+#include <QFont>
 #include <QStringList>
 
 #include "format.hpp"
+
+#include <limits>
 
 namespace retiretier::app {
 
@@ -215,6 +218,112 @@ QVariant CompareModel::headerData(int section, Qt::Orientation orientation, int 
   if (orientation != Qt::Horizontal || role != Qt::DisplayRole) return {};
   const auto h = headers();
   return section >= 0 && section < h.size() ? QVariant(h.at(section)) : QVariant();
+}
+
+// ---- SearchModel ---------------------------------------------------------------
+
+QStringList SearchModel::headers() {
+  return {QStringLiteral("Rank"),          QStringLiteral("Strategy"),        QStringLiteral("Ending value"),
+          QStringLiteral("Behind the best"), QStringLiteral("Lifetime tax"),  QStringLiteral("Unfunded"),
+          QStringLiteral("Traditional end"), QStringLiteral("Roth end"),      QStringLiteral("Same results")};
+}
+
+void SearchModel::set_result(const SearchResult* result) {
+  beginResetModel();
+  result_ = result;
+  endResetModel();
+}
+
+int SearchModel::rowCount(const QModelIndex& parent) const {
+  return parent.isValid() || !result_ ? 0 : static_cast<int>(result_->runs.size());
+}
+
+int SearchModel::columnCount(const QModelIndex& parent) const {
+  return parent.isValid() ? 0 : static_cast<int>(headers().size());
+}
+
+int SearchModel::as_written_row() const {
+  return result_ && result_->as_written_rank > 0 ? static_cast<int>(result_->as_written_rank) - 1 : -1;
+}
+
+QVariant SearchModel::data(const QModelIndex& index, int role) const {
+  if (!index.isValid() || !result_) return {};
+  const auto row = static_cast<std::size_t>(index.row());
+  const SearchRun& r = result_->runs.at(row);
+  const SearchRun& best = result_->runs.front();
+  const bool as_written = index.row() == as_written_row();
+  if (role == Qt::FontRole && as_written) {
+    QFont f;
+    f.setBold(true);
+    return f;
+  }
+  const auto money = [&](Money m) -> QVariant {
+    switch (role) {
+      case Qt::DisplayRole:
+        return dollars(m);
+      case kRawRole:
+        return QVariant::fromValue<qlonglong>(m.cents());
+      case Qt::TextAlignmentRole:
+        return QVariant(Qt::AlignRight | Qt::AlignVCenter);
+      case Qt::ToolTipRole:
+        return QString::fromStdString(m.to_string());
+      default:
+        return {};
+    }
+  };
+  switch (index.column()) {
+    case Rank:
+      if (role == Qt::DisplayRole || role == kRawRole) return index.row() + 1;
+      if (role == Qt::TextAlignmentRole) return QVariant(Qt::AlignRight | Qt::AlignVCenter);
+      return {};
+    case Strategy: {
+      const QString label = QString::fromStdString(r.strategy.label());
+      if (role == Qt::DisplayRole) return as_written ? tr("%1 (the plan as written)").arg(label) : label;
+      if (role == kRawRole) return label;
+      if (role == Qt::ToolTipRole && as_written) return tr("The plan as written has the same results as this run");
+      return {};
+    }
+    case Value:
+      return money(r.value);
+    case Behind:
+      if (r.unfunded > Money{} || best.unfunded > Money{}) {
+        if (role == Qt::DisplayRole) return QStringLiteral("—");
+        if (role == kRawRole) return QVariant::fromValue<qlonglong>(std::numeric_limits<qlonglong>::max());
+        if (role == Qt::ToolTipRole) return tr("Not fully funded; ranked by the shortfall");
+        return {};
+      }
+      if (index.row() == 0 && role == Qt::DisplayRole) return tr("best");
+      return money(best.value - r.value);
+    case Tax:
+      return money(r.tax);
+    case Unfunded:
+      return money(r.unfunded);
+    case Traditional:
+      return money(r.ending_traditional);
+    case Roth:
+      return money(r.ending_roth);
+    case Alike:
+      if (role == Qt::DisplayRole || role == kRawRole) return static_cast<int>(r.alike.size());
+      if (role == Qt::TextAlignmentRole) return QVariant(Qt::AlignRight | Qt::AlignVCenter);
+      if (role == Qt::ToolTipRole && !r.alike.empty()) {
+        QStringList names;
+        for (const auto& a : r.alike) names << QString::fromStdString(a.label());
+        return tr("Same results as:\n%1").arg(names.join(QLatin1Char('\n')));
+      }
+      return {};
+    default:
+      return {};
+  }
+}
+
+QVariant SearchModel::headerData(int section, Qt::Orientation orientation, int role) const {
+  if (orientation != Qt::Horizontal) return {};
+  const auto h = headers();
+  if (section < 0 || section >= h.size()) return {};
+  if (role == Qt::DisplayRole) return h.at(section);
+  if (role == Qt::ToolTipRole && section == Alike) return tr("Other combinations with exactly these results");
+  if (role == Qt::ToolTipRole && section == Behind) return tr("The best ending value less this one");
+  return {};
 }
 
 }  // namespace retiretier::app

@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "retiretier/plan.hpp"
+#include "retiretier/strategy_search.hpp"
 
 namespace retiretier::app {
 
@@ -68,6 +69,28 @@ class CompareModel : public QAbstractTableModel {
     bool has_after_tax = false;
   };
   std::vector<Row> rows_;
+};
+
+// A strategy search's results, best first, one row per distinct result.
+class SearchModel : public QAbstractTableModel {
+  Q_OBJECT
+
+ public:
+  using QAbstractTableModel::QAbstractTableModel;
+
+  void set_result(const SearchResult* result);  // null clears
+
+  int rowCount(const QModelIndex& parent = {}) const override;
+  int columnCount(const QModelIndex& parent = {}) const override;
+  QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const override;
+  QVariant headerData(int section, Qt::Orientation orientation, int role = Qt::DisplayRole) const override;
+
+  static QStringList headers();
+  enum Column { Rank, Strategy, Value, Behind, Tax, Unfunded, Traditional, Roth, Alike };
+  int as_written_row() const;  // -1 without a result
+
+ private:
+  const SearchResult* result_ = nullptr;
 };
 
 // The ending value used to compare plans: after tax when the plan has an

@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "retiretier/plan.hpp"
+#include "retiretier/strategy_search.hpp"
 
 namespace retiretier::app {
 
@@ -22,6 +23,9 @@ struct SessionResult {
   std::vector<PlanResult> nominal;
   std::vector<PlanResult> real;  // empty without inflation
   std::optional<Decimal> inflation;  // set when real is filled
+  // The base plan's strategy search, when asked for; real alongside real.
+  std::optional<SearchResult> search;
+  std::optional<SearchResult> search_real;
   qint64 milliseconds = 0;
 };
 
@@ -37,6 +41,9 @@ class PlanSession : public QObject {
 
   void open(const QString& path);
   void set_rules_dir(const QString& dir);
+  // Run the strategy search too, now and on every save.
+  void set_search(bool on);
+  bool search() const { return search_; }
   void rerun();
 
   const QString& path() const { return path_; }
@@ -64,11 +71,13 @@ class PlanSession : public QObject {
   QTimer debounce_;
   QFutureWatcher<Outcome> watcher_;
   int generation_ = 0;
+  bool search_ = false;
   bool again_ = false;  // a change arrived while a run was going
 };
 
 // Runs a plan file now, on this thread (the worker's job; also for tests).
-std::shared_ptr<const SessionResult> run_plan_file(const QString& path, const QString& rules_dir);
+std::shared_ptr<const SessionResult> run_plan_file(const QString& path, const QString& rules_dir,
+                                                   bool search = false);
 
 // Where the rules are, when not given: $RETIRETIER_RULES, then rules/ or
 // ../share/retiretier/rules next to the program, then the source tree's
