@@ -92,7 +92,16 @@ Money tax_table_amount(Money taxable_income, const Schedule& schedule) {
   return tax_from_schedule(midpoint, schedule).round_to_dollar();
 }
 
+namespace {
+void require_non_negative(Money taxable_income) {
+  if (taxable_income < Money{}) {
+    throw std::invalid_argument("taxable income must not be negative (got " + taxable_income.to_string() + ")");
+  }
+}
+}  // namespace
+
 Money federal_income_tax(const RuleSet& rules, FilingStatus status, Money taxable_income) {
+  require_non_negative(taxable_income);
   return tax_from_schedule(taxable_income, schedule_from_rule(rules, "fed.brackets." + status_key(status)));
 }
 
@@ -111,7 +120,20 @@ Money standard_deduction(const RuleSet& rules, FilingStatus status, int aged_or_
 }
 
 Money state_tax_from_rule(const RuleSet& rules, const std::string& rule_id, Money taxable_income) {
+  require_non_negative(taxable_income);
   return tax_from_schedule(taxable_income, schedule_from_rule(rules, rule_id));
+}
+
+std::string bracket_rule_id(const RuleSet& rules, FilingStatus status) {
+  const std::string& j = rules.jurisdiction();
+  if (j == "us-federal") return "fed.brackets." + status_key(status);
+  if (j == "us-wi") return "wi.brackets." + status_key(status);
+  throw RulesError("no income tax rate schedule is defined for jurisdiction '" + j + "'");
+}
+
+Money income_tax(const RuleSet& rules, FilingStatus status, Money taxable_income) {
+  require_non_negative(taxable_income);
+  return tax_from_schedule(taxable_income, schedule_from_rule(rules, bracket_rule_id(rules, status)));
 }
 
 }  // namespace tierline

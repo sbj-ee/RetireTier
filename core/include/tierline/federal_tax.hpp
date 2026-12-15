@@ -37,6 +37,8 @@ Money tax_table_amount(Money taxable_income, const Schedule& schedule);
 
 // Regular federal income tax on ordinary taxable income using
 // fed.brackets.<status>. (No preferential capital-gain rates yet.)
+// Throws std::invalid_argument if taxable_income is negative: callers must
+// clamp at zero themselves, so a negative value is never silently taxed as $0.
 Money federal_income_tax(const RuleSet& rules, FilingStatus status, Money taxable_income);
 
 // Basic standard deduction plus the additional amount for each spouse/
@@ -44,6 +46,17 @@ Money federal_income_tax(const RuleSet& rules, FilingStatus status, Money taxabl
 Money standard_deduction(const RuleSet& rules, FilingStatus status, int aged_or_blind_boxes);
 
 // Generic state bracket tax (Wisconsin uses this with wi.brackets.*).
+// Throws std::invalid_argument if taxable_income is negative.
 Money state_tax_from_rule(const RuleSet& rules, const std::string& rule_id, Money taxable_income);
+
+// Rule id of the rate schedule for a jurisdiction and filing status:
+// "fed.brackets.<status>" for us-federal, "wi.brackets.<status>" for us-wi.
+// Throws RulesError for a jurisdiction with no known schedule prefix.
+std::string bracket_rule_id(const RuleSet& rules, FilingStatus status);
+
+// Income tax from the rate schedule that belongs to the rule set's own
+// jurisdiction (federal or Wisconsin). Throws std::invalid_argument for
+// negative taxable income and RulesError for an unsupported jurisdiction.
+Money income_tax(const RuleSet& rules, FilingStatus status, Money taxable_income);
 
 }  // namespace tierline

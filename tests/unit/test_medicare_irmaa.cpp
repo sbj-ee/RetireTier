@@ -1,11 +1,16 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <map>
+#include <stdexcept>
+#include <vector>
+
 #include "../test_support.hpp"
 #include "tierline/irmaa.hpp"
 #include "tierline/medicare.hpp"
 
 using tierline::Date;
 using tierline::IrmaaFiling;
+using tierline::IrmaaStatus;
 using tierline::Money;
 using tierline::YearMonth;
 
@@ -40,14 +45,78 @@ TEST_CASE("IRMAA uses the two-year lookback, three years as fallback", "[irmaa]"
   std::map<int, tierline::MagiRecord> magi;
   magi[2024] = {Money::dollars(300000), IrmaaFiling::Joint};
   auto r = tierline::irmaa_for_person(rs, p, 2027, magi);
-  REQUIRE(r);
-  CHECK(r->lookback_tax_year == 2024);
-  CHECK(r->used_fallback);
-  CHECK_FALSE(tierline::irmaa_for_person(rs, p, 2027, magi, false));
+  REQUIRE(r.computed());
+  CHECK(r.year().lookback_tax_year == 2024);
+  CHECK(r.year().used_fallback);
+  CHECK(tierline::irmaa_for_person(rs, p, 2027, magi, false).status == IrmaaStatus::MissingMagi);
   magi[2025] = {Money::dollars(100000), IrmaaFiling::Joint};
   r = tierline::irmaa_for_person(rs, p, 2027, magi);
-  REQUIRE(r);
-  CHECK(r->lookback_tax_year == 2025);
-  CHECK_FALSE(r->used_fallback);
-  CHECK(r->tier == 0);
+  REQUIRE(r.computed());
+  CHECK(r.year().lookback_tax_year == 2025);
+  CHECK_FALSE(r.year().used_fallback);
+  CHECK(r.year().tier == 0);
+}
+
+TEST_CASE("IRMAA tells 'not on Medicare' apart from 'MAGI missing'", "[irmaa]") {
+  const auto& rs = tierline::test::federal_2027();
+  const std::map<int, tierline::MagiRecord> none;  // no MAGI on record at all
+
+  // Born 1969-08-15: Medicare starts August 2034. In 2033 there are no
+  // Medicare months, so no IRMAA applies and a missing MAGI is irrelevant.
+  const tierline::Person young{"Y", Date{1969, 8, 15}};
+  const auto not_yet = tierline::irmaa_for_person(rs, young, 2033, none);
+  CHECK(not_yet.status == IrmaaStatus::NotOnMedicare);
+  CHECK_FALSE(not_yet.on_medicare());
+  CHECK_FALSE(not_yet.computed());
+  CHECK(not_yet.months_on_medicare == 0);
+  CHECK(not_yet.missing_tax_years.empty());
+  CHECK_THROWS_AS(not_yet.year(), std::logic_error);
+
+  // In 2034 they are on Medicare for 5 months (Aug-Dec) but there is no MAGI
+  // for 2032 (or the 2031 fallback): the answer is unknown, not "no surcharge".
+  const auto unknown = tierline::irmaa_for_person(rs, young, 2034, none);
+  CHECK(unknown.status == IrmaaStatus::MissingMagi);
+  CHECK(unknown.on_medicare());
+  CHECK_FALSE(unknown.computed());
+  CHECK(unknown.months_on_medicare == 5);
+  CHECK(unknown.missing_tax_years == std::vector<int>{2032, 2031});
+  CHECK_THROWS_AS(unknown.year(), std::logic_error);
+
+  // Without fallback only the two-year lookback year is reported missing.
+  const auto strict = tierline::irmaa_for_person(rs, young, 2034, none, false);
+  CHECK(strict.status == IrmaaStatus::MissingMagi);
+  CHECK(strict.missing_tax_years == std::vector<int>{2032});
+
+  // MAGI for an unrelated year does not satisfy the lookback.
+  std::map<int, tierline::MagiRecord> other;
+  other[2030] = {Money::dollars(50000), IrmaaFiling::Joint};
+  CHECK(tierline::irmaa_for_person(rs, young, 2034, other).status == IrmaaStatus::MissingMagi);
+
+  // With the lookback year present the result is computed.
+  other[2032] = {Money::dollars(50000), IrmaaFiling::Joint};
+  const auto ok = tierline::irmaa_for_person(rs, young, 2034, other);
+  REQUIRE(ok.computed());
+  CHECK(ok.year().tier == 0);
+  CHECK(ok.year().annual_addon == Money{});
+  CHECK(ok.missing_tax_years.empty());
+}
+
+TEST_CASE("2026 rules: IRMAA and Part B premium", "[irmaa][2026]") {
+  const auto& rs = tierline::test::federal_2026();
+  CHECK(rs.money("medicare.partb.standard_premium") == Money::parse("202.90"));
+  CHECK(tierline::irmaa_tier(rs, IrmaaFiling::Joint, Money::dollars(218000)).tier == 0);
+  CHECK(tierline::irmaa_tier(rs, IrmaaFiling::Joint, Money::dollars(218001)).tier == 1);
+  CHECK(tierline::irmaa_tier(rs, IrmaaFiling::Individual, Money::dollars(499999)).tier == 4);
+  CHECK(tierline::irmaa_tier(rs, IrmaaFiling::Individual, Money::dollars(500000)).tier == 5);
+  CHECK(tierline::irmaa_tier(rs, IrmaaFiling::SeparateLivedWithSpouse, Money::dollars(391000)).tier == 5);
+  // A person already on Medicare for all of 2026: 2024 MAGI sets the tier.
+  const tierline::Person p{"P", Date{1960, 3, 10}};
+  std::map<int, tierline::MagiRecord> magi;
+  magi[2024] = {Money::dollars(274001), IrmaaFiling::Joint};  // joint tier 2
+  const auto r = tierline::irmaa_for_person(rs, p, 2026, magi);
+  REQUIRE(r.computed());
+  CHECK(r.year().tier == 2);
+  CHECK(r.year().months_on_medicare == 12);
+  CHECK(r.year().monthly_addon == Money::parse("202.90"));
+  CHECK(r.year().annual_part_b_premium == Money::parse("4869.60"));  // (202.90 + 202.90) * 12
 }

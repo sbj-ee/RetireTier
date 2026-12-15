@@ -21,3 +21,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Taxable Social Security per Pub. 915 Worksheet 1.
 - Unit tests, a staggered-Medicare joint-couple golden test, and 16 real-world golden fixtures from IRS, CMS, SSA and Wisconsin DOR publications.
 - GitHub Actions CI on ubuntu-22.04 and macOS.
+- Rules file us-federal/2026.json: 2026 federal rate schedules and standard deductions (Rev. Proc. 2025-32, which incorporates P.L. 119-21), 2026 Part B standard premium and deductible, and 2026 Part B IRMAA tiers (CMS fact sheet). Part D IRMAA is not included yet.
+- Real-world golden fixtures for 2026: 24 published base amounts, standard deduction amounts, and the CMS Part B tier table.
+- tierline-cli tax now uses the rate schedule for the rules file's own jurisdiction (federal or Wisconsin); engine helpers bracket_rule_id and income_tax.
+
+### Fixed (found in the review of this PR)
+
+- tierline-cli tax failed on a Wisconsin rules file ("no rule 'fed.brackets.mfj'") because it always used federal brackets.
+- Negative taxable income silently produced $0.00. federal_income_tax, state_tax_from_rule, income_tax and the CLI now treat it as an error (std::invalid_argument; the CLI prints a message and exits 1).
+- irmaa_for_person returned the same empty result for "not on Medicare" and "no MAGI on record", so a missing MAGI could show as no surcharge. It now returns an IrmaaResult whose status is NotOnMedicare, MissingMagi (with the tax years looked for) or Computed; reading year() unless Computed throws.

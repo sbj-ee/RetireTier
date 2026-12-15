@@ -124,6 +124,13 @@ void run_case(const json& c) {
       INFO(str(row["rule_id"]) << " bracket " << row["bracket_index"] << ": got " << got.to_string());
       CHECK(within(got, Money::parse(str(row["base"])), tol));
     }
+  } else if (calc == "standard_deduction") {
+    for (const auto& a : exp["amounts"]) {
+      const auto status = parse_filing_status(str(a["filing_status"]));
+      const Money got = standard_deduction(rules, status, a["boxes"].get<int>());
+      INFO(str(a["filing_status"]) << " boxes " << a["boxes"] << ": got " << got.to_string());
+      CHECK(within(got, Money::parse(str(a["amount"])), tol));
+    }
   } else if (calc == "irmaa_table") {
     const Money standard = rules.money("medicare.partb.standard_premium");
     for (const auto& l : exp["lookups"]) {
@@ -142,9 +149,9 @@ void run_case(const json& c) {
     }
     const Person p{"case", Date::parse(str(in["birth_date"]))};
     const auto got = irmaa_for_person(rules, p, in["premium_year"].get<int>(), magi);
-    REQUIRE(got);
-    CHECK(got->lookback_tax_year == exp["lookback_tax_year"].get<int>());
-    CHECK(got->tier == exp["tier"].get<int>());
+    REQUIRE(got.computed());
+    CHECK(got.year().lookback_tax_year == exp["lookback_tax_year"].get<int>());
+    CHECK(got.year().tier == exp["tier"].get<int>());
   } else {
     FAIL("unknown calc '" << calc << "'");
   }

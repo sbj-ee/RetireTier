@@ -1,8 +1,8 @@
 #pragma once
 
 #include <map>
-#include <optional>
 #include <string>
+#include <vector>
 
 #include "tierline/date.hpp"
 #include "tierline/money.hpp"
@@ -46,13 +46,42 @@ struct IrmaaYear {
   Money annual_part_b_premium;  // (standard + addon) * months
 };
 
+// Why irmaa_for_person produced (or did not produce) a figure. "No MAGI on
+// record" is deliberately its own outcome: it must never look like "this
+// person is not on Medicare" (which really means no IRMAA applies).
+enum class IrmaaStatus {
+  NotOnMedicare,  // no Medicare months in the premium year: no IRMAA applies
+  MissingMagi,    // on Medicare, but no usable MAGI record: result unknown
+  Computed,       // tier and amounts are in year()
+};
+
+struct IrmaaResult {
+  IrmaaStatus status = IrmaaStatus::NotOnMedicare;
+  int premium_year = 0;
+  int months_on_medicare = 0;  // 0 when NotOnMedicare
+  // MissingMagi only: the tax years that were looked for, in order tried
+  // (the lookback year, then the fallback year when fallback was allowed).
+  std::vector<int> missing_tax_years;
+
+  bool computed() const { return status == IrmaaStatus::Computed; }
+  bool on_medicare() const { return status != IrmaaStatus::NotOnMedicare; }
+  // The figures. Throws std::logic_error unless status == Computed, so a
+  // missing MAGI cannot be read as a $0 surcharge.
+  const IrmaaYear& year() const;
+
+ private:
+  friend IrmaaResult irmaa_for_person(const RuleSet&, const Person&, int,
+                                      const std::map<int, MagiRecord>&, bool);
+  IrmaaYear year_;
+};
+
 // Per-person IRMAA for one premium year. Each spouse is evaluated on their
 // own Medicare start; the household MAGI from (premium_year - lookback)
-// picks the tier. Returns nullopt if the person has no Medicare months that
-// year or no usable MAGI record exists.
-std::optional<IrmaaYear> irmaa_for_person(const RuleSet& rules, const Person& person,
-                                          int premium_year,
-                                          const std::map<int, MagiRecord>& magi_by_tax_year,
-                                          bool allow_fallback = true);
+// picks the tier. The result says whether the person is not on Medicare
+// that year, is on Medicare but has no usable MAGI record, or has a computed
+// tier (see IrmaaStatus).
+IrmaaResult irmaa_for_person(const RuleSet& rules, const Person& person, int premium_year,
+                             const std::map<int, MagiRecord>& magi_by_tax_year,
+                             bool allow_fallback = true);
 
 }  // namespace tierline

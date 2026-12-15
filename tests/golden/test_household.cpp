@@ -54,15 +54,15 @@ TEST_CASE("staggered-Medicare joint couple", "[golden][household][irmaa]") {
     INFO(who << " " << year);
     const auto got = irmaa_for_person(rules, people.at(who), year, magi);
     if (e.value("none", false)) {
-      CHECK_FALSE(got.has_value());
+      CHECK(got.status == IrmaaStatus::NotOnMedicare);  // not "MissingMagi"
       continue;
     }
-    REQUIRE(got.has_value());
-    CHECK(got->lookback_tax_year == e["lookback_tax_year"].get<int>());
-    CHECK(got->tier == e["tier"].get<int>());
-    CHECK(got->months_on_medicare == e["months"].get<int>());
-    CHECK(got->annual_addon.to_string() == e["annual_addon"].get<std::string>());
-    CHECK(got->annual_part_b_premium.to_string() == e["annual_part_b_premium"].get<std::string>());
-    CHECK(got->used_fallback == e["used_fallback"].get<bool>());
+    REQUIRE(got.computed());
+    CHECK(got.year().lookback_tax_year == e["lookback_tax_year"].get<int>());
+    CHECK(got.year().tier == e["tier"].get<int>());
+    CHECK(got.year().months_on_medicare == e["months"].get<int>());
+    CHECK(got.year().annual_addon.to_string() == e["annual_addon"].get<std::string>());
+    CHECK(got.year().annual_part_b_premium.to_string() == e["annual_part_b_premium"].get<std::string>());
+    CHECK(got.year().used_fallback == e["used_fallback"].get<bool>());
   }
 }

@@ -6,6 +6,7 @@ Tax and benefit rules live here as data, one file per jurisdiction and tax year:
 rules/
   schema/rules.schema.json   JSON Schema (draft-07)
   us-federal/2027.json       2027 federal tax, Medicare Part B / IRMAA, Social Security, RMD
+  us-federal/2026.json       2026 federal rate schedules, standard deduction, Part B premium and IRMAA tiers
   us-federal/2025.json       2025 rate schedules only (for the IRS 2025 Tax Table golden test)
   us-wi/2026.json            Wisconsin 2026 rate schedules
   us-wi/2027.json            pending: falls back to 2026 and is flagged stale

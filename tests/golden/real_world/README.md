@@ -19,6 +19,8 @@ Retrieved dates are 2026-12-14 (America/Chicago).
 | `fedtax-i1040-2025-tax-table-sample.json` | federal tax | [Instructions for Form 1040 (2025)](https://www.irs.gov/instructions/i1040gi), 2025 Tax Table, Sample Table example | MFJ taxable income $25,300 -> $2,562 | exact |
 | `fedtax-rp-2024-40-base-amounts.json` | federal tax | [Rev. Proc. 2024-40](https://www.irs.gov/pub/irs-drop/rp-24-40.pdf), Section 3.01, Tables 1-4 | 24 published 2025 base amounts | exact |
 | `fedtax-rp-2026-35-base-amounts.json` | federal tax | [Rev. Proc. 2026-35](https://www.irs.gov/pub/irs-drop/rp-26-35.pdf), Section 3.01, Tables 1-4 ("$X plus N% of the excess over") | 24 published 2027 base amounts | exact |
+| `fedtax-rp-2025-32-base-amounts.json` | federal tax | [Rev. Proc. 2025-32](https://www.irs.gov/pub/irs-drop/rp-25-32.pdf), Section 4.01, Tables 1-4 ("$X plus N% of the excess over") | 24 published 2026 base amounts | exact |
+| `fedtax-rp-2025-32-standard-deduction.json` | federal tax | [Rev. Proc. 2025-32](https://www.irs.gov/pub/irs-drop/rp-25-32.pdf), Section 4.14(1) and (3) | 2026 standard deduction and aged/blind additional amounts | exact |
 | `wi-dor-2026-base-amounts.json` | state tax | [Wisconsin DOR: Tax Rates](https://www.revenue.wi.gov/Pages/FAQS/pcs-taxrates.aspx), 2026 rate schedules ("$X plus N% of the excess over") | 9 published 2026 Wisconsin base amounts | exact |
 | `ss-p915-2026-example-1.json` | social security taxation | [Pub. 915 (2026)](https://www.irs.gov/publications/p915), Examples, Example 1 and Filled-in Worksheet 1 | Single; pension, wages, interest $28,990; benefits $5,980 -> $2,990 taxable | exact |
 | `ss-p915-2026-example-2.json` | social security taxation | [Pub. 915 (2026)](https://www.irs.gov/publications/p915), Examples, Example 2 (Casey and Pat Hopkins) and Filled-in Worksheet 1 | MFJ with $1,000 IRA deduction -> none taxable | exact |
@@ -30,9 +32,10 @@ Retrieved dates are 2026-12-14 (America/Chicago).
 | `rmd-p590b-2025-justin-start.json` | rmd | [Pub. 590-B (2025)](https://www.irs.gov/publications/p590b), Chapter 1, More than minimum received, Example (Justin); Your required beginning date (Age 73) | Born 12/15/1952: first RMD year 2025, RBD April 1, 2026 | exact |
 | `rmd-p590b-2025-owner-75.json` | rmd | [Pub. 590-B (2025)](https://www.irs.gov/publications/p590b), Chapter 1, Figuring the Owner's Required Minimum Distribution, Example (Table III, owner turns 75 in 2026) | $100,000 / 24.6 = $4,065 | $1.00 |
 | `irmaa-cms-2027-tier-table.json` | irmaa | [CMS 2027 fact sheet](https://www.cms.gov/newsroom/fact-sheets/2027-medicare-parts-b-premiums-deductibles), Part B income-related monthly adjustment amounts tables (individual, joint, married filing separately) | Every published Part B tier: add-on and total premium at the boundaries | exact |
+| `irmaa-cms-2026-tier-table.json` | irmaa | [CMS 2026 Parts A & B premiums fact sheet](https://www.cms.gov/newsroom/fact-sheets/2026-medicare-parts-b-premiums-deductibles), Part B income-related monthly adjustment amount tables | every 2026 Part B tier at its boundaries; standard premium $202.90 | exact |
 | `irmaa-poms-2027-lookback.json` | irmaa | [POMS HI 01101.010](https://secure.ssa.gov/poms.nsf/lnx/0601101010), Section A ("2027 premiums are generally based on 2025 tax return information") | 2027 premium uses the 2025 return | exact |
 
-16 fixtures. The full 2025 Tax Table fixture alone checks 8,248 published amounts (2,062 rows x 4 filing statuses).
+19 fixtures. The full 2025 Tax Table fixture alone checks 8,248 published amounts (2,062 rows x 4 filing statuses).
 
 ## Not covered yet
 

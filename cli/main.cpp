@@ -2,6 +2,8 @@
 //   tierline-cli --version
 //   tierline-cli validate <rules.json>...
 //   tierline-cli tax <rules.json> <single|mfj|mfs|hoh> <taxable-income>
+// "tax" uses the rate schedule for the rules file's own jurisdiction
+// (federal or Wisconsin). Negative taxable income is an error.
 #include <iostream>
 #include <string>
 #include <vector>
@@ -47,7 +49,11 @@ int main(int argc, char** argv) {
       const auto rs = tierline::RuleSet::load_file(args[1]);
       const auto status = tierline::parse_filing_status(args[2]);
       const auto income = tierline::Money::parse(args[3]);
-      const auto tax = tierline::federal_income_tax(rs, status, income);
+      if (income < tierline::Money{}) {
+        std::cerr << "error: taxable income must not be negative (got " << income.to_string() << ")\n";
+        return 1;
+      }
+      const auto tax = tierline::income_tax(rs, status, income);
       std::cout << "tax " << tax.to_string() << '\n';
       for (const auto& use : rs.uses()) {
         std::cout << "  used " << use.rule_id << '\n';
