@@ -1,5 +1,9 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <cstdint>
+#include <limits>
+#include <stdexcept>
+
 #include "tierline/money.hpp"
 
 using tierline::Money;
@@ -20,6 +24,30 @@ TEST_CASE("Money rejects bad input", "[money]") {
   CHECK_THROWS(Money::parse("12a"));
   CHECK_THROWS(Money::parse("."));
   CHECK_THROWS(Money::parse("999999999999999999999"));
+  CHECK_THROWS(Money::parse("-"));
+  CHECK_THROWS(Money::parse("1..2"));
+}
+
+TEST_CASE("Money accepts thousands commas only where they belong", "[money]") {
+  CHECK(Money::parse("1,234,567.89").cents() == 123456789);
+  CHECK(Money::parse("-$12,345").cents() == -1234500);
+  CHECK(Money::parse("  42.10 ").cents() == 4210);
+  CHECK(Money::parse(".5").cents() == 50);
+  CHECK_THROWS(Money::parse("1,2,3"));
+  CHECK_THROWS(Money::parse("1234,567"));
+  CHECK_THROWS(Money::parse(",123"));
+  CHECK_THROWS(Money::parse("123,"));
+  CHECK_THROWS(Money::parse("1 000"));
+  CHECK_THROWS(Money::parse("$$5"));
+}
+
+TEST_CASE("Money arithmetic that would overflow throws", "[money]") {
+  const Money big = Money::from_cents(std::numeric_limits<std::int64_t>::max());
+  CHECK_THROWS_AS(big + Money::from_cents(1), std::overflow_error);
+  CHECK_THROWS_AS(-big - Money::from_cents(2), std::overflow_error);
+  CHECK_THROWS_AS(big * 2, std::overflow_error);
+  CHECK_THROWS_AS(-Money::from_cents(std::numeric_limits<std::int64_t>::min()), std::overflow_error);
+  CHECK_THROWS_AS(Money::dollars(std::numeric_limits<std::int64_t>::max() / 10), std::overflow_error);
 }
 
 TEST_CASE("Money arithmetic and dollar rounding", "[money]") {

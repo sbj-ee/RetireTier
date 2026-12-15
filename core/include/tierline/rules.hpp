@@ -69,13 +69,16 @@ class RuleSet {
   static RuleSet load_file(const std::filesystem::path& path);
   // Loads <rules_dir>/<jurisdiction>/<year>.json. If that file is pending
   // (published values not out yet), loads its declared fallback year and
-  // marks the result stale.
+  // marks the result stale. Throws RulesError if a file's jurisdiction or
+  // tax_year disagrees with its path, or if the fallback is not an earlier,
+  // non-pending year.
   static RuleSet load_for_year(const std::filesystem::path& rules_dir,
                                const std::string& jurisdiction, int year);
 
   const std::string& jurisdiction() const { return jurisdiction_; }
   int tax_year() const { return tax_year_; }
   const std::string& status() const { return status_; }
+  const std::string& status_note() const { return status_note_; }
   const std::string& origin() const { return origin_; }
   bool stale() const { return stale_; }
   const std::string& stale_reason() const { return stale_reason_; }
@@ -99,6 +102,7 @@ class RuleSet {
   std::string jurisdiction_;
   int tax_year_ = 0;
   std::string status_;
+  std::string status_note_;
   bool stale_ = false;
   std::string stale_reason_;
   std::optional<int> fallback_year_;

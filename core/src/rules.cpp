@@ -99,6 +99,152 @@ void validate_reference(const std::string& key, const json& r, std::vector<std::
   }
 }
 
+bool is_money_string(const json& v) {
+  if (!parses_as_decimal(v)) return false;
+  const auto s = v.get<std::string>();
+  const auto dot = s.find('.');
+  return dot == std::string::npos || s.size() - dot - 1 <= 2;
+}
+
+bool is_nonnegative_money_string(const json& v) {
+  return is_money_string(v) && v.get<std::string>().front() != '-';
+}
+
+Money money_of(const json& v) { return Money::parse(v.get<std::string>()); }
+
+// Rate schedule: [{"over": usd, "rate": 0..1}, ...], starting at 0, ascending.
+void validate_brackets(const json& v, const std::string& where, std::vector<std::string>& out) {
+  if (!v.is_array() || v.empty()) {
+    out.push_back(where + "bracket table must be a non-empty array");
+    return;
+  }
+  const Decimal one = Decimal::from_int(1);
+  std::optional<Money> prev;
+  for (std::size_t i = 0; i < v.size(); ++i) {
+    const auto& row = v[i];
+    const std::string at = where + "bracket row " + std::to_string(i) + ": ";
+    if (!row.is_object() || !row.contains("over") || !is_nonnegative_money_string(row["over"])) {
+      out.push_back(at + "needs 'over' as a non-negative usd string");
+      continue;
+    }
+    if (!row.contains("rate") || !parses_as_decimal(row["rate"])) {
+      out.push_back(at + "needs 'rate' as a decimal string");
+    } else {
+      const Decimal r = Decimal::parse(row["rate"].get<std::string>());
+      if (r < Decimal{} || one < r) out.push_back(at + "rate must be between 0 and 1");
+    }
+    const Money over = money_of(row["over"]);
+    if (i == 0 && over != Money{}) out.push_back(at + "first bracket must start at 0");
+    if (prev && over <= *prev) out.push_back(at + "brackets must be strictly ascending");
+    prev = over;
+  }
+}
+
+// IRMAA tiers: rows ascending by magi_max, the last (and only the last)
+// open-ended with magi_max null.
+void validate_irmaa_tiers(const json& v, const std::string& where, std::vector<std::string>& out) {
+  if (!v.is_array() || v.empty()) {
+    out.push_back(where + "IRMAA tier table must be a non-empty array");
+    return;
+  }
+  std::optional<Money> prev;
+  for (std::size_t i = 0; i < v.size(); ++i) {
+    const auto& row = v[i];
+    const std::string at = where + "tier row " + std::to_string(i) + ": ";
+    const bool last = i + 1 == v.size();
+    if (!row.is_object()) {
+      out.push_back(at + "must be an object");
+      continue;
+    }
+    if (!row.contains("tier") || !row["tier"].is_number_integer()) out.push_back(at + "needs integer 'tier'");
+    if (!row.contains("monthly_addon") || !is_nonnegative_money_string(row["monthly_addon"])) {
+      out.push_back(at + "needs 'monthly_addon' as a non-negative usd string");
+    }
+    if (!row.contains("magi_max")) {
+      out.push_back(at + "needs 'magi_max' (usd string, or null for the top tier)");
+    } else if (row["magi_max"].is_null()) {
+      if (!last) out.push_back(at + "only the last tier may be open-ended");
+    } else if (!is_nonnegative_money_string(row["magi_max"])) {
+      out.push_back(at + "magi_max must be a usd string or null");
+    } else {
+      if (last) out.push_back(at + "the last tier must be open-ended (magi_max null)");
+      if (!row.contains("max_inclusive") || !row["max_inclusive"].is_boolean()) {
+        out.push_back(at + "needs boolean 'max_inclusive'");
+      }
+      const Money max = money_of(row["magi_max"]);
+      if (prev && max <= *prev) out.push_back(at + "magi_max must be strictly ascending");
+      prev = max;
+    }
+  }
+}
+
+// RMD applicable age: rows with optional born_before / born_on_or_after
+// dates and either "reserved": true or a whole or half-year "age".
+void validate_applicable_age(const json& v, const std::string& where, std::vector<std::string>& out) {
+  if (!v.is_array() || v.empty()) {
+    out.push_back(where + "applicable age table must be a non-empty array");
+    return;
+  }
+  for (std::size_t i = 0; i < v.size(); ++i) {
+    const auto& row = v[i];
+    const std::string at = where + "row " + std::to_string(i) + ": ";
+    if (!row.is_object()) {
+      out.push_back(at + "must be an object");
+      continue;
+    }
+    for (const char* k : {"born_before", "born_on_or_after"}) {
+      if (row.contains(k) && !is_iso_date(row[k])) out.push_back(at + k + " must be YYYY-MM-DD");
+    }
+    if (row.contains("reserved") && !row["reserved"].is_boolean()) out.push_back(at + "reserved must be boolean");
+    if (row.value("reserved", false)) continue;
+    if (!row.contains("age") || !parses_as_decimal(row["age"])) {
+      out.push_back(at + "needs 'age' as a decimal string (or reserved: true)");
+      continue;
+    }
+    const Decimal age = Decimal::parse(row["age"].get<std::string>());
+    if (age.units() <= 0 || (age.units() * 2) % age.denominator() != 0) {
+      out.push_back(at + "age must be a positive whole or half year");
+    }
+  }
+}
+
+// Uniform Lifetime: {"max_age": int, "divisors": {"<age>": "<positive decimal>"}}.
+void validate_uniform_lifetime(const json& v, const std::string& where, std::vector<std::string>& out) {
+  if (!v.is_object() || !v.contains("divisors") || !v["divisors"].is_object()) {
+    out.push_back(where + "needs a 'divisors' object");
+    return;
+  }
+  if (!v.contains("max_age") || !v["max_age"].is_number_integer()) {
+    out.push_back(where + "needs integer 'max_age'");
+  } else if (!v["divisors"].contains(std::to_string(v["max_age"].get<int>()))) {
+    out.push_back(where + "has no divisor for max_age");
+  }
+  for (const auto& [age, d] : v["divisors"].items()) {
+    const bool age_ok = !age.empty() && age.size() <= 3 &&
+                        std::all_of(age.begin(), age.end(), [](char c) { return c >= '0' && c <= '9'; });
+    if (!age_ok) out.push_back(where + "divisor key '" + age + "' is not an age");
+    if (!parses_as_decimal(d) || Decimal::parse(d.get<std::string>()) <= Decimal{}) {
+      out.push_back(where + "divisor for age " + age + " must be a positive decimal string");
+    }
+  }
+}
+
+bool has_infix(const std::string& id, const std::string& infix) { return id.find(infix) != std::string::npos; }
+
+// Checks the shape of tables the engine reads, so bad data fails at load
+// time with a clear message instead of deep inside a calculation.
+void validate_table(const std::string& id, const json& v, const std::string& where, std::vector<std::string>& out) {
+  if (has_infix(id, ".brackets.")) {
+    validate_brackets(v, where, out);
+  } else if (id.rfind("irmaa.partb.tiers.", 0) == 0) {
+    validate_irmaa_tiers(v, where, out);
+  } else if (id == "rmd.applicable_age") {
+    validate_applicable_age(v, where, out);
+  } else if (id == "rmd.uniform_lifetime") {
+    validate_uniform_lifetime(v, where, out);
+  }
+}
+
 void validate_rule(const json& rule, std::size_t index, const json& refs,
                    std::set<std::string>& seen, std::vector<std::string>& out) {
   std::string where = "rule #" + std::to_string(index) + ": ";
@@ -141,7 +287,11 @@ void validate_rule(const json& rule, std::size_t index, const json& refs,
     const auto unit = rule["unit"].get<std::string>();
     const auto& v = rule["value"];
     if (unit == "table") {
-      if (!v.is_array() && !v.is_object()) out.push_back(where + "table value must be an array or object");
+      if (!v.is_array() && !v.is_object()) {
+        out.push_back(where + "table value must be an array or object");
+      } else if (nonempty_string(rule, "rule_id")) {
+        validate_table(rule["rule_id"].get<std::string>(), v, where, out);
+      }
     } else if (unit == "enum") {
       if (!v.is_string()) out.push_back(where + "enum value must be a string");
     } else if (!parses_as_decimal(v)) {
@@ -203,6 +353,7 @@ RuleSet RuleSet::from_json(const json& doc, std::string origin) {
   rs.jurisdiction_ = doc["jurisdiction"].get<std::string>();
   rs.tax_year_ = doc["tax_year"].get<int>();
   rs.status_ = doc["status"].get<std::string>();
+  rs.status_note_ = doc.value("status_note", "");
   if (doc.contains("fallback_tax_year")) rs.fallback_year_ = doc["fallback_tax_year"].get<int>();
   if (doc.contains("references")) {
     for (const auto& [key, r] : doc["references"].items()) {
@@ -250,21 +401,37 @@ RuleSet RuleSet::load_file(const std::filesystem::path& path) {
   return from_json(doc, path.string());
 }
 
+namespace {
+void require_identity(const RuleSet& rs, const std::string& jurisdiction, int year) {
+  if (rs.jurisdiction() != jurisdiction || rs.tax_year() != year) {
+    throw RulesError(rs.origin() + ": file says " + rs.jurisdiction() + " " + std::to_string(rs.tax_year()) +
+                     " but its path says " + jurisdiction + " " + std::to_string(year));
+  }
+}
+}  // namespace
+
 RuleSet RuleSet::load_for_year(const std::filesystem::path& rules_dir, const std::string& jurisdiction,
                                int year) {
-  const auto path = rules_dir / jurisdiction / (std::to_string(year) + ".json");
-  RuleSet rs = load_file(path);
+  const auto file_for = [&](int y) { return rules_dir / jurisdiction / (std::to_string(y) + ".json"); };
+  RuleSet rs = load_file(file_for(year));
+  require_identity(rs, jurisdiction, year);
   if (rs.status_ != "pending") return rs;
   if (!rs.fallback_year_) {
-    throw RulesError(path.string() + ": rules are pending and no fallback_tax_year is declared");
+    throw RulesError(rs.origin_ + ": rules are pending and no fallback_tax_year is declared");
   }
-  std::ifstream in(path);
-  const json doc = json::parse(in);
-  RuleSet fb = load_file(rules_dir / jurisdiction / (std::to_string(*rs.fallback_year_) + ".json"));
+  const int fallback = *rs.fallback_year_;
+  if (fallback >= year) {
+    throw RulesError(rs.origin_ + ": fallback_tax_year " + std::to_string(fallback) +
+                     " must be earlier than " + std::to_string(year));
+  }
+  RuleSet fb = load_file(file_for(fallback));
+  require_identity(fb, jurisdiction, fallback);
+  if (fb.status_ == "pending") {
+    throw RulesError(rs.origin_ + ": fallback year " + std::to_string(fallback) + " is itself pending");
+  }
   fb.stale_ = true;
-  fb.stale_reason_ = jurisdiction + " " + std::to_string(year) + " rules are pending (" +
-                     doc.value("status_note", "") + "); using " + std::to_string(*rs.fallback_year_) +
-                     " values";
+  fb.stale_reason_ = jurisdiction + " " + std::to_string(year) + " rules are pending (" + rs.status_note_ +
+                     "); using " + std::to_string(fallback) + " values";
   return fb;
 }
 

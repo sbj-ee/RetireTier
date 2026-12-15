@@ -42,7 +42,8 @@ Money tax_table_amount(Money taxable_income, const Schedule& schedule);
 Money federal_income_tax(const RuleSet& rules, FilingStatus status, Money taxable_income);
 
 // Basic standard deduction plus the additional amount for each spouse/
-// filer who is 65+ or blind (count of such boxes checked).
+// filer who is 65+ or blind (count of such boxes checked: at most 2 for
+// single / head of household, 4 for married statuses).
 Money standard_deduction(const RuleSet& rules, FilingStatus status, int aged_or_blind_boxes);
 
 // Generic state bracket tax (Wisconsin uses this with wi.brackets.*).

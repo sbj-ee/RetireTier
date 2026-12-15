@@ -63,7 +63,7 @@ Money tax_from_schedule(Money taxable_income, const Schedule& schedule) {
     const Money hi = i + 1 < schedule.size() ? min(taxable_income, schedule[i + 1].start) : taxable_income;
     total += static_cast<detail::i128>((hi - lo).cents()) * rate_nano(schedule[i].rate);
   }
-  return Money::from_cents(static_cast<std::int64_t>(detail::round_div(total, pow10(kCommonScale))));
+  return Money::from_cents(detail::to_i64(detail::round_div(total, pow10(kCommonScale))));
 }
 
 Money bracket_base_amount(const Schedule& schedule, std::size_t i) {
@@ -106,12 +106,16 @@ Money federal_income_tax(const RuleSet& rules, FilingStatus status, Money taxabl
 }
 
 Money standard_deduction(const RuleSet& rules, FilingStatus status, int aged_or_blind_boxes) {
-  if (aged_or_blind_boxes < 0 || aged_or_blind_boxes > 4) {
-    throw std::invalid_argument("aged_or_blind_boxes must be 0-4");
+  // Unmarried filers have only their own two boxes (65+, blind); married
+  // filers can also count their spouse's.
+  const bool unmarried = status == FilingStatus::Single || status == FilingStatus::HeadOfHousehold;
+  const int max_boxes = unmarried ? 2 : 4;
+  if (aged_or_blind_boxes < 0 || aged_or_blind_boxes > max_boxes) {
+    throw std::invalid_argument("aged_or_blind_boxes must be 0-" + std::to_string(max_boxes) + " for " +
+                                status_key(status));
   }
   Money total = rules.money("fed.standard_deduction." + status_key(status));
   if (aged_or_blind_boxes > 0) {
-    const bool unmarried = status == FilingStatus::Single || status == FilingStatus::HeadOfHousehold;
     const Money extra = rules.money(unmarried ? "fed.additional_standard_deduction.unmarried"
                                               : "fed.additional_standard_deduction.married");
     total += extra * aged_or_blind_boxes;

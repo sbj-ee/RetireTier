@@ -6,6 +6,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- The rules loader now checks the shape of every table the engine reads (rate schedules, IRMAA tiers, RMD applicable age, Uniform Lifetime): missing fields, rates outside 0-1, non-ascending rows and a missing open-ended IRMAA top tier are load-time validation errors.
+- RuleSet::load_for_year refuses a file whose jurisdiction or tax_year disagrees with its path, a fallback year that is not earlier, and a fallback that is itself pending. RuleSet exposes status_note.
+- Money arithmetic and 128-bit narrowing throw std::overflow_error instead of overflowing.
+- Money::parse accepts commas only as thousands separators and rejects internal spaces ("1,2,3" and "1 000" are errors).
+- standard_deduction allows at most 2 aged/blind boxes for single and head of household (4 for married statuses).
+- CI: added an ASan + UBSan job.
+
 ## [0.1.0] - not yet released
 
 ### Added

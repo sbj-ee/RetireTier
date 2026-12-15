@@ -26,6 +26,10 @@ TEST_CASE("2027 standard deduction with additional amounts", "[federal]") {
   CHECK(tierline::standard_deduction(rs, FilingStatus::MarriedJoint, 2) == Money::dollars(36600));
   CHECK(tierline::standard_deduction(rs, FilingStatus::Single, 1) == Money::dollars(18700));
   CHECK_THROWS(tierline::standard_deduction(rs, FilingStatus::Single, 5));
+  CHECK_THROWS(tierline::standard_deduction(rs, FilingStatus::Single, 3));
+  CHECK_THROWS(tierline::standard_deduction(rs, FilingStatus::HeadOfHousehold, 3));
+  CHECK_THROWS(tierline::standard_deduction(rs, FilingStatus::MarriedJoint, -1));
+  CHECK(tierline::standard_deduction(rs, FilingStatus::MarriedJoint, 4) == Money::dollars(40000));
 }
 
 TEST_CASE("tax computation records the rules it used", "[federal][provenance]") {
