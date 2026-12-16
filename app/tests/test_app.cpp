@@ -847,6 +847,51 @@ class AppTest : public QObject {
     QCOMPARE(file()["deductions"]["charitable_carryover"]["2026"], nlohmann::json("500"));
   }
 
+  void editor_edits_wisconsin_charitable_carryover() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("plan.json"));
+    QVERIFY(QFile::copy(kSource + QStringLiteral("/docs/example-plan.json"), path));
+    QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner);
+    const auto file = [&] { return read(path); };
+    PlanEditor ed;
+    ed.load(path);
+    const QString wi25 = QStringLiteral("deductions/wi_charitable_carryover/2025");
+    const auto row = [&](const QString& key) { return ed.findChild<QLineEdit*>(key); };
+    QVERIFY(ed.has_field(wi25));
+    QVERIFY(ed.has_field(QStringLiteral("deductions/wi_charitable_carryover/2021")));
+    QVERIFY(row(wi25)->isEnabled());  // the plan is in Wisconsin
+
+    // Not in the file, Wisconsin's is the federal carryover: shown greyed.
+    QVERIFY(ed.edit(QStringLiteral("deductions/charitable_carryover/2025"), QStringLiteral("4200")));
+    QVERIFY(ed.edit(QStringLiteral("deductions/charitable_carryover/2024"), QStringLiteral("1800")));
+    QCOMPARE(ed.field_text(wi25), QString());
+    QCOMPARE(row(wi25)->placeholderText(), QStringLiteral("federal: 4200"));
+    QVERIFY(!file()["deductions"].contains("wi_charitable_carryover"));
+
+    // The first change copies the federal years in, then sets this one.
+    QVERIFY(ed.edit(wi25, QStringLiteral("$5,100")));
+    QCOMPARE(file()["deductions"]["wi_charitable_carryover"], (nlohmann::json{{"2024", "1800"}, {"2025", "5100"}}));
+    QCOMPARE(ed.field_text(QStringLiteral("deductions/wi_charitable_carryover/2024")), QStringLiteral("1800"));
+    QCOMPARE(row(wi25)->placeholderText(), QStringLiteral("not set"));
+    const auto r = run_plan_file(path, kRules);
+    const auto& wi = r->plans.front().plan.deductions->wi_charitable_carryover;
+    QVERIFY(wi.has_value());
+    QCOMPARE(wi->size(), std::size_t{2});
+    QCOMPARE(wi->back().amount, Money::dollars(5100));
+
+    // Cleared, an empty one stays while there is a federal one: none, not
+    // the federal amounts.
+    QVERIFY(ed.edit(wi25, QString()));
+    QVERIFY(ed.edit(QStringLiteral("deductions/wi_charitable_carryover/2024"), QString()));
+    QCOMPARE(file()["deductions"]["wi_charitable_carryover"], nlohmann::json::object());
+    QCOMPARE(row(wi25)->placeholderText(), QStringLiteral("not set"));
+
+    // Without Wisconsin as the state, the rows are off.
+    QVERIFY(ed.edit(QStringLiteral("state"), QString()));
+    QVERIFY(!row(wi25)->isEnabled());
+    QVERIFY(row(QStringLiteral("deductions/charitable_carryover/2025"))->isEnabled());
+  }
+
   void editor_edits_deductions_where_an_older_file_keeps_them() {
     QTemporaryDir dir;
     const QString path = dir.filePath(QStringLiteral("plan.json"));
@@ -866,6 +911,7 @@ class AppTest : public QObject {
     QVERIFY(!ed.has_field(QStringLiteral("wisconsin_credits/medical_insurance_premiums")));
     QVERIFY(!ed.has_field(QStringLiteral("deductions/medical_insurance_premiums")));
     QVERIFY(!ed.has_field(QStringLiteral("deductions/charitable_carryover/2025")));
+    QVERIFY(!ed.has_field(QStringLiteral("deductions/wi_charitable_carryover/2025")));
     QCOMPARE(ed.field_text(QStringLiteral("wisconsin_credits/growth")), QStringLiteral("2"));
     QVERIFY(ed.edit(QStringLiteral("wisconsin_credits/medical_expenses"), QStringLiteral("7000")));
     QCOMPARE(file()["wisconsin_credits"]["medical_expenses"], nlohmann::json("7000"));
