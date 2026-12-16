@@ -124,6 +124,13 @@ first year. Clearing every row removes the object. A file written before
 them there, and has no insurance premium or carryover rows (they belong in
 `deductions`).
 
+The **Plan** tab's **Estate** section is for the estate tax warning only:
+**Other assets** (a home, life insurance and other property the plan
+doesn't spend or tax, net of debts) and their growth, and in a one-person
+plan **Spouse's unused estate exclusion**. Clearing the last field of any
+object (the brokerage account, `estate`, `wisconsin_credits`, a carryover)
+removes the object from the file.
+
 **Wisconsin credits** has the same rows for Wisconsin's own carryover,
 **WI carryover from** each year (`deductions.wi_charitable_carryover`):
 Wisconsin limits gifts to 50% of AGI with no 0.5% floor, so its carryover
@@ -145,7 +152,7 @@ amount.
   spending, cash, withdrawal order, ending tax rates, Roth conversion
   strategy and caps, withdrawal limits, deductions (federal Schedule A and
   Wisconsin credits), Wisconsin rent (school property tax and homestead credits), projected rules growth, capital
-  loss carryovers, MAGI history (IRMAA two-year lookback), and Form SSA-44
+  loss carryovers, the estate (for the estate tax warning), MAGI history (IRMAA two-year lookback), and Form SSA-44
   override years.
 - **People**: each person's name, birth date, blindness flag, traditional
   and Roth balances, Social Security (PIA and claiming/survivor ages, or
