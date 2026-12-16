@@ -184,9 +184,13 @@ struct YearlyAmount {
 // standard deduction.
 struct DeductionPlan {
   // Before the 7.5% AGI floor, beyond the premiums the plan figures itself
-  // and adds (PlanYear::medical_premiums): Part D and Medigap premiums,
-  // out-of-pocket costs.
+  // and adds (PlanYear::medical_premiums): out-of-pocket costs.
   YearlyAmount medical_expenses;
+  // Medical care insurance premiums the household pays beyond those the
+  // plan figures: Part D plan, Medigap, dental and vision premiums (not
+  // long-term care, not paid by an employer or pre-tax). Medical expenses
+  // federally; Wisconsin subtracts them (Schedule SB line 6).
+  YearlyAmount medical_insurance_premiums;
   YearlyAmount property_tax;  // real estate taxes (Wisconsin's credit: on the principal dwelling)
   YearlyAmount mortgage_interest;
   YearlyAmount charitable_gifts;  // cash to public charities; not QCDs

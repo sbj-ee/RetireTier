@@ -1,0 +1,14 @@
+{
+  "tax_year": 2026,
+  "filing_status": "single",
+  "primary": {
+    "birth_date": "1956-02-10"
+  },
+  "income": {
+    "social_security_benefits": "30000",
+    "pensions_annuities": "30000"
+  },
+  "deductions": {
+    "medical_insurance_premiums": "8000"
+  }
+}

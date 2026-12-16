@@ -318,3 +318,62 @@ TEST_CASE("the 67+ subtraction or the credits, whichever leaves less tax", "[wis
   plain.wi_credit_inputs.rent_heat_included = Money::dollars(-1);
   CHECK_THROWS_AS(both(plain), std::invalid_argument);
 }
+
+TEST_CASE("medical care insurance subtraction (Schedule SB line 6)", "[wisconsin][insurance]") {
+  // Under 67: no retirement subtraction, so the credits apply too.
+  auto h = single_2026(Date{1970, 5, 1});
+  h.income.wages = Money::dollars(40000);
+  h.expenses.medical_expenses = Money::dollars(10000);
+  h.expenses.medical_insurance = Money::dollars(6000);
+  auto t = both(h);
+  CHECK(t.subtraction_medical_care_insurance == Money::dollars(6000));
+  CHECK(t.wisconsin_income == Money::dollars(34000));
+  // Schedule 1 medical (Form 1 line 13 worksheet): line 4 is 10,000 - 7.5%
+  // x 40,000 = 7,000; insurance is .6000 of it (4,200, line 5), all of
+  // which was subtracted, so 2,800 (line 10) is left.
+  CHECK(t.itemized_medical == Money::dollars(2800));
+
+  // The share is carried to 4 places: 3,000 / 9,000 is .3333, so line 5 is
+  // 6,000 x .3333 = 1,999.80 and line 10 is 4,000.20.
+  h.expenses.medical_expenses = Money::dollars(9000);
+  h.expenses.medical_insurance = Money::dollars(3000);
+  t = both(h);
+  CHECK(t.subtraction_medical_care_insurance == Money::dollars(3000));
+  CHECK(t.itemized_medical == Money::parse("4000.20"));
+
+  // Insurance not all subtracted keeps its share: with income capped below
+  // the premiums the rest counts for the credit (line 12).
+  h.income.wages = Money::dollars(2000);
+  h.expenses.medical_expenses = Money::dollars(6000);
+  h.expenses.medical_insurance = Money::dollars(6000);
+  t = both(h);
+  CHECK(t.subtraction_medical_care_insurance == Money::dollars(2000));  // up to Wisconsin income
+  CHECK(t.wisconsin_income == Money{});
+  CHECK(t.itemized_medical == Money::dollars(6000 - 150 - 2000));  // ratio 1: line 5 less the subtraction
+
+  // None without premiums.
+  h.expenses.medical_insurance = Money{};
+  CHECK(both(h).subtraction_medical_care_insurance == Money{});
+}
+
+TEST_CASE("medical care insurance: up to Wisconsin income, after the 67+ subtraction", "[wisconsin][insurance]") {
+  // 70 in 2026: Social Security 30,000 and a 30,000 pension. Pub. 915:
+  // provisional income 45,000; taxable benefits 4,500 + 85% x 11,000 =
+  // 13,850; AGI 43,850. Wisconsin: less 13,850 and the 24,000 retirement
+  // subtraction leaves 6,000, all that 8,000 of premiums can take.
+  auto h = single_2026(Date{1956, 2, 10});
+  h.income.social_security_benefits = Money::dollars(30000);
+  h.income.pensions_annuities = Money::dollars(30000);
+  h.expenses.medical_expenses = Money::dollars(8000);
+  h.expenses.medical_insurance = Money::dollars(8000);
+  const auto t = both(h);
+  CHECK(t.federal_agi == Money::dollars(43850));
+  CHECK(t.subtraction_retirement == Money::dollars(24000));
+  CHECK(t.subtraction_medical_care_insurance == Money::dollars(6000));
+  CHECK(t.wisconsin_income == Money{});
+  CHECK(t.tax == Money{});
+
+  // It is part of the medical expenses, never more.
+  h.expenses.medical_insurance = Money::dollars(8001);
+  CHECK_THROWS_AS(both(h), std::invalid_argument);
+}

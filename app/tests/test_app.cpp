@@ -129,7 +129,7 @@ class AppTest : public QObject {
       QCOMPARE(m.data(m.index(row, CompareModel::kValueColumn), kRawRole).toLongLong(), res.ending_after_tax->cents());
     }
     // The hand-written best variant, as the CLI's compare test has it.
-    QCOMPARE(m.data(m.index(2, CompareModel::kValueColumn)).toString(), QStringLiteral("$1,116,265"));
+    QCOMPARE(m.data(m.index(2, CompareModel::kValueColumn)).toString(), QStringLiteral("$1,122,711"));
   }
 
   void session_reruns_when_the_file_is_saved() {
@@ -196,12 +196,12 @@ class AppTest : public QObject {
 
     // Another plan; then start-year dollars.
     w.plan_picker()->setCurrentIndex(2);
-    QCOMPARE(w.summary_value()->text(), QStringLiteral("$1,116,265"));
+    QCOMPARE(w.summary_value()->text(), QStringLiteral("$1,122,711"));
     w.units_picker()->setCurrentIndex(1);
     QVERIFY(w.showing_real());
-    QCOMPARE(w.summary_value()->text(), QStringLiteral("$770,743"));
+    QCOMPARE(w.summary_value()->text(), QStringLiteral("$775,193"));
     QCOMPARE(w.compare_model().data(w.compare_model().index(2, CompareModel::kValueColumn)).toString(),
-             QStringLiteral("$770,743"));
+             QStringLiteral("$775,193"));
 
     // A broken save: the banner, and the last results stay.
     QFile f(path);
@@ -212,7 +212,7 @@ class AppTest : public QObject {
     QVERIFY(failed.wait(20000));
     QVERIFY(w.error_banner()->isVisibleTo(&w));
     QVERIFY(w.error_banner()->text().contains(QStringLiteral("last results")));
-    QCOMPARE(w.summary_value()->text(), QStringLiteral("$770,743"));
+    QCOMPARE(w.summary_value()->text(), QStringLiteral("$775,193"));
 
     // Fixed: the banner goes; the plan and units chosen stay chosen.
     write(path, doc);
@@ -362,10 +362,10 @@ class AppTest : public QObject {
     // As the CLI reports it (docs/strategy-search.md).
     QCOMPARE(direct.combinations, std::size_t{182});
     QCOMPARE(m.rowCount(), 43);
-    QCOMPARE(m.data(m.index(0, SearchModel::Value)).toString(), QStringLiteral("$770,743"));
-    QCOMPARE(m.as_written_row(), 27);
-    QVERIFY(m.data(m.index(27, SearchModel::Strategy)).toString().contains(QStringLiteral("as written")));
-    QVERIFY(w.search_summary()->text().contains(QStringLiteral("ranks 28 of 43")));
+    QCOMPARE(m.data(m.index(0, SearchModel::Value)).toString(), QStringLiteral("$775,193"));
+    QCOMPARE(m.as_written_row(), 26);
+    QVERIFY(m.data(m.index(26, SearchModel::Strategy)).toString().contains(QStringLiteral("as written")));
+    QVERIFY(w.search_summary()->text().contains(QStringLiteral("ranks 27 of 43")));
     QVERIFY(w.search_summary()->text().contains(QStringLiteral("variants are not used")));
 
     // Nominal: the nominal search.
@@ -472,11 +472,11 @@ class AppTest : public QObject {
     // As the CLI reports it (docs/stress-test.md).
     QCOMPARE(m.data(m.index(0, StressModel::Plan)).toString(), QStringLiteral("no conversions"));
     QCOMPARE(m.data(m.index(0, StressModel::Funded)).toString(), QStringLiteral("100.0%"));
-    QCOMPARE(m.data(m.index(0, StressModel::P10)).toString(), QStringLiteral("$919,301"));
-    QCOMPARE(m.data(m.index(0, StressModel::Median)).toString(), QStringLiteral("$2,320,377"));
-    QCOMPARE(m.data(m.index(0, StressModel::P90)).toString(), QStringLiteral("$4,557,653"));
+    QCOMPARE(m.data(m.index(0, StressModel::P10)).toString(), QStringLiteral("$939,044"));
+    QCOMPARE(m.data(m.index(0, StressModel::Median)).toString(), QStringLiteral("$2,335,729"));
+    QCOMPARE(m.data(m.index(0, StressModel::P90)).toString(), QStringLiteral("$4,576,545"));
     QCOMPARE(m.data(m.index(0, StressModel::WorstRun)).toString(), QStringLiteral("1966-1995"));
-    QCOMPARE(m.data(m.index(0, StressModel::WorstValue)).toString(), QStringLiteral("$214,479"));
+    QCOMPARE(m.data(m.index(0, StressModel::WorstValue)).toString(), QStringLiteral("$233,282"));
     QCOMPARE(m.data(m.index(0, StressModel::BeatsBase)).toString(), QStringLiteral("—"));
     QCOMPARE(m.data(m.index(1, StressModel::BeatsBase)).toString(), QStringLiteral("89.9%"));
     QCOMPARE(m.data(m.index(2, StressModel::Funded)).toString(), QStringLiteral("98.6%"));
@@ -653,7 +653,8 @@ class AppTest : public QObject {
     const auto file = [&] { return read(path); };
     PlanEditor ed;
     ed.load(path);
-    for (const char* key : {"medical_expenses", "property_tax", "mortgage_interest", "charitable_gifts", "growth"}) {
+    for (const char* key : {"medical_expenses", "medical_insurance_premiums", "property_tax", "mortgage_interest",
+                            "charitable_gifts", "growth"}) {
       QVERIFY(ed.has_field(QStringLiteral("deductions/") + QLatin1String(key)));
     }
     for (const char* key : {"rent_includes_heat", "rent", "growth"}) {
@@ -665,6 +666,8 @@ class AppTest : public QObject {
     QCOMPARE(file()["deductions"]["property_tax"], nlohmann::json("5200"));
     QVERIFY(ed.edit(QStringLiteral("deductions/growth"), QStringLiteral("3")));
     QCOMPARE(file()["deductions"]["growth"], nlohmann::json("0.03"));
+    QVERIFY(ed.edit(QStringLiteral("deductions/medical_insurance_premiums"), QStringLiteral("$2,400")));
+    QCOMPARE(file()["deductions"]["medical_insurance_premiums"], nlohmann::json("2400"));
     // Rent needs to say whether heat is included.
     QVERIFY(!ed.edit(QStringLiteral("wisconsin_credits/rent"), QStringLiteral("9000")));
     QVERIFY(ed.message()->text().contains(QStringLiteral("rent_includes_heat")));
@@ -675,6 +678,7 @@ class AppTest : public QObject {
     // The plan still runs, with both.
     const auto r = run_plan_file(path, kRules);
     QCOMPARE(r->plans.front().plan.deductions->property_tax.start, Money::dollars(5200));
+    QCOMPARE(r->plans.front().plan.deductions->medical_insurance_premiums.start, Money::dollars(2400));
     QCOMPARE(r->plans.front().plan.wisconsin_credits->rent.start, Money::dollars(9000));
     // Rent is Wisconsin's: without Wisconsin as the state, it is refused.
     QVERIFY(!ed.edit(QStringLiteral("state"), QString()));
@@ -712,6 +716,9 @@ class AppTest : public QObject {
     ed.load(path);
     QVERIFY(ed.has_field(QStringLiteral("wisconsin_credits/property_tax")));
     QVERIFY(!ed.has_field(QStringLiteral("deductions/property_tax")));
+    // Premiums are new: they go in `deductions`, so an older file has no field for them.
+    QVERIFY(!ed.has_field(QStringLiteral("wisconsin_credits/medical_insurance_premiums")));
+    QVERIFY(!ed.has_field(QStringLiteral("deductions/medical_insurance_premiums")));
     QCOMPARE(ed.field_text(QStringLiteral("wisconsin_credits/growth")), QStringLiteral("2"));
     QVERIFY(ed.edit(QStringLiteral("wisconsin_credits/medical_expenses"), QStringLiteral("7000")));
     QCOMPARE(file()["wisconsin_credits"]["medical_expenses"], nlohmann::json("7000"));

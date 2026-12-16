@@ -7,7 +7,8 @@
     "Constant dollars: 2028 federal rules (and the 2029/2030 IRMAA tables the conversion cap looks at) equal 2027's; Wisconsin 2027 and 2028 equal 2026's.",
     "Withdrawals and conversions happen at the start of the year; both accounts earn 5%. Taxes are not taken from the accounts.",
     "Conversion each year: the largest whole-dollar amount that keeps federal taxable income at or under the top of the 12% bracket and IRMAA MAGI within tier 0 for the premium year two years on.",
-    "Pat (born 1952) is in RMDs from the start (divisor at 74: 25.5). Lee (born 1955) reaches 73 in 2028 and takes a first RMD then (divisor 26.5; the April 1 deferral is not used)."
+    "Pat (born 1952) is in RMDs from the start (divisor at 74: 25.5). Lee (born 1955) reaches 73 in 2028 and takes a first RMD then (divisor 26.5; the April 1 deferral is not used).",
+    "Since the Wisconsin medical care insurance subtraction: expected values come from tests/golden/reference/reference.py (committed; it reproduces the earlier values exactly with --without-wi-insurance). Medicare premiums (the standard Part B premium for each month on Medicare, plus IRMAA) are medical expenses federally (Schedule A, below the 7.5% floor here) and Wisconsin's medical care insurance subtraction (s. 71.05(6)(b)38.; 2026 Schedule SB instructions, line 6 worksheet), up to Wisconsin income before it."
   ],
   "plan": {
     "start_year": 2026,
@@ -75,12 +76,12 @@
         "federal_taxable_income": "100799.41",
         "federal_tax": "11599.93",
         "irmaa_magi": "150299.41",
-        "wi_income": "54699.41",
-        "wi_standard_deduction": "20765.08",
-        "wi_tax": "1228.16",
+        "wi_income": "49829.81",
+        "wi_standard_deduction": "21728.19",
+        "wi_tax": "971.52",
         "irmaa_tier": 0,
         "irmaa_surcharge": "0.00",
-        "total_tax": "12828.09",
+        "total_tax": "12571.45",
         "traditional_end": {
           "Pat": "528465.62",
           "Lee": "315000.00"
@@ -110,12 +111,12 @@
         "federal_taxable_income": "104049.86",
         "federal_tax": "11973.98",
         "irmaa_magi": "154365.94",
-        "wi_income": "57052.34",
-        "wi_standard_deduction": "20299.72",
-        "wi_tax": "1352.17",
+        "wi_income": "49648.34",
+        "wi_standard_deduction": "21764.08",
+        "wi_tax": "961.96",
         "irmaa_tier": 1,
         "irmaa_surcharge": "2378.40",
-        "total_tax": "15704.55",
+        "total_tax": "15314.34",
         "traditional_end": {
           "Pat": "450883.94",
           "Lee": "330750.00"
@@ -145,12 +146,12 @@
         "federal_taxable_income": "104049.03",
         "federal_tax": "11973.88",
         "irmaa_magi": "154365.21",
-        "wi_income": "55818.77",
-        "wi_standard_deduction": "20543.69",
-        "wi_tax": "1287.15",
+        "wi_income": "50793.17",
+        "wi_standard_deduction": "21537.66",
+        "wi_tax": "1022.29",
         "irmaa_tier": 0,
         "irmaa_surcharge": "0.00",
-        "total_tax": "13261.03",
+        "total_tax": "12996.17",
         "traditional_end": {
           "Pat": "383823.62",
           "Lee": "334182.31"
@@ -161,6 +162,6 @@
         }
       }
     ],
-    "total_tax": "41793.67"
+    "total_tax": "40881.96"
   }
 }

@@ -44,6 +44,9 @@ struct WisconsinTax {
   Money qualifying_retirement_income;      // pensions + (IRA - QCD) [+ conversions]
   Money retirement_subtraction_limit;      // $0, $24,000 or $48,000
   Money subtraction_retirement;            // line 16, age 67+
+  // Line 6: medical care insurance paid (after the premium tax credit), up
+  // to Wisconsin income without it.
+  Money subtraction_medical_care_insurance;
   Money wisconsin_income;
   Money standard_deduction;  // sliding scale on Wisconsin income
   Money exemptions;          // $700 per person, + $250 per person 65+
@@ -52,7 +55,7 @@ struct WisconsinTax {
   // Credits (only when the 67+ subtraction is not claimed). Schedule 1:
   // medical expenses above the AGI floor, the qualifying itemized total
   // (line 5), and 5% of what exceeds the standard deduction (line 9).
-  Money itemized_medical;
+  Money itemized_medical;  // less the insurance subtracted on Schedule SB
   Money itemized_total;
   Money itemized_deduction_credit;
   Money school_property_tax_credit;  // line 17: renter's and homeowner's

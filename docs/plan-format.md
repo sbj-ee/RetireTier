@@ -154,7 +154,8 @@ modeled, nor is the five-year rule.
 
 ~~~json
 "deductions": {
-  "medical_expenses": "4000",
+  "medical_expenses": "2500",
+  "medical_insurance_premiums": "1500",
   "property_tax": "5200",
   "mortgage_interest": {"2026": "6100", "2027": "5400", "2028": "4600"},
   "charitable_gifts": "3000",
@@ -164,7 +165,8 @@ modeled, nor is the five-year rule.
 
 | Field | Meaning |
 |---|---|
-| `medical_expenses` | Medical and dental expenses as on Schedule A line 1, before the 7.5%-of-AGI floor (the plan applies it), other than the premiums the plan adds itself (below): out-of-pocket costs, Part D, Medigap and dental premiums. |
+| `medical_expenses` | Medical and dental expenses as on Schedule A line 1, before the 7.5%-of-AGI floor (the plan applies it): out-of-pocket costs, other than the insurance premiums below. |
+| `medical_insurance_premiums` | Medical care insurance premiums paid with after-tax money and not figured by the plan: Part D plans, Medigap, Medicare Advantage, dental and vision coverage. Not long-term care insurance, and not premiums an employer pays or that are paid before tax. They are medical expenses federally, and Wisconsin subtracts them (below). |
 | `property_tax` | Real estate taxes on the home (Schedule A line 5b), less special assessments and service charges. Wisconsin's school property tax credit uses it too. |
 | `mortgage_interest` | Deductible home mortgage interest (Schedule A line 8; enter what Form 1098 and the debt limits allow). |
 | `charitable_gifts` | Gifts to charity paid in cash. QCDs are excluded from income instead and do not belong here. |
@@ -177,7 +179,8 @@ They only feed the returns: pay them out of `spending` as usual.
 The plan adds to medical expenses, each year, the premiums it figures
 itself: the standard Part B premium for each month on Medicare (through the
 month of death), the IRMAA surcharges, and Marketplace premiums less the
-premium tax credit. The year's `medical_premiums` shows that amount. So a plan
+premium tax credit. The year's `medical_premiums` shows that amount. They are medical care
+insurance, as `medical_insurance_premiums` are. So a plan
 with no `deductions` can still have a Schedule A: usually the standard
 deduction is larger, and nothing changes.
 
@@ -240,8 +243,22 @@ Each year Wisconsin's tax before credits is reduced, not below zero, by:
   dollar. The tests check every row of the 2026 tables.
 - **Itemized deduction credit** (s. 71.07(5), Schedule 1): 5% of medical
   expenses above 7.5% of federal AGI, mortgage interest and gifts to charity
-  (all from `deductions`, medical with the premiums the plan adds), less the
-  Wisconsin standard deduction.
+  (all from `deductions`, medical with the premiums the plan adds, less
+  those subtracted as medical care insurance), less the Wisconsin standard
+  deduction.
+
+**Medical care insurance subtraction** (s. 71.05(6)(b)35., 38. and 42.;
+2026 Schedule SB line 6). Wisconsin subtracts all the medical care
+insurance paid in the year: `medical_insurance_premiums` and the premiums the
+plan adds (Part B, IRMAA, Marketplace premiums less the premium tax credit).
+The subtraction is limited to Wisconsin income before it (Form 1 line 5 less
+the other Schedule SB subtractions). With a capital loss, Schedule WD's limit
+on it is figured after the subtraction. The itemized deduction credit then
+leaves out the share of its medical expenses that was subtracted (the Form 1
+instructions' line 13 worksheet: the premiums' share of medical expenses,
+carried to 4 places). The plan treats every premium as qualifying: someone
+still working should leave out premiums of a plan an employer pays for in
+full (subdivisions 35. and 42. treat those differently).
 
 Claiming the 67+ retirement subtraction gives up every Wisconsin credit for
 that year (s. 71.05(6)(b)54m.d.). The subtraction is optional, so each year
@@ -255,8 +272,7 @@ personal property taxes, the mortgage interest limits (enter the deductible
 amount), investment interest, gifts of property, charitable carryovers,
 casualty losses and other itemized deductions; in Wisconsin, the homestead
 credit, the married couple credit (it needs earned income) and other
-credits, and the medical care insurance subtraction (so premiums count as
-medical expenses there too).
+credits, and the long-term care insurance subtraction.
 
 ## How a year runs
 

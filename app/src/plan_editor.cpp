@@ -207,9 +207,15 @@ void PlanEditor::build() {
   const QString ded_at = legacy_deductions_ ? QStringLiteral("wisconsin_credits/") : QStringLiteral("deductions/");
   QFormLayout* ded = section(tr("Deductions"));
   add(ded, tr("Medical expenses"), ded_at + QStringLiteral("medical_expenses"), Kind::Money, true,
-      tr("Before the 7.5%-of-AGI floor. Medicare Part B premiums, IRMAA and Marketplace premiums are added by "
-         "the plan; enter Part D, Medigap and out-of-pocket costs. ") +
+      tr("Before the 7.5%-of-AGI floor: out-of-pocket costs. Medicare Part B premiums, IRMAA and Marketplace "
+         "premiums are added by the plan. ") +
           each_year);
+  if (!legacy_deductions_) {
+    add(ded, tr("Insurance premiums"), QStringLiteral("deductions/medical_insurance_premiums"), Kind::Money, true,
+        tr("Part D, Medigap, dental and vision premiums you pay (not long-term care): medical expenses "
+           "federally, and Wisconsin subtracts them. ") +
+            each_year);
+  }
   add(ded, tr("Property tax"), ded_at + QStringLiteral("property_tax"), Kind::Money, true,
       tr("Real estate taxes, deducted with the state income tax up to the SALT limit; Wisconsin's school "
          "property tax credit counts them on the home (at most $300). ") +
