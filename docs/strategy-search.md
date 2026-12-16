@@ -75,12 +75,12 @@ Each row shows the value, how far it is behind the best, the lifetime tax
 in which Roth paid for spending to keep under a limit. Last comes the plan as
 written, with the rank it would have.
 
-In the ACA example the best result, $770,743 in 2026 dollars, is filling the
+In the ACA example the best result, $775,193 in 2026 dollars, is filling the
 12% bracket every year with conversions and spending withdrawals both kept
 under 400% of the poverty line. Filling only the 10% bracket comes within
-$117 of it with half the lifetime tax, and filling the 10% bracket only
-until Social Security (2026-2032) within $1,935 with less tax still. The
-plan as written (fill 12%, no cap) ranks 30th of 43, $160,617 behind.
+$1,688 of it with half the lifetime tax, and filling the 10% bracket only
+until Social Security (2026-2032) within $3,506 with less tax still. The
+plan as written (fill 12%, no cap) ranks 27th of 43, $149,361 behind.
 
 ## Reading it
 

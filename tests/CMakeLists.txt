@@ -66,6 +66,18 @@ if(RETIRETIER_BUILD_CLI)
   add_test(NAME cli:tax-qss COMMAND retiretier-cli tax ${PROJECT_SOURCE_DIR}/rules/us-federal/2026.json qss 24800)
   set_tests_properties(cli:tax-qss PROPERTIES PASS_REGULAR_EXPRESSION "tax 2480.00")
 
+  # The golden plan and stress cases agree with their independent reference
+  # (tests/golden/reference): it must reproduce each file's expected values.
+  find_package(Python3 COMPONENTS Interpreter QUIET)
+  if(Python3_Interpreter_FOUND)
+    add_test(NAME golden:reference COMMAND ${Python3_EXECUTABLE} -I
+      ${PROJECT_SOURCE_DIR}/tests/golden/reference/reference.py --check
+      ${PROJECT_SOURCE_DIR}/tests/golden/plan/wisconsin-couple-2026-2028.json
+      ${PROJECT_SOURCE_DIR}/tests/golden/plan/survivor-spending-2026-2028.json
+      ${PROJECT_SOURCE_DIR}/tests/golden/plan/brokerage-2026-2028.json
+      ${PROJECT_SOURCE_DIR}/tests/golden/plan/brokerage-losses-2026-2028.json
+      ${PROJECT_SOURCE_DIR}/tests/golden/stress/brokerage-2026-2028.json)
+  endif()
   # household: the 2026 Wisconsin golden "both 67+, convert 60,000" scenario, from a file.
   add_test(NAME cli:household COMMAND retiretier-cli household ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/tests/golden/household/example-household.json)
@@ -77,9 +89,15 @@ if(RETIRETIER_BUILD_CLI)
     ${PROJECT_SOURCE_DIR}/tests/golden/household/example-itemizing.json)
   set_tests_properties(cli:household-itemizing PROPERTIES PASS_REGULAR_EXPRESSION
     "Schedule A.*state income \\+ real estate tax +12722.24.*total \\(line 18\\) +36032.24.*itemized deduction +36032.24.*federal income tax +11856.91.*Wisconsin net tax +4922.24")
+  # Premiums of 8,000 against 6,000 of Wisconsin income left after the 67+
+  # subtraction (43,850 AGI - 13,850 Social Security - 24,000), checked by hand.
+  add_test(NAME cli:household-wi-insurance COMMAND retiretier-cli household ${PROJECT_SOURCE_DIR}/rules
+    ${PROJECT_SOURCE_DIR}/tests/data/household-wi-insurance.json)
+  set_tests_properties(cli:household-wi-insurance PROPERTIES PASS_REGULAR_EXPRESSION
+    "medical and dental \\(line 1\\) +8000.00.*federal income tax +2116.00.*retirement subtraction \\(67\\+\\) +24000.00.*- medical care insurance +6000.00.*Wisconsin income +0.00")
   add_test(NAME cli:plan COMMAND retiretier-cli plan ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/docs/example-plan.json)
-  set_tests_properties(cli:plan PROPERTIES PASS_REGULAR_EXPRESSION "all 41793.67")
+  set_tests_properties(cli:plan PROPERTIES PASS_REGULAR_EXPRESSION "all 40881.96")
   add_test(NAME cli:compare COMMAND retiretier-cli compare ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/docs/example-compare.json)
   set_tests_properties(cli:compare PROPERTIES PASS_REGULAR_EXPRESSION
@@ -87,18 +105,18 @@ if(RETIRETIER_BUILD_CLI)
   add_test(NAME cli:compare-brokerage COMMAND retiretier-cli compare ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/docs/example-brokerage.json)
   set_tests_properties(cli:compare-brokerage PROPERTIES PASS_REGULAR_EXPRESSION
-    "brokerage first +47928 .*traditional first +93929 .*brokerage first, fill 12% +159722 .*traditional first, fill 12% +157336")
+    "brokerage first +47928 .*traditional first +93798 .*brokerage first, fill 12% +159525 .*traditional first, fill 12% +157205")
   # stress: the same plans on historical return sequences.
   add_test(NAME cli:stress COMMAND retiretier-cli stress ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/data/returns/us-annual.json ${PROJECT_SOURCE_DIR}/docs/example-stress.json
     --stocks 0.6 --inflation 0.025)
   set_tests_properties(cli:stress PROPERTIES PASS_REGULAR_EXPRESSION
-    "69 historical runs of 30 years .*60% stocks .*2.5% assumed inflation.*no conversions +100.0% +919301 +2320377 +4557653 +1306585  1966-1995 +214479.*fill 22% bracket +94.2% .*fill 22% bracket: runs short of money \\(first unfunded year\\): 1965-1994 \\(2054\\), 1966-1995 \\(2052\\)")
+    "69 historical runs of 30 years .*60% stocks .*2.5% assumed inflation.*no conversions +100.0% +939044 +2335729 +4576545 +1289321  1966-1995 +233282.*fill 22% bracket +94.2% .*fill 22% bracket: runs short of money \\(first unfunded year\\): 1965-1994 \\(2054\\), 1966-1995 \\(2052\\)")
   add_test(NAME cli:stress-bootstrap COMMAND retiretier-cli stress ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/data/returns/us-annual.json ${PROJECT_SOURCE_DIR}/docs/example-brokerage.json
     --stocks 0.6 --inflation 0.025 --bootstrap 20 --seed 3)
   set_tests_properties(cli:stress-bootstrap PROPERTIES PASS_REGULAR_EXPRESSION
-    "20 bootstrap runs of 10 years drawn from 1928-2025 \\(seed 3\\).*brokerage first +100.0% +779239 +1311770 +2246537.*traditional first, fill 12% +100.0% +802890")
+    "20 bootstrap runs of 10 years drawn from 1928-2025 \\(seed 3\\).*brokerage first +100.0% +779280 +1312085 +2247079.*traditional first, fill 12% +100.0% +804970")
   add_test(NAME cli:stress-show COMMAND retiretier-cli stress ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/data/returns/us-annual.json ${PROJECT_SOURCE_DIR}/docs/example-brokerage.json
     --stocks 0.6 --inflation 0.025 --show 1973-1982)
@@ -115,10 +133,10 @@ if(RETIRETIER_BUILD_CLI)
   add_test(NAME cli:claiming COMMAND retiretier-cli claiming ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/docs/example-claiming.json --horizons 2045,2056)
   set_tests_properties(cli:claiming PROPERTIES PASS_REGULAR_EXPRESSION
-    "81 combinations.*Pat: born 1962-04-15, PIA 3400.00 a month, full retirement age 67.*end of 2045.*best: Pat 68, Lee 66: 1160467.*end of 2056.*Pat 70 +648 +651 .*best: Pat 70, Lee 66: 666579 .*the plan's choice: Pat 67, Lee 67: 415064, 251514 less")
+    "81 combinations.*Pat: born 1962-04-15, PIA 3400.00 a month, full retirement age 67.*end of 2045.*best: Pat 68, Lee 66: 1161905.*end of 2056.*Pat 70 +659 +662 .*best: Pat 70, Lee 66: 676653 .*the plan's choice: Pat 67, Lee 67: 424603, 252050 less")
   add_test(NAME cli:claiming-ages COMMAND retiretier-cli claiming ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/docs/example-claiming.json --ages 62,66y6m,70)
-  set_tests_properties(cli:claiming-ages PROPERTIES PASS_REGULAR_EXPRESSION "9 combinations.*end of 2056.*Pat 66y6m +379 .*best: Pat 70, Lee 66y6m: 664672")
+  set_tests_properties(cli:claiming-ages PROPERTIES PASS_REGULAR_EXPRESSION "9 combinations.*end of 2056.*Pat 66y6m +384 .*best: Pat 70, Lee 66y6m: 674913")
   add_test(NAME cli:claiming-bad-age COMMAND retiretier-cli claiming ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/docs/example-claiming.json --ages 61,70)
   set_tests_properties(cli:claiming-bad-age PROPERTIES WILL_FAIL TRUE)
@@ -129,11 +147,11 @@ if(RETIRETIER_BUILD_CLI)
   add_test(NAME cli:compare-aca COMMAND retiretier-cli compare ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/docs/example-aca.json)
   set_tests_properties(cli:compare-aca PROPERTIES PASS_REGULAR_EXPRESSION
-    "fill 12%, no ACA cap +143583 .* 890876 .*fill 12%, keep the credit \\(400%\\) +148532 .* 955858 .*fill 12%, keep the credit, spending too +129593 .* 1116265")
+    "fill 12%, no ACA cap +143593 .* 906392 .*fill 12%, keep the credit \\(400%\\) +147596 .* 969151 .*fill 12%, keep the credit, spending too +129593 .* 1122711")
   add_test(NAME cli:compare-real COMMAND retiretier-cli compare ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/docs/example-aca.json --real)
   set_tests_properties(cli:compare-real PROPERTIES PASS_REGULAR_EXPRESSION
-    "whole 2026 dollars at 2.50% inflation.*fill 12%, keep the credit, spending too +106088 .* 770743")
+    "whole 2026 dollars at 2.50% inflation.*fill 12%, keep the credit, spending too +106088 .* 775193")
   add_test(NAME cli:plan-real COMMAND retiretier-cli plan ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/docs/example-aca.json --real)
   set_tests_properties(cli:plan-real PROPERTIES PASS_REGULAR_EXPRESSION
@@ -145,7 +163,7 @@ if(RETIRETIER_BUILD_CLI)
   add_test(NAME cli:search-aca COMMAND retiretier-cli search ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/docs/example-aca.json --top 3)
   set_tests_properties(cli:search-aca PROPERTIES PASS_REGULAR_EXPRESSION
-    "182 combinations, 43 different results.*1  fill 12%, ACA 400%, withdrawals limited +770743 +0 .*until Social Security \\(2026-2032\\).*the plan as written ranks 28 of 43")
+    "182 combinations, 43 different results.*1  fill 12%, ACA 400%, withdrawals limited +775193 +0 .*until Social Security \\(2026-2032\\).*the plan as written ranks 27 of 43")
   add_test(NAME cli:search-flags COMMAND retiretier-cli search ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/docs/example-brokerage.json --fill-rates none,0.12 --irmaa none,0 --limit-withdrawals no --windows plan --nominal)
   set_tests_properties(cli:search-flags PROPERTIES PASS_REGULAR_EXPRESSION "search 2026-[0-9]+: 6 combinations.*\\(whole dollars\\)")

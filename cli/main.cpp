@@ -188,6 +188,11 @@ retiretier::HouseholdYear read_household(const std::string& path) {
       {"charitable_gifts", &Expenses::charitable_gifts}};
   const json deductions = j.value("deductions", json::object());
   for (const auto& [k, v] : deductions.items()) {
+    // Medical care insurance premiums, as in a plan: medical expenses too.
+    if (k == "medical_insurance_premiums") {
+      h.expenses.medical_insurance = money(v);
+      continue;
+    }
     const auto it = expense_slots.find(k);
     if (it == expense_slots.end()) throw std::invalid_argument("unknown deductions field '" + k + "'");
     h.expenses.*(it->second) = money(v);
@@ -212,6 +217,7 @@ retiretier::HouseholdYear read_household(const std::string& path) {
     }
     h.expenses.*(it->second) = money(v);
   }
+  h.expenses.medical_expenses += h.expenses.medical_insurance;
   return h;
 }
 // Whole dollars keep the tables narrow; every figure is exact to the cent underneath.
@@ -706,6 +712,9 @@ int main(int argc, char** argv) {
         if (w.subtraction_capital_gain > zero) line("  (30% of LT gain excluded)", w.subtraction_capital_gain);
       }
       line("- retirement subtraction (67+)", w.subtraction_retirement);
+      if (w.subtraction_medical_care_insurance > zero) {
+        line("- medical care insurance", w.subtraction_medical_care_insurance);
+      }
       line("Wisconsin income", w.wisconsin_income);
       line("standard deduction", w.standard_deduction);
       line("exemptions", w.exemptions);

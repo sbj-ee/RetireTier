@@ -153,6 +153,9 @@ TEST_CASE("plan: Wisconsin state tax each year", "[plan][wisconsin]") {
 TEST_CASE("plan: Wisconsin credit inputs by year, grown, and the choice they make", "[plan][wisconsin]") {
   auto doc = single_doc();
   doc["state"] = "us-wi";
+  // Enough income that the Wisconsin tax stays above zero after the
+  // medical care insurance subtraction, with the 67+ subtraction or without.
+  doc["recurring_income"]["taxable_interest"] = "20000";
   doc["wisconsin_credits"] = nlohmann::json::parse(R"({
     "property_tax": "3000", "rent": {"2027": "1200"}, "rent_includes_heat": true,
     "medical_expenses": {"2027": "9000"}, "growth": "0.10"})");
@@ -920,6 +923,31 @@ TEST_CASE("plan: Marketplace premiums after the credit are medical expenses", "[
   const PlanResult with = run(doc);
   const auto& y = with.years[0];
   CHECK(y.household.expenses.medical_expenses == Money::dollars(1000) + y.health_premiums);
+}
+
+TEST_CASE("plan: premiums are subtracted in Wisconsin as medical care insurance", "[plan][wisconsin][insurance]") {
+  auto doc = single_doc();
+  doc["recurring_income"]["pensions_annuities"] = "60000";
+  doc["state"] = "us-wi";
+  doc["deductions"] = {{"medical_expenses", "1000"}, {"medical_insurance_premiums", "3000"}, {"growth", "0.10"}};
+  const auto r = run(doc);
+  const auto& y = r.years[0];
+  REQUIRE(y.state);
+  // Insurance: the premiums entered and the Part B premiums the plan adds.
+  CHECK(y.household.expenses.medical_insurance == Money::dollars(3000) + y.medical_premiums);
+  CHECK(y.household.expenses.medical_expenses == Money::dollars(4000) + y.medical_premiums);
+  CHECK(y.state->subtraction_medical_care_insurance == y.household.expenses.medical_insurance);
+  CHECK(r.years[1].household.expenses.medical_insurance == Money::dollars(3300) + r.years[1].medical_premiums);
+  CHECK(has_note(y, "Wisconsin medical care insurance subtraction " +
+                        y.state->subtraction_medical_care_insurance.to_string()));
+  // It lowers the Wisconsin tax.
+  doc["deductions"].erase("medical_insurance_premiums");
+  const auto less = run(doc);
+  CHECK(less.years[0].state->subtraction_medical_care_insurance == less.years[0].medical_premiums);
+  CHECK(less.years[0].state->tax > y.state->tax);
+  // Checked like the other amounts.
+  doc["deductions"]["medical_insurance_premiums"] = "-1";
+  CHECK_THROWS_WITH(run(doc), ContainsSubstring("deductions.medical_insurance_premiums"));
 }
 
 TEST_CASE("plan: deductions are checked, and older files still load", "[plan][schedule_a]") {

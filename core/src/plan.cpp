@@ -260,6 +260,7 @@ void validate_plan(const Plan& p) {
   if (p.deductions) {
     const auto& d = *p.deductions;
     check_amount("deductions.medical_expenses", d.medical_expenses);
+    check_amount("deductions.medical_insurance_premiums", d.medical_insurance_premiums);
     check_amount("deductions.property_tax", d.property_tax);
     check_amount("deductions.mortgage_interest", d.mortgage_interest);
     check_amount("deductions.charitable_gifts", d.charitable_gifts);
@@ -346,13 +347,13 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
   // Deductible expenses and Wisconsin rent given as start-year amounts,
   // grown each year.
   struct ExpenseAmounts {
-    Money medical_expenses, property_tax, mortgage_interest, charitable_gifts;
+    Money medical_expenses, medical_insurance_premiums, property_tax, mortgage_interest, charitable_gifts;
   } expense_amounts;
   Decimal expense_growth = plan.spending_growth;
   if (plan.deductions) {
     const auto& d = *plan.deductions;
-    expense_amounts = {d.medical_expenses.start, d.property_tax.start, d.mortgage_interest.start,
-                       d.charitable_gifts.start};
+    expense_amounts = {d.medical_expenses.start, d.medical_insurance_premiums.start, d.property_tax.start,
+                       d.mortgage_interest.start, d.charitable_gifts.start};
     if (d.growth) expense_growth = *d.growth;
   }
   Money rent_amount = plan.wisconsin_credits ? plan.wisconsin_credits->rent.start : Money{};
@@ -395,8 +396,9 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
       for (auto& s : ss) s = grow(s, cola);
       for (auto& p : pia) p = apply_cola(p, cola);
       spending = grow(spending, plan.spending_growth);
-      for (Money* m : {&expense_amounts.medical_expenses, &expense_amounts.property_tax,
-                       &expense_amounts.mortgage_interest, &expense_amounts.charitable_gifts}) {
+      for (Money* m : {&expense_amounts.medical_expenses, &expense_amounts.medical_insurance_premiums,
+                       &expense_amounts.property_tax, &expense_amounts.mortgage_interest,
+                       &expense_amounts.charitable_gifts}) {
         *m = grow(*m, expense_growth);
       }
       rent_amount = grow(rent_amount, rent_growth);
@@ -448,7 +450,8 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
     if (plan.deductions) {
       const auto& d = *plan.deductions;
       DeductibleExpenses& ex = h0.expenses;
-      ex.medical_expenses = this_year(d.medical_expenses, expense_amounts.medical_expenses);
+      ex.medical_insurance = this_year(d.medical_insurance_premiums, expense_amounts.medical_insurance_premiums);
+      ex.medical_expenses = this_year(d.medical_expenses, expense_amounts.medical_expenses) + ex.medical_insurance;
       ex.property_tax = this_year(d.property_tax, expense_amounts.property_tax);
       ex.mortgage_interest = this_year(d.mortgage_interest, expense_amounts.mortgage_interest);
       ex.charitable_gifts = this_year(d.charitable_gifts, expense_amounts.charitable_gifts);
@@ -650,6 +653,7 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
     }
     out.medical_premiums += out.irmaa_surcharge;
     h0.expenses.medical_expenses += out.medical_premiums;
+    h0.expenses.medical_insurance += out.medical_premiums;  // all medical care insurance
 
     // Marketplace coverage: each month a person is enrolled, from
     // marketplace_from until Medicare starts (through the month of death).
@@ -722,6 +726,7 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
         r.ptc = premium_tax_credit(f, aca_household_income(h, income), family_size, coverage);
         r.health = r.ptc->net_premiums();
         h.expenses.medical_expenses += r.health;
+        h.expenses.medical_insurance += r.health;
       }
       if (state_set) {
         const Rules s = traced ? view(*state_set, trace) : Rules::untraced(*state_set);
@@ -920,6 +925,10 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
                           " (Form 1040 line 12f)");
     }
     if (const auto& st = out.state) {
+      if (st->subtraction_medical_care_insurance > Money{}) {
+        out.notes.push_back("Wisconsin medical care insurance subtraction " +
+                            st->subtraction_medical_care_insurance.to_string());
+      }
       if (st->credits > Money{}) {
         std::string what = "Wisconsin credits " + st->credits.to_string() + " (";
         if (st->itemized_deduction_credit > Money{}) what += "itemized deduction " + st->itemized_deduction_credit.to_string();
@@ -1261,10 +1270,14 @@ Plan plan_from_json(const json& doc) {
                                                               "charitable_gifts"};
   if (present("deductions")) {
     const auto& c = doc.at("deductions");
-    check_keys(c, {"medical_expenses", "property_tax", "mortgage_interest", "charitable_gifts", "growth"}, "deductions");
+    check_keys(c,
+               {"medical_expenses", "medical_insurance_premiums", "property_tax", "mortgage_interest",
+                "charitable_gifts", "growth"},
+               "deductions");
     const std::string w = "deductions.";
     DeductionPlan d;
     d.medical_expenses = yearly(c, "medical_expenses", w);
+    d.medical_insurance_premiums = yearly(c, "medical_insurance_premiums", w);
     d.property_tax = yearly(c, "property_tax", w);
     d.mortgage_interest = yearly(c, "mortgage_interest", w);
     d.charitable_gifts = yearly(c, "charitable_gifts", w);

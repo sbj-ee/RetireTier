@@ -8,7 +8,8 @@
     "Year of death: joint return; Pat's RMD is taken; Pat's IRMAA runs through September. From 2027: Lee files single, holds both accounts as Lee's own (spousal rollover, so no RMD until Lee is 73 in 2028), and receives the larger benefit (Pat's, with its COLAs). IRMAA for 2027 and 2028 uses the joint returns of 2025 and 2026.",
     "QCDs (Pat 10,000, Lee 5,000; Lee reaches 70 1/2 in February 2026) count toward RMDs and are excluded from AGI and from Wisconsin qualifying retirement income.",
     "Spending (90,000 in 2026, +3% a year) plus federal tax, Wisconsin tax and IRMAA is funded from Social Security, interest, IRA cash withdrawals and cash-account interest (4%, taxable), then the cash account, then the smallest whole-dollar extra IRA withdrawal that covers the rest including its own tax. Fixed conversions are reduced only if the IRA runs short.",
-    "Flows at the start of each year; IRA and Roth earn 5%."
+    "Flows at the start of each year; IRA and Roth earn 5%.",
+    "Since the Wisconsin medical care insurance subtraction: expected values come from tests/golden/reference/reference.py (committed; it reproduces the earlier values exactly with --without-wi-insurance). Medicare premiums (the standard Part B premium for each month on Medicare, plus IRMAA) are medical expenses federally (Schedule A, below the 7.5% floor here) and Wisconsin's medical care insurance subtraction (s. 71.05(6)(b)38.; 2026 Schedule SB instructions, line 6 worksheet), up to Wisconsin income before it."
   ],
   "plan": {
     "start_year": 2026,
@@ -84,7 +85,7 @@
         "taxable_ss": "21476.66",
         "federal_taxable_income": "7184.50",
         "federal_tax": "718.45",
-        "wi_income": "3600.00",
+        "wi_income": "0.00",
         "wi_tax": "0.00",
         "irmaa_surcharge": "0.00",
         "total_tax": "718.45",
@@ -110,7 +111,7 @@
         "taxable_ss": "23722.39",
         "federal_taxable_income": "34916.97",
         "federal_tax": "3934.04",
-        "wi_income": "11894.58",
+        "wi_income": "8192.58",
         "wi_tax": "0.00",
         "irmaa_surcharge": "1189.20",
         "total_tax": "5123.24",
@@ -129,22 +130,22 @@
         "qcd": {
           "Lee": "5000"
         },
-        "spending_withdrawal": "49310",
+        "spending_withdrawal": "49120",
         "conversion": "15000",
         "cash_interest": "0.03",
-        "agi": "123172.79",
+        "agi": "122982.79",
         "taxable_ss": "36104.60",
-        "federal_taxable_income": "101363.16",
-        "federal_tax": "16841.40",
-        "wi_income": "63068.19",
-        "wi_tax": "2221.99",
+        "federal_taxable_income": "101161.76",
+        "federal_tax": "16797.09",
+        "wi_income": "60365.39",
+        "wi_tax": "2076.54",
         "irmaa_surcharge": "0.00",
-        "total_tax": "19063.39",
-        "cash_end": "0.53",
-        "traditional_end": "622149.10",
+        "total_tax": "18873.63",
+        "cash_end": "0.29",
+        "traditional_end": "622348.60",
         "roth_end": "73631.25"
       }
     ],
-    "total_tax": "24905.08"
+    "total_tax": "24715.32"
   }
 }

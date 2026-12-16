@@ -58,6 +58,13 @@ struct DeductibleExpenses {
   // floor, health insurance premiums included (Medicare Part B and D,
   // Medigap, Marketplace premiums after the premium tax credit).
   Money medical_expenses;
+  // The part of medical_expenses that is medical care insurance the
+  // household paid itself (not by an employer or pre-tax): Medicare Part B
+  // and D premiums (IRMAA included), Medigap, dental and vision insurance,
+  // Marketplace premiums after the premium tax credit. Not long-term care
+  // insurance. Wisconsin subtracts it (Schedule SB line 6); federal
+  // Schedule A treats it as any other medical expense.
+  Money medical_insurance;
   // Line 5a: state and local income taxes paid in the year.
   Money state_income_tax;
   // Line 5b: real estate taxes. Wisconsin's school property tax credit

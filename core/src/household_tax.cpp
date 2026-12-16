@@ -51,6 +51,10 @@ void validate_household(const HouseholdYear& h) {
   if (h.itemized_deductions) require_non_negative("itemized_deductions", *h.itemized_deductions);
   const DeductibleExpenses& ex = h.expenses;
   require_non_negative("medical_expenses", ex.medical_expenses);
+  require_non_negative("medical_insurance", ex.medical_insurance);
+  if (ex.medical_insurance > ex.medical_expenses) {
+    throw std::invalid_argument("medical_insurance is part of medical_expenses, so cannot be more than it");
+  }
   require_non_negative("state_income_tax", ex.state_income_tax);
   require_non_negative("property_tax", ex.property_tax);
   require_non_negative("mortgage_interest", ex.mortgage_interest);

@@ -6,7 +6,8 @@
   "Constructed test, not a published case. Expected values come from an independent script: the return arithmetic is computed with exact fractions and rounded half away from zero to 9 places (growth factors, then the stock/bond mix, then the factor on assumed inflation); bootstrap draws use MT19937-64 written from the published algorithm (checked against the standard's 10000th-output value) and reject the top 2^64 mod n outputs; the plan itself is the brokerage-2026-2028 reference with each year's rates in place of the fixed ones.",
   "A negative cash return reduces the cash account and is not taxable interest (1974's T-bill return was below inflation).",
   "Ending after-tax value counts traditional money at 24% and unrealized brokerage gain at 0%; the real figure divides it by 1.025 three times, rounding to the cent each time.",
-  "Plan: tests/golden/plan/brokerage-2026-2028.json with ending_traditional_tax_rate 0.24."
+  "Plan: tests/golden/plan/brokerage-2026-2028.json with ending_traditional_tax_rate 0.24.",
+  "Since the Wisconsin medical care insurance subtraction: expected values come from tests/golden/reference/reference.py (committed; it reproduces the earlier values exactly with --without-wi-insurance). Medicare premiums (the standard Part B premium for each month on Medicare, plus IRMAA) are medical expenses federally (Schedule A, below the 7.5% floor here) and Wisconsin's medical care insurance subtraction (s. 71.05(6)(b)38.; 2026 Schedule SB instructions, line 6 worksheet), up to Wisconsin income before it."
  ],
  "plan_fixture": "tests/golden/plan/brokerage-2026-2028.json",
  "ending_traditional_tax_rate": "0.24",
@@ -40,9 +41,9 @@
       "-0.198560213"
      ]
     },
-    "ending_after_tax": "560971.56",
-    "ending_after_tax_real": "520917.86",
-    "total_tax": "50037.20"
+    "ending_after_tax": "561624.93",
+    "ending_after_tax_real": "521524.58",
+    "total_tax": "49196.00"
    },
    "1931-1933": {
     "years": [
@@ -67,9 +68,9 @@
       "0.309845221"
      ]
     },
-    "ending_after_tax": "891752.42",
-    "ending_after_tax_real": "828080.77",
-    "total_tax": "48572.05"
+    "ending_after_tax": "892868.84",
+    "ending_after_tax_real": "829117.47",
+    "total_tax": "47738.81"
    },
    "1973-1975": {
     "years": [
@@ -94,9 +95,9 @@
       "0.165098428"
      ]
     },
-    "ending_after_tax": "578956.86",
-    "ending_after_tax_real": "537619.00",
-    "total_tax": "47157.07"
+    "ending_after_tax": "579741.88",
+    "ending_after_tax_real": "538347.96",
+    "total_tax": "46333.99"
    },
    "2007-2009": {
     "years": [
@@ -121,9 +122,9 @@
       "0.08875058"
      ]
     },
-    "ending_after_tax": "756726.36",
-    "ending_after_tax_real": "702695.65",
-    "total_tax": "50490.99"
+    "ending_after_tax": "757593.72",
+    "ending_after_tax_real": "703501.07",
+    "total_tax": "49647.79"
    },
    "2023-2025": {
     "years": [
@@ -148,9 +149,9 @@
       "0.114921079"
      ]
     },
-    "ending_after_tax": "1117839.78",
-    "ending_after_tax_real": "1038025.37",
-    "total_tax": "52325.18"
+    "ending_after_tax": "1118955.33",
+    "ending_after_tax_real": "1039061.27",
+    "total_tax": "51467.31"
    }
   },
   "bootstrap": {
@@ -206,9 +207,9 @@
        "0.146416873"
       ]
      },
-     "ending_after_tax": "949949.53",
-     "ending_after_tax_real": "882122.58",
-     "total_tax": "50788.48"
+     "ending_after_tax": "951005.43",
+     "ending_after_tax_real": "883103.08",
+     "total_tax": "49941.41"
     },
     {
      "years": [
@@ -233,9 +234,9 @@
        "0.08108239"
       ]
      },
-     "ending_after_tax": "1195763.49",
-     "ending_after_tax_real": "1110385.28",
-     "total_tax": "52746.73"
+     "ending_after_tax": "1196905.18",
+     "ending_after_tax_real": "1111445.44",
+     "total_tax": "51885.11"
     },
     {
      "years": [
@@ -260,9 +261,9 @@
        "-0.045378482"
       ]
      },
-     "ending_after_tax": "870169.13",
-     "ending_after_tax_real": "808038.54",
-     "total_tax": "52686.05"
+     "ending_after_tax": "871031.84",
+     "ending_after_tax_real": "808839.65",
+     "total_tax": "51828.21"
     }
    ]
   }

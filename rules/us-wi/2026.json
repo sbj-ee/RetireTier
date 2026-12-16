@@ -144,6 +144,30 @@
       "retrieved": "2026-12-15",
       "locator": "Line 16 Retirement Income Subtraction (Credits Restricted): claiming it forgoes every credit on Schedule CR and Form 1 lines 13 through 21 and 31 through 36",
       "content_sha256": "0c7ccaa60fdd0640fdcda9fcaf83a04534f02452fedba5355b112bc52cbf7eea"
+    },
+    "wi-stat-71-05-6-b-35": {
+      "ref_id": "wi-stat-71-05-6-b-35",
+      "source_type": "other_official",
+      "title": "Wis. Stat. s. 71.05(6)(b)35. and 38.: medical care insurance subtraction (employees whose employer pays nothing; no employer and no self-employment income)",
+      "document_id": "Wis. Stat. 71.05(6)(b)35.",
+      "publisher": "Wisconsin State Legislature",
+      "url": "https://docs.legis.wisconsin.gov/statutes/statutes/71/i/05/6/b/35",
+      "effective_tax_year": 2026,
+      "retrieved": "2026-12-16",
+      "locator": "s. 71.05(6)(b)35.a. and 38.a.: one hundred percent of the amount paid for medical care insurance, not including any amount paid with a premium assistance credit under 26 USC 36B; b. less amounts deducted for medical care insurance in figuring federal AGI; d. not more than wages, salary, tips, unearned income and net earnings taxable by this state",
+      "content_sha256": "766bd1966c60c57e59aa5830902a7937c0e565025f37446f2c532a6ddb6cb41c"
+    },
+    "wi-stat-71-05-6-b-38": {
+      "ref_id": "wi-stat-71-05-6-b-38",
+      "source_type": "other_official",
+      "title": "Wis. Stat. s. 71.05(6)(b)38. and 42.: medical care insurance subtraction (no employer and no self-employment income; employer pays a portion)",
+      "document_id": "Wis. Stat. 71.05(6)(b)38.",
+      "publisher": "Wisconsin State Legislature",
+      "url": "https://docs.legis.wisconsin.gov/statutes/statutes/71/i/05/6/b/38",
+      "effective_tax_year": 2026,
+      "retrieved": "2026-12-16",
+      "locator": "s. 71.05(6)(b)38.a.-d. and 42.a.-d.: one hundred percent of the amount paid, not including amounts paid with a premium assistance credit, less amounts deducted in figuring federal AGI, not more than income taxable by this state",
+      "content_sha256": "1a846a6f75701beedeafb3e8565ffe6b42a997ec3b5f9a518e8ca527c4c0bfb6"
     }
   },
   "rules": [
@@ -690,6 +714,34 @@
       ],
       "locator": "Line 17a Renter's School Property Tax Credit Table",
       "note": "DOR's table is in $100 steps of rent; each step's credit is 12% of 20% (heat included) or 25% (not) of its midpoint, rounded to the dollar, half up, at most $300 (every 2025 and 2026 entry checked). Rent with and without heat: the two columns' credits added (Renter's Worksheet)."
+    },
+    {
+      "rule_id": "wi.medical_care_insurance_subtraction.rate",
+      "value": "1",
+      "unit": "rate",
+      "effective_year": 2026,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "wi-stat-71-05-6-b-35",
+        "wi-stat-71-05-6-b-38",
+        "wi-dor-2026-schedule-sb-inst"
+      ],
+      "locator": "s. 71.05(6)(b)35.a., 38.a., 42.a. (\"one hundred percent\"); Schedule SB Instructions, Line 6 Medical Care Insurance and its worksheet (line 1 includes Medicare Parts B and D premiums deducted from benefits; Marketplace premiums after the advance premium tax credit; line 9 limits it to Form 1 line 5 less Schedule SB line 50 without it)",
+      "note": "Share of medical care insurance premiums paid (net of the premium tax credit) subtracted on Schedule SB line 6, up to Wisconsin income before it. Not indexed."
+    },
+    {
+      "rule_id": "wi.itemized_deduction_credit.insurance_ratio_places",
+      "value": "4",
+      "unit": "integer",
+      "effective_year": 2026,
+      "kind": "published",
+      "indexing": "none",
+      "refs": [
+        "wi-dor-2026-form1-inst"
+      ],
+      "locator": "Line 13 Itemized Deduction Credit, Worksheet for Medical Care Insurance and Long-Term Care Insurance Allowable for the Itemized Deduction Credit, line 3 (\"Carry the decimal to 4 places\")",
+      "note": "Decimal places of the medical care insurance share of federal Schedule A line 1, which splits line 4 for the credit; the insurance part is reduced by the Schedule SB line 6 subtraction."
     }
   ]
 }

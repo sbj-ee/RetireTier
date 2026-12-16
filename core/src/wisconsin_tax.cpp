@@ -5,6 +5,7 @@
 
 #include "retiretier/decimal.hpp"
 #include "retiretier/federal_tax.hpp"
+#include "retiretier/int128.hpp"
 
 namespace retiretier {
 namespace {
@@ -24,6 +25,16 @@ std::string wi_status_key(FilingStatus s) {
 }
 
 Money clamp_zero(Money m) { return m < Money{} ? Money{} : m; }
+
+// part / whole (whole > 0) as a decimal carried to `places` places, rounded
+// half up.
+Decimal share(Money part, Money whole, int places) {
+  detail::i128 scale = 1;
+  for (int i = 0; i < places; ++i) scale *= 10;
+  return Decimal::from_units(detail::to_i64(detail::round_div(static_cast<detail::i128>(part.cents()) * scale,
+                                                              static_cast<detail::i128>(whole.cents()))),
+                             places);
+}
 
 }  // namespace
 
@@ -105,45 +116,63 @@ WisconsinTax figure(Rules rules, const HouseholdYear& h, const HouseholdTax& fed
   out.roth_conversions_counted = claim_subtraction && options.roth_conversions_qualify_for_retirement_subtraction &&
                                  in.roth_conversions > Money{} && out.retirement_subtraction_limit > Money{};
 
-  // Schedule WD, with Wisconsin's own carryovers.
+  // Schedule WD, with Wisconsin's own carryovers. Its loss limit depends on
+  // ordinary income after the Schedule SB subtractions, so it is figured
+  // again once the medical care insurance subtraction is known.
   const Money zero;
-  out.wd_net_short_term = in.short_term_capital_gains - in.wi_capital_loss_carryover_short;  // line 8
-  out.wd_net_long_term = in.long_term_capital_gains - in.wi_capital_loss_carryover_long;     // line 17
-  out.wd_net_gain_or_loss = out.wd_net_short_term + out.wd_net_long_term;                   // line 18
-  out.ordinary_income = federal.agi - federal.capital_gain_or_loss + out.addition_state_municipal_interest -
-                        out.subtraction_social_security - out.subtraction_us_government_interest -
-                        out.subtraction_retirement;
-  if (out.wd_net_gain_or_loss >= zero) {
-    const Money line19 = out.wd_net_long_term > zero ? min(out.wd_net_long_term, out.wd_net_gain_or_loss) : zero;
-    if (line19 > zero) {
-      out.subtraction_capital_gain = multiply(line19, rules.decimal("wi.capital_gain_exclusion.rate"));  // line 20
+  const auto schedule_wd = [&] {
+    out.wd_net_short_term = in.short_term_capital_gains - in.wi_capital_loss_carryover_short;  // line 8
+    out.wd_net_long_term = in.long_term_capital_gains - in.wi_capital_loss_carryover_long;     // line 17
+    out.wd_net_gain_or_loss = out.wd_net_short_term + out.wd_net_long_term;                   // line 18
+    out.subtraction_capital_gain = zero;
+    out.capital_loss_carryover_short_next = zero;
+    out.capital_loss_carryover_long_next = zero;
+    out.ordinary_income = federal.agi - federal.capital_gain_or_loss + out.addition_state_municipal_interest -
+                          out.subtraction_social_security - out.subtraction_us_government_interest -
+                          out.subtraction_retirement - out.subtraction_medical_care_insurance;
+    if (out.wd_net_gain_or_loss >= zero) {
+      const Money line19 = out.wd_net_long_term > zero ? min(out.wd_net_long_term, out.wd_net_gain_or_loss) : zero;
+      if (line19 > zero) {
+        out.subtraction_capital_gain = multiply(line19, rules.decimal("wi.capital_gain_exclusion.rate"));  // line 20
+      }
+      out.capital_gain_or_loss = out.wd_net_gain_or_loss - out.subtraction_capital_gain;  // line 27
+    } else {
+      // Line 28: the smallest of the loss, the limit, and ordinary income (0 if that is a loss).
+      const Money limit = rules.money(h.filing.status == FilingStatus::MarriedSeparate
+                                          ? "wi.capital_loss_limit.married_separate"
+                                          : "wi.capital_loss_limit.other");
+      const Money line28 = min(min(-out.wd_net_gain_or_loss, limit), clamp_zero(out.ordinary_income));
+      out.capital_gain_or_loss = -line28;
+      // Part V.
+      const Money line30 = clamp_zero(-out.wd_net_short_term);
+      Money line33;
+      if (line30 > zero) {
+        const Money line32 = line30 - clamp_zero(out.wd_net_long_term);
+        line33 = min(line28, line32);
+        out.capital_loss_carryover_short_next = clamp_zero(line32 - line33);  // line 34
+      }
+      const Money line35 = clamp_zero(-out.wd_net_long_term);
+      if (line35 > zero) {
+        const Money line37 = line35 - clamp_zero(out.wd_net_short_term);
+        const Money line38 = line28 - line33;
+        out.capital_loss_carryover_long_next = clamp_zero(line37 - line38);  // line 39
+      }
     }
-    out.capital_gain_or_loss = out.wd_net_gain_or_loss - out.subtraction_capital_gain;  // line 27
-  } else {
-    // Line 28: the smallest of the loss, the limit, and ordinary income (0 if that is a loss).
-    const Money limit = rules.money(h.filing.status == FilingStatus::MarriedSeparate
-                                        ? "wi.capital_loss_limit.married_separate"
-                                        : "wi.capital_loss_limit.other");
-    const Money line28 = min(min(-out.wd_net_gain_or_loss, limit), clamp_zero(out.ordinary_income));
-    out.capital_gain_or_loss = -line28;
-    // Part V.
-    const Money line30 = clamp_zero(-out.wd_net_short_term);
-    Money line33;
-    if (line30 > zero) {
-      const Money line32 = line30 - clamp_zero(out.wd_net_long_term);
-      line33 = min(line28, line32);
-      out.capital_loss_carryover_short_next = clamp_zero(line32 - line33);  // line 34
-    }
-    const Money line35 = clamp_zero(-out.wd_net_long_term);
-    if (line35 > zero) {
-      const Money line37 = line35 - clamp_zero(out.wd_net_short_term);
-      const Money line38 = line28 - line33;
-      out.capital_loss_carryover_long_next = clamp_zero(line37 - line38);  // line 39
-    }
-  }
-  out.capital_gain_adjustment = out.capital_gain_or_loss - federal.capital_gain_or_loss;
+    out.capital_gain_adjustment = out.capital_gain_or_loss - federal.capital_gain_or_loss;
+    out.wisconsin_income = out.ordinary_income + out.capital_gain_or_loss;
+  };
+  schedule_wd();
 
-  out.wisconsin_income = out.ordinary_income + out.capital_gain_or_loss;
+  // Medical care insurance (s. 71.05(6)(b)35., 38. and 42.; Schedule SB
+  // line 6): premiums paid after the premium tax credit, up to Wisconsin
+  // income without this subtraction (worksheet line 9). The plan treats
+  // the advance credit as the credit allowed, so worksheet lines 4 and 7
+  // leave the premiums paid after it.
+  if (h.expenses.medical_insurance > zero) {
+    const Money paid = multiply(h.expenses.medical_insurance, rules.decimal("wi.medical_care_insurance_subtraction.rate"));
+    out.subtraction_medical_care_insurance = min(paid, clamp_zero(out.wisconsin_income));
+    if (out.subtraction_medical_care_insurance > zero) schedule_wd();
+  }
 
   // Standard deduction and exemptions.
   out.standard_deduction = wisconsin_standard_deduction(rules, h.filing.status, clamp_zero(out.wisconsin_income));
@@ -163,6 +192,18 @@ WisconsinTax figure(Rules rules, const HouseholdYear& h, const HouseholdTax& fed
     // line 3). State income and property taxes are not on Schedule 1.
     out.itemized_medical = clamp_zero(
         c.medical_expenses - multiply(out.federal_agi, rules.decimal("wi.itemized_deduction_credit.medical_agi_floor")));
+    // Medical care insurance subtracted on Schedule SB is not also a
+    // medical expense here (Form 1 instructions, line 13 worksheet): the
+    // deductible medical (line 4) is split by insurance's share of all
+    // medical expenses (line 3, to 4 places), and the insurance part is
+    // reduced by the subtraction (lines 5, 10-12, 15).
+    if (out.subtraction_medical_care_insurance > zero && out.itemized_medical > zero) {
+      const auto places = static_cast<int>(rules.integer("wi.itemized_deduction_credit.insurance_ratio_places"));
+      const Decimal ratio = share(c.medical_insurance, c.medical_expenses, places);
+      const Money insurance_part = multiply(out.itemized_medical, ratio);                        // line 5
+      out.itemized_medical = (out.itemized_medical - insurance_part) +                          // line 10
+                             clamp_zero(insurance_part - out.subtraction_medical_care_insurance);  // line 12
+    }
     out.itemized_total = out.itemized_medical + c.mortgage_interest + c.charitable_gifts;
     out.itemized_deduction_credit = multiply(clamp_zero(out.itemized_total - out.standard_deduction),
                                              rules.decimal("wi.itemized_deduction_credit.rate"));
