@@ -1,0 +1,134 @@
+{
+  "case_id": "federal-gifts-2026-2028",
+  "kind": "constructed",
+  "summary": "A single Wisconsin retiree with $300,000 of interest giving more than 60% of it to charity in 2026, for 2026-2028: the federal 60%-of-AGI limit on cash gifts, the 0.5% floor carried over with the excess only in the year over the limit, the carryovers (the year's gifts first, then oldest first, one expiring unused), and Wisconsin's own figuring of the same gifts from a carryover that defaults to the federal one.",
+  "assumptions": [
+    "Constructed test, not a published case. Expected values come from tests/golden/reference/reference.py, independent of the engine, reading only rule values from the rules files: IRC 170(b)(1)(G) and (I) and (d)(1)(A) and (C) as amended by P.L. 119-21, Reg. 1.170A-10, Schedule A (2026); for Wisconsin, IRC 170 as amended to December 31, 2022 (Wis. Stat. 71.01(6)(n); 2026 Schedule I line 1c).",
+    "Carryover into 2026 (deductions.charitable_carryover): $4,000 from 2021, which 2026 is the last year for, and $6,000 from 2023. With no deductions.wi_charitable_carryover, Wisconsin starts from the same carryover and then keeps its own (50% of AGI, no floor).",
+    "In 2026 the gifts fill the 60% limit, so no carryover is used; the $1,500 floor (0.5% of AGI) is disallowed and carries with the $20,000 excess (IRC 170(d)(1)(C)). In 2027 and 2028 the gifts are within the limit, so the floor is not carried.",
+    "Constant dollars (no rules_growth): Wisconsin 2027 and 2028 equal 2026's; 2028 federal rules equal 2027's. AGI is under Wisconsin's IRC 68 applicable amount."
+  ],
+  "plan": {
+    "start_year": 2026,
+    "end_year": 2028,
+    "filing_status": "single",
+    "state": "us-wi",
+    "people": [
+      {
+        "name": "Jordan",
+        "birth_date": "1949-09-02"
+      }
+    ],
+    "recurring_income": {
+      "taxable_interest": "300000"
+    },
+    "deductions": {
+      "charitable_gifts": {
+        "2026": "200000",
+        "2027": "170000"
+      },
+      "charitable_carryover": {
+        "2021": "4000",
+        "2023": "6000"
+      }
+    },
+    "magi_history": {
+      "2024": {
+        "magi": "300000",
+        "filing_status": "single"
+      },
+      "2025": {
+        "magi": "300000",
+        "filing_status": "single"
+      }
+    },
+    "investment_return": "0.05",
+    "ss_cola": "0.025"
+  },
+  "expected": {
+    "years": [
+      {
+        "year": 2026,
+        "agi": "300000.00",
+        "federal_itemized": true,
+        "gifts_over_limit": "20000.00",
+        "gifts_carryover_used": "0.00",
+        "gifts_carryover_expired": "4000.00",
+        "gifts_floor": "1500.00",
+        "gifts_floor_carried": "1500.00",
+        "gifts_deducted": "178500.00",
+        "gifts_carryover_next": {
+          "2023": "6000.00",
+          "2026": "21500.00"
+        },
+        "federal_taxable_income": "114219.76",
+        "federal_tax": "20010.74",
+        "niit": "3800.00",
+        "wi_gifts_allowed": "150000.00",
+        "wi_gifts_carryover_used": "0.00",
+        "wi_gifts_carryover_expired": "4000.00",
+        "wi_gifts_carryover_next": {
+          "2023": "6000.00",
+          "2026": "50000.00"
+        },
+        "wi_itemized_deduction_credit": "7500.00",
+        "wi_tax": "7280.24",
+        "irmaa_surcharge": "6355.20",
+        "total_tax": "37446.18"
+      },
+      {
+        "year": 2027,
+        "agi": "300000.00",
+        "federal_itemized": true,
+        "gifts_over_limit": "0.00",
+        "gifts_carryover_used": "10000.00",
+        "gifts_carryover_expired": "0.00",
+        "gifts_floor": "1500.00",
+        "gifts_floor_carried": "0.00",
+        "gifts_deducted": "178500.00",
+        "gifts_carryover_next": {
+          "2026": "17500.00"
+        },
+        "federal_taxable_income": "114236.17",
+        "federal_tax": "19775.68",
+        "niit": "3800.00",
+        "wi_gifts_allowed": "150000.00",
+        "wi_gifts_carryover_used": "0.00",
+        "wi_gifts_carryover_expired": "0.00",
+        "wi_gifts_carryover_next": {
+          "2023": "6000.00",
+          "2026": "50000.00",
+          "2027": "20000.00"
+        },
+        "wi_itemized_deduction_credit": "7500.00",
+        "wi_tax": "7263.83",
+        "irmaa_surcharge": "6586.80",
+        "total_tax": "37426.31"
+      },
+      {
+        "year": 2028,
+        "agi": "300000.00",
+        "federal_itemized": true,
+        "gifts_over_limit": "0.00",
+        "gifts_carryover_used": "17500.00",
+        "gifts_carryover_expired": "0.00",
+        "gifts_floor": "1500.00",
+        "gifts_floor_carried": "0.00",
+        "gifts_deducted": "16000.00",
+        "gifts_carryover_next": {},
+        "federal_taxable_income": "273036.17",
+        "federal_tax": "63319.16",
+        "niit": "3800.00",
+        "wi_gifts_allowed": "76000.00",
+        "wi_gifts_carryover_used": "76000.00",
+        "wi_gifts_carryover_expired": "0.00",
+        "wi_gifts_carryover_next": {},
+        "wi_itemized_deduction_credit": "3800.00",
+        "wi_tax": "10963.83",
+        "irmaa_surcharge": "6586.80",
+        "total_tax": "84669.79"
+      }
+    ],
+    "total_tax": "159542.28"
+  }
+}

@@ -79,6 +79,7 @@ if(RETIRETIER_BUILD_CLI)
       ${PROJECT_SOURCE_DIR}/tests/golden/reference/reference.py --check
       ${PROJECT_SOURCE_DIR}/tests/golden/plan/wisconsin-couple-2026-2028.json
       ${PROJECT_SOURCE_DIR}/tests/golden/plan/wisconsin-gifts-2026-2028.json
+      ${PROJECT_SOURCE_DIR}/tests/golden/plan/federal-gifts-2026-2028.json
       ${PROJECT_SOURCE_DIR}/tests/golden/plan/survivor-spending-2026-2028.json
       ${PROJECT_SOURCE_DIR}/tests/golden/plan/brokerage-2026-2028.json
       ${PROJECT_SOURCE_DIR}/tests/golden/plan/brokerage-losses-2026-2028.json
