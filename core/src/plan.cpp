@@ -618,6 +618,7 @@ void validate_plan(const Plan& p) {
   if (p.estate) {
     require_non_negative("estate.other_assets", p.estate->other_assets);
     require_non_negative("estate.unused_exclusion_from_spouse", p.estate->unused_exclusion_from_spouse);
+    if (!(Decimal::parse("-1") < p.estate->growth)) throw std::invalid_argument("estate.growth must be above -1");
     if (p.estate->unused_exclusion_from_spouse != Money{} && p.people.size() != 1) {
       throw std::invalid_argument(
           "estate.unused_exclusion_from_spouse: only for a one-person plan (a couple's is figured at the death)");

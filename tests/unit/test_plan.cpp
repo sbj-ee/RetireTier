@@ -2961,6 +2961,10 @@ TEST_CASE("plan: estate input is checked", "[plan][estate]") {
   CHECK_THROWS_AS(run(doc), std::invalid_argument);  // a couple's is figured at the death
   doc["estate"] = {{"other_assets", "-1"}};
   CHECK_THROWS_AS(run(doc), std::invalid_argument);
+  doc["estate"] = {{"other_assets", "5000000"}, {"growth", "-1"}};
+  CHECK_THROWS_AS(run(doc), std::invalid_argument);  // other assets would turn negative
+  doc["estate"]["growth"] = "-0.5";
+  CHECK_NOTHROW(run(doc));
   doc["estate"] = {{"home", "500000"}};
   CHECK_THROWS_AS(plan_from_json(doc), std::invalid_argument);
 }
