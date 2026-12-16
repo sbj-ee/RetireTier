@@ -1,0 +1,170 @@
+name: Release
+
+# Builds release archives from `cmake --install` and attaches them to the
+# GitHub release for the tag, creating the release (with the tag's changelog
+# section as its notes) if it does not exist yet.
+#
+# Release: push a tag vX.Y.Z on main whose version matches CMakeLists.txt.
+# Rebuild the archives for a tag that exists: run this workflow by hand with
+# that tag.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to build, e.g. v0.2.0'
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  archive:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          # Built on the oldest supported Ubuntu so it runs on newer ones;
+          # the desktop app needs the system's Qt 6.2+ to run.
+          - name: linux-x86_64
+            os: ubuntu-22.04
+            qt: 'ON'
+          # The CLI only: the app is not built as a macOS app bundle yet.
+          - name: macos-arm64
+            os: macos-latest
+            qt: 'OFF'
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    steps:
+      - name: Check the tag
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::'$TAG' is not a release tag like v1.2.3"
+            exit 1
+          fi
+
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+
+      - name: Check the version matches the tag
+        run: |
+          version=$(sed -n 's/^ *VERSION \([0-9.]*\)$/\1/p' CMakeLists.txt | head -1)
+          if [ "v$version" != "$TAG" ]; then
+            echo "::error::CMakeLists.txt says $version but the tag is $TAG"
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Install tools (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build g++-12 \
+            qt6-base-dev qt6-qpa-plugins libgl1-mesa-dev
+          echo "CXX=g++-12" >> "$GITHUB_ENV"
+
+      - name: Install tools (macOS)
+        if: runner.os == 'macOS'
+        run: brew list ninja >/dev/null 2>&1 || brew install ninja
+
+      - name: Configure
+        run: >
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DRETIRETIER_WERROR=ON
+          -DRETIRETIER_BUILD_QT=${{ matrix.qt }}
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Test
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Package
+        env:
+          PLATFORM: ${{ matrix.name }}
+        run: |
+          dir="retiretier-$VERSION-$PLATFORM"
+          cmake --install build --prefix "dist/$dir" --strip
+          tar -C dist -czf "$dir.tar.gz" "$dir"
+          echo "ARCHIVE=$dir.tar.gz" >> "$GITHUB_ENV"
+          echo "DIR=$dir" >> "$GITHUB_ENV"
+
+      - name: Run from the unpacked archive
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          mkdir unpacked
+          tar -C unpacked -xzf "$ARCHIVE"
+          root="unpacked/$DIR"
+          "$root/bin/retiretier-cli" --version | grep -F "retiretier $VERSION"
+          "$root/bin/retiretier-cli" plan "$root/share/retiretier/rules" \
+            "$root/share/doc/retiretier/docs/example-plan.json" > /dev/null
+          if [ -x "$root/bin/retiretier" ]; then
+            "$root/bin/retiretier" --version | grep -F "RetireTier $VERSION"
+          fi
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: ${{ matrix.name }}
+          path: ${{ env.ARCHIVE }}
+          if-no-files-found: error
+
+  publish:
+    name: Publish
+    needs: archive
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums
+        working-directory: dist
+        run: |
+          sha256sum -- *.tar.gz > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Create the release if needed
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "Release $TAG exists; adding the archives."
+          else
+            version="${TAG#v}"
+            awk -v v="$version" '
+              index($0, "## [" v "]") == 1 { f = 1; next }
+              /^## \[/ { f = 0 }
+              f' CHANGELOG.md > notes.md
+            if ! grep -q '^- ' notes.md; then
+              echo "::error::CHANGELOG.md has no section for $version"
+              exit 1
+            fi
+            gh release create "$TAG" --verify-tag --title "RetireTier $version" --notes-file notes.md
+          fi
+
+      - name: Upload the archives
+        run: gh release upload "$TAG" dist/*.tar.gz dist/SHA256SUMS --clobber

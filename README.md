@@ -92,6 +92,19 @@ retiretier ~/.local/share/doc/retiretier/docs/example-aca.json
 
 A test (`install:smoke`) installs each build into a scratch folder and runs the installed programs from there.
 
+### Prebuilt archives
+
+Each [release](https://github.com/sbj-ee/RetireTier/releases) has archives made the same way, with `SHA256SUMS`:
+
+- `retiretier-<version>-linux-x86_64.tar.gz`: the CLI and the desktop app, built on Ubuntu 22.04. The app needs Qt 6.2 or later from the system: on Debian or Ubuntu, `libqt6widgets6` (`libqt6widgets6t64` on newer releases) and `qt6-qpa-plugins`.
+- `retiretier-<version>-macos-arm64.tar.gz`: the CLI only, for Apple silicon.
+
+Unpack one anywhere; the programs find the rules and market history in the archive's own `share/retiretier`. To install it for your user, copy its `bin/` and `share/` into `~/.local`.
+
+### Releasing
+
+Push a tag `vX.Y.Z` on main whose version matches `CMakeLists.txt` and has a section in the changelog. The release workflow builds and tests each archive, runs it unpacked, and attaches it to the GitHub release, creating the release from that changelog section if there isn't one yet. To rebuild the archives for an existing tag, run the workflow by hand with that tag.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).
