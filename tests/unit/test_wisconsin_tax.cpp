@@ -275,6 +275,50 @@ TEST_CASE("itemized deduction credit: Schedule 1", "[wisconsin][credits]") {
   CHECK(both(h).itemized_deduction_credit == Money{});
 }
 
+TEST_CASE("gifts to charity under the IRC Wisconsin adopts: 50% of AGI, no floor, own carryovers", "[wisconsin][credits][gifts]") {
+  // Wisconsin uses the IRC as amended to December 31, 2022 (s. 71.01(6)(n)):
+  // for 2026 cash gifts count up to 50% of federal AGI (the 60% limit ran
+  // through 2025), with no 0.5% floor (Schedule I Part II line 1c).
+  auto h = single_2026(Date{1970, 6, 1});
+  h.income.wages = Money::dollars(90000);  // limit 45,000
+  h.expenses.charitable_gifts = Money::dollars(60000);
+  h.expenses.wi_charitable_carryover = {{2021, Money::dollars(3000)}, {2024, Money::dollars(2000)}};
+  auto t = both(h);
+  CHECK(t.gifts == Money::dollars(60000));
+  CHECK(t.gifts_limit == Money::dollars(45000));
+  CHECK(t.gifts_over_limit == Money::dollars(15000));
+  CHECK(t.gifts_carryover_in == Money::dollars(5000));
+  CHECK(t.gifts_carryover_used == Money{});      // the year's own gifts fill the limit
+  CHECK(t.gifts_carryover_expired == Money::dollars(3000));  // 2021's last year
+  CHECK(t.gifts_allowed == Money::dollars(45000));
+  REQUIRE(t.gifts_carryover_next.size() == 2);
+  CHECK(t.gifts_carryover_next[0].year == 2024);
+  CHECK(t.gifts_carryover_next[0].amount == Money::dollars(2000));
+  CHECK(t.gifts_carryover_next[1].year == 2026);
+  CHECK(t.gifts_carryover_next[1].amount == Money::dollars(15000));
+  CHECK(t.itemized_total == Money::dollars(45000));
+  CHECK(t.itemized_deduction_credit == Money::parse("1971.28"));  // 5% x (45,000 - 5,574.40)
+
+  // Under the limit, the carryovers fill what is left, oldest first; no
+  // floor takes any of it.
+  h.expenses.charitable_gifts = Money::dollars(41000);
+  t = both(h);
+  CHECK(t.gifts_carryover_used == Money::dollars(4000));
+  CHECK(t.gifts_allowed == Money::dollars(45000));
+  CHECK(t.gifts_carryover_expired == Money{});  // 2021's 3,000 used
+  REQUIRE(t.gifts_carryover_next.size() == 1);
+  CHECK(t.gifts_carryover_next[0].year == 2024);
+  CHECK(t.gifts_carryover_next[0].amount == Money::dollars(1000));
+
+  // The federal carryover is the federal return's: Wisconsin's own is used.
+  h.expenses.charitable_carryover = {{2025, Money::dollars(9000)}};
+  CHECK(both(h).gifts_carryover_in == Money::dollars(5000));
+
+  // A Wisconsin carryover older than 5 years has expired.
+  h.expenses.wi_charitable_carryover = {{2020, Money::dollars(1)}};
+  CHECK_THROWS_WITH(both(h), ContainsSubstring("wi_charitable_carryover: 2020 has expired"));
+}
+
 TEST_CASE("credits are not more than the tax", "[wisconsin][credits]") {
   auto h = single_2026(Date{1970, 6, 1});
   h.income.wages = Money::dollars(18000);

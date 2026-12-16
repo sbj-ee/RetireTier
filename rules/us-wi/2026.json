@@ -4,7 +4,7 @@
   "jurisdiction": "us-wi",
   "tax_year": 2026,
   "status": "published",
-  "description": "Wisconsin 2026 individual income tax: rate schedules, sliding-scale standard deduction, exemptions, and the 67+ retirement income subtraction, and the itemized deduction and school property tax credits.",
+  "description": "Wisconsin 2026 individual income tax: rate schedules, sliding-scale standard deduction, exemptions, and the 67+ retirement income subtraction, and the itemized deduction and school property tax credits, with gifts to charity under the IRC Wisconsin adopts.",
   "references": {
     "wi-dor-taxrates": {
       "ref_id": "wi-dor-taxrates",
@@ -130,7 +130,7 @@
       "url": "https://www.revenue.wi.gov/TaxForms2026/2026-Form1-Inst.pdf",
       "effective_tax_year": 2026,
       "retrieved": "2026-12-15",
-      "locator": "Line 13 Itemized Deduction Credit (Schedule 1; medical expenses after the 7.5% federal AGI floor, example); Line 17 Renter's and Homeowner's School Property Tax Credit (Special Cases: $300 total, $150 married filing separately; Renter's table in $100 steps, Homeowner's table in $25 steps); Line 22 (credits not more than the tax)",
+      "locator": "Line 2 (federal law as amended to December 31, 2022; later laws only if adopted; P.L. 119-21 changes mostly do not apply); Line 13 Itemized Deduction Credit (Schedule 1; medical expenses after the 7.5% federal AGI floor, example); Line 17 Renter's and Homeowner's School Property Tax Credit (Special Cases: $300 total, $150 married filing separately; Renter's table in $100 steps, Homeowner's table in $25 steps); Line 22 (credits not more than the tax)",
       "content_sha256": "ddb2e5b03180967c308e1d46d2f477ae28762ee41355567784746a788f85c3c5"
     },
     "wi-dor-2026-schedule-sb-inst": {
@@ -239,6 +239,42 @@
       "effective_tax_year": 2026,
       "retrieved": "2026-12-19",
       "locator": "s. 71.07(6)(am)2.d.: 3% of the lesser-earning spouse's qualified earned income up to $16,000 (max $480), nonrefundable"
+    },
+    "wi-stat-71-01-6-n": {
+      "ref_id": "wi-stat-71-01-6-n",
+      "source_type": "other_official",
+      "title": "Wis. Stat. s. 71.01(6)(n): the Internal Revenue Code for individuals",
+      "document_id": "Wis. Stat. 71.01(6)(n)",
+      "publisher": "Wisconsin State Legislature",
+      "url": "https://docs.legis.wisconsin.gov/statutes/statutes/71/i/01",
+      "effective_tax_year": 2026,
+      "retrieved": "2026-12-16",
+      "locator": "s. 71.01(6)(n)1.: for taxable years beginning after December 31, 2022, the federal Internal Revenue Code as amended to December 31, 2022, except as provided; (n)2. (provisions not adopted, none of them in IRC 170); (n)3.: amendments enacted after December 31, 2022 are not included",
+      "content_sha256": "08c2d9457319979c8d2139e84f1f3663407e96f8ed5ba8676203498c567f78c6"
+    },
+    "usc-26-170-2022": {
+      "ref_id": "usc-26-170-2022",
+      "source_type": "irc_section",
+      "title": "26 U.S.C. 170: charitable contributions (United States Code, 2022 Edition)",
+      "document_id": "IRC 170 (2022 Edition)",
+      "publisher": "Office of the Law Revision Counsel (via GovInfo)",
+      "url": "https://www.govinfo.gov/content/pkg/USCODE-2022-title26/html/USCODE-2022-title26-subtitleA-chap1-subchapB-partVI-sec170.htm",
+      "effective_tax_year": 2026,
+      "retrieved": "2026-12-16",
+      "locator": "170(b)(1)(A): cash to public charities allowed up to 50 percent of the contribution base; 170(b)(1)(G)(i): 60 percent only for taxable years beginning after December 31, 2017, and before January 1, 2026; 170(b)(1)(H): contribution base is AGI; 170(d)(1)(A): the excess over 50 percent is treated as paid in each of the 5 succeeding taxable years in order of time, within what 50 percent of that year's contribution base leaves after its own contributions and older carryovers. No 0.5 percent floor (added later by P.L. 119-21).",
+      "content_sha256": "8b6ab058e8114259b7ba34576a3db3c4987356301068359466c5544b79b48a42"
+    },
+    "wi-dor-2026-schedule-i": {
+      "ref_id": "wi-dor-2026-schedule-i",
+      "source_type": "wi_dor_document",
+      "title": "2026 Wisconsin Schedule I: Adjustments to Convert Federal Adjusted Gross Income, Itemized Deductions, and Credits to the Amounts Allowable for Wisconsin",
+      "document_id": "Wisconsin DOR I-028 (2026)",
+      "publisher": "Wisconsin Department of Revenue",
+      "url": "https://www.revenue.wi.gov/TaxForms2026/2026-ScheduleI.pdf",
+      "effective_tax_year": 2026,
+      "retrieved": "2026-12-16",
+      "locator": "Part II, line 1c Gifts to Charity: Col. II, amount determined under IRC in effect for Wisconsin, used to compute the itemized deduction credit (Schedule 1 of Form 1)",
+      "content_sha256": "980ddfb105b57c026d39e2e75f63514c4010e122554d3b5571e743f8f1cde531"
     }
   },
   "rules": [
@@ -691,6 +727,36 @@
       ],
       "locator": "Line 13 instructions, example ($20,000 - ($80,000 x 7.5%))",
       "note": "Medical expenses count above this share of federal AGI (IRC 213(a), as on federal Schedule A line 3)."
+    },
+    {
+      "rule_id": "wi.charitable.cash_agi_limit",
+      "value": "0.50",
+      "unit": "rate",
+      "effective_year": 2026,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-170-2022",
+        "wi-stat-71-01-6-n",
+        "wi-dor-2026-schedule-i",
+        "wi-dor-2026-form1-inst"
+      ],
+      "locator": "IRC 170(b)(1)(A), (G)(i), (H) as amended to December 31, 2022 (s. 71.01(6)(n)); Schedule I Part II line 1c",
+      "note": "Gifts to charity for Schedule 1: cash gifts to public charities up to this share of federal AGI, under the IRC Wisconsin adopts. Its 60% limit ran only through 2025, and it has no 0.5% floor (P.L. 119-21 is not adopted). The excess carries over (wi.charitable.carryover_years)."
+    },
+    {
+      "rule_id": "wi.charitable.carryover_years",
+      "value": "5",
+      "unit": "integer",
+      "effective_year": 2026,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-170-2022",
+        "wi-stat-71-01-6-n"
+      ],
+      "locator": "IRC 170(d)(1)(A) as amended to December 31, 2022 (s. 71.01(6)(n))",
+      "note": "Gifts over Wisconsin's limit are treated as paid in each of this many succeeding years, oldest first, within what that year's own gifts leave of the limit; what is left after that expires. Wisconsin's carryovers are its own, kept apart from the federal ones."
     },
     {
       "rule_id": "wi.school_property_tax_credit.rate",

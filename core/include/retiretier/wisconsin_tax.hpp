@@ -56,6 +56,20 @@ struct WisconsinTax {
   // medical expenses above the AGI floor, the qualifying itemized total
   // (line 5), and 5% of what exceeds the standard deduction (line 9).
   Money itemized_medical;  // less the insurance subtracted on Schedule SB
+  // Gifts to charity as the IRC Wisconsin adopts allows them (Schedule I
+  // Part II line 1c; s. 71.01(6)(n): the IRC as amended to December 31,
+  // 2022): cash within 50% of federal AGI (the 60% limit ran through 2025),
+  // with no 0.5% floor; then Wisconsin's own carryovers, oldest first,
+  // within what is left; the excess carries 5 years. Figured every year,
+  // whether or not the credits are claimed, as the federal carryover is.
+  Money gifts;                // the year's cash gifts
+  Money gifts_limit;          // 50% of federal AGI
+  Money gifts_over_limit;     // carried to the next 5 years
+  Money gifts_carryover_in;   // Wisconsin's carryovers from earlier years
+  Money gifts_carryover_used;
+  Money gifts_carryover_expired;
+  Money gifts_allowed;        // Schedule 1: the year's within the limit plus carryovers used
+  std::vector<CharitableCarryover> gifts_carryover_next;  // to next year, oldest first
   Money itemized_total;
   Money itemized_deduction_credit;
   Money school_property_tax_credit;  // line 17: renter's and homeowner's

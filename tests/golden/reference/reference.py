@@ -417,7 +417,11 @@ def wisconsin_return(w, h, fed, insurance):
                 ratio = F(whole(h["medical_insurance"] / h["medical"] * 10 ** places), 10 ** places)
                 l5 = cents(line4 * ratio)
                 medical = (line4 - l5) + pos(l5 - mci)
-            total = medical + h.get("interest_paid", F(0)) + h.get("gifts", F(0))
+            # Gifts under the IRC as amended to December 31, 2022 (Wis.
+            # Stat. 71.01(6)(n); Schedule I line 1c): cash within 50% of
+            # federal AGI, no 0.5% floor. (No carryovers in these cases.)
+            gifts = min(h.get("gifts", F(0)), cents(pos(fed["agi"]) * w.d("wi.charitable.cash_agi_limit")))
+            total = medical + h.get("interest_paid", F(0)) + gifts
             credit = cents(pos(total - o["standard"]) * w.d("wi.itemized_deduction_credit.rate"))
             if h.get("property_tax", F(0)) > 0:
                 raise NotImplementedError("school property tax credit")
