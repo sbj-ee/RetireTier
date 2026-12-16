@@ -19,6 +19,7 @@
 #include "format.hpp"
 #include "main_window.hpp"
 #include "models.hpp"
+#include "plan_editor.hpp"
 #include "plan_session.hpp"
 #include "retiretier/real_dollars.hpp"
 #include "retiretier/strategy_search.hpp"
@@ -378,6 +379,127 @@ class AppTest : public QObject {
     QVERIFY(!w.result()->search);
     QCOMPARE(m.rowCount(), 0);
     QVERIFY(w.search_summary()->text().contains(QStringLiteral("Turn the search on")));
+  }
+
+  void percent_conversions() {
+    QCOMPARE(rate_to_percent(QStringLiteral("0.05")), QStringLiteral("5"));
+    QCOMPARE(rate_to_percent(QStringLiteral("0.025")), QStringLiteral("2.5"));
+    QCOMPARE(rate_to_percent(QStringLiteral("0.1")), QStringLiteral("10"));
+    QCOMPARE(rate_to_percent(QStringLiteral("1")), QStringLiteral("100"));
+    QCOMPARE(rate_to_percent(QStringLiteral("x")), QString());
+    QCOMPARE(percent_to_rate(QStringLiteral("5")).value(), QStringLiteral("0.05"));
+    QCOMPARE(percent_to_rate(QStringLiteral("12.5%")).value(), QStringLiteral("0.125"));
+    QCOMPARE(percent_to_rate(QStringLiteral(" 2.5 ")).value(), QStringLiteral("0.025"));
+    QVERIFY(!percent_to_rate(QStringLiteral("five")).has_value());
+  }
+
+  void editor_saves_only_what_changed() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("plan.json"));
+    QFile::copy(kSource + QStringLiteral("/docs/example-aca.json"), path);
+    QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner);
+    const auto file = [&] {
+      QFile f(path);
+      f.open(QIODevice::ReadOnly);
+      return QString::fromUtf8(f.readAll());
+    };
+    const QString original = file();
+
+    MainWindow w(kRules);
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    w.open(path);
+    QVERIFY(done.wait(20000));
+    PlanEditor* e = w.editor();
+    QCOMPARE(e->field_text(QStringLiteral("spending")), QStringLiteral("70000"));
+    QCOMPARE(e->field_text(QStringLiteral("investment_return")), QStringLiteral("5"));  // a percentage
+    QCOMPARE(e->field_text(QStringLiteral("people/1/name")), QStringLiteral("Lee"));
+    QCOMPARE(e->field_text(QStringLiteral("conversions/strategy")), QStringLiteral("fill_bracket"));
+    const Money before = w.result()->nominal[0].years[0].spending;
+
+    // A change: that value's text, nothing else; then the plan runs again.
+    QVERIFY(e->edit(QStringLiteral("spending"), QStringLiteral("$75,000")));
+    QString expected = original;
+    expected.replace(QStringLiteral("\"spending\": \"70000\""), QStringLiteral("\"spending\": \"75000\""));
+    QCOMPARE(file(), expected);
+    QVERIFY(done.wait(20000));
+    QCOMPARE(w.result()->nominal[0].years[0].spending, Money::dollars(75000));
+    QVERIFY(w.result()->nominal[0].years[0].spending != before);
+    QCOMPARE(e->field_text(QStringLiteral("spending")), QStringLiteral("75000"));
+
+    // Rates go in as percentages; new fields join their object.
+    QVERIFY(e->edit(QStringLiteral("investment_return"), QStringLiteral("4.5%")));
+    QVERIFY(file().contains(QStringLiteral("\"investment_return\": \"0.045\"")));
+    QVERIFY(e->edit(QStringLiteral("conversions/last_year"), QStringLiteral("2032")));
+    QVERIFY(file().contains(QStringLiteral("\"conversions\": {\"strategy\": \"fill_bracket\", \"fill_rate\": \"0.12\", \"last_year\": 2032}")));
+    QVERIFY(e->edit(QStringLiteral("people/0/roth_balance"), QStringLiteral("50000")));
+    QVERIFY(file().contains(QStringLiteral("\"roth_balance\": \"50000\"")));
+    QVERIFY(done.wait(20000));
+
+    // Refused: not a number, a plan the engine rejects, a required field emptied. The file stays.
+    const QString kept = file();
+    QVERIFY(!e->edit(QStringLiteral("spending"), QStringLiteral("lots")));
+    QVERIFY(e->message()->text().contains(QStringLiteral("amount")));
+    QVERIFY(!e->edit(QStringLiteral("end_year"), QStringLiteral("2020")));
+    QVERIFY(e->message()->text().startsWith(QStringLiteral("Not saved")));
+    QVERIFY(!e->edit(QStringLiteral("people/0/birth_date"), QString()));
+    QVERIFY(!e->edit(QStringLiteral("people/0/death_date"), QStringLiteral("soon")));
+    QCOMPARE(file(), kept);
+
+    // Emptying an optional field removes it.
+    QVERIFY(e->edit(QStringLiteral("conversions/last_year"), QString()));
+    QVERIFY(file().contains(QStringLiteral("\"conversions\": {\"strategy\": \"fill_bracket\", \"fill_rate\": \"0.12\"}")));
+    QVERIFY(done.wait(20000));
+
+    // Undo all the way back: the file as it was, byte for byte. Then redo.
+    QVERIFY(e->can_undo());
+    while (e->can_undo()) e->undo();
+    QCOMPARE(file(), original);
+    QCOMPARE(e->field_text(QStringLiteral("spending")), QStringLiteral("70000"));
+    e->redo();
+    QCOMPARE(file(), expected);
+    QVERIFY(done.wait(20000));
+    QCOMPARE(w.result()->nominal[0].years[0].spending, Money::dollars(75000));
+
+    // The file's permissions survive the saves.
+    QCOMPARE(QFile::permissions(path) & (QFile::ReadOwner | QFile::WriteOwner | QFile::ReadOther),
+             QFile::ReadOwner | QFile::WriteOwner);
+  }
+
+  void editor_follows_other_editors() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("plan.json"));
+    auto doc = read(kSource + QStringLiteral("/docs/example-claiming.json"));
+    write(path, doc);
+    MainWindow w(kRules);
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    QSignalSpy failed(&w.session(), &PlanSession::failed);
+    w.open(path);
+    QVERIFY(done.wait(20000));
+    QCOMPARE(w.editor()->field_text(QStringLiteral("spending")), QStringLiteral("90000"));
+
+    // Saved by another editor: the form shows it.
+    doc["spending"] = "85000";
+    write(path, doc);
+    QVERIFY(done.wait(20000));
+    QCOMPARE(w.editor()->field_text(QStringLiteral("spending")), QStringLiteral("85000"));
+
+    // Broken by another editor: the form waits for it to be fixed.
+    QFile f(path);
+    QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    f.write("{ oops");
+    f.close();
+    QVERIFY(failed.wait(20000));
+    QVERIFY(w.editor()->message()->text().contains(QStringLiteral("not valid JSON")));
+    QVERIFY(!w.editor()->edit(QStringLiteral("spending"), QStringLiteral("1")));
+    write(path, doc);
+    QVERIFY(done.wait(20000));
+    QVERIFY(w.editor()->edit(QStringLiteral("spending"), QStringLiteral("80000")));
+
+    // A file with one person: the form has one.
+    auto single = read(kSource + QStringLiteral("/docs/example-plan.json"));
+    write(path, single);
+    QVERIFY(done.wait(20000));
+    QCOMPARE(w.editor()->has_field(QStringLiteral("people/1/name")), single["people"].size() > 1);
   }
 
   void finds_the_rules() {

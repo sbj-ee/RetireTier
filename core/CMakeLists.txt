@@ -21,6 +21,7 @@ add_library(retiretier-core
   src/aca.cpp
   src/real_dollars.cpp
   src/strategy_search.cpp
+  src/json_text.cpp
   ${PROJECT_BINARY_DIR}/generated/retiretier/report_template.hpp)
 add_library(retiretier::core ALIAS retiretier-core)
 

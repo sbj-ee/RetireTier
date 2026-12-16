@@ -24,7 +24,8 @@ add_executable(retiretier-unit-tests
   unit/test_claiming.cpp
   unit/test_aca.cpp
   unit/test_real_dollars.cpp
-  unit/test_strategy_search.cpp)
+  unit/test_strategy_search.cpp
+  unit/test_json_text.cpp)
 target_link_libraries(retiretier-unit-tests PRIVATE retiretier-test-support)
 retiretier_set_warnings(retiretier-unit-tests)
 catch_discover_tests(retiretier-unit-tests TEST_PREFIX "unit:")
