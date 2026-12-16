@@ -10,6 +10,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 - Release archives: pushing a tag `vX.Y.Z` builds, tests and packages `cmake --install` for Linux x86_64 (CLI and desktop app) and macOS arm64 (CLI), runs each from the unpacked archive, and attaches them with `SHA256SUMS` to the GitHub release, creating it from the changelog section if needed (.github/workflows/release.yml). It checks that the tag matches the CMake version. Run by hand with a tag, it rebuilds the archives for that release.
 
+### Changed
+
+- CI, to save runner minutes: pull requests run the Linux and Qt builds only; macOS and the ASan + UBSan build run on pushes to main and by hand. Changes only to Markdown files or to the release workflow skip CI.
+- Release archives are built without `-Werror`: GCC 12 at `-O3` gives false `-Wrestrict` warnings inside `std::string` (GCC bug 105329). CI still fails on any warning.
+
 ## [0.2.0] - 2026-12-16
 
 ### Added
