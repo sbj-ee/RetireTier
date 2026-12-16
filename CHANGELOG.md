@@ -6,6 +6,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Wisconsin gifts to charity under the IRC Wisconsin adopts (s. 71.01(6)(n): as amended to December 31, 2022; Schedule I Part II line 1c): the itemized deduction credit counts cash gifts up to 50% of federal AGI (IRC 170(b)(1)(A); the 60% limit ran through 2025), with no 0.5% floor, then Wisconsin's own carryovers, oldest first; the excess carries 5 years (IRC 170(d)(1)). Plans take `deductions.wi_charitable_carryover` (default: the federal carryover) and carry it year to year (`wi_charitable_carryover_next`, with a note; the survivor keeps half after a death). `retiretier-cli household` reads it and shows the lines. New rules `wi.charitable.cash_agi_limit` and `wi.charitable.carryover_years` cite the 2022 Edition of IRC 170, s. 71.01(6)(n) and the 2026 Schedule I (SHA-256 recorded).
+
+### Changed
+
+- Results: Wisconsin's itemized deduction credit counts cash gifts only up to 50% of federal AGI, so a plan giving more than that owes more Wisconsin tax that year and less in later years.
+- Core API: `gifts_within_limit` (household_tax.hpp) figures a limit and carryovers for federal Schedule A and Wisconsin alike; `DeductibleExpenses` gains `wi_charitable_carryover`, `WisconsinTax` the gift lines, `PlanYear` `wi_charitable_carryover_next`.
+
 ## [0.14.1] - 2026-12-20
 
 ### Added

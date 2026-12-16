@@ -1,6 +1,7 @@
 #pragma once
 
 #include <optional>
+#include <string>
 #include <vector>
 
 #include "retiretier/date.hpp"
@@ -93,9 +94,16 @@ struct DeductibleExpenses {
   // Line 14: carryovers from earlier years, by contribution year (each in
   // the last 5 years before this one).
   std::vector<CharitableCarryover> charitable_carryover;
-  Money charitable_carryover_total() const {
+  // Wisconsin's own carryovers, figured under the IRC as Wisconsin adopts
+  // it (s. 71.01(6)(n); Schedule I Part II line 1c): its limits differ, so
+  // its carryovers can too. Only the Wisconsin itemized deduction credit
+  // uses them.
+  std::vector<CharitableCarryover> wi_charitable_carryover;
+  Money charitable_carryover_total() const { return total_of(charitable_carryover); }
+  Money wi_charitable_carryover_total() const { return total_of(wi_charitable_carryover); }
+  static Money total_of(const std::vector<CharitableCarryover>& carryover) {
     Money total;
-    for (const auto& c : charitable_carryover) total += c.amount;
+    for (const auto& c : carryover) total += c.amount;
     return total;
   }
   bool any() const {
@@ -277,5 +285,22 @@ HouseholdTax federal_household_tax(Rules federal_rules, const HouseholdYear& hou
 // IRC 68 limitation subtracts from AGI. Neither depends on the expenses.
 // The household is not validated here.
 ScheduleA figure_schedule_a(Rules federal_rules, const HouseholdYear& household, Money agi, Money senior_deduction);
+
+// Cash gifts to public charities within a limit (a share of the
+// contribution base), then carryovers, oldest first, within what the
+// year's own gifts leave of it (IRC 170(d)(1)(A)). What is left of the
+// oldest year's, `carryover_years` back, expires. Federal Schedule A and
+// Wisconsin's Schedule I line 1c each apply their own limit. The year's
+// excess is in over_limit; the caller adds it to what carries on.
+struct GiftLimit {
+  Money allowed;            // the year's gifts within the limit
+  Money over_limit;         // the rest of them
+  Money carryover_in;       // available from earlier years
+  Money carryover_used;     // treated as paid this year
+  Money carryover_expired;  // left of the oldest year's
+  std::vector<CharitableCarryover> carryover_next;  // left of the others, oldest first
+};
+GiftLimit gifts_within_limit(Money gifts, const std::vector<CharitableCarryover>& carryover, Money limit, int tax_year,
+                             int carryover_years, const std::string& what);
 
 }  // namespace retiretier

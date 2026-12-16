@@ -336,6 +336,7 @@ modeled, nor is the five-year rule.
   "mortgage_interest": {"2026": "6100", "2027": "5400", "2028": "4600"},
   "charitable_gifts": "3000",
   "charitable_carryover": {"2024": "1800", "2025": "4200"},
+  "wi_charitable_carryover": {"2024": "2300", "2025": "5100"},
   "growth": "0.03"
 }
 ~~~
@@ -348,6 +349,7 @@ modeled, nor is the five-year rule.
 | `mortgage_interest` | Deductible home mortgage interest (Schedule A line 8; enter what Form 1098 and the debt limits allow). |
 | `charitable_gifts` | Gifts to charity paid in cash. QCDs are excluded from income instead and do not belong here. |
 | `charitable_carryover` | Cash gifts from before `start_year` still to be deducted (your last return's carryover), by the year they were made: each year one of the 5 before `start_year`. Not grown. |
+| `wi_charitable_carryover` | Wisconsin's own carryover of those gifts (your last Wisconsin Schedule I), by contribution year, in the same 5 years. Wisconsin figures gifts under its own limits (below), so its carryover can differ. Default: `charitable_carryover`. Needs `state`. |
 | `growth` | Yearly growth of the amounts given as one figure. Default: `spending_growth`. |
 
 Each amount is either one figure (the `start_year` amount, grown each later
@@ -431,9 +433,9 @@ Each year Wisconsin's tax before credits is reduced, not below zero, by:
   dollar. The tests check every row of the 2026 tables.
 - **Itemized deduction credit** (s. 71.07(5), Schedule 1): 5% of medical
   expenses above 7.5% of federal AGI, mortgage interest and gifts to charity
-  (all from `deductions`, medical with the premiums the plan adds, less
-  those subtracted as medical care insurance), less the Wisconsin standard
-  deduction.
+  as Wisconsin allows them (below; all from `deductions`, medical with the
+  premiums the plan adds, less those subtracted as medical care insurance),
+  less the Wisconsin standard deduction.
 - **Married couple credit** (s. 71.07(6), Form 1 line 18): on a joint return
   when both spouses have positive qualified earned income (taxable wages,
   i.e. `wages - traditional_contribution`), 3% of the lesser-earning
@@ -461,6 +463,18 @@ refund the plan counts in the year):
   Schedule A deducts the Wisconsin tax before this refund. The amounts are
   set by statute and not indexed.
 
+**Gifts to charity in Wisconsin** (Schedule I Part II line 1c). Wisconsin
+uses the IRC as amended to December 31, 2022 (s. 71.01(6)(n)), without
+later laws such as P.L. 119-21. Under it, for 2026 on, cash gifts count up
+to 50% of federal AGI (IRC 170(b)(1)(A): its 60% limit ran through 2025),
+with no 0.5% floor. Wisconsin's own carryovers (`wi_charitable_carryover`)
+are then used, oldest first, within what the year's gifts leave of that
+limit; what is over it carries to the next 5 years (IRC 170(d)(1)), and
+what is left after the fifth expires. As federally, the carryover is used up
+whether or not the credit is claimed that year (the 67+ subtraction bars
+it), and after a death the survivor keeps half. The year's notes show it,
+and `wi_charitable_carryover_next` in the results is what goes on.
+
 **Medical care insurance subtraction** (s. 71.05(6)(b)35., 38. and 42.;
 2026 Schedule SB line 6). Wisconsin subtracts all the medical care
 insurance paid in the year: `medical_insurance_premiums` and the premiums the
@@ -487,9 +501,10 @@ Not modeled: on Schedule A, general sales taxes (instead of income tax),
 personal property taxes, the mortgage interest limits (enter the deductible
 amount), investment interest, gifts of property and their 30% and 50% limits,
 casualty losses and other itemized deductions; in Wisconsin, other credits (earned income credit and so on), the long-term
-care insurance subtraction, and the AGI limits and carryovers of gifts on
-Schedule 1 (the itemized deduction credit counts the year's cash gifts as
-entered; Wisconsin follows the IRC as of December 31, 2022). For the
+care insurance subtraction, and the other ways the IRC Wisconsin adopts differs
+on Schedule 1: its mortgage interest limits ($1,000,000 of debt, and home
+equity debt, from 2026; the plan uses `mortgage_interest` as entered) and
+its IRC 68 limitation. For the
 homestead credit: a claimant under 62 who is disabled (only wages qualify
 one under 62), dependents ($500 each), married filing separately, a year of
 marriage, separation or a death (the plan uses the year's return as it is),

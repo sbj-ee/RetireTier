@@ -299,6 +299,10 @@ struct DeductionPlan {
   // Cash gifts from before start_year not yet deducted, by contribution year
   // (each in the 5 years before start_year), oldest first.
   std::vector<CharitableCarryover> charitable_carryover;
+  // Wisconsin's own carryover, as figured under the IRC Wisconsin adopts
+  // (last year's Wisconsin Schedule I): the same 5 years. Not given: the
+  // federal carryover.
+  std::optional<std::vector<CharitableCarryover>> wi_charitable_carryover;
   // Growth of start-year amounts; default: spending_growth.
   std::optional<Decimal> growth;
 };
@@ -495,6 +499,7 @@ struct PlanYear {
   // Cash gifts carried to next year, by contribution year (after a death,
   // the survivor's half).
   std::vector<CharitableCarryover> charitable_carryover_next;
+  std::vector<CharitableCarryover> wi_charitable_carryover_next;  // Wisconsin's own (with a state)
   Money brokerage_end;
   Money brokerage_basis_end;
   // Per-bucket breakdowns when Plan::cash_buckets / Plan::brokerage_buckets are used.

@@ -60,16 +60,20 @@ void validate_household(const HouseholdYear& h) {
   require_non_negative("property_tax", ex.property_tax);
   require_non_negative("mortgage_interest", ex.mortgage_interest);
   require_non_negative("charitable_gifts", ex.charitable_gifts);
-  int last = 0;
-  for (const auto& c : ex.charitable_carryover) {
-    require_non_negative("charitable_carryover", c.amount);
-    if (c.year >= h.tax_year) {
-      throw std::invalid_argument("charitable_carryover: " + std::to_string(c.year) + " is not before " +
-                                  std::to_string(h.tax_year));
+  const auto check_carryover = [&](const std::vector<CharitableCarryover>& carryover, const std::string& what) {
+    int last = 0;
+    for (const auto& c : carryover) {
+      require_non_negative(what.c_str(), c.amount);
+      if (c.year >= h.tax_year) {
+        throw std::invalid_argument(what + ": " + std::to_string(c.year) + " is not before " +
+                                    std::to_string(h.tax_year));
+      }
+      if (c.year <= last) throw std::invalid_argument(what + ": give each year once, oldest first");
+      last = c.year;
     }
-    if (c.year <= last) throw std::invalid_argument("charitable_carryover: give each year once, oldest first");
-    last = c.year;
-  }
+  };
+  check_carryover(ex.charitable_carryover, "charitable_carryover");
+  check_carryover(ex.wi_charitable_carryover, "wi_charitable_carryover");
   if (h.itemized_deductions && ex.any()) {
     throw std::invalid_argument("give itemized_deductions or the expenses Schedule A is figured from, not both");
   }
@@ -176,6 +180,31 @@ void carryovers(Money taxable_before_floor, HouseholdTax& out) {
 
 }  // namespace
 
+GiftLimit gifts_within_limit(Money gifts, const std::vector<CharitableCarryover>& carryover, Money limit, int tax_year,
+                             int carryover_years, const std::string& what) {
+  GiftLimit g;
+  g.allowed = min(gifts, limit);
+  g.over_limit = gifts - g.allowed;
+  Money room = max(limit - gifts, Money{});
+  for (const CharitableCarryover& c : carryover) {
+    if (c.year < tax_year - carryover_years) {
+      throw std::invalid_argument(what + ": " + std::to_string(c.year) + " has expired by " + std::to_string(tax_year));
+    }
+    g.carryover_in += c.amount;
+    const Money used = min(c.amount, room);
+    room -= used;
+    g.carryover_used += used;
+    const Money left = c.amount - used;
+    if (left == Money{}) continue;
+    if (c.year == tax_year - carryover_years) {
+      g.carryover_expired += left;
+    } else {
+      g.carryover_next.push_back({c.year, left});
+    }
+  }
+  return g;
+}
+
 ScheduleA figure_schedule_a(Rules rules, const HouseholdYear& h, Money agi, Money senior) {
   const DeductibleExpenses& ex = h.expenses;
   const bool mfs = h.filing.status == FilingStatus::MarriedSeparate;
@@ -216,31 +245,16 @@ ScheduleA figure_schedule_a(Rules rules, const HouseholdYear& h, Money agi, Mone
   a.gifts = ex.charitable_gifts;
   a.gifts_carryover_in = ex.charitable_carryover_total();
   if (a.gifts > Money{} || a.gifts_carryover_in > Money{}) {
-    const Money limit = multiply(base, rules.decimal("fed.charitable.cash_agi_limit"));
-    const Money allowed = min(a.gifts, limit);
-    a.gifts_over_limit = a.gifts - allowed;
-    Money room = max(limit - a.gifts, Money{});
-    // A carryover goes 5 years: from a year that many back, what is left
-    // after this one expires.
-    const int years = static_cast<int>(rules.integer("fed.charitable.carryover_years"));
-    for (const CharitableCarryover& c : ex.charitable_carryover) {
-      if (c.year < h.tax_year - years) {
-        throw std::invalid_argument("charitable_carryover: " + std::to_string(c.year) + " has expired by " +
-                                    std::to_string(h.tax_year));
-      }
-      const Money used = min(c.amount, room);
-      room -= used;
-      a.gifts_carryover_used += used;
-      const Money left = c.amount - used;
-      if (left == Money{}) continue;
-      if (c.year == h.tax_year - years) {
-        a.gifts_carryover_expired += left;
-      } else {
-        a.gifts_carryover_next.push_back({c.year, left});
-      }
-    }
+    const GiftLimit g = gifts_within_limit(a.gifts, ex.charitable_carryover,
+                                           multiply(base, rules.decimal("fed.charitable.cash_agi_limit")), h.tax_year,
+                                           static_cast<int>(rules.integer("fed.charitable.carryover_years")),
+                                           "charitable_carryover");
+    a.gifts_over_limit = g.over_limit;
+    a.gifts_carryover_used = g.carryover_used;
+    a.gifts_carryover_expired = g.carryover_expired;
+    a.gifts_carryover_next = g.carryover_next;
     a.gifts_floor = multiply(base, rules.decimal("fed.charitable.agi_floor"));
-    const Money total = allowed + a.gifts_carryover_used;
+    const Money total = g.allowed + a.gifts_carryover_used;
     a.gifts_deducted = max(total - a.gifts_floor, Money{});
     if (a.gifts_over_limit > Money{}) {
       a.gifts_floor_carried = min(a.gifts_floor, total);

@@ -958,6 +958,67 @@ TEST_CASE("plan: after a death the survivor keeps half the gifts carried over", 
   CHECK(r.years[1].federal.schedule_a->gifts_carryover_in == multiply(left, Decimal::parse("0.5")));
 }
 
+TEST_CASE("plan: Wisconsin keeps its own gifts carried over", "[plan][wisconsin][carryover]") {
+  auto doc = single_doc();
+  doc["state"] = "us-wi";
+  doc["recurring_income"]["pensions_annuities"] = "60000";
+  doc["deductions"] = nlohmann::json::parse(R"({
+    "charitable_gifts": {"2026": "200000"}, "charitable_carryover": {"2022": "5000"}})");
+  auto r = run(doc);
+  REQUIRE(r.years[0].state);
+  const auto& w = *r.years[0].state;
+  const Money agi = r.years[0].federal.agi;
+  // Not given, Wisconsin's carryover starts as the federal one.
+  CHECK(w.gifts_carryover_in == Money::dollars(5000));
+  // 50% of AGI, not 60%, and no floor: more carries over than federally.
+  CHECK(w.gifts_limit == multiply(agi, Decimal::parse("0.50")));
+  CHECK(w.gifts_allowed == w.gifts_limit);
+  const Money wi_from_2026 = Money::dollars(200000) - w.gifts_limit;
+  REQUIRE(r.years[0].wi_charitable_carryover_next.size() == 2);
+  CHECK(r.years[0].wi_charitable_carryover_next[0].year == 2022);
+  CHECK(r.years[0].wi_charitable_carryover_next[1].year == 2026);
+  CHECK(r.years[0].wi_charitable_carryover_next[1].amount == wi_from_2026);
+  CHECK(r.years[0].charitable_carryover_next[1].amount != wi_from_2026);
+  CHECK(has_note(r.years[0], "Wisconsin gifts carried over: 0.00 of 5000.00 used, " +
+                                 (wi_from_2026 + Money::dollars(5000)).to_string() + " to next year (" +
+                                 wi_from_2026.to_string() + " over 50% of AGI this year)"));
+  // 2027 starts from Wisconsin's own.
+  REQUIRE(r.years[1].state);
+  CHECK(r.years[1].state->gifts_carryover_in == wi_from_2026 + Money::dollars(5000));
+  CHECK(r.years[1].state->gifts_carryover_used == multiply(r.years[1].federal.agi, Decimal::parse("0.50")));
+
+  // Given (here: none), it is used instead.
+  doc["deductions"]["wi_charitable_carryover"] = nlohmann::json::object();
+  r = run(doc);
+  CHECK(r.years[0].state->gifts_carryover_in == Money{});
+  REQUIRE(r.years[0].wi_charitable_carryover_next.size() == 1);
+  CHECK(r.years[0].wi_charitable_carryover_next[0].year == 2026);
+
+  // Checked as the federal one is; and it needs a state.
+  doc["deductions"]["wi_charitable_carryover"] = {{"2020", "1"}};
+  CHECK_THROWS_WITH(run(doc), ContainsSubstring("deductions.wi_charitable_carryover: 2020"));
+  doc["deductions"]["wi_charitable_carryover"] = {{"2025", "1"}};
+  doc.erase("state");
+  CHECK_THROWS_WITH(run(doc), ContainsSubstring("wi_charitable_carryover needs state us-wi"));
+}
+
+TEST_CASE("plan: after a death the survivor keeps half of Wisconsin's gifts carried over", "[plan][wisconsin][carryover][survivor]") {
+  auto doc = couple_doc();  // Ash dies in 2026
+  doc["state"] = "us-wi";
+  doc["end_year"] = 2027;
+  doc["deductions"] = {{"wi_charitable_carryover", {{"2025", "1000000"}}}};
+  const auto r = run(doc);
+  REQUIRE(r.years[0].state);
+  const auto& w = *r.years[0].state;
+  CHECK(w.gifts_carryover_used == multiply(r.years[0].federal.agi, Decimal::parse("0.50")));
+  const Money left = Money::dollars(1000000) - w.gifts_carryover_used;
+  REQUIRE(r.years[0].wi_charitable_carryover_next.size() == 1);
+  CHECK(r.years[0].wi_charitable_carryover_next[0].amount == multiply(left, Decimal::parse("0.5")));
+  CHECK(has_note(r.years[0], "the survivor keeps half the Wisconsin gifts carried over"));
+  CHECK(r.years[0].charitable_carryover_next.empty());  // no federal carryover was given
+  CHECK(r.years[1].state->gifts_carryover_in == multiply(left, Decimal::parse("0.5")));
+}
+
 TEST_CASE("plan: the Wisconsin tax is deducted as state income tax", "[plan][schedule_a][wisconsin]") {
   auto doc = single_doc();
   doc["recurring_income"]["pensions_annuities"] = "60000";
