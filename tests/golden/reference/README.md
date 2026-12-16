@@ -20,6 +20,8 @@ medical expenses: with it, the script reproduces the values the cases had
 before those, which checks the script against the earlier reference.
 
 It covers what these cases use, and refuses plans with anything else
-(Marketplace coverage, Social Security from a PIA, withdrawal limits). The
+(Marketplace coverage, Social Security from a PIA, withdrawal limits, the
+deductions other than mortgage interest, cash gifts and Wisconsin's gift
+carryover). The
 ACA, Social Security and household golden cases have their own references
 (see each case's `assumptions`).
