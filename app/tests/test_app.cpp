@@ -3,6 +3,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QProgressBar>
+#include <QSpinBox>
 #include <QMenu>
 #include <QMenuBar>
 #include <QFile>
@@ -23,6 +24,7 @@
 #include "plan_session.hpp"
 #include "retiretier/real_dollars.hpp"
 #include "retiretier/strategy_search.hpp"
+#include "retiretier/stress.hpp"
 
 using namespace retiretier;
 using namespace retiretier::app;
@@ -379,6 +381,176 @@ class AppTest : public QObject {
     QVERIFY(!w.result()->search);
     QCOMPARE(m.rowCount(), 0);
     QVERIFY(w.search_summary()->text().contains(QStringLiteral("Turn the search on")));
+  }
+
+  void shares_of_runs() {
+    QCOMPARE(share(0, 0), QStringLiteral("—"));
+    QCOMPARE(share(69, 69), QStringLiteral("100.0%"));
+    QCOMPARE(share(68, 69), QStringLiteral("98.6%"));
+    QCOMPARE(share(65, 69), QStringLiteral("94.2%"));
+    QCOMPARE(share(1, 3), QStringLiteral("33.3%"));
+    QCOMPARE(share(2, 3), QStringLiteral("66.7%"));
+    QCOMPARE(share(1, 8), QStringLiteral("12.5%"));  // 12.5 exactly
+    QCOMPARE(share(1, 16), QStringLiteral("6.3%"));  // 6.25: half away from zero
+    QCOMPARE(share(0, 5), QStringLiteral("0.0%"));
+  }
+
+  void range_chart_basics() {
+    RangeChart c;
+    c.resize(800, 300);
+    QCOMPARE(c.row_at(QPoint(400, 150)), -1);
+    c.set_data(QStringLiteral("Ending value"),
+               {{QStringLiteral("a"), 10000000, 20000000, 30000000, 40000000, 50000000, QStringLiteral("Funded")},
+                {QStringLiteral("b"), 0, 5000000, 9000000, 60000000, 72000000, {}}});
+    // $720K tops out at $750K: 3 steps of $250K.
+    QCOMPARE(c.axis_max(), qint64{75000000});
+    QCOMPARE(c.axis_ticks(), 3);
+    QVERIFY(c.x_of(0) < c.x_of(10000000));
+    QCOMPARE(c.x_of(75000000), c.x_of(99999999));  // clamped to the axis
+    for (int i = 0; i < 2; ++i) {
+      const QRect box = c.box_rect(i);
+      QVERIFY(!box.isEmpty());
+      QCOMPARE(c.row_at(box.center()), i);
+      QCOMPARE(c.row_at(QPoint(4, box.center().y())), i);  // the name too
+    }
+    QVERIFY(c.box_rect(0).bottom() < c.box_rect(1).top());
+    QCOMPARE(c.box_rect(5), QRect());
+    const QStringList lines = c.hover_text(0).split(QLatin1Char('\n'));
+    QCOMPARE(lines.size(), 7);
+    QCOMPARE(lines.front(), QStringLiteral("a"));
+    QVERIFY(lines.contains(QStringLiteral("Median  $300,000")));
+    QCOMPARE(lines.back(), QStringLiteral("Funded"));
+    QCOMPARE(c.hover_text(1).split(QLatin1Char('\n')).size(), 6);
+    // Paints in both themes without trouble.
+    QImage light(c.size(), QImage::Format_ARGB32);
+    c.render(&light);
+    QPalette dark = c.palette();
+    dark.setColor(QPalette::Window, QColor("#191919"));
+    c.setPalette(dark);
+    QImage night(c.size(), QImage::Format_ARGB32);
+    c.render(&night);
+    QVERIFY(light != night);
+    c.clear();
+    QVERIFY(c.rows().empty());
+  }
+
+  void stress_matches_the_engine() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("plan.json"));
+    write(path, read(kSource + QStringLiteral("/docs/example-stress.json")));
+    MainWindow w(kRules);
+    QVERIFY(!w.returns_file().isEmpty());
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    w.open(path);
+    QVERIFY(done.wait(20000));
+    QVERIFY(!w.result()->stress);
+    QCOMPARE(w.stress_model().rowCount(), 0);
+    QVERIFY(w.stress_summary()->text().contains(QStringLiteral("Turn the stress test on")));
+    QVERIFY(!w.stress_runs()->isEnabled());
+
+    w.stress_toggle()->setChecked(true);
+    QVERIFY(w.stress_summary()->text().contains(QStringLiteral("Stress testing")));
+    QVERIFY(done.wait(120000));
+    QVERIFY(w.result()->stress);
+    const auto& st = *w.result()->stress;
+    QVERIFY(st.plan_inflation);  // rules_growth.cpi_u
+    QCOMPARE(st.spec.inflation, Decimal::parse("0.025"));
+    QCOMPARE(st.spec.stock_share, Decimal::parse("0.6"));
+
+    // The table shows the engine's summary (the figures below check the run itself).
+    const auto& direct = st.summary;
+    QCOMPARE(direct.size(), std::size_t{4});
+    const auto& m = w.stress_model();
+    QCOMPARE(m.rowCount(), 4);
+    for (int row = 0; row < 4; ++row) {
+      const auto& d = direct[static_cast<std::size_t>(row)];
+      QCOMPARE(m.data(m.index(row, StressModel::P10), kRawRole).toLongLong(), d.p10.cents());
+      QCOMPARE(m.data(m.index(row, StressModel::Median), kRawRole).toLongLong(), d.p50.cents());
+      QCOMPARE(m.data(m.index(row, StressModel::P90), kRawRole).toLongLong(), d.p90.cents());
+      QCOMPARE(m.data(m.index(row, StressModel::MedianTax), kRawRole).toLongLong(), d.median_tax.cents());
+    }
+    // As the CLI reports it (docs/stress-test.md).
+    QCOMPARE(m.data(m.index(0, StressModel::Plan)).toString(), QStringLiteral("no conversions"));
+    QCOMPARE(m.data(m.index(0, StressModel::Funded)).toString(), QStringLiteral("100.0%"));
+    QCOMPARE(m.data(m.index(0, StressModel::P10)).toString(), QStringLiteral("$919,301"));
+    QCOMPARE(m.data(m.index(0, StressModel::Median)).toString(), QStringLiteral("$2,320,377"));
+    QCOMPARE(m.data(m.index(0, StressModel::P90)).toString(), QStringLiteral("$4,557,653"));
+    QCOMPARE(m.data(m.index(0, StressModel::WorstRun)).toString(), QStringLiteral("1966-1995"));
+    QCOMPARE(m.data(m.index(0, StressModel::WorstValue)).toString(), QStringLiteral("$214,479"));
+    QCOMPARE(m.data(m.index(0, StressModel::BeatsBase)).toString(), QStringLiteral("—"));
+    QCOMPARE(m.data(m.index(1, StressModel::BeatsBase)).toString(), QStringLiteral("89.9%"));
+    QCOMPARE(m.data(m.index(2, StressModel::Funded)).toString(), QStringLiteral("98.6%"));
+    QVERIFY(m.data(m.index(2, StressModel::Funded), Qt::ToolTipRole)
+                .toString()
+                .contains(QStringLiteral("1966-1995 (first short in 2054)")));
+    QCOMPARE(m.data(m.index(3, StressModel::Funded)).toString(), QStringLiteral("94.2%"));
+    const QString summary = w.stress_summary()->text();
+    QVERIFY(summary.contains(QStringLiteral("69 historical runs of 30 years: every window in 1928–2025")));
+    QVERIFY(summary.contains(QStringLiteral("on 2.5% inflation (the plan's)")));
+    QVERIFY(summary.contains(QStringLiteral("fill 22%, IRMAA tier 0 runs short in 1 of 69 (1966-1995)")));
+    QVERIFY(summary.contains(QStringLiteral("fill 22% bracket runs short in 4 of 69")));
+    QCOMPARE(w.stress_chart()->rows().size(), std::size_t{4});
+    QCOMPARE(w.stress_chart()->rows()[0].p50, direct[0].p50.cents());
+
+    // Random years: the count and seed come from the controls (set while
+    // they are off, so only one bootstrap runs).
+    w.stress_toggle()->setChecked(false);
+    w.stress_runs()->setValue(50);
+    w.stress_seed()->setValue(7);
+    w.stress_method()->setCurrentIndex(1);
+    QVERIFY(w.stress_runs()->isEnabled());
+    w.stress_toggle()->setChecked(true);
+    // Results from older settings never show as these.
+    QCOMPARE(m.rowCount(), 0);
+    for (int i = 0; i < 4 && !(w.result()->stress && w.result()->stress->result.sequences.size() == 50 &&
+                                w.result()->stress->spec.seed == 7);
+         ++i) {
+      QVERIFY(done.wait(120000));
+    }
+    QCOMPARE(w.result()->stress->result.sequences.size(), std::size_t{50});
+    QCOMPARE(w.result()->stress->result.sequences.front().label, std::string("#1"));
+    QCOMPARE(m.rowCount(), 4);
+    QVERIFY(w.stress_summary()->text().contains(QStringLiteral("50 runs of 30 years drawn at random")));
+    QVERIFY(w.stress_summary()->text().contains(QStringLiteral("seed 7")));
+
+    // A plan the stress test cannot take: the plans still run, and the tab says why.
+    auto doc = read(kSource + QStringLiteral("/docs/example-stress.json"));
+    doc.erase("ending_traditional_tax_rate");
+    write(path, doc);
+    QVERIFY(done.wait(120000));
+    QVERIFY(!w.result()->stress);
+    QVERIFY(!w.result()->stress_error.isEmpty());
+    QVERIFY(!w.error_banner()->isVisible());
+    QCOMPARE(m.rowCount(), 0);
+    QVERIFY(w.stress_summary()->text().startsWith(QStringLiteral("The stress test could not run")));
+
+    // No market history.
+    write(path, read(kSource + QStringLiteral("/docs/example-stress.json")));
+    QVERIFY(done.wait(120000));
+    QVERIFY(w.result()->stress);
+    w.set_returns_file(QString());
+    QVERIFY(done.wait(120000));
+    QVERIFY(w.stress_summary()->text().contains(QStringLiteral("no market history")));
+
+    w.stress_toggle()->setChecked(false);
+    QVERIFY(done.wait(20000));
+    QVERIFY(!w.result()->stress);
+    QVERIFY(w.result()->stress_error.isEmpty());
+    QVERIFY(w.stress_summary()->text().contains(QStringLiteral("Turn the stress test on")));
+  }
+
+  void finds_the_returns() {
+    QTemporaryDir dir;
+    QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("data/returns")));
+    const QString here = dir.filePath(QStringLiteral("data/returns/us-annual.json"));
+    QVERIFY(QFile::copy(kSource + QStringLiteral("/data/returns/us-annual.json"), here));
+    QCOMPARE(default_returns_file(dir.path()), QFileInfo(here).absoluteFilePath());
+    const QString source = kSource + QStringLiteral("/data/returns/us-annual.json");
+    qputenv("RETIRETIER_RETURNS", source.toUtf8());
+    QCOMPARE(default_returns_file(dir.path()), QFileInfo(source).absoluteFilePath());
+    qunsetenv("RETIRETIER_RETURNS");
+    QTemporaryDir none;
+    QCOMPARE(default_returns_file(none.path()), source);  // the source tree, in a dev build
   }
 
   void percent_conversions() {

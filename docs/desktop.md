@@ -66,8 +66,26 @@ The status bar shows the folder in use.
   the status bar shows when it is running. See
   [strategy-search.md](strategy-search.md).
 
+- **Stress test**: tick the box to run every plan in the file on sequences
+  of returns from US market history (`retiretier-cli stress`). Choose the
+  stock share (the rest in 10-year Treasuries) and the sequences: every
+  historical window as long as the plan, or runs of years drawn at random
+  (how many, and a seed, so the same draws come back). Inflation is the
+  plan's (`inflation`, or else `rules_growth.cpi_u`; 2.5% when it has
+  neither). A chart shows each plan's ending value after tax, in start-year
+  dollars: a line from the 10th to the 90th percentile, a bar from the 25th
+  to the 75th, a mark at the median; hover a plan for its figures. The table
+  adds how often each plan was funded (hover it for the runs that fell
+  short), the median lifetime tax, the worst run and how often each plan ends
+  above the base plan on the same returns. It runs again on each save while
+  ticked. The market history comes from `data/returns/us-annual.json`, found
+  like the rules: `$RETIRETIER_RETURNS`, then `data/returns/us-annual.json`
+  or `../share/retiretier/data/returns/us-annual.json` next to the program,
+  then the source tree's. See [stress-test.md](stress-test.md).
+
 The figures are the engine's own, the same as `retiretier-cli plan`,
-`compare` and `search`; the app's tests check them against the engine.
+`compare`, `search` and `stress`; the app's tests check them against the
+engine and the CLI's documented results.
 
 ## Editing
 

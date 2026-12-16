@@ -14,6 +14,7 @@ class QDockWidget;
 class QProgressBar;
 class QLabel;
 class QSortFilterProxyModel;
+class QSpinBox;
 class QTabWidget;
 class QTableView;
 
@@ -47,6 +48,18 @@ class MainWindow : public QMainWindow {
   QWidget* compare_page() const { return compare_page_; }
   QWidget* charts_page() const { return charts_page_; }
   QWidget* search_page() const { return search_page_; }
+  QWidget* stress_page() const { return stress_page_; }
+  QCheckBox* stress_toggle() const { return stress_toggle_; }
+  QSpinBox* stress_stocks() const { return stress_stocks_; }
+  QComboBox* stress_method() const { return stress_method_; }
+  QSpinBox* stress_runs() const { return stress_runs_; }
+  QSpinBox* stress_seed() const { return stress_seed_; }
+  QLabel* stress_summary() const { return stress_summary_; }
+  RangeChart* stress_chart() const { return stress_chart_; }
+  const StressModel& stress_model() const { return stress_model_; }
+  // The market history the stress test reads; empty if none was found.
+  const QString& returns_file() const { return returns_file_; }
+  void set_returns_file(const QString& path);
   QProgressBar* busy() const { return busy_; }
   PlanEditor* editor() const { return editor_; }
   QDockWidget* editor_dock() const { return editor_dock_; }
@@ -62,6 +75,8 @@ class MainWindow : public QMainWindow {
   void fill_summary(const Plan& plan, const PlanResult& r);
   void fill_charts(const Plan& plan, const PlanResult& r);
   void fill_search();
+  void fill_stress();
+  void apply_stress();
   const std::vector<PlanResult>& shown_results() const;
 
   PlanSession session_;
@@ -69,6 +84,8 @@ class MainWindow : public QMainWindow {
   YearTableModel years_;
   CompareModel compare_;
   SearchModel search_model_;
+  StressModel stress_model_;
+  QString returns_file_;
   QSortFilterProxyModel* years_sorted_ = nullptr;
   QSortFilterProxyModel* compare_sorted_ = nullptr;
   QTabWidget* tabs_ = nullptr;
@@ -83,6 +100,16 @@ class MainWindow : public QMainWindow {
   QLabel* search_summary_ = nullptr;
   QTableView* search_view_ = nullptr;
   QSortFilterProxyModel* search_sorted_ = nullptr;
+  QWidget* stress_page_ = nullptr;
+  QCheckBox* stress_toggle_ = nullptr;
+  QSpinBox* stress_stocks_ = nullptr;
+  QComboBox* stress_method_ = nullptr;
+  QSpinBox* stress_runs_ = nullptr;
+  QSpinBox* stress_seed_ = nullptr;
+  QLabel* stress_summary_ = nullptr;
+  RangeChart* stress_chart_ = nullptr;
+  QTableView* stress_view_ = nullptr;
+  QSortFilterProxyModel* stress_sorted_ = nullptr;
   QProgressBar* busy_ = nullptr;
   PlanEditor* editor_ = nullptr;
   QDockWidget* editor_dock_ = nullptr;
