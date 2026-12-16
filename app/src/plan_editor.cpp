@@ -735,6 +735,18 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
   add(ded, parent, tr("Gifts to charity"), ded_at + QStringLiteral("charitable_gifts"), Kind::Money, true,
       tr("Cash to public charities; not QCDs. Without itemizing, up to $1,000 ($2,000 joint) is deducted. ") +
           each_year, {}, true);
+  if (!legacy_deductions_) {
+    // One row per contribution year the carryover can come from: the 5
+    // before start_year, oldest first (IRC 170(d)(1)(A)).
+    for (int back = 5; back >= 1; --back) {
+      add(ded, parent, tr("Carryover, %1 years back").arg(back),
+          QStringLiteral("deductions/charitable_carryover/back%1").arg(back), Kind::Money, true,
+          tr("Cash gifts made that year that your last return carries over (not yet deducted). Not grown; "
+             "used oldest first, and what is left after 5 years expires. The rows follow the first year; a "
+             "year more than 5 before it is refused."));
+      fields_.back().years_before_start = back;
+    }
+  }
   add(ded, parent, tr("Growth %"), ded_at + QStringLiteral("growth"), Kind::Rate, true,
       legacy_deductions_ ? tr("Empty: the spending growth. Also grows rent") : tr("Empty: the spending growth"));
 
@@ -1335,15 +1347,15 @@ void PlanEditor::add(QFormLayout* form, QWidget* parent, const QString& label, c
     auto* combo = new QComboBox(parent);
     for (const QString& c : f.choices) combo->addItem(c.isEmpty() ? tr("(not set)") : c);
     f.widget = combo;
-    connect(combo, qOverload<int>(&QComboBox::activated), this, [this, key] {
-      if (Field* x = field(key)) commit(*x);
+    connect(combo, qOverload<int>(&QComboBox::activated), this, [this, i = fields_.size()] {
+      if (i < fields_.size()) commit(fields_[i]);
     });
   } else {
     auto* line = new QLineEdit(parent);
     if (optional) line->setPlaceholderText(tr("not set"));
     f.widget = line;
-    connect(line, &QLineEdit::editingFinished, this, [this, key] {
-      if (Field* x = field(key)) commit(*x);
+    connect(line, &QLineEdit::editingFinished, this, [this, i = fields_.size()] {
+      if (i < fields_.size()) commit(fields_[i]);
     });
     connect(line, &QLineEdit::textEdited, this, [this] {
       if (!filling_) update_dirty();
@@ -1424,9 +1436,28 @@ QString PlanEditor::shown_variant_field(int index, const VariantField& vf) const
   return vf.kind == Kind::Rate ? rate_to_percent(raw) : raw;
 }
 
+void PlanEditor::place_carryover(Field& f) {
+  const json* start = text_ ? text_->find(JsonPath{std::string("start_year")}) : nullptr;
+  const bool known = start && start->is_number_integer();
+  const int year = known ? start->get<int>() - f.years_before_start : 0;
+  f.path = JsonPath{std::string("deductions"), std::string("charitable_carryover"),
+                    known ? std::to_string(year) : std::string()};
+  f.key = known ? QStringLiteral("deductions/charitable_carryover/%1").arg(year)
+                : QStringLiteral("deductions/charitable_carryover/back%1").arg(f.years_before_start);
+  f.widget->setObjectName(f.key);
+  f.widget->setEnabled(known);
+  if (auto* form = qobject_cast<QFormLayout*>(f.widget->parentWidget()->layout())) {
+    if (auto* label = qobject_cast<QLabel*>(form->labelForField(f.widget))) {
+      label->setText(known ? tr("Carryover from %1").arg(year)
+                           : tr("Carryover, %1 years back").arg(f.years_before_start));
+    }
+  }
+}
+
 void PlanEditor::fill() {
   filling_ = true;
   for (auto& f : fields_) {
+    if (f.years_before_start > 0) place_carryover(f);
     const QString t = shown(f);
     if (auto* combo = qobject_cast<QComboBox*>(f.widget)) {
       int i = static_cast<int>(f.choices.indexOf(t));
@@ -1743,6 +1774,7 @@ bool PlanEditor::commit_doc(JsonText next, const QString& success_message) {
 bool PlanEditor::commit(Field& f) {
   if (filling_ || !text_) return true;
   QString typed;
+  if (!f.widget->isEnabled()) return true;  // a carryover row without a start_year
   auto* line = qobject_cast<QLineEdit*>(f.widget);
   if (auto* combo = qobject_cast<QComboBox*>(f.widget)) {
     const int i = combo->currentIndex();
@@ -1786,6 +1818,10 @@ bool PlanEditor::commit(Field& f) {
             next.remove({parent_key});
           }
         }
+      }
+      if (f.years_before_start > 0) {  // the last carryover year cleared: drop the empty object too
+        const JsonPath parent(f.path.begin(), f.path.end() - 1);
+        if (const json* p = next.find(parent); p && p->is_object() && p->empty()) next.remove(parent);
       }
     }
     (void)plans_from_json(next.value());  // the whole plan, variants included, must still read

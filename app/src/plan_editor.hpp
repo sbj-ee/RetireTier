@@ -146,6 +146,9 @@ class PlanEditor : public QWidget {
     bool optional = true;
     QStringList choices;  // Choice: the JSON values; "" (first) = not set when optional
     QWidget* widget = nullptr;
+    // A charitable carryover row: the gift year is this many years before
+    // start_year, so the path's last part and the label follow start_year.
+    int years_before_start = 0;
   };
 
   struct VariantField {
@@ -182,6 +185,7 @@ class PlanEditor : public QWidget {
   bool commit(Field& f);
   bool commit_doc(JsonText next, const QString& success_message);
   bool write_to(const QString& target, const std::string& text);
+  void place_carryover(Field& f);  // its path and label for the file's start_year
   void show_message(const QString& text, bool error);
   void update_dirty();
 

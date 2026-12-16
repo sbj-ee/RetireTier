@@ -110,6 +110,16 @@ engine and the CLI's documented results.
 **Edit plan** (Ctrl+E, or the toolbar button) opens a tabbed panel beside the
 results covering the plan's inputs without hand-editing JSON:
 
+The **Plan** tab's Deductions section also has a row for each of the 5 years
+before the plan's first year, **Carryover from** that year: gifts to charity
+made then that your last return carries over
+(`deductions.charitable_carryover`). The rows follow the first year; moving
+it is refused while the carryover has a year more than 5 before the new
+first year. Clearing every row removes the object. A file written before
+`deductions` keeps those amounts in `wisconsin_credits`; the panel edits
+them there, and has no insurance premium or carryover rows (they belong in
+`deductions`).
+
 - **Plan**: plan years, description, filing status, survivor filing status,
   state, returns, Social Security COLA, health premium growth, inflation,
   spending, cash, withdrawal order, ending tax rates, Roth conversion
@@ -147,9 +157,8 @@ year** and **Amounts by year**. In the list, **Add year** and **Remove
 year** add and remove rows, and the rows are saved sorted by year; a year
 not listed is 0. Leaving the amount empty, or the list with no rows,
 removes the field. Values you don't change keep their text as written in
-the file. Planned withdrawals, fixed conversion amounts by year, and a
-charitable carryover from before the plan
-(`deductions.charitable_carryover`) are still edited in the file.
+the file. Planned withdrawals and fixed conversion amounts by year are still
+edited in the file.
 A file written before `deductions` keeps those amounts in `wisconsin_credits`;
 the panel edits them there.
 
