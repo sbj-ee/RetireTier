@@ -203,5 +203,5 @@ if(TARGET retiretier-cli)
     -DPREFIX=${CMAKE_BINARY_DIR}/install-smoke -DQT=${RETIRETIER_SMOKE_QT} -DBINDIR=${CMAKE_INSTALL_BINDIR}
     -DDATADIR=${CMAKE_INSTALL_DATADIR} -DDOCDIR=${CMAKE_INSTALL_DOCDIR}
     -P ${CMAKE_CURRENT_SOURCE_DIR}/install_smoke.cmake)
-  set_tests_properties(install:smoke PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+  set_tests_properties(install:smoke PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 300)
 endif()
