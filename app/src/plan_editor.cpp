@@ -676,12 +676,39 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
   add(plan, parent, tr("Inflation %"), QStringLiteral("inflation"), Kind::Rate, true,
       tr("Taken out for start-year dollars; changes nothing else"));
 
+  // Accounts: every balance the plan starts from, on December 31 before
+  // the first year, in one place.
+  const auto person_name = [this](int i) {
+    const QString name = QString::fromStdString(
+        text_->value()["people"][static_cast<std::size_t>(i)].value("name", std::string()));
+    return name.isEmpty() ? tr("Person %1").arg(i + 1) : name;
+  };
+  QFormLayout* accounts = add_section(layout, parent, tr("Accounts"));
+  for (int i = 0; i < people_; ++i) {
+    const QString at = QStringLiteral("people/%1/").arg(i);
+    add(accounts, parent, tr("%1: traditional").arg(person_name(i)), at + QStringLiteral("traditional_balance"), Kind::Money,
+        true, tr("Traditional IRAs and 401(k)s, on December 31 before the first year"));
+    add(accounts, parent, tr("%1: Roth").arg(person_name(i)), at + QStringLiteral("roth_balance"), Kind::Money, true,
+        tr("Roth IRAs and Roth 401(k)s, on December 31 before the first year"));
+  }
+  add(accounts, parent, tr("Cash"), QStringLiteral("cash_balance"), Kind::Money, true,
+      tr("Savings, money market and other cash, on December 31 before the first year. Needs spending"));
+  add(accounts, parent, tr("Cash return %"), QStringLiteral("cash_return"), Kind::Rate, true,
+      tr("Its interest is taxable each year"));
+  add(accounts, parent, tr("Other assets"), QStringLiteral("estate/other_assets"), Kind::Money, true,
+      tr("For the estate tax warning only: a home, life insurance and other property, net of debts, in the "
+         "first year. The plan doesn't spend or tax it"));
+  add(accounts, parent, tr("Other assets growth %"), QStringLiteral("estate/growth"), Kind::Rate, true, tr("Empty: 0"));
+  if (people_ == 1) {
+    add(accounts, parent, tr("Spouse's unused estate exclusion"), QStringLiteral("estate/unused_exclusion_from_spouse"),
+        Kind::Money, true,
+        tr("From a spouse who died before the first year, as elected on their estate tax return (Form 706)"));
+  }
+
   QFormLayout* money = add_section(layout, parent, tr("Spending and cash"));
   add(money, parent, tr("Spending"), QStringLiteral("spending"), Kind::Money, true,
       tr("After-tax spending in first-year dollars. Empty: taxes are only reported"));
   add(money, parent, tr("Spending growth %"), QStringLiteral("spending_growth"), Kind::Rate, true);
-  add(money, parent, tr("Cash balance"), QStringLiteral("cash_balance"), Kind::Money, true);
-  add(money, parent, tr("Cash return %"), QStringLiteral("cash_return"), Kind::Rate, true);
   add(money, parent, tr("Withdrawal order"), QStringLiteral("withdrawal_order"), Kind::Choice, true,
       tr("What pays spending first after income and cash. Empty: brokerage first"),
       {QString(), QStringLiteral("brokerage_first"), QStringLiteral("traditional_first")});
@@ -1086,9 +1113,6 @@ void PlanEditor::build_people_tab(QVBoxLayout* layout) {
     add(p, parent, tr("Blind"), at + QStringLiteral("blind"), Kind::Flag, true,
         tr("Adds the additional standard deduction for blindness"),
         {QString(), QStringLiteral("true"), QStringLiteral("false")});
-    add(p, parent, tr("Traditional balance"), at + QStringLiteral("traditional_balance"), Kind::Money, true,
-        tr("On December 31 before the first year"));
-    add(p, parent, tr("Roth balance"), at + QStringLiteral("roth_balance"), Kind::Money, true);
     add(p, parent, tr("Social Security PIA (monthly)"), at + QStringLiteral("social_security_pia"), Kind::Money, true,
         tr("With a claiming age; or use the annual benefit and start year instead"));
     add(p, parent, tr("Claiming age"), at + QStringLiteral("social_security_claim_age"), Kind::Text, true,
@@ -1864,13 +1888,15 @@ bool PlanEditor::commit(Field& f) {
           }
         }
       }
-      // The last carryover year cleared: drop the empty object too. An
-      // empty Wisconsin one stays while there is a federal one: it means
-      // none, where leaving it out would mean the federal amounts.
+      // The last field of an object cleared (a carryover's last year, the
+      // brokerage account's last field): drop the empty object too, so
+      // the file says there is none. An empty Wisconsin carryover stays
+      // while there is a federal one: it means none, where leaving it out
+      // would mean the federal amounts.
       const JsonPath parent(f.path.begin(), f.path.end() - 1);
       const json* federal = next.find(kFederalCarryover);
       const bool keep = f.wisconsin && federal && federal->is_object() && !federal->empty();
-      if (f.years_before_start > 0 && !keep) {
+      if (!parent.empty() && !keep) {
         if (const json* p = next.find(parent); p && p->is_object() && p->empty()) next.remove(parent);
       }
     }

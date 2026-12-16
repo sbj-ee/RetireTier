@@ -795,9 +795,60 @@ class AppTest : public QObject {
     // Deductions need no state: with the rent gone, the state can go too.
     QVERIFY(ed.edit(QStringLiteral("wisconsin_credits/rent"), QString()));
     QVERIFY(ed.edit(QStringLiteral("wisconsin_credits/rent_includes_heat"), QString()));
-    QCOMPARE(file()["wisconsin_credits"], nlohmann::json::object());
+    QVERIFY(!file().contains("wisconsin_credits"));  // the emptied object goes too
     QVERIFY(ed.edit(QStringLiteral("state"), QString()));
     QVERIFY(run_plan_file(path, kRules)->plans.front().plan.deductions);
+  }
+
+  void editor_edits_accounts() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("plan.json"));
+    QVERIFY(QFile::copy(kSource + QStringLiteral("/docs/example-plan.json"), path));
+    QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner);
+    const auto file = [&] { return read(path); };
+    PlanEditor ed;
+    ed.load(path);
+    // Every balance in one section, under the same keys as before.
+    for (const char* key : {"people/0/traditional_balance", "people/0/roth_balance", "people/1/traditional_balance",
+                            "people/1/roth_balance", "cash_balance", "cash_return", "brokerage/balance",
+                            "brokerage/basis", "brokerage/dividend_yield", "brokerage/qualified_share",
+                            "brokerage/price_return", "brokerage/step_up_at_death", "estate/other_assets",
+                            "estate/growth"}) {
+      QVERIFY2(ed.has_field(QString::fromUtf8(key)), key);
+    }
+    QVERIFY(!ed.has_field(QStringLiteral("estate/unused_exclusion_from_spouse")));  // a couple's is figured
+
+    // A brokerage account, from nothing.
+    QVERIFY(ed.edit(QStringLiteral("spending"), QStringLiteral("90000")));
+    QVERIFY(ed.edit(QStringLiteral("brokerage/balance"), QStringLiteral("$250,000")));
+    QVERIFY(ed.edit(QStringLiteral("brokerage/basis"), QStringLiteral("180000")));
+    QVERIFY(ed.edit(QStringLiteral("brokerage/dividend_yield"), QStringLiteral("2")));
+    QVERIFY(ed.edit(QStringLiteral("brokerage/price_return"), QStringLiteral("5")));
+    QCOMPARE(file()["brokerage"], (nlohmann::json{{"balance", "250000"},
+                                                  {"basis", "180000"},
+                                                  {"dividend_yield", "0.02"},
+                                                  {"price_return", "0.05"}}));
+    auto r = run_plan_file(path, kRules);
+    QVERIFY(r->plans.front().plan.brokerage);
+    QCOMPARE(r->plans.front().plan.brokerage->balance, Money::dollars(250000));
+    QCOMPARE(r->nominal[0].years.front().dividends, Money::dollars(5000));
+
+    // Clearing every brokerage field removes the account.
+    for (const char* key : {"brokerage/balance", "brokerage/basis", "brokerage/dividend_yield",
+                            "brokerage/price_return"}) {
+      QVERIFY(ed.edit(QString::fromUtf8(key), QString()));
+    }
+    QVERIFY(!file().contains("brokerage"));
+
+    // Other assets for the estate tax warning; cleared, the object goes.
+    QVERIFY(ed.edit(QStringLiteral("estate/other_assets"), QStringLiteral("40000000")));
+    QVERIFY(ed.edit(QStringLiteral("estate/growth"), QStringLiteral("3")));
+    QCOMPARE(file()["estate"], (nlohmann::json{{"other_assets", "40000000"}, {"growth", "0.03"}}));
+    r = run_plan_file(path, kRules);
+    QVERIFY(r->nominal[0].estate_over_exclusion_from.has_value());
+    QVERIFY(ed.edit(QStringLiteral("estate/other_assets"), QString()));
+    QVERIFY(ed.edit(QStringLiteral("estate/growth"), QString()));
+    QVERIFY(!file().contains("estate"));
   }
 
   void editor_edits_charitable_carryover() {

@@ -130,6 +130,17 @@ first year. Clearing every row removes the object. A file written before
 them there, and has no insurance premium or carryover rows (they belong in
 `deductions`).
 
+The **Plan** tab's **Accounts** section holds the balances the plan starts
+from (December 31 before the first year): each person's traditional and Roth
+balances (moved from the **People** tab), and cash and its return (moved from
+Spending and cash). The brokerage account stays on the **Brokerage** tab.
+**Other assets** (and their growth) are for the estate tax warning only: a
+home, life insurance and other property the plan doesn't spend or tax. A
+one-person plan also has **Spouse's unused estate exclusion**. Cash and the
+brokerage account need spending; without it the run says so. Clearing the
+last field of any object (the brokerage account, `estate`,
+`wisconsin_credits`, a carryover) removes the object from the file.
+
 **Wisconsin credits** has the same rows for Wisconsin's own carryover,
 **WI carryover from** each year (`deductions.wi_charitable_carryover`):
 Wisconsin limits gifts to 50% of AGI with no 0.5% floor, so its carryover
