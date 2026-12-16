@@ -189,6 +189,23 @@ void PlanEditor::build() {
   add(conv, tr("Keep income under % of poverty line"), QStringLiteral("conversions/max_aca_income_percent"),
       Kind::Integer, true, tr("For the premium tax credit, e.g. 400"));
 
+  QFormLayout* wi = section(tr("Wisconsin credits"));
+  const QString each_year = tr("In the first year, grown each year; amounts by year are edited in the file");
+  add(wi, tr("Property tax on the home"), QStringLiteral("wisconsin_credits/property_tax"), Kind::Money, true,
+      tr("For the school property tax credit (at most $300). ") + each_year);
+  add(wi, tr("Rent includes heat"), QStringLiteral("wisconsin_credits/rent_includes_heat"), Kind::Flag, true,
+      tr("Needed with rent: the credit counts 20% of rent with heat, 25% without"),
+      {QString(), QStringLiteral("true"), QStringLiteral("false")});
+  add(wi, tr("Rent"), QStringLiteral("wisconsin_credits/rent"), Kind::Money, true, each_year);
+  add(wi, tr("Medical expenses"), QStringLiteral("wisconsin_credits/medical_expenses"), Kind::Money, true,
+      tr("For the itemized deduction credit, before the 7.5%-of-AGI floor. ") + each_year);
+  add(wi, tr("Mortgage interest"), QStringLiteral("wisconsin_credits/mortgage_interest"), Kind::Money, true,
+      each_year);
+  add(wi, tr("Gifts to charity"), QStringLiteral("wisconsin_credits/charitable_gifts"), Kind::Money, true,
+      tr("Paid in cash; not QCDs. ") + each_year);
+  add(wi, tr("Growth %"), QStringLiteral("wisconsin_credits/growth"), Kind::Rate, true,
+      tr("Empty: the spending growth"));
+
   for (int i = 0; i < people_; ++i) {
     const QString name = QString::fromStdString(
         text_->value()["people"][static_cast<std::size_t>(i)].value("name", std::string()));
@@ -264,7 +281,12 @@ void PlanEditor::fill() {
       }
       combo->setCurrentIndex(i);
     } else if (auto* line = qobject_cast<QLineEdit*>(f.widget)) {
-      if (line->text() != t) line->setText(t);
+      // Amounts by year are an object: shown, not edited here.
+      const json* v = text_ ? text_->find(f.path) : nullptr;
+      const bool by_year = v && v->is_object();
+      const QString shown_text = by_year ? tr("by year (in the file)") : t;
+      line->setReadOnly(by_year);
+      if (line->text() != shown_text) line->setText(shown_text);
       line->setStyleSheet({});
     }
   }
@@ -311,6 +333,7 @@ bool PlanEditor::edit(const QString& key, const QString& text) {
 
 void PlanEditor::commit(Field& f) {
   if (filling_ || !text_) return;
+  if (auto* l = qobject_cast<QLineEdit*>(f.widget); l && l->isReadOnly()) return;
   const QString typed = field_text(f.key).trimmed();
   if (typed == shown(f)) return;  // nothing changed
   auto* line = qobject_cast<QLineEdit*>(f.widget);
