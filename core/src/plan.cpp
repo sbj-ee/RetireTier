@@ -6,6 +6,7 @@
 #include <string>
 
 #include "retiretier/federal_tax.hpp"
+#include "retiretier/household_taxes.hpp"
 #include "retiretier/int128.hpp"
 #include "retiretier/medicare.hpp"
 #include "retiretier/ss_benefits.hpp"
@@ -250,22 +251,28 @@ void validate_plan(const Plan& p) {
   if (c.max_aca_income_percent && *c.max_aca_income_percent < 100) {
     throw std::invalid_argument("conversions.max_aca_income_percent: at least 100 (no credit below 100%)");
   }
+  const auto check_amount = [](const std::string& key, const YearlyAmount& a) {
+    require_non_negative(key, a.start);
+    if (a.by_year) {
+      for (const auto& [y, m] : *a.by_year) require_non_negative(key, m);
+    }
+  };
+  if (p.deductions) {
+    const auto& d = *p.deductions;
+    check_amount("deductions.medical_expenses", d.medical_expenses);
+    check_amount("deductions.property_tax", d.property_tax);
+    check_amount("deductions.mortgage_interest", d.mortgage_interest);
+    check_amount("deductions.charitable_gifts", d.charitable_gifts);
+    if (d.growth && !(Decimal::parse("-1") < *d.growth)) {
+      throw std::invalid_argument("deductions.growth must be above -1");
+    }
+  }
   if (p.wisconsin_credits) {
     if (p.state != std::optional<std::string>("us-wi")) {
       throw std::invalid_argument("wisconsin_credits need state \"us-wi\"");
     }
     const auto& wc = *p.wisconsin_credits;
-    for (const auto& [name, a] : {std::pair<const char*, const YearlyAmount*>{"property_tax", &wc.property_tax},
-                                  {"rent", &wc.rent},
-                                  {"medical_expenses", &wc.medical_expenses},
-                                  {"mortgage_interest", &wc.mortgage_interest},
-                                  {"charitable_gifts", &wc.charitable_gifts}}) {
-      const std::string key = std::string("wisconsin_credits.") + name;
-      require_non_negative(key, a->start);
-      if (a->by_year) {
-        for (const auto& [y, m] : *a->by_year) require_non_negative(key, m);
-      }
-    }
+    check_amount("wisconsin_credits.rent", wc.rent);
     if (wc.growth && !(Decimal::parse("-1") < *wc.growth)) {
       throw std::invalid_argument("wisconsin_credits.growth must be above -1");
     }
@@ -336,17 +343,21 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
   Money brokerage = plan.brokerage ? plan.brokerage->balance : Money{};
   Money basis = plan.brokerage ? plan.brokerage->basis : Money{};
   CapitalLossCarryovers carry = plan.capital_loss_carryover;
-  // Wisconsin credit inputs given as start-year amounts, grown each year.
-  struct CreditAmounts {
-    Money property_tax, rent, medical_expenses, mortgage_interest, charitable_gifts;
-  } credit_amounts;
-  Decimal credit_growth = plan.spending_growth;
-  if (plan.wisconsin_credits) {
-    const auto& wc = *plan.wisconsin_credits;
-    credit_amounts = {wc.property_tax.start, wc.rent.start, wc.medical_expenses.start, wc.mortgage_interest.start,
-                      wc.charitable_gifts.start};
-    if (wc.growth) credit_growth = *wc.growth;
+  // Deductible expenses and Wisconsin rent given as start-year amounts,
+  // grown each year.
+  struct ExpenseAmounts {
+    Money medical_expenses, property_tax, mortgage_interest, charitable_gifts;
+  } expense_amounts;
+  Decimal expense_growth = plan.spending_growth;
+  if (plan.deductions) {
+    const auto& d = *plan.deductions;
+    expense_amounts = {d.medical_expenses.start, d.property_tax.start, d.mortgage_interest.start,
+                       d.charitable_gifts.start};
+    if (d.growth) expense_growth = *d.growth;
   }
+  Money rent_amount = plan.wisconsin_credits ? plan.wisconsin_credits->rent.start : Money{};
+  const Decimal rent_growth =
+      plan.wisconsin_credits && plan.wisconsin_credits->growth ? *plan.wisconsin_credits->growth : plan.spending_growth;
   // Marketplace premiums (monthly) at each person's start-year rating age,
   // grown each later year by health_premium_growth; age is applied per year.
   std::vector<Money> benchmark_base(n), premium_base(n);
@@ -384,10 +395,11 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
       for (auto& s : ss) s = grow(s, cola);
       for (auto& p : pia) p = apply_cola(p, cola);
       spending = grow(spending, plan.spending_growth);
-      for (Money* m : {&credit_amounts.property_tax, &credit_amounts.rent, &credit_amounts.medical_expenses,
-                       &credit_amounts.mortgage_interest, &credit_amounts.charitable_gifts}) {
-        *m = grow(*m, credit_growth);
+      for (Money* m : {&expense_amounts.medical_expenses, &expense_amounts.property_tax,
+                       &expense_amounts.mortgage_interest, &expense_amounts.charitable_gifts}) {
+        *m = grow(*m, expense_growth);
       }
+      rent_amount = grow(rent_amount, rent_growth);
       if (plan.health_premium_growth) {
         for (auto& m : benchmark_base) m = grow(m, *plan.health_premium_growth);
         for (auto& m : premium_base) m = grow(m, *plan.health_premium_growth);
@@ -428,20 +440,23 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
     h0.income.capital_loss_carryover_long = carry.long_term;
     h0.income.wi_capital_loss_carryover_short = carry.wi_short_term;
     h0.income.wi_capital_loss_carryover_long = carry.wi_long_term;
+    const auto this_year = [&](const YearlyAmount& a, Money grown) {
+      if (!a.by_year) return grown;
+      const auto it = a.by_year->find(year);
+      return it == a.by_year->end() ? Money{} : it->second;
+    };
+    if (plan.deductions) {
+      const auto& d = *plan.deductions;
+      DeductibleExpenses& ex = h0.expenses;
+      ex.medical_expenses = this_year(d.medical_expenses, expense_amounts.medical_expenses);
+      ex.property_tax = this_year(d.property_tax, expense_amounts.property_tax);
+      ex.mortgage_interest = this_year(d.mortgage_interest, expense_amounts.mortgage_interest);
+      ex.charitable_gifts = this_year(d.charitable_gifts, expense_amounts.charitable_gifts);
+    }
     if (plan.wisconsin_credits) {
       const auto& wc = *plan.wisconsin_credits;
-      const auto this_year = [&](const YearlyAmount& a, Money grown) {
-        if (!a.by_year) return grown;
-        const auto it = a.by_year->find(year);
-        return it == a.by_year->end() ? Money{} : it->second;
-      };
       WisconsinCreditInputs& ci = h0.wi_credit_inputs;
-      ci.property_tax = this_year(wc.property_tax, credit_amounts.property_tax);
-      const Money rent = this_year(wc.rent, credit_amounts.rent);
-      (wc.rent_includes_heat ? ci.rent_heat_included : ci.rent_heat_not_included) = rent;
-      ci.medical_expenses = this_year(wc.medical_expenses, credit_amounts.medical_expenses);
-      ci.interest_paid = this_year(wc.mortgage_interest, credit_amounts.mortgage_interest);
-      ci.charitable_gifts = this_year(wc.charitable_gifts, credit_amounts.charitable_gifts);
+      (wc.rent_includes_heat ? ci.rent_heat_included : ci.rent_heat_not_included) = this_year(wc.rent, rent_amount);
     }
     if (plan.spending) {
       out.cash_start = cash;
@@ -622,6 +637,20 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
       }
     }
 
+    // Medicare premiums are medical expenses on Schedule A (and Wisconsin's
+    // Schedule 1): the standard Part B premium for each month on Medicare,
+    // through the month of death, and the IRMAA surcharges. Part D's own
+    // premium is not known: plans enter it with their medical expenses.
+    for (std::size_t i = 0; i < n; ++i) {
+      const auto& py = out.people[i];
+      if (!py.alive || !py.irmaa.on_medicare()) continue;
+      int months = py.irmaa.months_on_medicare;
+      if (deceased && i == *deceased && year == death_year) months = std::min(months, plan.people[i].death_date->month);
+      out.medical_premiums += fed.money("medicare.partb.standard_premium") * months;
+    }
+    out.medical_premiums += out.irmaa_surcharge;
+    h0.expenses.medical_expenses += out.medical_premiums;
+
     // Marketplace coverage: each month a person is enrolled, from
     // marketplace_from until Medicare starts (through the month of death).
     std::array<CoverageMonth, 12> coverage{};
@@ -676,6 +705,55 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
     // Long-term gain (negative: loss) realized by a brokerage sale.
     const auto gain_of = [&](Money sale) { return sale - basis_of_sale(sale, brokerage, basis); };
 
+    // The year's returns for a household: the premium tax credit (from
+    // income alone), Marketplace premiums after it as medical expenses, then
+    // the federal and state returns (household_taxes: the state tax is
+    // deducted on Schedule A).
+    struct Returns {
+      HouseholdTaxes taxes;
+      std::optional<PremiumTaxCredit> ptc;
+      Money health;  // Marketplace premiums less the credit
+    };
+    const auto returns = [&](HouseholdYear h, bool traced) {
+      Returns r;
+      const Rules f = traced ? fed : Rules::untraced(fed_set);
+      if (covered) {
+        const HouseholdTax income = federal_household_tax(Rules::untraced(fed_set), h);
+        r.ptc = premium_tax_credit(f, aca_household_income(h, income), family_size, coverage);
+        r.health = r.ptc->net_premiums();
+        h.expenses.medical_expenses += r.health;
+      }
+      if (state_set) {
+        const Rules s = traced ? view(*state_set, trace) : Rules::untraced(*state_set);
+        r.taxes = household_taxes(f, &s, h, plan.wisconsin);
+      } else {
+        r.taxes = household_taxes(f, nullptr, h, plan.wisconsin);
+      }
+      return r;
+    };
+    // The federal return the searches below test (bracket fill and
+    // withdrawal limits), without the full returns when it cannot differ.
+    // AGI, IRMAA MAGI and ACA household income do not depend on deductions;
+    // ordinary taxable income does, but only if Schedule A can beat the
+    // standard deduction once the state tax and Marketplace premiums are on
+    // it. Schedule A only grows with an expense (the IRC 68 limitation
+    // takes a share of the growth), so an upper bound on it is Schedule A
+    // with every Marketplace premium and taxes up to the SALT limit.
+    Money gross_premiums;
+    for (const auto& m : coverage) gross_premiums += m.enrollment_premium;
+    const auto search_federal = [&](const HouseholdYear& h) {
+      if (!state_set && !covered) return federal_household_tax(Rules::untraced(fed_set), h);
+      HouseholdTax first = federal_household_tax(Rules::untraced(fed_set), h);
+      if (!first.itemized) {
+        HouseholdYear most = h;
+        most.expenses.medical_expenses += gross_premiums;
+        most.expenses.state_income_tax = Money::dollars(1'000'000'000);  // past any SALT limit
+        const Money bound = figure_schedule_a(Rules::untraced(fed_set), most, first.agi, first.senior_deduction).total;
+        if (bound <= first.standard_deduction + first.charitable_deduction) return first;
+      }
+      return returns(h, false).taxes.federal;
+    };
+
     // Taxes, given an extra (spending) traditional withdrawal and brokerage
     // sale; the conversion is recomputed for them.
     const auto evaluate = [&](Money extra, Money sale, bool traced) {
@@ -690,7 +768,7 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
         const auto taxes_with = [&](Money amount) {
           HouseholdYear trial = e.household;
           trial.income.roth_conversions = amount;
-          return federal_household_tax(Rules::untraced(fed_set), trial);
+          return search_federal(trial);
         };
         const auto fits = [&](Money amount) {
           const HouseholdTax t = taxes_with(amount);
@@ -714,22 +792,13 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
         }
       }
       e.household.income.roth_conversions = e.conversion;
-      e.federal = federal_household_tax(traced ? fed : Rules::untraced(fed_set), e.household);
-      e.tax = e.federal.total_federal_tax();
-      if (state_set) {
-        // Wisconsin has no qualifying surviving spouse status: such a
-        // survivor files the state return as single.
-        HouseholdYear state_household = e.household;
-        if (filing.status == FilingStatus::QualifyingSurvivingSpouse) state_household.filing = Filing{FilingStatus::Single, false};
-        e.state = wisconsin_household_tax(traced ? view(*state_set, trace) : Rules::untraced(*state_set),
-                                          state_household, e.federal, plan.wisconsin);
-        e.tax += e.state->tax;
-      }
-      if (covered) {
-        e.ptc = premium_tax_credit(traced ? fed : Rules::untraced(fed_set), aca_household_income(e.household, e.federal),
-                                   family_size, coverage);
-        e.health = e.ptc->net_premiums();
-      }
+      Returns r = returns(e.household, traced);
+      e.household = std::move(r.taxes.household);
+      e.federal = std::move(r.taxes.federal);
+      e.state = std::move(r.taxes.state);
+      e.tax = e.federal.total_federal_tax() + (e.state ? e.state->tax : Money{});
+      e.ptc = std::move(r.ptc);
+      e.health = r.health;
       return e;
     };
     // Cash left after spending and tax, before the cash account.
@@ -789,7 +858,7 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
             HouseholdYear h = h0;
             h.income.ira_distributions += x;
             h.income.long_term_capital_gains += gain_of(s);
-            const HouseholdTax t = federal_household_tax(Rules::untraced(fed_set), h);
+            const HouseholdTax t = search_federal(h);
             if (wl_top && t.ordinary_taxable_income > *wl_top) return "bracket";
             if (wl_irmaa && t.irmaa_magi > *wl_irmaa) return "irmaa";
             if (wl_aca && aca_household_income(h, t) > *wl_aca) return "aca";
@@ -829,6 +898,7 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
     out.state = e.state;
     out.premium_tax_credit = e.ptc;
     out.health_premiums = e.health;
+    out.medical_premiums += e.health;
     if (const auto& st = out.state) {
       if (st->credits > Money{}) {
         std::string what = "Wisconsin credits " + st->credits.to_string() + " (";
@@ -1074,7 +1144,7 @@ Plan plan_from_json(const json& doc) {
               "magi_history", "investment_return", "ss_cola", "rules_growth", "spending", "spending_growth",
               "cash_balance", "cash_return", "ending_traditional_tax_rate", "brokerage", "withdrawal_order",
               "ending_capital_gains_tax_rate", "capital_loss_carryover", "health_premium_growth",
-              "withdrawal_limits", "inflation", "wisconsin_credits"},
+              "withdrawal_limits", "inflation", "wisconsin_credits", "deductions"},
              "plan");
   Plan p;
   p.start_year = doc.at("start_year").get<int>();
@@ -1152,30 +1222,74 @@ Plan plan_from_json(const json& doc) {
   }
   if (doc.contains("state") && !doc.at("state").is_null()) p.state = doc.at("state").get<std::string>();
   p.wisconsin.roth_conversions_qualify_for_retirement_subtraction = !doc.value("wisconsin_exclude_conversions", false);
-  // An empty object is no credits (an editor may leave one behind).
-  if (doc.contains("wisconsin_credits") && !(doc.at("wisconsin_credits").is_object() && doc.at("wisconsin_credits").empty())) {
+  // A start-year amount, or amounts by year.
+  const auto yearly = [](const json& c, const char* key, const std::string& w) {
+    YearlyAmount a;
+    if (!c.contains(key)) return a;
+    if (c.at(key).is_object()) {
+      a.by_year = by_year(c, key, w);
+    } else {
+      a.start = money_field(c, key, w);
+    }
+    return a;
+  };
+  // An empty object is none (an editor may leave one behind).
+  const auto present = [&](const char* key) {
+    return doc.contains(key) && !(doc.at(key).is_object() && doc.at(key).empty());
+  };
+  static constexpr std::array<const char*, 4> kExpenseKeys = {"medical_expenses", "property_tax", "mortgage_interest",
+                                                              "charitable_gifts"};
+  if (present("deductions")) {
+    const auto& c = doc.at("deductions");
+    check_keys(c, {"medical_expenses", "property_tax", "mortgage_interest", "charitable_gifts", "growth"}, "deductions");
+    const std::string w = "deductions.";
+    DeductionPlan d;
+    d.medical_expenses = yearly(c, "medical_expenses", w);
+    d.property_tax = yearly(c, "property_tax", w);
+    d.mortgage_interest = yearly(c, "mortgage_interest", w);
+    d.charitable_gifts = yearly(c, "charitable_gifts", w);
+    if (c.contains("growth")) d.growth = rate_field(c, "growth", w);
+    p.deductions = d;
+  }
+  if (present("wisconsin_credits")) {
     const auto& c = doc.at("wisconsin_credits");
     check_keys(c,
                {"property_tax", "rent", "rent_includes_heat", "medical_expenses", "mortgage_interest",
                 "charitable_gifts", "growth"},
                "wisconsin_credits");
     const std::string w = "wisconsin_credits.";
-    const auto amount = [&](const char* key) {
-      YearlyAmount a;
-      if (!c.contains(key)) return a;
-      if (c.at(key).is_object()) {
-        a.by_year = by_year(c, key, w);
-      } else {
-        a.start = money_field(c, key, w);
+    // Plans written before `deductions` kept these amounts here: they are
+    // read as deductions (federal Schedule A uses them too), with this
+    // object's growth.
+    bool legacy = false;
+    for (const char* key : kExpenseKeys) {
+      if (!c.contains(key)) continue;
+      if (p.deductions) {
+        throw std::invalid_argument(w + key + ": now in deductions (federal itemizing uses it too); give it there only");
       }
-      return a;
-    };
+      legacy = true;
+    }
+    if (legacy) {
+      DeductionPlan d;
+      d.medical_expenses = yearly(c, "medical_expenses", w);
+      d.property_tax = yearly(c, "property_tax", w);
+      d.mortgage_interest = yearly(c, "mortgage_interest", w);
+      d.charitable_gifts = yearly(c, "charitable_gifts", w);
+      if (c.contains("growth")) d.growth = rate_field(c, "growth", w);
+      // Checked here so an error names the key as written.
+      for (const auto& [key, a] : {std::pair<const char*, const YearlyAmount*>{"medical_expenses", &d.medical_expenses},
+                                   {"property_tax", &d.property_tax},
+                                   {"mortgage_interest", &d.mortgage_interest},
+                                   {"charitable_gifts", &d.charitable_gifts}}) {
+        require_non_negative(w + key, a->start);
+        if (a->by_year) {
+          for (const auto& [y, m] : *a->by_year) require_non_negative(w + key, m);
+        }
+      }
+      p.deductions = d;
+    }
     WisconsinCreditPlan wc;
-    wc.property_tax = amount("property_tax");
-    wc.rent = amount("rent");
-    wc.medical_expenses = amount("medical_expenses");
-    wc.mortgage_interest = amount("mortgage_interest");
-    wc.charitable_gifts = amount("charitable_gifts");
+    wc.rent = yearly(c, "rent", w);
     const bool has_rent = wc.rent.start != Money{} || (wc.rent.by_year && !wc.rent.by_year->empty());
     if (c.contains("rent_includes_heat")) {
       if (!c.at("rent_includes_heat").is_boolean()) throw std::invalid_argument(w + "rent_includes_heat: true or false");

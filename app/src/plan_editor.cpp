@@ -118,9 +118,20 @@ void PlanEditor::load(const QString& path) {
     const int people = next->value().contains("people") && next->value()["people"].is_array()
                            ? static_cast<int>(next->value()["people"].size())
                            : 0;
+    const nlohmann::json& doc = next->value();
+    const auto nonempty = [&](const char* key) {
+      return doc.contains(key) && doc[key].is_object() && !doc[key].empty();
+    };
+    bool legacy = false;
+    if (nonempty("wisconsin_credits") && !nonempty("deductions")) {
+      for (const char* key : {"medical_expenses", "property_tax", "mortgage_interest", "charitable_gifts"}) {
+        legacy = legacy || doc["wisconsin_credits"].contains(key);
+      }
+    }
     text_ = std::move(next);
-    if (people != people_ || fields_.empty()) {
+    if (people != people_ || legacy != legacy_deductions_ || fields_.empty()) {
       people_ = people;
+      legacy_deductions_ = legacy;
       build();
     }
     body_->setEnabled(true);
@@ -189,22 +200,37 @@ void PlanEditor::build() {
   add(conv, tr("Keep income under % of poverty line"), QStringLiteral("conversions/max_aca_income_percent"),
       Kind::Integer, true, tr("For the premium tax credit, e.g. 400"));
 
-  QFormLayout* wi = section(tr("Wisconsin credits"));
+  // Deductions: federal Schedule A (itemizing when it beats the standard
+  // deduction) and Wisconsin's credits. A file from before `deductions`
+  // keeps them in wisconsin_credits, and they are edited there.
   const QString each_year = tr("In the first year, grown each year; amounts by year are edited in the file");
-  add(wi, tr("Property tax on the home"), QStringLiteral("wisconsin_credits/property_tax"), Kind::Money, true,
-      tr("For the school property tax credit (at most $300). ") + each_year);
+  const QString ded_at = legacy_deductions_ ? QStringLiteral("wisconsin_credits/") : QStringLiteral("deductions/");
+  QFormLayout* ded = section(tr("Deductions"));
+  add(ded, tr("Medical expenses"), ded_at + QStringLiteral("medical_expenses"), Kind::Money, true,
+      tr("Before the 7.5%-of-AGI floor. Medicare Part B premiums, IRMAA and Marketplace premiums are added by "
+         "the plan; enter Part D, Medigap and out-of-pocket costs. ") +
+          each_year);
+  add(ded, tr("Property tax"), ded_at + QStringLiteral("property_tax"), Kind::Money, true,
+      tr("Real estate taxes, deducted with the state income tax up to the SALT limit; Wisconsin's school "
+         "property tax credit counts them on the home (at most $300). ") +
+          each_year);
+  add(ded, tr("Mortgage interest"), ded_at + QStringLiteral("mortgage_interest"), Kind::Money, true, each_year);
+  add(ded, tr("Gifts to charity"), ded_at + QStringLiteral("charitable_gifts"), Kind::Money, true,
+      tr("Cash to public charities; not QCDs. Without itemizing, up to $1,000 ($2,000 joint) is deducted. ") +
+          each_year);
+  add(ded, tr("Growth %"), ded_at + QStringLiteral("growth"), Kind::Rate, true,
+      legacy_deductions_ ? tr("Empty: the spending growth. Also grows rent") : tr("Empty: the spending growth"));
+
+  QFormLayout* wi = section(tr("Wisconsin credits"));
   add(wi, tr("Rent includes heat"), QStringLiteral("wisconsin_credits/rent_includes_heat"), Kind::Flag, true,
       tr("Needed with rent: the credit counts 20% of rent with heat, 25% without"),
       {QString(), QStringLiteral("true"), QStringLiteral("false")});
-  add(wi, tr("Rent"), QStringLiteral("wisconsin_credits/rent"), Kind::Money, true, each_year);
-  add(wi, tr("Medical expenses"), QStringLiteral("wisconsin_credits/medical_expenses"), Kind::Money, true,
-      tr("For the itemized deduction credit, before the 7.5%-of-AGI floor. ") + each_year);
-  add(wi, tr("Mortgage interest"), QStringLiteral("wisconsin_credits/mortgage_interest"), Kind::Money, true,
-      each_year);
-  add(wi, tr("Gifts to charity"), QStringLiteral("wisconsin_credits/charitable_gifts"), Kind::Money, true,
-      tr("Paid in cash; not QCDs. ") + each_year);
-  add(wi, tr("Growth %"), QStringLiteral("wisconsin_credits/growth"), Kind::Rate, true,
-      tr("Empty: the spending growth"));
+  add(wi, tr("Rent"), QStringLiteral("wisconsin_credits/rent"), Kind::Money, true,
+      tr("For the school property tax credit. ") + each_year);
+  if (!legacy_deductions_) {
+    add(wi, tr("Growth %"), QStringLiteral("wisconsin_credits/growth"), Kind::Rate, true,
+        tr("Of rent. Empty: the spending growth"));
+  }
 
   for (int i = 0; i < people_; ++i) {
     const QString name = QString::fromStdString(

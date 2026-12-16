@@ -245,21 +245,36 @@ void validate_table(const std::string& id, const json& v, const std::string& whe
   }
 }
 
-constexpr std::array<const char*, 5> kIndexes = {"cpi_u", "chained_cpi_u", "part_b_premium", "awi", "part_d_premium"};
+constexpr std::array<const char*, 6> kIndexes = {"cpi_u", "chained_cpi_u", "part_b_premium", "awi", "part_d_premium",
+                                                  "fixed"};
 constexpr std::array<const char*, 3> kRoundings = {"down", "up", "nearest"};
 
-// One index spec: {"index", "round", "to", ["fields"]}. Fields name the
-// usd columns of a table to index; a scalar spec indexes the usd value.
+// One index spec: {"index", "round", "to", ["fields"], ["rate"]}. Fields
+// name the usd columns of a table to index; a scalar spec indexes the usd
+// value. Index "fixed" is a growth rate set in the statute itself (such as
+// "101 percent of the prior year's amount"), given as "rate"; the other
+// indexes take theirs from the scenario's assumptions.
 void validate_index_spec(const json& spec, const json& rule, const std::string& where, std::vector<std::string>& out) {
   if (!spec.is_object()) {
     out.push_back(where + "indexing must be \"none\", \"not_projected\", an index spec or an array of them");
     return;
   }
   for (const auto& [k, v] : spec.items()) {
-    if (k != "index" && k != "round" && k != "to" && k != "fields") out.push_back(where + "indexing has unknown key '" + k + "'");
+    if (k != "index" && k != "round" && k != "to" && k != "fields" && k != "rate") {
+      out.push_back(where + "indexing has unknown key '" + k + "'");
+    }
   }
   if (!nonempty_string(spec, "index") || !one_of(spec["index"].get<std::string>(), kIndexes)) {
-    out.push_back(where + "indexing index must be cpi_u, chained_cpi_u, part_b_premium, awi or part_d_premium");
+    out.push_back(where + "indexing index must be cpi_u, chained_cpi_u, part_b_premium, awi, part_d_premium or fixed");
+  } else if (spec["index"] == "fixed") {
+    if (!spec.contains("rate") || !parses_as_decimal(spec["rate"]) ||
+        Decimal::parse(spec["rate"].get<std::string>()) < Decimal::parse("-0.5") ||
+        Decimal::from_int(1) < Decimal::parse(spec["rate"].get<std::string>())) {
+      out.push_back(where + "indexing \"fixed\" needs a 'rate' between -0.5 and 1 (a decimal string)");
+    }
+  } else if (spec.contains("rate")) {
+    out.push_back(where + "indexing 'rate' is only for index \"fixed\" (" + spec["index"].get<std::string>() +
+                  " takes the scenario's rate)");
   }
   if (!nonempty_string(spec, "round") || !one_of(spec["round"].get<std::string>(), kRoundings)) {
     out.push_back(where + "indexing round must be down, up or nearest");
@@ -478,6 +493,7 @@ RuleSet RuleSet::from_json(const json& doc, std::string origin) {
     rule.refs = j["refs"].get<std::vector<std::string>>();
     rule.locator = j.value("locator", "");
     rule.note = j.value("note", "");
+    prepare_rule(rule);
     rs.rules_.emplace(rule.rule_id, std::move(rule));
   }
   return rs;
@@ -572,15 +588,46 @@ const Rule& Rules::get(const std::string& rule_id) const {
   return *r;
 }
 
+void prepare_rule(Rule& rule) {
+  rule.parsed_decimal.reset();
+  rule.parsed_money.reset();
+  rule.parsed_schedule.reset();
+  try {
+    if (rule.value.is_string()) {
+      const auto& text = rule.value.get_ref<const std::string&>();
+      rule.parsed_decimal = Decimal::parse(text);
+      if (rule.unit == "usd") rule.parsed_money = Money::parse(text);
+    }
+  } catch (const std::exception&) {
+    // Left unparsed: a lookup parses `value` itself and reports the error.
+  }
+  if (rule.unit != "table" || !rule.value.is_array() || rule.value.empty()) return;
+  try {
+    Schedule s;
+    for (const auto& row : rule.value) {
+      if (!row.is_object() || !row.contains("over") || !row.contains("rate")) return;
+      const Bracket b{Money::parse(row.at("over").get<std::string>()), Decimal::parse(row.at("rate").get<std::string>())};
+      if (!s.empty() && b.start <= s.back().start) return;
+      s.push_back(b);
+    }
+    if (s.front().start != Money{}) return;
+    rule.parsed_schedule = std::move(s);
+  } catch (const std::exception&) {
+    // Not a rate schedule, or a bad one: schedule_from_rule reports it.
+  }
+}
+
 Money Rules::money(const std::string& rule_id) const {
   const Rule& r = get(rule_id);
   if (r.unit != "usd") throw RulesError("rule '" + rule_id + "' is not a usd value");
+  if (r.parsed_money) return *r.parsed_money;
   return Money::parse(r.value.get<std::string>());
 }
 
 Decimal Rules::decimal(const std::string& rule_id) const {
   const Rule& r = get(rule_id);
   if (!r.value.is_string()) throw RulesError("rule '" + rule_id + "' is not a scalar");
+  if (r.parsed_decimal) return *r.parsed_decimal;
   return Decimal::parse(r.value.get<std::string>());
 }
 

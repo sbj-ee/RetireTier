@@ -175,6 +175,24 @@ TEST_CASE("effective_through drops a rule after its sunset", "[projection]") {
                     ContainsSubstring("expired after tax year 2028"));
 }
 
+TEST_CASE("a fixed statutory rate ignores the scenario, and stays statutory", "[projection]") {
+  const auto base = RuleSet::from_json(
+      doc_with_rule(usd_rule("a.b", {{"index", "fixed"}, {"rate", "0.01"}, {"round", "nearest"}, {"to", "0.01"}})));
+  for (const auto& a : {ProjectionAssumptions{}, rates("0.05", "0.04", "0.06", "0.03")}) {
+    const auto p = retiretier::project_rules(base, 2028, a);
+    const retiretier::Rule* r = p.find("a.b");
+    REQUIRE(r);
+    CHECK(r->value == "6120.60");  // 6,000 x 1.01 x 1.01
+    CHECK(r->kind == "statutory");
+    CHECK_THAT(r->method, ContainsSubstring("statutory 1%/yr"));
+  }
+  // Beside a scenario index, the result is projected.
+  const auto mixed = RuleSet::from_json(doc_with_rule(usd_rule(
+      "a.b", json::array({{{"index", "fixed"}, {"rate", "0.01"}, {"round", "nearest"}, {"to", "0.01"}},
+                          {{"index", "cpi_u"}, {"round", "down"}, {"to", "50"}}}))));
+  CHECK(retiretier::project_rules(mixed, 2027, rates("0.05", "0", "0", "0")).find("a.b")->kind == "projected");
+}
+
 TEST_CASE("project_rules refuses bad requests", "[projection]") {
   CHECK_THROWS_AS(retiretier::project_rules(fed_2027(), 2027, {}), RulesError);
   CHECK_THROWS_AS(retiretier::project_rules(fed_2027(), 2026, {}), RulesError);
@@ -245,6 +263,15 @@ TEST_CASE("indexing is validated", "[projection][rules]") {
   CHECK(problems(table).empty());
   table["indexing"]["fields"] = {"under"};
   CHECK(mentions(problems(table), "does not appear"));
+
+  // "fixed": the statute's own rate, given as "rate"; no other index takes one.
+  CHECK(problems(usd_rule("a", {{"index", "fixed"}, {"rate", "0.01"}, {"round", "nearest"}, {"to", "0.01"}})).empty());
+  CHECK(mentions(problems(usd_rule("a", {{"index", "fixed"}, {"round", "nearest"}, {"to", "0.01"}})),
+                 "needs a 'rate'"));
+  CHECK(mentions(problems(usd_rule("a", {{"index", "fixed"}, {"rate", "2"}, {"round", "nearest"}, {"to", "0.01"}})),
+                 "between -0.5 and 1"));
+  CHECK(mentions(problems(usd_rule("a", {{"index", "cpi_u"}, {"rate", "0.01"}, {"round", "down"}, {"to", "50"}})),
+                 "only for index \"fixed\""));
 
   auto sunset = usd_rule("a", "none");
   sunset["effective_through"] = 2025;

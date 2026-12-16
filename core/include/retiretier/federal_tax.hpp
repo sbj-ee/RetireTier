@@ -15,11 +15,8 @@ namespace retiretier {
 // so "qss" maps to "mfj"; the others map to themselves.
 std::string federal_status_key(FilingStatus s);
 
-struct Bracket {
-  Money start;   // taxable income at which this rate begins
-  Decimal rate;  // marginal rate
-};
-using Schedule = std::vector<Bracket>;
+// Bracket and Schedule are defined in rules.hpp, which parses rate
+// schedules when a rule set is built.
 
 // Reads a bracket table rule: [{"over": "0", "rate": "0.10"}, ...].
 Schedule schedule_from_rule(Rules rules, const std::string& rule_id);

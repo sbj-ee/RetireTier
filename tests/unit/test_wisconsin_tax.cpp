@@ -197,11 +197,10 @@ TEST_CASE("Wisconsin subtracts 30% of long-term gain, none of short-term", "[wis
 
 namespace {
 Money spt(FilingStatus s, const char* property, const char* with_heat = "0", const char* without_heat = "0") {
-  retiretier::WisconsinCreditInputs in;
-  in.property_tax = Money::parse(property);
-  in.rent_heat_included = Money::parse(with_heat);
-  in.rent_heat_not_included = Money::parse(without_heat);
-  return retiretier::school_property_tax_credit(wi(), s, in);
+  retiretier::WisconsinCreditInputs rent;
+  rent.rent_heat_included = Money::parse(with_heat);
+  rent.rent_heat_not_included = Money::parse(without_heat);
+  return retiretier::school_property_tax_credit(wi(), s, Money::parse(property), rent);
 }
 
 // Both born so they are 67 by the end of 2026, filing jointly, with
@@ -215,9 +214,9 @@ HouseholdYear couple_67(const char* ira, const char* interest) {
   h.income.ira_distributions = Money::parse(ira);
   h.income.taxable_interest = Money::parse(interest);
   h.income.social_security_benefits = Money::dollars(40000);
-  h.wi_credit_inputs.property_tax = Money::dollars(6000);
-  h.wi_credit_inputs.medical_expenses = Money::dollars(15000);
-  h.wi_credit_inputs.charitable_gifts = Money::dollars(8000);
+  h.expenses.property_tax = Money::dollars(6000);
+  h.expenses.medical_expenses = Money::dollars(15000);
+  h.expenses.charitable_gifts = Money::dollars(8000);
   return h;
 }
 }  // namespace
@@ -242,10 +241,10 @@ TEST_CASE("school property tax credit: DOR's tables and their limits", "[wiscons
 TEST_CASE("itemized deduction credit: Schedule 1", "[wisconsin][credits]") {
   auto h = single_2026(Date{1970, 6, 1});  // 56: no retirement subtraction
   h.income.wages = Money::dollars(90000);
-  h.wi_credit_inputs.medical_expenses = Money::dollars(40000);
-  h.wi_credit_inputs.interest_paid = Money::dollars(12000);
-  h.wi_credit_inputs.charitable_gifts = Money::dollars(10000);
-  h.wi_credit_inputs.property_tax = Money::dollars(4000);
+  h.expenses.medical_expenses = Money::dollars(40000);
+  h.expenses.mortgage_interest = Money::dollars(12000);
+  h.expenses.charitable_gifts = Money::dollars(10000);
+  h.expenses.property_tax = Money::dollars(4000);
   const auto t = both(h);
   CHECK(t.standard_deduction == Money::parse("5574.40"));  // 13,960 - 12% x 69,880
   // Taxable 90,000 - 5,574.40 - 700 = 83,725.60: 2,149.81 + 5.3% x 31,775.60.
@@ -260,16 +259,16 @@ TEST_CASE("itemized deduction credit: Schedule 1", "[wisconsin][credits]") {
   CHECK_FALSE(t.other_choice_tax);
 
   // Below the standard deduction, no itemized credit.
-  h.wi_credit_inputs.medical_expenses = Money{};
-  h.wi_credit_inputs.interest_paid = Money{};
-  h.wi_credit_inputs.charitable_gifts = Money::dollars(5000);
+  h.expenses.medical_expenses = Money{};
+  h.expenses.mortgage_interest = Money{};
+  h.expenses.charitable_gifts = Money::dollars(5000);
   CHECK(both(h).itemized_deduction_credit == Money{});
 }
 
 TEST_CASE("credits are not more than the tax", "[wisconsin][credits]") {
   auto h = single_2026(Date{1970, 6, 1});
   h.income.wages = Money::dollars(18000);
-  h.wi_credit_inputs.property_tax = Money::dollars(3000);
+  h.expenses.property_tax = Money::dollars(3000);
   const auto t = both(h);
   CHECK(t.tax_before_credits == Money::parse("116.90"));  // 3.5% x (18,000 - 13,960 - 700)
   CHECK(t.school_property_tax_credit == Money::dollars(300));
@@ -309,6 +308,7 @@ TEST_CASE("the 67+ subtraction or the credits, whichever leaves less tax", "[wis
 
   // Without credit inputs nothing is weighed.
   auto plain = couple_67("30000", "2000");
+  plain.expenses = {};
   plain.wi_credit_inputs = {};
   t = both(plain);
   CHECK(t.credits_barred);

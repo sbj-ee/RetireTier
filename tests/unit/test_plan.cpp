@@ -157,15 +157,20 @@ TEST_CASE("plan: Wisconsin credit inputs by year, grown, and the choice they mak
     "property_tax": "3000", "rent": {"2027": "1200"}, "rent_includes_heat": true,
     "medical_expenses": {"2027": "9000"}, "growth": "0.10"})");
   const auto r = run(doc);
+  // A plan written before `deductions`: the expenses are read from here.
   const auto& in26 = r.years[0].household.wi_credit_inputs;
   const auto& in27 = r.years[1].household.wi_credit_inputs;
-  CHECK(in26.property_tax == Money::dollars(3000));
-  CHECK(in27.property_tax == Money::dollars(3300));  // grown 10%
+  const auto& ex26 = r.years[0].household.expenses;
+  const auto& ex27 = r.years[1].household.expenses;
+  CHECK(ex26.property_tax == Money::dollars(3000));
+  CHECK(ex27.property_tax == Money::dollars(3300));  // grown 10%
   CHECK(in26.rent_heat_included == Money{});          // by year: none listed for 2026
   CHECK(in27.rent_heat_included == Money::dollars(1200));  // not grown
   CHECK(in27.rent_heat_not_included == Money{});
-  CHECK(in26.medical_expenses == Money{});
-  CHECK(in27.medical_expenses == Money::dollars(9000));
+  // Medical: the plan's Medicare premiums, plus what is entered.
+  CHECK(r.years[0].medical_premiums > Money{});
+  CHECK(ex26.medical_expenses == r.years[0].medical_premiums);
+  CHECK(ex27.medical_expenses == Money::dollars(9000) + r.years[1].medical_premiums);
   // Sam's RMD (16,260.16) is under the $24,000 limit: the subtraction takes
   // all of it, and is worth more than the $300 credit it bars.
   const auto& st = *r.years[0].state;
@@ -182,7 +187,7 @@ TEST_CASE("plan: Wisconsin credit inputs by year, grown, and the choice they mak
   doc["wisconsin_credits"].erase("growth");
   doc["spending"] = "0";
   doc["spending_growth"] = "0.05";
-  CHECK(run(doc).years[1].household.wi_credit_inputs.property_tax == Money::dollars(3150));
+  CHECK(run(doc).years[1].household.expenses.property_tax == Money::dollars(3150));
 
   // Under 67 there is no subtraction to weigh: the credits apply.
   doc["people"][0]["birth_date"] = "1966-06-01";
@@ -848,4 +853,100 @@ TEST_CASE("plan: a brokerage sale's gain counts against a withdrawal limit", "[p
   CHECK(y.people[0].spending_withdrawal == Money{});  // no room left for traditional money
   CHECK(y.withdrawal_limited_by == "aca");
   CHECK(y.people[0].roth_withdrawal > Money{});
+}
+
+TEST_CASE("plan: deductions itemize on federal Schedule A, with no state", "[plan][schedule_a]") {
+  auto doc = single_doc();
+  doc["recurring_income"]["pensions_annuities"] = "60000";
+  doc["deductions"] = nlohmann::json::parse(R"({
+    "property_tax": "6000", "mortgage_interest": "15000", "charitable_gifts": {"2027": "2000"},
+    "growth": "0"})");
+  const auto r = run(doc);
+  const auto& y = r.years[0];
+  REQUIRE(y.federal.schedule_a);
+  const auto& a = *y.federal.schedule_a;
+  // Sam is 75 with IRMAA at tier 0: twelve standard Part B premiums.
+  CHECK(y.medical_premiums == Money::parse("2434.80"));
+  CHECK(a.medical_expenses == y.medical_premiums);
+  CHECK(a.taxes == Money::dollars(6000));  // no state: no state income tax
+  CHECK(a.interest == Money::dollars(15000));
+  CHECK(a.gifts_deducted == Money{});
+  // 21,000 and more beats 16,100 + 2,050 (65+) + the 1,000 it gives up.
+  CHECK(y.federal.itemized);
+  CHECK(y.federal.deduction == a.total);
+  CHECK_FALSE(y.state);
+  const auto& a27 = *r.years[1].federal.schedule_a;
+  CHECK(a27.gifts == Money::dollars(2000));
+  CHECK(a27.medical_expenses == Money::parse("2512.80"));  // 12 x 209.40
+
+  // Itemizing lowers the federal tax. Without deductions the premiums are
+  // still on a Schedule A, which loses to the standard deduction.
+  doc.erase("deductions");
+  const PlanResult plain = run(doc);
+  CHECK(plain.years[0].federal.total_federal_tax() > y.federal.total_federal_tax());
+  REQUIRE(plain.years[0].federal.schedule_a);
+  CHECK(plain.years[0].federal.schedule_a->medical_expenses == Money::parse("2434.80"));
+  CHECK_FALSE(plain.years[0].federal.itemized);
+}
+
+TEST_CASE("plan: the Wisconsin tax is deducted as state income tax", "[plan][schedule_a][wisconsin]") {
+  auto doc = single_doc();
+  doc["recurring_income"]["pensions_annuities"] = "60000";
+  doc["state"] = "us-wi";
+  doc["deductions"] = {{"property_tax", "6000"}, {"mortgage_interest", "15000"}};
+  const auto r = run(doc);
+  for (const auto& y : r.years) {
+    REQUIRE(y.state);
+    REQUIRE(y.federal.schedule_a);
+    CHECK(y.household.expenses.state_income_tax == y.state->tax);
+    CHECK(y.federal.schedule_a->taxes == y.household.expenses.property_tax + y.state->tax);
+  }
+  CHECK(r.years[0].state->tax > Money{});
+  // The same expenses feed Wisconsin's itemized deduction credit.
+  CHECK(r.years[0].household.expenses.mortgage_interest == Money::dollars(15000));
+}
+
+TEST_CASE("plan: Marketplace premiums after the credit are medical expenses", "[plan][schedule_a][aca]") {
+  const PlanResult r = run(marketplace_doc());
+  for (const auto& y : r.years) {
+    REQUIRE(y.premium_tax_credit);
+    CHECK(y.medical_premiums == y.health_premiums);  // under 65: no Medicare
+    CHECK(y.household.expenses.medical_expenses == y.health_premiums);
+  }
+  auto doc = marketplace_doc();
+  doc["deductions"] = {{"medical_expenses", "1000"}};
+  const PlanResult with = run(doc);
+  const auto& y = with.years[0];
+  CHECK(y.household.expenses.medical_expenses == Money::dollars(1000) + y.health_premiums);
+}
+
+TEST_CASE("plan: deductions are checked, and older files still load", "[plan][schedule_a]") {
+  auto doc = single_doc();
+  doc["deductions"] = {{"property_tax", "-1"}};
+  CHECK_THROWS_WITH(run(doc), ContainsSubstring("deductions.property_tax"));
+  doc["deductions"] = {{"charitable_gifts", {{"2027", "-5"}}}};
+  CHECK_THROWS_WITH(run(doc), ContainsSubstring("deductions.charitable_gifts"));
+  doc["deductions"] = {{"growth", "-1"}};
+  CHECK_THROWS_WITH(run(doc), ContainsSubstring("deductions.growth"));
+  doc["deductions"] = {{"state_income_tax", "100"}};  // figured, not entered
+  CHECK_THROWS_WITH(run(doc), ContainsSubstring("unknown field \"state_income_tax\""));
+  // Growth defaults to spending_growth.
+  doc["deductions"] = {{"property_tax", "3000"}};
+  doc["spending"] = "0";
+  doc["spending_growth"] = "0.05";
+  CHECK(run(doc).years[1].household.expenses.property_tax == Money::dollars(3150));
+  // An older file's amounts in wisconsin_credits are deductions; given in
+  // both places, they are refused.
+  doc["state"] = "us-wi";
+  doc["wisconsin_credits"] = {{"property_tax", "3000"}};
+  CHECK_THROWS_WITH(run(doc), ContainsSubstring("wisconsin_credits.property_tax: now in deductions"));
+  doc["wisconsin_credits"] = {{"rent", "9000"}, {"rent_includes_heat", false}};
+  const auto both = run(doc);  // rent alongside deductions is fine
+  CHECK(both.years[0].household.wi_credit_inputs.rent_heat_not_included == Money::dollars(9000));
+  CHECK(both.years[0].household.expenses.property_tax == Money::dollars(3000));
+  doc.erase("deductions");
+  doc["wisconsin_credits"] = {{"charitable_gifts", "2500"}};
+  const Plan legacy = plan_from_json(doc);
+  REQUIRE(legacy.deductions);
+  CHECK(legacy.deductions->charitable_gifts.start == Money::dollars(2500));
 }

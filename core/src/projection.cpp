@@ -135,10 +135,13 @@ RuleSet project_rules(const RuleSet& base, int year, const ProjectionAssumptions
     Rule r = rule;
     const json specs = rule.indexing.is_array() ? rule.indexing : json::array({rule.indexing});
     std::vector<std::string> parts;
+    bool all_fixed = true;  // grown only as the statute itself says
     for (const auto& spec : specs) {
       const std::string index = spec.at("index").get<std::string>();
       const std::string round = spec.at("round").get<std::string>();
-      const Decimal& rate = assumptions.rate_for(index);
+      const bool fixed = index == "fixed";
+      all_fixed = all_fixed && fixed;
+      const Decimal rate = fixed ? Decimal::parse(spec.at("rate").get<std::string>()) : assumptions.rate_for(index);
       const Money to = Money::parse(spec.at("to").get<std::string>());
       const Rounding mode = parse_rounding(round);
       const auto grow = [&](json& cell) {
@@ -164,15 +167,18 @@ RuleSet project_rules(const RuleSet& base, int year, const ProjectionAssumptions
       } else {
         grow(r.value);
       }
-      parts.push_back((what.empty() ? "" : what + ": ") + index + " " + percent(rate) + "/yr, rounded " + round +
-                      " to $" + to.to_string());
+      parts.push_back((what.empty() ? "" : what + ": ") + (fixed ? std::string("statutory ") : index + " ") +
+                      percent(rate) + "/yr, rounded " + round + " to $" + to.to_string());
     }
     std::string method = "projected from " + std::to_string(from) + " over " + std::to_string(years) +
                          (years == 1 ? " year" : " years") + " (";
     for (std::size_t i = 0; i < parts.size(); ++i) method += (i ? "; " : "") + parts[i];
     r.method = method + ")";
-    r.kind = "projected";
+    // A value the statute fixes exactly stays statutory; any assumed growth
+    // makes it an estimate.
+    r.kind = all_fixed ? "statutory" : "projected";
     r.effective_year = year;
+    prepare_rule(r);
     out.rules_.emplace(id, std::move(r));
   }
   return out;

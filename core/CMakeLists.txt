@@ -12,6 +12,7 @@ add_library(retiretier-core
   src/filing.cpp
   src/senior_deduction.cpp
   src/household_tax.cpp
+  src/household_taxes.cpp
   src/wisconsin_tax.cpp
   src/plan.cpp
   src/stress.cpp

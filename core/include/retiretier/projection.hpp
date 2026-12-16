@@ -57,7 +57,10 @@ Money project_amount(Money value, const Decimal& rate, int years, Money to, Roun
 //   not_projected   left out; looking it up says why
 //   index spec(s)   grown by the matching assumption over the gap, then
 //                   rounded as the statute says; kind becomes "projected"
-//                   and method records how
+//                   and method records how. Index "fixed" grows by the
+//                   spec's own rate, set in the statute (the SALT limit's
+//                   101% a year); a value grown only that way stays
+//                   "statutory".
 // A rule whose effective_through is before `year` is left out (expired).
 // The result has status "projected" and projected_from() == base year.
 RuleSet project_rules(const RuleSet& base, int year, const ProjectionAssumptions& assumptions);

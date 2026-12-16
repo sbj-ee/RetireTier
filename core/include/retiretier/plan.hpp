@@ -177,18 +177,29 @@ struct YearlyAmount {
   std::optional<std::map<int, Money>> by_year;
 };
 
-// What Wisconsin's credits are figured from (wisconsin_tax.hpp): the home's
-// property taxes or rent, and the itemized deductions Schedule 1 counts.
-// Needs state "us-wi". Used only for the Wisconsin credits: federal
-// itemizing is not modeled (the federal standard deduction is taken).
-struct WisconsinCreditPlan {
-  YearlyAmount property_tax;      // on the principal dwelling
-  YearlyAmount rent;              // for the principal dwelling
-  bool rent_includes_heat = false;  // required with rent
-  YearlyAmount medical_expenses;  // before the 7.5% AGI floor
+// Deductible expenses (DeductibleExpenses): federal Schedule A, the
+// non-itemizer charitable deduction, and Wisconsin's credits (property tax
+// for the school property tax credit; medical, interest and gifts for the
+// itemized deduction credit). Each year itemizes when it beats the
+// standard deduction.
+struct DeductionPlan {
+  // Before the 7.5% AGI floor, beyond the premiums the plan figures itself
+  // and adds (PlanYear::medical_premiums): Part D and Medigap premiums,
+  // out-of-pocket costs.
+  YearlyAmount medical_expenses;
+  YearlyAmount property_tax;  // real estate taxes (Wisconsin's credit: on the principal dwelling)
   YearlyAmount mortgage_interest;
-  YearlyAmount charitable_gifts;  // not QCDs
+  YearlyAmount charitable_gifts;  // cash to public charities; not QCDs
   // Growth of start-year amounts; default: spending_growth.
+  std::optional<Decimal> growth;
+};
+
+// Rent for Wisconsin's school property tax credit (wisconsin_tax.hpp).
+// Needs state "us-wi". The credits' other amounts are in DeductionPlan.
+struct WisconsinCreditPlan {
+  YearlyAmount rent;                // for the principal dwelling
+  bool rent_includes_heat = false;  // required with rent
+  // Growth of start-year rent; default: spending_growth.
   std::optional<Decimal> growth;
 };
 
@@ -207,6 +218,7 @@ struct Plan {
   HouseholdIncome recurring;
   std::optional<std::string> state;  // "us-wi" or none
   WisconsinOptions wisconsin;
+  std::optional<DeductionPlan> deductions;
   std::optional<WisconsinCreditPlan> wisconsin_credits;
   ConversionStrategy conversions;
   // MAGI already on record for years before start_year (IRMAA looks back
@@ -307,6 +319,11 @@ struct PlanYear {
   // 8962), and premiums less the credit, paid from cash like spending.
   std::optional<PremiumTaxCredit> premium_tax_credit;
   Money health_premiums;
+  // Premiums the plan counts as medical expenses on its own (added to
+  // DeductionPlan::medical_expenses in household.expenses): the standard
+  // Part B premium for each month on Medicare, the IRMAA surcharges, and
+  // Marketplace premiums less the credit.
+  Money medical_premiums;
   // Cash flow (all zero without Plan::spending).
   Money spending;
   Money cash_start;

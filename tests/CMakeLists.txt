@@ -16,6 +16,7 @@ add_executable(retiretier-unit-tests
   unit/test_projection.cpp
   unit/test_filing_and_senior.cpp
   unit/test_household_tax.cpp
+  unit/test_schedule_a.cpp
   unit/test_wisconsin_tax.cpp
   unit/test_plan.cpp
   unit/test_stress.cpp
@@ -122,7 +123,7 @@ if(RETIRETIER_BUILD_CLI)
   add_test(NAME cli:compare-aca COMMAND retiretier-cli compare ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/docs/example-aca.json)
   set_tests_properties(cli:compare-aca PROPERTIES PASS_REGULAR_EXPRESSION
-    "fill 12%, no ACA cap +143579 .* 883643 .*fill 12%, keep the credit \\(400%\\) +148888 .* 951803 .*fill 12%, keep the credit, spending too +129593 .* 1116265")
+    "fill 12%, no ACA cap +143583 .* 890876 .*fill 12%, keep the credit \\(400%\\) +148532 .* 955858 .*fill 12%, keep the credit, spending too +129593 .* 1116265")
   add_test(NAME cli:compare-real COMMAND retiretier-cli compare ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/docs/example-aca.json --real)
   set_tests_properties(cli:compare-real PROPERTIES PASS_REGULAR_EXPRESSION
@@ -138,7 +139,7 @@ if(RETIRETIER_BUILD_CLI)
   add_test(NAME cli:search-aca COMMAND retiretier-cli search ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/docs/example-aca.json --top 3)
   set_tests_properties(cli:search-aca PROPERTIES PASS_REGULAR_EXPRESSION
-    "182 combinations, 43 different results.*1  fill 12%, ACA 400%, withdrawals limited +770743 +0 .*until Social Security \\(2026-2032\\).*the plan as written ranks 30 of 43")
+    "182 combinations, 43 different results.*1  fill 12%, ACA 400%, withdrawals limited +770743 +0 .*until Social Security \\(2026-2032\\).*the plan as written ranks 28 of 43")
   add_test(NAME cli:search-flags COMMAND retiretier-cli search ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/docs/example-brokerage.json --fill-rates none,0.12 --irmaa none,0 --limit-withdrawals no --windows plan --nominal)
   set_tests_properties(cli:search-flags PROPERTIES PASS_REGULAR_EXPRESSION "search 2026-[0-9]+: 6 combinations.*\\(whole dollars\\)")

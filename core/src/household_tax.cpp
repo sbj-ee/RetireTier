@@ -49,13 +49,17 @@ void validate_household(const HouseholdYear& h) {
     throw std::invalid_argument("qualified_charitable_distributions cannot exceed ira_distributions");
   }
   if (h.itemized_deductions) require_non_negative("itemized_deductions", *h.itemized_deductions);
-  const WisconsinCreditInputs& wi = h.wi_credit_inputs;
-  require_non_negative("property_tax", wi.property_tax);
-  require_non_negative("rent_heat_included", wi.rent_heat_included);
-  require_non_negative("rent_heat_not_included", wi.rent_heat_not_included);
-  require_non_negative("medical_expenses", wi.medical_expenses);
-  require_non_negative("interest_paid", wi.interest_paid);
-  require_non_negative("charitable_gifts", wi.charitable_gifts);
+  const DeductibleExpenses& ex = h.expenses;
+  require_non_negative("medical_expenses", ex.medical_expenses);
+  require_non_negative("state_income_tax", ex.state_income_tax);
+  require_non_negative("property_tax", ex.property_tax);
+  require_non_negative("mortgage_interest", ex.mortgage_interest);
+  require_non_negative("charitable_gifts", ex.charitable_gifts);
+  if (h.itemized_deductions && ex.any()) {
+    throw std::invalid_argument("give itemized_deductions or the expenses Schedule A is figured from, not both");
+  }
+  require_non_negative("rent_heat_included", h.wi_credit_inputs.rent_heat_included);
+  require_non_negative("rent_heat_not_included", h.wi_credit_inputs.rent_heat_not_included);
   const bool joint = h.filing.status == FilingStatus::MarriedJoint;
   if (joint && !h.spouse) throw std::invalid_argument("a joint return needs the spouse");
   if (!joint && h.spouse) {
@@ -153,6 +157,85 @@ void carryovers(Money taxable_before_floor, HouseholdTax& out) {
   }
 }
 
+}  // namespace
+
+ScheduleA figure_schedule_a(Rules rules, const HouseholdYear& h, Money agi, Money senior) {
+  const DeductibleExpenses& ex = h.expenses;
+  const bool mfs = h.filing.status == FilingStatus::MarriedSeparate;
+  const Money base = max(agi, Money{});  // the AGI percentages of a negative AGI are zero
+  ScheduleA a;
+
+  // Lines 1-4: medical and dental expenses over 7.5% of AGI (IRC 213(a)).
+  a.medical_expenses = ex.medical_expenses;
+  a.medical_floor = multiply(base, rules.decimal("fed.medical.agi_floor"));
+  a.medical = max(a.medical_expenses - a.medical_floor, Money{});
+
+  // Lines 5-7: state and local taxes within the limit (IRC 164(b)(6)-(7)).
+  // Through 2029 the limit is reduced by 30% of MAGI (AGI here: no foreign
+  // exclusions) over the threshold, not below the minimum; from 2030 it is
+  // the minimum. Married filing separately gets half. Figured only when
+  // there are taxes (the limit is zero otherwise), as are the gift limits.
+  a.taxes = ex.state_income_tax + ex.property_tax;
+  if (a.taxes > Money{}) {
+    const Money minimum = rules.money("fed.salt.minimum");
+    Money limit = minimum;
+    const bool limit_expired = !rules.has("fed.salt.limit") && rules.expired("fed.salt.limit");
+    if (!limit_expired) {
+      const Money threshold = rules.money("fed.salt.phasedown_threshold");
+      const Money over = max(agi - (mfs ? divide(threshold, Decimal::from_int(2)) : threshold), Money{});
+      limit = max(rules.money("fed.salt.limit") - multiply(over, rules.decimal("fed.salt.phasedown_rate")), minimum);
+    }
+    a.taxes_limit = mfs ? divide(limit, Decimal::from_int(2)) : limit;
+    a.taxes_deducted = min(a.taxes, a.taxes_limit);
+  }
+
+  // Lines 8-10: home mortgage interest.
+  a.interest = ex.mortgage_interest;
+
+  // Lines 11-15: cash gifts within 60% of AGI (IRC 170(b)(1)(G)), then the
+  // 0.5% floor (IRC 170(b)(1)(I); Charitable Contribution Limitation
+  // Worksheet).
+  a.gifts = ex.charitable_gifts;
+  if (a.gifts > Money{}) {
+    const Money allowed = min(a.gifts, multiply(base, rules.decimal("fed.charitable.cash_agi_limit")));
+    a.gifts_over_limit = a.gifts - allowed;
+    a.gifts_floor = multiply(base, rules.decimal("fed.charitable.agi_floor"));
+    a.gifts_deducted = max(allowed - a.gifts_floor, Money{});
+  }
+
+  // Line 18: the IRC 68 limitation (Itemized Deduction Worksheet), applied
+  // after every other limit. Taxable income plus itemized deductions is AGI
+  // less the senior deduction (no QBI deduction is modeled); the threshold
+  // is where the top (37%) bracket starts.
+  a.total_before_limit = a.medical + a.taxes_deducted + a.interest + a.gifts_deducted;
+  if (a.total_before_limit > Money{}) {
+    const std::string id = bracket_rule_id(rules, h.filing.status);
+    const Rule& rule = rules.get(id);
+    const Money top_start = rule.parsed_schedule ? rule.parsed_schedule->back().start
+                                                 : schedule_from_rule(rules, id).back().start;
+    const Money over_top = agi - senior - top_start;
+    if (over_top > Money{}) {
+      a.overall_limitation =
+          multiply(min(a.total_before_limit, over_top), rules.decimal("fed.itemized.overall_limit_rate"));
+    }
+  }
+  a.total = a.total_before_limit - a.overall_limitation;
+  return a;
+}
+
+// Form 1040 line 12f (IRC 170(p)): for a household that does not itemize,
+// cash gifts up to $1,000 ($2,000 joint), within 60% of AGI; not subject to
+// the 0.5% floor. Zero before the provision applies (tax years before 2026).
+namespace {
+
+Money nonitemizer_charitable_deduction(Rules rules, const HouseholdYear& h, Money agi) {
+  const bool joint = h.filing.status == FilingStatus::MarriedJoint;
+  const std::string id = joint ? "fed.charitable.nonitemizer_limit.joint" : "fed.charitable.nonitemizer_limit.other";
+  if (h.expenses.charitable_gifts == Money{} || !rules.has(id)) return Money{};
+  const Money within_agi = multiply(max(agi, Money{}), rules.decimal("fed.charitable.cash_agi_limit"));
+  return min(min(h.expenses.charitable_gifts, within_agi), rules.money(id));
+}
+
 int senior_individuals(const HouseholdYear& h) {
   int n = attained_age_by_year_end(h.primary.birth, 65, h.tax_year) ? 1 : 0;
   if (h.spouse && attained_age_by_year_end(h.spouse->birth, 65, h.tax_year)) ++n;
@@ -203,18 +286,26 @@ HouseholdTax federal_household_tax(Rules rules, const HouseholdYear& h) {
   // 3. AGI. Adjustments can exceed income; AGI can then be negative.
   out.agi = out.income_before_social_security + out.taxable_social_security - in.adjustments;
 
-  // 4. Standard or itemized deduction.
-  out.standard_deduction = standard_deduction(rules, h.filing.status, aged_or_blind_boxes(h));
-  out.itemized = h.itemized_deductions && out.standard_deduction < *h.itemized_deductions;
-  out.deduction = out.itemized ? *h.itemized_deductions : out.standard_deduction;
-
-  // 5. Senior deduction; its MAGI is AGI here (no foreign exclusions modeled).
+  // 4. Senior deduction; its MAGI is AGI here (no foreign exclusions modeled).
   out.senior_qualified_individuals = senior_individuals(h);
   const Money senior_magi = out.agi > Money{} ? out.agi : Money{};
   out.senior_deduction = senior_deduction(rules, h.filing, out.senior_qualified_individuals, senior_magi);
 
+  // 5. Standard or itemized deduction. Itemizing gives up the non-itemizer
+  // charitable deduction, so it pays only when Schedule A beats both.
+  out.standard_deduction = standard_deduction(rules, h.filing.status, aged_or_blind_boxes(h));
+  const Money nonitemizer = nonitemizer_charitable_deduction(rules, h, out.agi);
+  std::optional<Money> itemized = h.itemized_deductions;
+  if (h.expenses.any()) {
+    out.schedule_a = figure_schedule_a(rules, h, out.agi, out.senior_deduction);
+    itemized = out.schedule_a->total;
+  }
+  out.itemized = itemized && out.standard_deduction + nonitemizer < *itemized;
+  out.deduction = out.itemized ? *itemized : out.standard_deduction;
+  out.charitable_deduction = out.itemized ? Money{} : nonitemizer;
+
   // 6-7. Taxable income and tax.
-  const Money taxable = out.agi - out.deduction - out.senior_deduction;
+  const Money taxable = out.agi - out.deduction - out.charitable_deduction - out.senior_deduction;
   out.taxable_income = taxable > Money{} ? taxable : Money{};
   apply_capital_gain_worksheet(rules, h.filing.status, in, out);
 
