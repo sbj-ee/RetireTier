@@ -13,18 +13,24 @@ add_library(retiretier-app-lib STATIC
 target_include_directories(retiretier-app-lib PUBLIC src)
 target_link_libraries(retiretier-app-lib PUBLIC retiretier::core Qt6::Widgets Qt6::Concurrent)
 # A development build finds the source tree's rules/ when nothing else is set.
-target_compile_definitions(retiretier-app-lib PRIVATE RETIRETIER_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+target_compile_definitions(retiretier-app-lib PRIVATE RETIRETIER_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
+  RETIRETIER_DATA_DIR="${CMAKE_INSTALL_FULL_DATADIR}/retiretier")
 retiretier_set_warnings(retiretier-app-lib)
 
 add_executable(retiretier main.cpp)
 target_link_libraries(retiretier PRIVATE retiretier-app-lib)
 retiretier_set_warnings(retiretier)
 
+install(TARGETS retiretier RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+install(FILES retiretier.desktop DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
+install(FILES retiretier.svg DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps")
+
 if(RETIRETIER_BUILD_TESTS)
   find_package(Qt6 6.2 REQUIRED COMPONENTS Test)
   add_executable(retiretier-app-tests tests/test_app.cpp)
   target_link_libraries(retiretier-app-tests PRIVATE retiretier-app-lib Qt6::Test)
-  target_compile_definitions(retiretier-app-tests PRIVATE RETIRETIER_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+  target_compile_definitions(retiretier-app-tests PRIVATE RETIRETIER_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
+    RETIRETIER_DATA_DIR="${CMAKE_INSTALL_FULL_DATADIR}/retiretier")
   retiretier_set_warnings(retiretier-app-tests)
   add_test(NAME app:tests COMMAND retiretier-app-tests)
   set_tests_properties(app:tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 300)

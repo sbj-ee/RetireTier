@@ -31,8 +31,10 @@ in order, at:
 1. `--rules DIR`
 2. the folder chosen with **File > Rules folder…** (remembered)
 3. `$RETIRETIER_RULES`
-4. `rules/`, then `../share/retiretier/rules`, next to the program
-5. the source tree's `rules/` (in a build from source)
+4. `rules/`, then `../share/retiretier/rules`, next to the program (an
+   installed app: see the README's Install section)
+5. `share/retiretier/rules` under the install prefix it was built for
+6. the source tree's `rules/` (in a build from source)
 
 The status bar shows the folder in use.
 
@@ -81,7 +83,7 @@ The status bar shows the folder in use.
   ticked. The market history comes from `data/returns/us-annual.json`, found
   like the rules: `$RETIRETIER_RETURNS`, then `data/returns/us-annual.json`
   or `../share/retiretier/data/returns/us-annual.json` next to the program,
-  then the source tree's. See [stress-test.md](stress-test.md).
+  then under the install prefix, then the source tree's. See [stress-test.md](stress-test.md).
 
 The figures are the engine's own, the same as `retiretier-cli plan`,
 `compare`, `search` and `stress`; the app's tests check them against the

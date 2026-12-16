@@ -77,6 +77,10 @@ QString default_rules_dir(const QString& application_dir) {
     const QString d = QDir(application_dir).filePath(rel);
     if (usable(d)) return QDir(d).absolutePath();
   }
+#ifdef RETIRETIER_DATA_DIR
+  const QString installed = QStringLiteral(RETIRETIER_DATA_DIR "/rules");
+  if (usable(installed)) return installed;
+#endif
 #ifdef RETIRETIER_SOURCE_DIR
   const QString source = QStringLiteral(RETIRETIER_SOURCE_DIR "/rules");
   if (usable(source)) return source;
@@ -93,6 +97,10 @@ QString default_returns_file(const QString& application_dir) {
     const QString f = QDir(application_dir).filePath(rel);
     if (usable(f)) return QFileInfo(f).absoluteFilePath();
   }
+#ifdef RETIRETIER_DATA_DIR
+  const QString installed = QStringLiteral(RETIRETIER_DATA_DIR "/data/returns/us-annual.json");
+  if (usable(installed)) return installed;
+#endif
 #ifdef RETIRETIER_SOURCE_DIR
   const QString source = QStringLiteral(RETIRETIER_SOURCE_DIR "/data/returns/us-annual.json");
   if (usable(source)) return source;

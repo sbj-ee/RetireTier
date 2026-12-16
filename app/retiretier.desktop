@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=RetireTier
+GenericName=Retirement Planner
+Comment=Local, private retirement planner: taxes, Roth conversions, IRMAA and spending, year by year
+Exec=retiretier %f
+Icon=retiretier
+Terminal=false
+Categories=Office;Finance;
+Keywords=retirement;tax;Roth;IRMAA;Social Security;plan;
+StartupWMClass=retiretier

@@ -107,14 +107,15 @@ std::shared_ptr<const SessionResult> run_plan_file(const QString& path, const QS
                                                    bool search = false, const StressOptions* stress = nullptr);
 
 // Where the rules are, when not given: $RETIRETIER_RULES, then rules/ or
-// ../share/retiretier/rules next to the program, then the source tree's
-// rules/ (a development build). Empty if none exists.
+// ../share/retiretier/rules next to the program, then the install
+// prefix's share/retiretier/rules, then the source tree's rules/ (a
+// development build). Empty if none exists.
 QString default_rules_dir(const QString& application_dir);
 
 // The market history for stress tests, found the same way:
 // $RETIRETIER_RETURNS, then data/returns/us-annual.json or
 // ../share/retiretier/data/returns/us-annual.json next to the program, then
-// the source tree's. Empty if none exists.
+// the install prefix's, then the source tree's. Empty if none exists.
 QString default_returns_file(const QString& application_dir);
 
 }  // namespace retiretier::app
