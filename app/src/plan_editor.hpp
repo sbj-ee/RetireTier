@@ -74,6 +74,9 @@ class PlanEditor : public QWidget {
   std::vector<Field> fields_;
   std::vector<std::string> undo_, redo_;
   int people_ = 0;
+  // The file keeps its deductible expenses in wisconsin_credits, as plans
+  // written before `deductions` do: the Deductions fields edit them there.
+  bool legacy_deductions_ = false;
   QLabel* message_ = nullptr;
   QLabel* note_ = nullptr;
   QWidget* body_ = nullptr;

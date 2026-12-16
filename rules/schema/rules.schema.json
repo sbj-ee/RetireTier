@@ -319,7 +319,8 @@
             "chained_cpi_u",
             "part_b_premium",
             "awi",
-            "part_d_premium"
+            "part_d_premium",
+            "fixed"
           ]
         },
         "round": {
@@ -339,6 +340,29 @@
             "type": "string",
             "minLength": 1
           }
+        },
+        "rate": {
+          "$ref": "#/definitions/decimal",
+          "description": "Only with index fixed: the growth rate the statute sets."
+        }
+      },
+      "if": {
+        "properties": {
+          "index": {
+            "const": "fixed"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "rate"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "rate"
+          ]
         }
       }
     }

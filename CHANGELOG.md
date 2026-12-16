@@ -8,10 +8,19 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Federal itemizing: Schedule A as on the 2026 form (P.L. 119-21), each year, taken when it beats the standard deduction plus the new charitable deduction for those who do not itemize (Form 1040 line 12f: up to $1,000, $2,000 joint). Medical expenses over 7.5% of AGI; state income and property taxes within the SALT limit ($40,400 in 2026, 101% of the prior year's through 2029, reduced by 30% of MAGI over $505,000 but not below $10,000, then $10,000 from 2030; half married filing separately); mortgage interest; cash gifts within 60% of AGI less the new 0.5%-of-AGI floor; and the IRC 68 limitation near the 37% bracket. Every value is sourced to the statute and the IRS's 2026 draft Schedule A and instructions. See [docs/plan-format.md](docs/plan-format.md#deductions).
+- Plans: a `deductions` object (medical expenses, property tax, mortgage interest, gifts to charity, growth), used by federal Schedule A and Wisconsin's credits, and needing no state. The plan adds the premiums it figures to medical expenses: the standard Part B premium for each month on Medicare, the IRMAA surcharges, and Marketplace premiums less the premium tax credit (`medical_premiums` each year). The year's Wisconsin tax is deducted as state income tax on that year's Schedule A. The year's notes say when it itemizes, and when it takes the line 12f deduction.
+- `retiretier-cli household`: a `deductions` object in the household file, and the Schedule A lines; `tests/golden/household/example-itemizing.json` is an example.
+- Desktop app: the Edit plan panel has a **Deductions** section; **Wisconsin credits** keeps rent. An older file's amounts are edited where the file keeps them.
+- Rules: index `"fixed"`, growth the statute itself sets (`"rate"`), which ignores the scenario's assumptions; a value grown only that way stays `statutory`.
 - Release archives: pushing a tag `vX.Y.Z` builds, tests and packages `cmake --install` for Linux x86_64 (CLI and desktop app) and macOS arm64 (CLI), runs each from the unpacked archive, and attaches them with `SHA256SUMS` to the GitHub release, creating it from the changelog section if needed (.github/workflows/release.yml). It checks that the tag matches the CMake version. Run by hand with a tag, it rebuilds the archives for that release.
 
 ### Changed
 
+- Results: plans with Medicare or Marketplace coverage count those premiums as medical expenses, so Wisconsin's itemized deduction credit can be larger, and a year can itemize federally. Of the examples, only `docs/example-aca.json` changes (its Wisconsin tax is lower).
+- Plans: `property_tax`, `medical_expenses`, `mortgage_interest` and `charitable_gifts` belong in `deductions` now; in `wisconsin_credits` they are still read (as deductions, with that object's `growth`), but not in both places.
+- Core API (breaking): the expenses moved from `WisconsinCreditInputs` to `HouseholdYear::expenses` (`DeductibleExpenses`; `interest_paid` is now `mortgage_interest`), and `school_property_tax_credit` takes the property tax separately. `household_taxes` (retiretier/household_taxes.hpp) figures the federal and Wisconsin returns together, with the Wisconsin tax on Schedule A. `Bracket` and `Schedule` are now in rules.hpp.
+- Speed: rule values and rate schedules are parsed once, when a rule set is built, not on every lookup. With the deductions, a stress test takes about 1.1 times as long as before them.
 - CI, to save runner minutes: pull requests run the Linux and Qt builds only; macOS and the ASan + UBSan build run on pushes to main and by hand. Changes only to Markdown files or to the release workflow skip CI.
 - Release archives are built without `-Werror`: GCC 12 at `-O3` gives false `-Wrestrict` warnings inside `std::string` (GCC bug 105329). CI still fails on any warning.
 

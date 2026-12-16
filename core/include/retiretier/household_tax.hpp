@@ -49,27 +49,41 @@ struct HouseholdIncome {
   Money adjustments;             // Schedule 1 adjustments to income
 };
 
-// What Wisconsin's credits are figured from, for the whole return; all
-// non-negative. Used only by Wisconsin (federal itemizing is
-// HouseholdYear::itemized_deductions).
-struct WisconsinCreditInputs {
-  // School property tax credit (s. 71.07(9)): property taxes paid in the
-  // year on the principal dwelling, and rent paid for it.
-  Money property_tax;
-  Money rent_heat_included;
-  Money rent_heat_not_included;
-  // Itemized deduction credit (s. 71.07(5), Schedule 1), as on a federal
-  // Schedule A figured as if itemizing: medical and dental expenses before
-  // the 7.5% AGI floor (less insurance Wisconsin lets you subtract),
-  // interest paid (home mortgage; not on a second home outside Wisconsin),
-  // gifts to charity (not QCDs, which are excluded from income instead).
+// Expenses that can be deducted on federal Schedule A, for the whole
+// return; all non-negative. Wisconsin's credits use them too: the school
+// property tax credit (property_tax) and the itemized deduction credit
+// (Schedule 1: medical_expenses, mortgage_interest, charitable_gifts).
+struct DeductibleExpenses {
+  // Schedule A line 1: medical and dental expenses before the 7.5% AGI
+  // floor, health insurance premiums included (Medicare Part B and D,
+  // Medigap, Marketplace premiums after the premium tax credit).
   Money medical_expenses;
-  Money interest_paid;
+  // Line 5a: state and local income taxes paid in the year.
+  Money state_income_tax;
+  // Line 5b: real estate taxes. Wisconsin's school property tax credit
+  // counts them on the principal dwelling.
+  Money property_tax;
+  // Line 8a: home mortgage interest (Wisconsin: not on a second home
+  // outside Wisconsin).
+  Money mortgage_interest;
+  // Line 11: gifts to charity by cash or check, to public charities (not
+  // a donor advised fund or supporting organization, which the
+  // non-itemizer deduction excludes). QCDs are not gifts here: they are
+  // excluded from income instead.
   Money charitable_gifts;
   bool any() const {
-    return property_tax > Money{} || rent_heat_included > Money{} || rent_heat_not_included > Money{} ||
-           medical_expenses > Money{} || interest_paid > Money{} || charitable_gifts > Money{};
+    return medical_expenses > Money{} || state_income_tax > Money{} || property_tax > Money{} ||
+           mortgage_interest > Money{} || charitable_gifts > Money{};
   }
+};
+
+// Rent for Wisconsin's school property tax credit (s. 71.07(9)): rent paid
+// in the year for the principal dwelling; non-negative. Property tax and
+// the itemized deduction credit's amounts are in DeductibleExpenses.
+struct WisconsinCreditInputs {
+  Money rent_heat_included;
+  Money rent_heat_not_included;
+  bool any() const { return rent_heat_included > Money{} || rent_heat_not_included > Money{}; }
 };
 
 struct HouseholdYear {
@@ -78,8 +92,41 @@ struct HouseholdYear {
   Filer primary;
   std::optional<Filer> spouse;  // required for, and only for, married filing jointly
   HouseholdIncome income;
-  std::optional<Money> itemized_deductions;  // used when larger than the standard deduction
+  // A Schedule A total figured elsewhere, used as is when larger than the
+  // standard deduction. Not with expenses, from which federal_household_tax
+  // figures Schedule A itself.
+  std::optional<Money> itemized_deductions;
+  DeductibleExpenses expenses;
   WisconsinCreditInputs wi_credit_inputs;
+};
+
+// Schedule A (Form 1040) as figured from DeductibleExpenses, 2026 and later
+// (P.L. 119-21). Line numbers are the 2026 form's.
+struct ScheduleA {
+  Money medical_expenses;  // line 1
+  Money medical_floor;     // line 3: 7.5% of AGI
+  Money medical;           // line 4
+  Money taxes;             // line 5d: state income tax + real estate tax
+  // The SALT limit after the phase-down (State and Local Tax Deduction
+  // Worksheet line 10's cap: $40,400 in 2026 less 30% of MAGI over
+  // $505,000, not below $10,000; half married filing separately). Zero
+  // when there are no taxes, as the gift limit and floor are with no gifts.
+  Money taxes_limit;
+  Money taxes_deducted;  // line 5e (and 7)
+  Money interest;        // line 10
+  // Gifts (line 11) within 60% of AGI, less the 0.5% floor (Charitable
+  // Contribution Limitation Worksheet): line 15. Gifts over 60% of AGI
+  // would carry over five years; that carryover is not kept.
+  Money gifts;              // line 11
+  Money gifts_over_limit;   // the part over 60% of AGI, not deducted
+  Money gifts_floor;        // worksheet line 6: 0.5% of AGI
+  Money gifts_deducted;     // line 15
+  Money total_before_limit;  // Itemized Deduction Worksheet line 1
+  // IRC 68 (Itemized Deduction Worksheet lines 2-8): 5.4% of the smaller of
+  // the total and AGI less the senior deduction over where the 37% bracket
+  // starts.
+  Money overall_limitation;
+  Money total;  // line 18
 };
 
 // Every step from income to tax, as on Form 1040.
@@ -100,8 +147,15 @@ struct HouseholdTax {
   Money taxable_social_security;
   Money agi;
   Money standard_deduction;
-  bool itemized = false;                // itemized deductions exceeded the standard one
-  Money deduction;                      // the larger of the two
+  // Schedule A, when the household has deductible expenses (not with a
+  // given itemized_deductions total).
+  std::optional<ScheduleA> schedule_a;
+  // Form 1040 line 12f: the charitable deduction for those who do not
+  // itemize (IRC 170(p), 2026 on): cash gifts up to $1,000 ($2,000 joint).
+  // Zero when itemizing.
+  Money charitable_deduction;
+  bool itemized = false;  // itemized deductions exceeded the standard one (plus line 12f)
+  Money deduction;        // line 12e: the standard deduction or the itemized total
   int senior_qualified_individuals = 0;
   Money senior_deduction;
   Money taxable_income;
@@ -141,9 +195,15 @@ void validate_household(const HouseholdYear& household);
 //   2. taxable Social Security (Pub. 915 Worksheet 1), with tax-exempt
 //      interest counted
 //   3. AGI = ordinary income + taxable SS - adjustments
-//   4. deduction = max(standard deduction with 65+/blind amounts, itemized)
-//   5. senior deduction (2025-2028) on MAGI = AGI
-//   6. taxable income = AGI - deduction - senior deduction, not below 0
+//   4. senior deduction (2025-2028) on MAGI = AGI
+//   5. deduction: the standard deduction (65+/blind amounts included) plus
+//      the non-itemizer charitable deduction, or Schedule A from
+//      household.expenses (medical over 7.5% of AGI; state income and real
+//      estate taxes within the SALT limit; mortgage interest; gifts within
+//      60% of AGI over 0.5% of AGI; less the IRC 68 limitation), whichever
+//      is larger (a tie takes the standard deduction)
+//   6. taxable income = AGI - deduction - non-itemizer charitable deduction
+//      - senior deduction, not below 0
 //   7. regular tax: the rate schedule on ordinary taxable income, plus
 //      0/15/20% on qualified dividends and net capital gain stacked on
 //      top (Qualified Dividends and Capital Gain Tax Worksheet)
@@ -156,11 +216,21 @@ void validate_household(const HouseholdYear& household);
 //      taxable income before the zero floor)
 // Out of scope so far, so not computed: 25%/28% gains (collectibles,
 // unrecaptured section 1250 gain), credits, AMT, the QCD annual limit and
-// age test, after-tax IRA basis, and foreign income exclusions. State
+// age test, after-tax IRA basis, foreign income exclusions, and on
+// Schedule A: general sales taxes, personal property taxes, mortgage
+// interest limits, investment interest, gifts of property, charitable
+// carryovers, casualty losses and other itemized deductions. State
 // tax is separate: see wisconsin_tax.hpp. Throws std::invalid_argument for inconsistent input (negative
 // amounts, QCDs above IRA distributions, a spouse on a non-joint return, a
 // joint return without one) and RulesError if the rules do not match
 // household.tax_year or are not federal.
 HouseholdTax federal_household_tax(Rules federal_rules, const HouseholdYear& household);
+
+// Schedule A alone (2026 form), from the household's expenses: what
+// federal_household_tax figures at step 5. `agi` is the return's AGI and
+// `senior_deduction` its senior deduction (Form 1040 line 13b), which the
+// IRC 68 limitation subtracts from AGI. Neither depends on the expenses.
+// The household is not validated here.
+ScheduleA figure_schedule_a(Rules federal_rules, const HouseholdYear& household, Money agi, Money senior_deduction);
 
 }  // namespace retiretier

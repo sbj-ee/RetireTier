@@ -446,6 +446,78 @@
       "retrieved": "2026-12-15",
       "locator": "2026 Poverty Guidelines for the 48 Contiguous States and the District of Columbia: $15,960 for 1 person; add $5,680 for each additional person (in effect on November 1, 2026, so used for 2027 coverage)",
       "content_sha256": "9376d32e41f50d8def1a5450829df19bb7a248b2b3cf799b0ea11fb61d13d15b"
+    },
+    "usc-26-164": {
+      "ref_id": "usc-26-164",
+      "source_type": "irc_section",
+      "title": "26 U.S.C. 164: taxes (the state and local tax deduction limit)",
+      "document_id": "IRC 164",
+      "publisher": "Office of the Law Revision Counsel (via Cornell LII)",
+      "url": "https://www.law.cornell.edu/uscode/text/26/164",
+      "effective_tax_year": 2025,
+      "locator": "164(b)(6)(B): state and local income, property and sales taxes limited to the applicable limitation amount (half for married filing separately); 164(b)(7)(A): $40,000 for 2025, $40,400 for 2026, 101 percent of the prior year's amount for 2027 through 2029, $10,000 after 2029; 164(b)(7)(B): reduced by 30 percent of MAGI (AGI plus 911/931/933 exclusions) over $500,000 for 2025, $505,000 for 2026, then 101 percent of the prior year's (half for married filing separately), before 2030 only, and not below $10,000",
+      "retrieved": "2026-12-16",
+      "content_sha256": "a999141f1ac0f7dacfa91304df2bf34ae2f85c4c78c7766722066471cae08e93"
+    },
+    "usc-26-68": {
+      "ref_id": "usc-26-68",
+      "source_type": "irc_section",
+      "title": "26 U.S.C. 68: overall limitation on itemized deductions",
+      "document_id": "IRC 68",
+      "publisher": "Office of the Law Revision Counsel (via Cornell LII)",
+      "url": "https://www.law.cornell.edu/uscode/text/26/68",
+      "effective_tax_year": 2026,
+      "locator": "68(a): itemized deductions reduced by 2/37 of the lesser of the itemized deductions or taxable income (increased by them) over where the 37 percent bracket begins; 68(b): applied after every other limitation (P.L. 119-21 sec. 70111)",
+      "retrieved": "2026-12-16",
+      "content_sha256": "4915f8f83745b27f7fb9e309f216278321655b1fff00d81f6094bdbecd655fad"
+    },
+    "usc-26-170": {
+      "ref_id": "usc-26-170",
+      "source_type": "irc_section",
+      "title": "26 U.S.C. 170: charitable contributions",
+      "document_id": "IRC 170",
+      "publisher": "Office of the Law Revision Counsel (via Cornell LII)",
+      "url": "https://www.law.cornell.edu/uscode/text/26/170",
+      "effective_tax_year": 2026,
+      "locator": "170(b)(1)(G)(i): cash to public charities up to 60 percent of the contribution base; 170(b)(1)(H): contribution base is AGI; 170(b)(1)(I): allowed only to the extent the contributions exceed 0.5 percent of the contribution base; 170(p): a taxpayer who does not itemize deducts cash contributions to public charities (not supporting organizations or donor advised funds) up to $1,000 ($2,000 on a joint return), figured without the 0.5 percent floor (P.L. 119-21 secs. 70424, 70425)",
+      "retrieved": "2026-12-16",
+      "content_sha256": "8e20ca983673b500ff3ee40053c6b8515718f1c56142bd8e2c198e6107b0a191"
+    },
+    "usc-26-213": {
+      "ref_id": "usc-26-213",
+      "source_type": "irc_section",
+      "title": "26 U.S.C. 213: medical, dental, etc., expenses",
+      "document_id": "IRC 213",
+      "publisher": "Office of the Law Revision Counsel (via Cornell LII)",
+      "url": "https://www.law.cornell.edu/uscode/text/26/213",
+      "effective_tax_year": 2021,
+      "locator": "213(a): medical care expenses not compensated by insurance, to the extent they exceed 7.5 percent of AGI",
+      "retrieved": "2026-12-16",
+      "content_sha256": "39eb071b9831de671daf122d3e91be9c19cbfdf503bf4b9e48c8b7062d00dfd9"
+    },
+    "irs-i1040sca-2026-draft": {
+      "ref_id": "irs-i1040sca-2026-draft",
+      "source_type": "irs_form_instructions",
+      "title": "2026 Instructions for Schedule A (Form 1040), Itemized Deductions (early release draft)",
+      "document_id": "Instructions for Schedule A (2026), draft",
+      "publisher": "Internal Revenue Service",
+      "url": "https://www.irs.gov/pub/irs-dft/i1040sca--dft.pdf",
+      "effective_tax_year": 2026,
+      "locator": "What's New; Line 1 (Medicare Part B and Part D premiums are medical expenses); Line 5e and the State and Local Tax Deduction Worksheet ($40,400, $505,000 ($252,500 married filing separately), 30%, $10,000, half for married filing separately); Line 15 and the Charitable Contribution Limitation Worksheet (0.5% floor); Line 18 and the Itemized Deduction Worksheet (5.4%; $768,700 joint or qualifying surviving spouse, $640,600 single or head of household, $384,350 married filing separately); Line 19 (the non-itemizer charitable deduction, Form 1040 line 12f)",
+      "retrieved": "2026-12-16",
+      "content_sha256": "68cd7e21cfe702f885f0dd670aaa7e66df79036161503b70b12add41f2bdf605"
+    },
+    "irs-f1040sa-2026-draft": {
+      "ref_id": "irs-f1040sa-2026-draft",
+      "source_type": "irs_form_instructions",
+      "title": "2026 Schedule A (Form 1040), Itemized Deductions (early release draft, created 12/9/26)",
+      "document_id": "Schedule A (Form 1040) 2026, draft",
+      "publisher": "Internal Revenue Service",
+      "url": "https://www.irs.gov/pub/irs-dft/f1040sa--dft.pdf",
+      "effective_tax_year": 2026,
+      "locator": "Lines 1-4 (7.5% of Form 1040 line 11b); line 5e ($40,400, $20,200 married filing separately; see instructions over $505,000); lines 11-15; line 18",
+      "retrieved": "2026-12-16",
+      "content_sha256": "cb9d9e8da952e486d1e024a3b713021d63728a4b67b209290458f87a6aab6631"
     }
   },
   "rules": [
@@ -2615,6 +2687,152 @@
       ],
       "locator": "Default Premium Ratio",
       "note": "Federal default standard age curve for plan years from 2018 (45 CFR 147.102(e)); a person's premium is the 21-year-old rate times this factor, by age at the start of the plan year."
+    },
+    {
+      "rule_id": "fed.medical.agi_floor",
+      "value": "0.075",
+      "unit": "rate",
+      "effective_year": 2027,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-213",
+        "irs-f1040sa-2026-draft"
+      ],
+      "locator": "IRC 213(a); Schedule A line 3",
+      "note": "Medical and dental expenses are deductible only above this share of AGI. Not indexed."
+    },
+    {
+      "rule_id": "fed.salt.limit",
+      "value": "40804",
+      "unit": "usd",
+      "effective_year": 2027,
+      "kind": "statutory",
+      "indexing": {
+        "index": "fixed",
+        "rate": "0.01",
+        "round": "nearest",
+        "to": "0.01"
+      },
+      "effective_through": 2029,
+      "refs": [
+        "usc-26-164"
+      ],
+      "locator": "IRC 164(b)(7)(A)(ii)-(iii); Schedule A line 5e",
+      "note": "The state and local tax (SALT) deduction limit before the phase-down; half for married filing separately. The statute grows it to 101% of the prior year's each year through 2029, unrounded; from 2030 the limit is fed.salt.minimum ($10,000). 2027: 101% of the 2026 $40,400."
+    },
+    {
+      "rule_id": "fed.salt.phasedown_threshold",
+      "value": "510050",
+      "unit": "usd",
+      "effective_year": 2027,
+      "kind": "statutory",
+      "indexing": {
+        "index": "fixed",
+        "rate": "0.01",
+        "round": "nearest",
+        "to": "0.01"
+      },
+      "effective_through": 2029,
+      "refs": [
+        "usc-26-164"
+      ],
+      "locator": "IRC 164(b)(7)(B)(ii); State and Local Tax Deduction Worksheet line 5",
+      "note": "MAGI over which the SALT limit is reduced; half for married filing separately. 101% of the prior year's each year through 2029; no phase-down from 2030. 2027: 101% of the 2026 $505,000."
+    },
+    {
+      "rule_id": "fed.salt.phasedown_rate",
+      "value": "0.30",
+      "unit": "rate",
+      "effective_year": 2027,
+      "kind": "statutory",
+      "indexing": "none",
+      "effective_through": 2029,
+      "refs": [
+        "usc-26-164"
+      ],
+      "locator": "IRC 164(b)(7)(B)(i); State and Local Tax Deduction Worksheet line 7",
+      "note": "The SALT limit is reduced by this share of MAGI over the threshold, not below fed.salt.minimum. Before 2030 only."
+    },
+    {
+      "rule_id": "fed.salt.minimum",
+      "value": "10000",
+      "unit": "usd",
+      "effective_year": 2027,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-164"
+      ],
+      "locator": "IRC 164(b)(7)(B)(iii) and (A)(iv); State and Local Tax Deduction Worksheet line 9",
+      "note": "The phase-down never takes the SALT limit below this, and from 2030 it is the limit; half for married filing separately. Not indexed."
+    },
+    {
+      "rule_id": "fed.charitable.cash_agi_limit",
+      "value": "0.60",
+      "unit": "rate",
+      "effective_year": 2027,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-170"
+      ],
+      "locator": "IRC 170(b)(1)(G)(i), (H)",
+      "note": "Cash gifts to public charities are deductible up to this share of AGI (the contribution base); the excess carries over five years (not modeled)."
+    },
+    {
+      "rule_id": "fed.charitable.agi_floor",
+      "value": "0.005",
+      "unit": "rate",
+      "effective_year": 2027,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-170",
+        "irs-i1040sca-2026-draft"
+      ],
+      "locator": "IRC 170(b)(1)(I); Charitable Contribution Limitation Worksheet line 6",
+      "note": "From 2026, an itemizer deducts only charitable gifts over this share of AGI. Not indexed."
+    },
+    {
+      "rule_id": "fed.charitable.nonitemizer_limit.joint",
+      "value": "2000",
+      "unit": "usd",
+      "effective_year": 2027,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-170"
+      ],
+      "locator": "IRC 170(p)",
+      "note": "From 2026, a joint return that does not itemize deducts cash gifts to public charities up to this (Form 1040 line 12f). Not indexed."
+    },
+    {
+      "rule_id": "fed.charitable.nonitemizer_limit.other",
+      "value": "1000",
+      "unit": "usd",
+      "effective_year": 2027,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-170"
+      ],
+      "locator": "IRC 170(p)",
+      "note": "Every other filing status. Not indexed."
+    },
+    {
+      "rule_id": "fed.itemized.overall_limit_rate",
+      "value": "0.054",
+      "unit": "rate",
+      "effective_year": 2026,
+      "kind": "published",
+      "indexing": "none",
+      "refs": [
+        "irs-i1040sca-2026-draft",
+        "usc-26-68"
+      ],
+      "locator": "Itemized Deduction Worksheet, Line 18, line 8; IRC 68(a)",
+      "note": "IRC 68 reduces itemized deductions by 2/37 (5.405...%) of the smaller of the deductions or income over where the 37% bracket starts; the IRS worksheet uses 5.4%, as here. The threshold comes from fed.brackets.*."
     }
   ]
 }

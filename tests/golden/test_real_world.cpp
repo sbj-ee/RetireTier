@@ -143,11 +143,11 @@ void run_case(const json& c) {
   } else if (calc == "wi_school_property_tax_credit_tables") {
     // Each row at its lowest amount and one cent below the next row.
     const auto credit = [&](const char* field, Money amount) {
-      WisconsinCreditInputs amounts;
-      amounts.*(std::string(field) == "property_tax"           ? &WisconsinCreditInputs::property_tax
-           : std::string(field) == "rent_heat_included" ? &WisconsinCreditInputs::rent_heat_included
-                                                        : &WisconsinCreditInputs::rent_heat_not_included) = amount;
-      return school_property_tax_credit(rules, FilingStatus::Single, amounts);
+      const std::string f = field;
+      WisconsinCreditInputs rent;
+      if (f == "rent_heat_included") rent.rent_heat_included = amount;
+      if (f == "rent_heat_not_included") rent.rent_heat_not_included = amount;
+      return school_property_tax_credit(rules, FilingStatus::Single, f == "property_tax" ? amount : Money{}, rent);
     };
     const auto check_row = [&](const char* field, const json& row, const char* column) {
       const Money want = Money::parse(str(row[column]));

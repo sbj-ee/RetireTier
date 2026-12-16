@@ -363,9 +363,9 @@ class AppTest : public QObject {
     QCOMPARE(direct.combinations, std::size_t{182});
     QCOMPARE(m.rowCount(), 43);
     QCOMPARE(m.data(m.index(0, SearchModel::Value)).toString(), QStringLiteral("$770,743"));
-    QCOMPARE(m.as_written_row(), 29);
-    QVERIFY(m.data(m.index(29, SearchModel::Strategy)).toString().contains(QStringLiteral("as written")));
-    QVERIFY(w.search_summary()->text().contains(QStringLiteral("ranks 30 of 43")));
+    QCOMPARE(m.as_written_row(), 27);
+    QVERIFY(m.data(m.index(27, SearchModel::Strategy)).toString().contains(QStringLiteral("as written")));
+    QVERIFY(w.search_summary()->text().contains(QStringLiteral("ranks 28 of 43")));
     QVERIFY(w.search_summary()->text().contains(QStringLiteral("variants are not used")));
 
     // Nominal: the nominal search.
@@ -645,7 +645,7 @@ class AppTest : public QObject {
              QFile::ReadOwner | QFile::WriteOwner);
   }
 
-  void editor_edits_wisconsin_credits() {
+  void editor_edits_deductions_and_wisconsin_credits() {
     QTemporaryDir dir;
     const QString path = dir.filePath(QStringLiteral("plan.json"));
     QVERIFY(QFile::copy(kSource + QStringLiteral("/docs/example-plan.json"), path));
@@ -653,48 +653,80 @@ class AppTest : public QObject {
     const auto file = [&] { return read(path); };
     PlanEditor ed;
     ed.load(path);
-    for (const char* key : {"property_tax", "rent_includes_heat", "rent", "medical_expenses", "mortgage_interest",
-                            "charitable_gifts", "growth"}) {
+    for (const char* key : {"medical_expenses", "property_tax", "mortgage_interest", "charitable_gifts", "growth"}) {
+      QVERIFY(ed.has_field(QStringLiteral("deductions/") + QLatin1String(key)));
+    }
+    for (const char* key : {"rent_includes_heat", "rent", "growth"}) {
       QVERIFY(ed.has_field(QStringLiteral("wisconsin_credits/") + QLatin1String(key)));
     }
+    QVERIFY(!ed.has_field(QStringLiteral("wisconsin_credits/property_tax")));
 
-    QVERIFY(ed.edit(QStringLiteral("wisconsin_credits/property_tax"), QStringLiteral("$5,200")));
-    QCOMPARE(file()["wisconsin_credits"]["property_tax"], nlohmann::json("5200"));
-    QVERIFY(ed.edit(QStringLiteral("wisconsin_credits/growth"), QStringLiteral("3")));
-    QCOMPARE(file()["wisconsin_credits"]["growth"], nlohmann::json("0.03"));
+    QVERIFY(ed.edit(QStringLiteral("deductions/property_tax"), QStringLiteral("$5,200")));
+    QCOMPARE(file()["deductions"]["property_tax"], nlohmann::json("5200"));
+    QVERIFY(ed.edit(QStringLiteral("deductions/growth"), QStringLiteral("3")));
+    QCOMPARE(file()["deductions"]["growth"], nlohmann::json("0.03"));
     // Rent needs to say whether heat is included.
     QVERIFY(!ed.edit(QStringLiteral("wisconsin_credits/rent"), QStringLiteral("9000")));
     QVERIFY(ed.message()->text().contains(QStringLiteral("rent_includes_heat")));
-    QVERIFY(!file()["wisconsin_credits"].contains("rent"));
+    QVERIFY(!file().contains("wisconsin_credits") || !file()["wisconsin_credits"].contains("rent"));
     QVERIFY(ed.edit(QStringLiteral("wisconsin_credits/rent_includes_heat"), QStringLiteral("true")));
     QVERIFY(ed.edit(QStringLiteral("wisconsin_credits/rent"), QStringLiteral("9000")));
     QCOMPARE(file()["wisconsin_credits"]["rent_includes_heat"], nlohmann::json(true));
-    // The plan still runs, with the credits.
+    // The plan still runs, with both.
     const auto r = run_plan_file(path, kRules);
-    QCOMPARE(r->plans.front().plan.wisconsin_credits->property_tax.start, Money::dollars(5200));
-    // Without Wisconsin as the state, the credits are refused.
+    QCOMPARE(r->plans.front().plan.deductions->property_tax.start, Money::dollars(5200));
+    QCOMPARE(r->plans.front().plan.wisconsin_credits->rent.start, Money::dollars(9000));
+    // Rent is Wisconsin's: without Wisconsin as the state, it is refused.
     QVERIFY(!ed.edit(QStringLiteral("state"), QString()));
     QVERIFY(ed.message()->text().contains(QStringLiteral("us-wi")));
 
     // Amounts by year are shown but edited in the file.
     auto doc = file();
-    doc["wisconsin_credits"]["mortgage_interest"] = {{"2026", "6100"}, {"2027", "5400"}};
+    doc["deductions"]["mortgage_interest"] = {{"2026", "6100"}, {"2027", "5400"}};
     write(path, doc);
     ed.load(path);
-    QCOMPARE(ed.field_text(QStringLiteral("wisconsin_credits/mortgage_interest")),
-             QStringLiteral("by year (in the file)"));
-    QVERIFY(!ed.edit(QStringLiteral("wisconsin_credits/mortgage_interest"), QStringLiteral("100")));
-    QCOMPARE(file()["wisconsin_credits"]["mortgage_interest"]["2027"], nlohmann::json("5400"));
+    QCOMPARE(ed.field_text(QStringLiteral("deductions/mortgage_interest")), QStringLiteral("by year (in the file)"));
+    QVERIFY(!ed.edit(QStringLiteral("deductions/mortgage_interest"), QStringLiteral("100")));
+    QCOMPARE(file()["deductions"]["mortgage_interest"]["2027"], nlohmann::json("5400"));
 
-    // Clearing every credit leaves an empty object, which is no credits:
-    // the state can then go.
-    doc = file();
-    doc["wisconsin_credits"] = {{"property_tax", "1"}};
-    write(path, doc);
-    ed.load(path);
-    QVERIFY(ed.edit(QStringLiteral("wisconsin_credits/property_tax"), QString()));
+    // Deductions need no state: with the rent gone, the state can go too.
+    QVERIFY(ed.edit(QStringLiteral("wisconsin_credits/rent"), QString()));
+    QVERIFY(ed.edit(QStringLiteral("wisconsin_credits/rent_includes_heat"), QString()));
     QCOMPARE(file()["wisconsin_credits"], nlohmann::json::object());
     QVERIFY(ed.edit(QStringLiteral("state"), QString()));
+    QVERIFY(run_plan_file(path, kRules)->plans.front().plan.deductions);
+  }
+
+  void editor_edits_deductions_where_an_older_file_keeps_them() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("plan.json"));
+    QVERIFY(QFile::copy(kSource + QStringLiteral("/docs/example-plan.json"), path));
+    QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner);
+    const auto file = [&] { return read(path); };
+    // A plan written before `deductions`: its expenses are in wisconsin_credits.
+    auto doc = file();
+    doc["state"] = "us-wi";
+    doc["wisconsin_credits"] = {{"property_tax", "4000"}, {"growth", "0.02"}};
+    write(path, doc);
+    PlanEditor ed;
+    ed.load(path);
+    QVERIFY(ed.has_field(QStringLiteral("wisconsin_credits/property_tax")));
+    QVERIFY(!ed.has_field(QStringLiteral("deductions/property_tax")));
+    QCOMPARE(ed.field_text(QStringLiteral("wisconsin_credits/growth")), QStringLiteral("2"));
+    QVERIFY(ed.edit(QStringLiteral("wisconsin_credits/medical_expenses"), QStringLiteral("7000")));
+    QCOMPARE(file()["wisconsin_credits"]["medical_expenses"], nlohmann::json("7000"));
+    QVERIFY(!file().contains("deductions"));
+    const auto r = run_plan_file(path, kRules);
+    QCOMPARE(r->plans.front().plan.deductions->medical_expenses.start, Money::dollars(7000));
+
+    // Once the file has a deductions object (written elsewhere), the form follows it.
+    doc = file();
+    doc["wisconsin_credits"] = nlohmann::json::object();
+    doc["deductions"] = {{"property_tax", "4000"}};
+    write(path, doc);
+    ed.load(path);
+    QVERIFY(ed.has_field(QStringLiteral("deductions/property_tax")));
+    QCOMPARE(ed.field_text(QStringLiteral("deductions/property_tax")), QStringLiteral("4000"));
   }
 
   void editor_follows_other_editors() {

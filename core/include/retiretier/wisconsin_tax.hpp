@@ -96,11 +96,11 @@ struct WisconsinTax {
 // Ages are attained on the birthday (Wisconsin has no day-before rule in
 // these provisions).
 //
-// Credits, from HouseholdYear::wi_credit_inputs, against the tax and not
-// more than it:
+// Credits, from HouseholdYear::expenses and wi_credit_inputs (rent),
+// against the tax and not more than it:
 // - Itemized deduction credit (s. 71.07(5), Schedule 1): 5% of medical
-//   expenses above 7.5% of federal AGI, interest paid and gifts to charity,
-//   less the Wisconsin standard deduction.
+//   expenses above 7.5% of federal AGI, mortgage interest and gifts to
+//   charity, less the Wisconsin standard deduction.
 // - School property tax credit (s. 71.07(9), Form 1 line 17): 12% of
 //   property taxes, or of rent constituting property taxes (20% of rent
 //   with heat, 25% without), on at most $2,500 ($1,250 married filing
@@ -125,6 +125,6 @@ Money wisconsin_standard_deduction(Rules wi_rules, FilingStatus status, Money wi
 
 // The school property tax credit for a year's property taxes and rent, by
 // DOR's tables, before the limit of the tax.
-Money school_property_tax_credit(Rules wi_rules, FilingStatus status, const WisconsinCreditInputs& inputs);
+Money school_property_tax_credit(Rules wi_rules, FilingStatus status, Money property_tax, const WisconsinCreditInputs& rent);
 
 }  // namespace retiretier

@@ -42,7 +42,7 @@ Money wisconsin_standard_deduction(Rules rules, FilingStatus status, Money incom
   return amount < base ? amount : base;
 }
 
-Money school_property_tax_credit(Rules rules, FilingStatus status, const WisconsinCreditInputs& in) {
+Money school_property_tax_credit(Rules rules, FilingStatus status, Money property_tax, const WisconsinCreditInputs& in) {
   const Money zero;
   const Decimal rate = rules.decimal("wi.school_property_tax_credit.rate");
   const Money most = multiply(rules.money(status == FilingStatus::MarriedSeparate
@@ -64,7 +64,7 @@ Money school_property_tax_credit(Rules rules, FilingStatus status, const Wiscons
                                table(in.rent_heat_not_included, rent_step, &without_heat),
                            most);
   const Money homeowner =
-      table(in.property_tax, rules.money("wi.school_property_tax_credit.table_step_property_tax"), nullptr);
+      table(property_tax, rules.money("wi.school_property_tax_credit.table_step_property_tax"), nullptr);
   return min(renter + homeowner, most);
 }
 
@@ -158,14 +158,15 @@ WisconsinTax figure(Rules rules, const HouseholdYear& h, const HouseholdTax& fed
   out.tax_before_credits = income_tax(rules, h.filing.status, out.taxable_income);
 
   if (!out.credits_barred) {
-    const WisconsinCreditInputs& c = h.wi_credit_inputs;
-    // Schedule 1, with medical expenses above the federal AGI floor (Form 1 line 3).
+    const DeductibleExpenses& c = h.expenses;
+    // Schedule 1, with medical expenses above the federal AGI floor (Form 1
+    // line 3). State income and property taxes are not on Schedule 1.
     out.itemized_medical = clamp_zero(
         c.medical_expenses - multiply(out.federal_agi, rules.decimal("wi.itemized_deduction_credit.medical_agi_floor")));
-    out.itemized_total = out.itemized_medical + c.interest_paid + c.charitable_gifts;
+    out.itemized_total = out.itemized_medical + c.mortgage_interest + c.charitable_gifts;
     out.itemized_deduction_credit = multiply(clamp_zero(out.itemized_total - out.standard_deduction),
                                              rules.decimal("wi.itemized_deduction_credit.rate"));
-    out.school_property_tax_credit = school_property_tax_credit(rules, h.filing.status, c);
+    out.school_property_tax_credit = school_property_tax_credit(rules, h.filing.status, c.property_tax, h.wi_credit_inputs);
     out.credits = min(out.itemized_deduction_credit + out.school_property_tax_credit, out.tax_before_credits);
   }
   out.tax = out.tax_before_credits - out.credits;
@@ -188,7 +189,10 @@ WisconsinTax wisconsin_household_tax(Rules rules, const HouseholdYear& h, const 
   WisconsinTax with = figure(rules, h, federal, options, true);
   if (!with.credits_barred) return with;  // nothing to choose: the credits apply
   // The credits are only worth a look when there are some to claim.
-  if (!h.wi_credit_inputs.any()) return with;
+  const DeductibleExpenses& c = h.expenses;
+  const bool any_credit_inputs = h.wi_credit_inputs.any() || c.property_tax > Money{} || c.medical_expenses > Money{} ||
+                                 c.mortgage_interest > Money{} || c.charitable_gifts > Money{};
+  if (!any_credit_inputs) return with;
   WisconsinTax without = figure(rules, h, federal, options, false);
   with.credits_given_up = without.credits;
   if (without.tax < with.tax) {

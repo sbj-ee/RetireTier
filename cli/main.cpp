@@ -43,6 +43,7 @@
 #include "retiretier/strategy_search.hpp"
 #include "retiretier/federal_tax.hpp"
 #include "retiretier/household_tax.hpp"
+#include "retiretier/household_taxes.hpp"
 #include "retiretier/plan.hpp"
 #include "retiretier/wisconsin_tax.hpp"
 #include "retiretier/projection.hpp"
@@ -177,19 +178,39 @@ retiretier::HouseholdYear read_household(const std::string& path) {
     if (it == slots.end()) throw std::invalid_argument("unknown income field '" + k + "'");
     h.income.*(it->second) = money(v);
   }
-  // Wisconsin credit inputs (see WisconsinCreditInputs).
-  const std::map<std::string, retiretier::Money retiretier::WisconsinCreditInputs::*> credit_slots{
-      {"property_tax", &retiretier::WisconsinCreditInputs::property_tax},
-      {"rent_heat_included", &retiretier::WisconsinCreditInputs::rent_heat_included},
-      {"rent_heat_not_included", &retiretier::WisconsinCreditInputs::rent_heat_not_included},
-      {"medical_expenses", &retiretier::WisconsinCreditInputs::medical_expenses},
-      {"interest_paid", &retiretier::WisconsinCreditInputs::interest_paid},
-      {"charitable_gifts", &retiretier::WisconsinCreditInputs::charitable_gifts}};
+  // Deductible expenses (see DeductibleExpenses); the state income tax is
+  // the Wisconsin tax figured here.
+  using Expenses = retiretier::DeductibleExpenses;
+  const std::map<std::string, retiretier::Money Expenses::*> expense_slots{
+      {"medical_expenses", &Expenses::medical_expenses},
+      {"property_tax", &Expenses::property_tax},
+      {"mortgage_interest", &Expenses::mortgage_interest},
+      {"charitable_gifts", &Expenses::charitable_gifts}};
+  const json deductions = j.value("deductions", json::object());
+  for (const auto& [k, v] : deductions.items()) {
+    const auto it = expense_slots.find(k);
+    if (it == expense_slots.end()) throw std::invalid_argument("unknown deductions field '" + k + "'");
+    h.expenses.*(it->second) = money(v);
+  }
+  // Wisconsin credit inputs: rent; and, in files written before
+  // `deductions`, the expenses (interest_paid is mortgage_interest).
   const json credits = j.value("wisconsin_credits", json::object());
   for (const auto& [k, v] : credits.items()) {
-    const auto it = credit_slots.find(k);
-    if (it == credit_slots.end()) throw std::invalid_argument("unknown wisconsin_credits field '" + k + "'");
-    h.wi_credit_inputs.*(it->second) = money(v);
+    if (k == "rent_heat_included") {
+      h.wi_credit_inputs.rent_heat_included = money(v);
+      continue;
+    }
+    if (k == "rent_heat_not_included") {
+      h.wi_credit_inputs.rent_heat_not_included = money(v);
+      continue;
+    }
+    const std::string key = k == "interest_paid" ? "mortgage_interest" : k;
+    const auto it = expense_slots.find(key);
+    if (it == expense_slots.end()) throw std::invalid_argument("unknown wisconsin_credits field '" + k + "'");
+    if (deductions.contains(key)) {
+      throw std::invalid_argument("wisconsin_credits." + k + ": give it in deductions only");
+    }
+    h.expenses.*(it->second) = money(v);
   }
   return h;
 }
@@ -604,10 +625,15 @@ int main(int argc, char** argv) {
       }
       retiretier::ProjectionAssumptions a;
       if (!parse_assumptions(rest, 3, a)) return usage();
-      const auto h = read_household(args[2]);
-      const auto rs = retiretier::resolve_rules(args[1], "us-federal", h.tax_year, a);
+      const auto household = read_household(args[2]);
+      const auto rs = retiretier::resolve_rules(args[1], "us-federal", household.tax_year, a);
+      const auto wi_rules = retiretier::resolve_rules(args[1], "us-wi", household.tax_year, a);
       retiretier::Trace trace;
-      const auto t = retiretier::federal_household_tax(retiretier::Rules{rs, trace}, h);
+      const retiretier::Rules wi_view{wi_rules, trace};
+      const auto taxes = retiretier::household_taxes(retiretier::Rules{rs, trace}, &wi_view, household, wi_options);
+      const auto& h = taxes.household;
+      const auto& t = taxes.federal;
+      const auto& w = *taxes.state;
       const auto line = [](const char* label, retiretier::Money m) {
         const std::size_t n = std::string(label).size();
         std::cout << "  " << label << std::string(n < 34 ? 34 - n : 1, ' ') << m.to_string() << '\n';
@@ -627,7 +653,28 @@ int main(int argc, char** argv) {
       line("provisional income", t.provisional_income);
       line("taxable Social Security", t.taxable_social_security);
       line("AGI", t.agi);
+      if (const auto& sa = t.schedule_a) {
+        std::cout << "  Schedule A" << (t.itemized ? "" : " (not used: the standard deduction is larger)") << '\n';
+        line("  medical and dental (line 1)", sa->medical_expenses);
+        line("  - 7.5% of AGI (line 3)", sa->medical_floor);
+        line("  medical (line 4)", sa->medical);
+        if (sa->taxes > zero) {
+          line("  state income + real estate tax", sa->taxes);
+          line("  SALT limit", sa->taxes_limit);
+          line("  taxes (line 5e)", sa->taxes_deducted);
+        }
+        line("  mortgage interest (line 10)", sa->interest);
+        if (sa->gifts > zero) {
+          line("  gifts (line 11)", sa->gifts);
+          if (sa->gifts_over_limit > zero) line("  - over 60% of AGI", sa->gifts_over_limit);
+          line("  - 0.5% of AGI floor", sa->gifts_floor);
+          line("  gifts (line 15)", sa->gifts_deducted);
+        }
+        if (sa->overall_limitation > zero) line("  - overall limitation (IRC 68)", sa->overall_limitation);
+        line("  total (line 18)", sa->total);
+      }
       line(t.itemized ? "itemized deduction" : "standard deduction", t.deduction);
+      if (t.charitable_deduction > zero) line("charitable, non-itemizer (12f)", t.charitable_deduction);
       line("senior deduction", t.senior_deduction);
       line("taxable income", t.taxable_income);
       if (t.preferential_income > retiretier::Money{}) {
@@ -647,8 +694,6 @@ int main(int argc, char** argv) {
         line("loss carryover to next, long", t.capital_loss_carryover_long_next);
       }
 
-      const auto wi_rules = retiretier::resolve_rules(args[1], "us-wi", h.tax_year, a);
-      const auto w = retiretier::wisconsin_household_tax(retiretier::Rules{wi_rules, trace}, h, t, wi_options);
       std::cout << "wisconsin " << h.tax_year << " (rules: " << wi_rules.status();
       if (wi_rules.projected_from()) std::cout << " from " << *wi_rules.projected_from();
       std::cout << ")\n";

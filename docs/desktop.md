@@ -94,11 +94,14 @@ engine and the CLI's documented results.
 **Edit plan** (Ctrl+E, or the toolbar button) opens a panel beside the
 results with the fields most often changed: the plan's years, filing status,
 state, returns and inflation; spending, cash and the withdrawal order; the
-Roth conversion strategy, its years and caps; the inputs to Wisconsin's
-credits (property tax, rent, medical expenses, mortgage interest, gifts to
-charity and their growth); and each person's birth date, balances, Social
-Security, Part D coverage and death date. Credit amounts given by year show
-as "by year (in the file)" and are edited in the file.
+Roth conversion strategy, its years and caps; the deductions (medical
+expenses, property tax, mortgage interest, gifts to charity and their
+growth), which federal Schedule A and Wisconsin's credits use; rent for
+Wisconsin's school property tax credit; and each person's birth date,
+balances, Social Security, Part D coverage and death date. Amounts given by
+year show as "by year (in the file)" and are edited in the file. A file
+written before `deductions` keeps those amounts in `wisconsin_credits`; the
+panel edits them there.
 
 - A change is saved when you leave the field or press Enter, and the plan
   runs again; watch the summary or charts move.

@@ -25,6 +25,8 @@ std::string federal_status_key(FilingStatus s) {
 }
 
 Schedule schedule_from_rule(Rules rules, const std::string& rule_id) {
+  const Rule& rule = rules.get(rule_id);
+  if (rule.unit == "table" && rule.parsed_schedule) return *rule.parsed_schedule;
   const auto& t = rules.table(rule_id);
   if (!t.is_array() || t.empty()) throw RulesError("bracket table '" + rule_id + "' is empty");
   Schedule s;

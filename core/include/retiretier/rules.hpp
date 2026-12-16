@@ -33,6 +33,13 @@ struct Reference {
   std::string status;          // optional: current | superseded | stale
 };
 
+// One row of a rate schedule (tax brackets): the rate from `start` up.
+struct Bracket {
+  Money start;   // taxable income at which this rate begins
+  Decimal rate;  // marginal rate
+};
+using Schedule = std::vector<Bracket>;
+
 struct Rule {
   std::string rule_id;
   nlohmann::json value;  // decimal string, or a table (array / object)
@@ -47,7 +54,20 @@ struct Rule {
   std::vector<std::string> refs;
   std::string locator;  // optional, overrides the reference locator
   std::string note;
+
+  // `value` parsed once, when the rule set is built (see prepare_rule), so
+  // a lookup does not parse text: the scalar as a Decimal, a usd scalar as
+  // Money, and a valid rate schedule ([{"over", "rate"}, ...], strictly
+  // ascending from 0). Empty when the value is not that kind or does not
+  // parse; lookups then read `value` and report the problem.
+  std::optional<Decimal> parsed_decimal;
+  std::optional<Money> parsed_money;
+  std::optional<Schedule> parsed_schedule;
 };
+
+// Fills a rule's parsed values from `value`. Call after setting or changing
+// value or unit.
+void prepare_rule(Rule& rule);
 
 // One rule lookup, recorded so a result can explain its provenance.
 struct RuleUse {
