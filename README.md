@@ -2,6 +2,8 @@
 
 Local, private retirement scenario planner for Linux and macOS.
 
+RetireTier is also called RT, a short name for everyday conversation.
+
 RetireTier models Roth conversions, Medicare IRMAA tiers (with the two-year
 lookback shown per spouse), federal and Wisconsin income tax, Social Security
 claiming, RMDs and QCDs, year by year, with side-by-side scenarios.

@@ -13,6 +13,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ### Changed
 
 - CI, to save runner minutes: pull requests run the Linux and Qt builds only; macOS and the ASan + UBSan build run on pushes to main and by hand. Changes only to Markdown files or to the release workflow skip CI.
+- README: notes that RetireTier is also called RT, a short name for everyday conversation.
 - Release archives are built without `-Werror`: GCC 12 at `-O3` gives false `-Wrestrict` warnings inside `std::string` (GCC bug 105329). CI still fails on any warning.
 
 ## [0.2.0] - 2026-12-16
