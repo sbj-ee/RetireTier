@@ -75,7 +75,10 @@ void validate_household(const HouseholdYear& h) {
   };
   check_carryover(ex.charitable_carryover, "charitable_carryover");
   check_carryover(ex.wi_charitable_carryover, "wi_charitable_carryover");
-  if (h.itemized_deductions && ex.any()) {
+  // Wisconsin's own interest and carryover are expenses too: with a given
+  // total, Schedule 1 would add them to it.
+  if (h.itemized_deductions &&
+      (ex.any() || ex.wi_mortgage_interest || ex.wi_charitable_carryover_total() > Money{})) {
     throw std::invalid_argument("give itemized_deductions or the expenses Schedule A is figured from, not both");
   }
   require_non_negative("rent_heat_included", h.wi_credit_inputs.rent_heat_included);

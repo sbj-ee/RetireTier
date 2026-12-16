@@ -211,6 +211,13 @@ TEST_CASE("Schedule A input is checked", "[household][schedule_a]") {
   h.expenses.medical_expenses = Money::dollars(1);
   h.itemized_deductions = Money::dollars(20000);
   CHECK_THROWS_AS(tax(h), std::invalid_argument);  // a total, or the expenses: not both
+  // Wisconsin's own mortgage interest or gift carryover: not with a total either.
+  h.expenses = {};
+  h.expenses.wi_mortgage_interest = Money::dollars(12000);
+  CHECK_THROWS_AS(tax(h), std::invalid_argument);
+  h.expenses = {};
+  h.expenses.wi_charitable_carryover = {{2025, Money::dollars(3000)}};
+  CHECK_THROWS_AS(tax(h), std::invalid_argument);
   h.expenses = {};
   CHECK(tax(h).itemized);  // the given total alone still works
   CHECK_FALSE(tax(h).schedule_a);
