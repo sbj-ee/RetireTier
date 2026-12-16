@@ -637,6 +637,58 @@ class AppTest : public QObject {
              QFile::ReadOwner | QFile::WriteOwner);
   }
 
+  void editor_edits_wisconsin_credits() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("plan.json"));
+    QVERIFY(QFile::copy(kSource + QStringLiteral("/docs/example-plan.json"), path));
+    QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner);
+    const auto file = [&] { return read(path); };
+    PlanEditor ed;
+    ed.load(path);
+    for (const char* key : {"property_tax", "rent_includes_heat", "rent", "medical_expenses", "mortgage_interest",
+                            "charitable_gifts", "growth"}) {
+      QVERIFY(ed.has_field(QStringLiteral("wisconsin_credits/") + QLatin1String(key)));
+    }
+
+    QVERIFY(ed.edit(QStringLiteral("wisconsin_credits/property_tax"), QStringLiteral("$5,200")));
+    QCOMPARE(file()["wisconsin_credits"]["property_tax"], nlohmann::json("5200"));
+    QVERIFY(ed.edit(QStringLiteral("wisconsin_credits/growth"), QStringLiteral("3")));
+    QCOMPARE(file()["wisconsin_credits"]["growth"], nlohmann::json("0.03"));
+    // Rent needs to say whether heat is included.
+    QVERIFY(!ed.edit(QStringLiteral("wisconsin_credits/rent"), QStringLiteral("9000")));
+    QVERIFY(ed.message()->text().contains(QStringLiteral("rent_includes_heat")));
+    QVERIFY(!file()["wisconsin_credits"].contains("rent"));
+    QVERIFY(ed.edit(QStringLiteral("wisconsin_credits/rent_includes_heat"), QStringLiteral("true")));
+    QVERIFY(ed.edit(QStringLiteral("wisconsin_credits/rent"), QStringLiteral("9000")));
+    QCOMPARE(file()["wisconsin_credits"]["rent_includes_heat"], nlohmann::json(true));
+    // The plan still runs, with the credits.
+    const auto r = run_plan_file(path, kRules);
+    QCOMPARE(r->plans.front().plan.wisconsin_credits->property_tax.start, Money::dollars(5200));
+    // Without Wisconsin as the state, the credits are refused.
+    QVERIFY(!ed.edit(QStringLiteral("state"), QString()));
+    QVERIFY(ed.message()->text().contains(QStringLiteral("us-wi")));
+
+    // Amounts by year are shown but edited in the file.
+    auto doc = file();
+    doc["wisconsin_credits"]["mortgage_interest"] = {{"2026", "6100"}, {"2027", "5400"}};
+    write(path, doc);
+    ed.load(path);
+    QCOMPARE(ed.field_text(QStringLiteral("wisconsin_credits/mortgage_interest")),
+             QStringLiteral("by year (in the file)"));
+    QVERIFY(!ed.edit(QStringLiteral("wisconsin_credits/mortgage_interest"), QStringLiteral("100")));
+    QCOMPARE(file()["wisconsin_credits"]["mortgage_interest"]["2027"], nlohmann::json("5400"));
+
+    // Clearing every credit leaves an empty object, which is no credits:
+    // the state can then go.
+    doc = file();
+    doc["wisconsin_credits"] = {{"property_tax", "1"}};
+    write(path, doc);
+    ed.load(path);
+    QVERIFY(ed.edit(QStringLiteral("wisconsin_credits/property_tax"), QString()));
+    QCOMPARE(file()["wisconsin_credits"], nlohmann::json::object());
+    QVERIFY(ed.edit(QStringLiteral("state"), QString()));
+  }
+
   void editor_follows_other_editors() {
     QTemporaryDir dir;
     const QString path = dir.filePath(QStringLiteral("plan.json"));

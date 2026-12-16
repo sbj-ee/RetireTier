@@ -92,8 +92,11 @@ engine and the CLI's documented results.
 **Edit plan** (Ctrl+E, or the toolbar button) opens a panel beside the
 results with the fields most often changed: the plan's years, filing status,
 state, returns and inflation; spending, cash and the withdrawal order; the
-Roth conversion strategy, its years and caps; and each person's birth date,
-balances, Social Security, Part D coverage and death date.
+Roth conversion strategy, its years and caps; the inputs to Wisconsin's
+credits (property tax, rent, medical expenses, mortgage interest, gifts to
+charity and their growth); and each person's birth date, balances, Social
+Security, Part D coverage and death date. Credit amounts given by year show
+as "by year (in the file)" and are edited in the file.
 
 - A change is saved when you leave the field or press Enter, and the plan
   runs again; watch the summary or charts move.

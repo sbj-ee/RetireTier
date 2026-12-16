@@ -207,6 +207,11 @@ TEST_CASE("plan: Wisconsin credit inputs are checked", "[plan][wisconsin]") {
   CHECK_THROWS_WITH(run(doc), ContainsSubstring("wisconsin_credits.property_tax"));
   doc["wisconsin_credits"] = {{"mortgage_interest", {{"2026", "-5"}}}};
   CHECK_THROWS_WITH(run(doc), ContainsSubstring("wisconsin_credits.mortgage_interest"));
+  // An empty object is no credits, and needs no state.
+  doc.erase("state");
+  doc["wisconsin_credits"] = nlohmann::json::object();
+  CHECK_FALSE(plan_from_json(doc).wisconsin_credits);
+  doc["state"] = "us-wi";
   doc["wisconsin_credits"] = {{"property_taxes", "1"}};
   CHECK_THROWS_WITH(run(doc), ContainsSubstring("unknown field \"property_taxes\""));
 }

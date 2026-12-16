@@ -1152,7 +1152,8 @@ Plan plan_from_json(const json& doc) {
   }
   if (doc.contains("state") && !doc.at("state").is_null()) p.state = doc.at("state").get<std::string>();
   p.wisconsin.roth_conversions_qualify_for_retirement_subtraction = !doc.value("wisconsin_exclude_conversions", false);
-  if (doc.contains("wisconsin_credits")) {
+  // An empty object is no credits (an editor may leave one behind).
+  if (doc.contains("wisconsin_credits") && !(doc.at("wisconsin_credits").is_object() && doc.at("wisconsin_credits").empty())) {
     const auto& c = doc.at("wisconsin_credits");
     check_keys(c,
                {"property_tax", "rent", "rent_includes_heat", "medical_expenses", "mortgage_interest",
