@@ -99,6 +99,12 @@ struct DeductibleExpenses {
   // its carryovers can too. Only the Wisconsin itemized deduction credit
   // uses them.
   std::vector<CharitableCarryover> wi_charitable_carryover;
+  // Wisconsin's deductible mortgage interest, when its limits allow a
+  // different amount (the IRC as amended to December 31, 2022: interest on
+  // up to $1,000,000 of acquisition debt and $100,000 of home equity debt
+  // from 2026, no mortgage insurance premiums). Not given: mortgage_interest.
+  // Only the Wisconsin itemized deduction credit uses it.
+  std::optional<Money> wi_mortgage_interest;
   Money charitable_carryover_total() const { return total_of(charitable_carryover); }
   Money wi_charitable_carryover_total() const { return total_of(wi_charitable_carryover); }
   static Money total_of(const std::vector<CharitableCarryover>& carryover) {

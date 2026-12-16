@@ -547,6 +547,10 @@ void validate_plan(const Plan& p) {
       }
     };
     check_carryover(d.charitable_carryover, "deductions.charitable_carryover");
+    if (d.wi_mortgage_interest) {
+      if (!p.state) throw std::invalid_argument("deductions.wi_mortgage_interest needs state us-wi");
+      check_amount("deductions.wi_mortgage_interest", *d.wi_mortgage_interest);
+    }
     if (d.wi_charitable_carryover) {
       if (!p.state && !d.wi_charitable_carryover->empty()) {
         throw std::invalid_argument("deductions.wi_charitable_carryover needs state us-wi");
@@ -749,12 +753,14 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
   // grown each year.
   struct ExpenseAmounts {
     Money medical_expenses, medical_insurance_premiums, property_tax, mortgage_interest, charitable_gifts;
+    Money wi_mortgage_interest;
   } expense_amounts;
   Decimal expense_growth = plan.spending_growth;
   if (plan.deductions) {
     const auto& d = *plan.deductions;
     expense_amounts = {d.medical_expenses.start, d.medical_insurance_premiums.start, d.property_tax.start,
-                       d.mortgage_interest.start, d.charitable_gifts.start};
+                       d.mortgage_interest.start, d.charitable_gifts.start,
+                       d.wi_mortgage_interest ? d.wi_mortgage_interest->start : Money{}};
     if (d.growth) expense_growth = *d.growth;
   }
   Money rent_amount = plan.wisconsin_credits ? plan.wisconsin_credits->rent.start : Money{};
@@ -800,7 +806,7 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
       spending = grow(spending, plan.spending_growth);
       for (Money* m : {&expense_amounts.medical_expenses, &expense_amounts.medical_insurance_premiums,
                        &expense_amounts.property_tax, &expense_amounts.mortgage_interest,
-                       &expense_amounts.charitable_gifts}) {
+                       &expense_amounts.charitable_gifts, &expense_amounts.wi_mortgage_interest}) {
         *m = grow(*m, expense_growth);
       }
       rent_amount = grow(rent_amount, rent_growth);
@@ -922,6 +928,9 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
       ex.property_tax = this_year(d.property_tax, expense_amounts.property_tax);
       ex.mortgage_interest = this_year(d.mortgage_interest, expense_amounts.mortgage_interest);
       ex.charitable_gifts = this_year(d.charitable_gifts, expense_amounts.charitable_gifts);
+      if (d.wi_mortgage_interest && plan.state) {
+        ex.wi_mortgage_interest = this_year(*d.wi_mortgage_interest, expense_amounts.wi_mortgage_interest);
+      }
     }
     h0.expenses.charitable_carryover = gift_carry;
     if (plan.state) h0.expenses.wi_charitable_carryover = wi_gift_carry;
@@ -2264,7 +2273,8 @@ Plan plan_from_json(const json& doc) {
     const auto& c = doc.at("deductions");
     check_keys(c,
                {"medical_expenses", "medical_insurance_premiums", "property_tax", "mortgage_interest",
-                "charitable_gifts", "charitable_carryover", "wi_charitable_carryover", "growth"},
+                "wi_mortgage_interest", "charitable_gifts", "charitable_carryover", "wi_charitable_carryover",
+                "growth"},
                "deductions");
     const std::string w = "deductions.";
     DeductionPlan d;
@@ -2273,6 +2283,7 @@ Plan plan_from_json(const json& doc) {
     d.property_tax = yearly(c, "property_tax", w);
     d.mortgage_interest = yearly(c, "mortgage_interest", w);
     d.charitable_gifts = yearly(c, "charitable_gifts", w);
+    if (c.contains("wi_mortgage_interest")) d.wi_mortgage_interest = yearly(c, "wi_mortgage_interest", w);
     if (c.contains("charitable_carryover")) {
       if (!c.at("charitable_carryover").is_object()) {
         throw std::invalid_argument("deductions.charitable_carryover: amounts by contribution year");

@@ -759,6 +759,11 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
   if (!legacy_deductions_) {
     add(wi, parent, tr("Growth %"), QStringLiteral("wisconsin_credits/growth"), Kind::Rate, true,
         tr("Of rent. Empty: the spending growth"));
+    add(wi, tr("WI mortgage interest"), QStringLiteral("deductions/wi_mortgage_interest"), Kind::Money, true,
+        tr("When Wisconsin allows a different amount: from 2026 it uses the IRC as of 2022, with interest on "
+           "up to $1,000,000 of home purchase debt and $100,000 of home equity debt (federal: $750,000, no "
+           "home equity), and no mortgage insurance premiums. Empty: the mortgage interest above. Grown with "
+           "the deductions. Needs Wisconsin as the state."));
     // Wisconsin's own gift carryover (deductions.wi_charitable_carryover):
     // its limits differ, so its carryover can. Not in the file, it is the
     // federal one, shown greyed; the first change copies that in.

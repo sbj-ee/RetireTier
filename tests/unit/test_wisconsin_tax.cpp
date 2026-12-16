@@ -267,6 +267,17 @@ TEST_CASE("itemized deduction credit: Schedule 1", "[wisconsin][credits]") {
   CHECK(t.tax == Money::parse("1050.14"));
   CHECK_FALSE(t.credits_barred);
   CHECK_FALSE(t.other_choice_tax);
+  CHECK(t.itemized_interest == Money::dollars(12000));
+
+  // Wisconsin's own mortgage interest, when its limits allow more (the IRC
+  // as amended to December 31, 2022: $1,000,000 and home equity debt).
+  h.expenses.wi_mortgage_interest = Money::dollars(15000);
+  CHECK(both(h).itemized_interest == Money::dollars(15000));
+  CHECK(both(h).itemized_total == Money::dollars(58250));
+  CHECK(both(h).itemized_deduction_credit == Money::parse("2633.78"));  // 5% x (58,250 - 5,574.40)
+  h.expenses.wi_mortgage_interest = Money::dollars(-1);
+  CHECK_THROWS_WITH(both(h), ContainsSubstring("wi_mortgage_interest"));
+  h.expenses.wi_mortgage_interest.reset();
 
   // Below the standard deduction, no itemized credit.
   h.expenses.medical_expenses = Money{};

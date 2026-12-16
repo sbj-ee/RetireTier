@@ -115,6 +115,10 @@ if(RETIRETIER_BUILD_CLI)
     ${PROJECT_SOURCE_DIR}/tests/data/household-gift-carryover.json)
   set_tests_properties(cli:household-wi-gifts PROPERTIES PASS_REGULAR_EXPRESSION
     "WI gifts \\(Sch. I line 1c\\) +70000.00.*- over 50% of AGI +20000.00.*WI gifts allowed +50000.00.*WI carryover expired +4000.00.*WI carried to next year from 2026 +20000.00.*itemized deduction credit +1909.72")
+  add_test(NAME cli:household-wi-mortgage COMMAND retiretier-cli household ${PROJECT_SOURCE_DIR}/rules
+    ${PROJECT_SOURCE_DIR}/tests/data/household-wi-mortgage.json)
+  set_tests_properties(cli:household-wi-mortgage PROPERTIES PASS_REGULAR_EXPRESSION
+    "mortgage interest.*30000.00.*WI mortgage interest +38000.00.*itemized total \\(Sch. 1 line 5\\) +38000.00")
   add_test(NAME cli:plan COMMAND retiretier-cli plan ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/docs/example-plan.json)
   set_tests_properties(cli:plan PROPERTIES PASS_REGULAR_EXPRESSION "all 40881.96")

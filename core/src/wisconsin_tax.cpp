@@ -256,6 +256,8 @@ WisconsinTax figure(Rules rules, const HouseholdYear& h, const HouseholdTax& fed
     }
   }
 
+  out.itemized_interest = h.expenses.wi_mortgage_interest.value_or(h.expenses.mortgage_interest);
+
   if (!out.credits_barred) {
     const DeductibleExpenses& c = h.expenses;
     // Schedule 1, with medical expenses above the federal AGI floor (Form 1
@@ -274,7 +276,7 @@ WisconsinTax figure(Rules rules, const HouseholdYear& h, const HouseholdTax& fed
       out.itemized_medical = (out.itemized_medical - insurance_part) +                          // line 10
                              clamp_zero(insurance_part - out.subtraction_medical_care_insurance);  // line 12
     }
-    out.itemized_total = out.itemized_medical + c.mortgage_interest + out.gifts_allowed;
+    out.itemized_total = out.itemized_medical + out.itemized_interest + out.gifts_allowed;
     out.itemized_deduction_credit = multiply(clamp_zero(out.itemized_total - out.standard_deduction),
                                              rules.decimal("wi.itemized_deduction_credit.rate"));
     out.school_property_tax_credit = school_property_tax_credit(rules, h.filing.status, c.property_tax, h.wi_credit_inputs);
@@ -333,6 +335,7 @@ WisconsinTax wisconsin_household_tax(Rules rules, const HouseholdYear& h, const 
   const DeductibleExpenses& c = h.expenses;
   const bool any_credit_inputs = h.wi_credit_inputs.any() || c.property_tax > Money{} || c.medical_expenses > Money{} ||
                                  c.mortgage_interest > Money{} || c.charitable_gifts > Money{} ||
+                                 c.wi_mortgage_interest.value_or(Money{}) > Money{} ||
                                  c.wi_charitable_carryover_total() > Money{};
   if (!any_credit_inputs) return with;
   WisconsinTax without = figure(rules, h, federal, options, false);

@@ -295,6 +295,10 @@ struct DeductionPlan {
   YearlyAmount medical_insurance_premiums;
   YearlyAmount property_tax;  // real estate taxes (Wisconsin's credit: on the principal dwelling)
   YearlyAmount mortgage_interest;
+  // Wisconsin's deductible mortgage interest, when its limits differ
+  // (DeductibleExpenses::wi_mortgage_interest); grown the same way. Not
+  // given: mortgage_interest.
+  std::optional<YearlyAmount> wi_mortgage_interest;
   YearlyAmount charitable_gifts;  // cash to public charities; not QCDs
   // Cash gifts from before start_year not yet deducted, by contribution year
   // (each in the 5 years before start_year), oldest first.

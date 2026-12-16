@@ -886,6 +886,17 @@ class AppTest : public QObject {
     QCOMPARE(file()["deductions"]["wi_charitable_carryover"], nlohmann::json::object());
     QCOMPARE(row(wi25)->placeholderText(), QStringLiteral("not set"));
 
+    // Wisconsin's own mortgage interest, in deductions.
+    QVERIFY(ed.edit(QStringLiteral("deductions/wi_mortgage_interest"), QStringLiteral("$38,000")));
+    QCOMPARE(file()["deductions"]["wi_mortgage_interest"], nlohmann::json("38000"));
+    QCOMPARE(run_plan_file(path, kRules)->plans.front().plan.deductions->wi_mortgage_interest->start,
+             Money::dollars(38000));
+    // It needs Wisconsin: the state cannot go while it is there.
+    QVERIFY(!ed.edit(QStringLiteral("state"), QString()));
+    QVERIFY(ed.message()->text().contains(QStringLiteral("wi_mortgage_interest")));
+    QVERIFY(ed.edit(QStringLiteral("deductions/wi_mortgage_interest"), QString()));
+    QVERIFY(!file()["deductions"].contains("wi_mortgage_interest"));
+
     // Without Wisconsin as the state, the rows are off.
     QVERIFY(ed.edit(QStringLiteral("state"), QString()));
     QVERIFY(!row(wi25)->isEnabled());
@@ -912,6 +923,7 @@ class AppTest : public QObject {
     QVERIFY(!ed.has_field(QStringLiteral("deductions/medical_insurance_premiums")));
     QVERIFY(!ed.has_field(QStringLiteral("deductions/charitable_carryover/2025")));
     QVERIFY(!ed.has_field(QStringLiteral("deductions/wi_charitable_carryover/2025")));
+    QVERIFY(!ed.has_field(QStringLiteral("deductions/wi_mortgage_interest")));
     QCOMPARE(ed.field_text(QStringLiteral("wisconsin_credits/growth")), QStringLiteral("2"));
     QVERIFY(ed.edit(QStringLiteral("wisconsin_credits/medical_expenses"), QStringLiteral("7000")));
     QCOMPARE(file()["wisconsin_credits"]["medical_expenses"], nlohmann::json("7000"));

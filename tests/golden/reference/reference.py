@@ -421,7 +421,9 @@ def wisconsin_return(w, h, fed, insurance):
             # Stat. 71.01(6)(n); Schedule I line 1c): cash within 50% of
             # federal AGI, no 0.5% floor. (No carryovers in these cases.)
             gifts = min(h.get("gifts", F(0)), cents(pos(fed["agi"]) * w.d("wi.charitable.cash_agi_limit")))
-            total = medical + h.get("interest_paid", F(0)) + gifts
+            # Mortgage interest under Wisconsin's limits when given.
+            interest = h.get("wi_interest_paid", h.get("interest_paid", F(0)))
+            total = medical + interest + gifts
             credit = cents(pos(total - o["standard"]) * w.d("wi.itemized_deduction_credit.rate"))
             if h.get("property_tax", F(0)) > 0:
                 raise NotImplementedError("school property tax credit")

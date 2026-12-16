@@ -69,6 +69,9 @@ struct WisconsinTax {
   Money gifts_carryover_used;
   Money gifts_carryover_expired;
   Money gifts_allowed;        // Schedule 1: the year's within the limit plus carryovers used
+  // Mortgage interest under Wisconsin's limits (wi_mortgage_interest, or
+  // else mortgage_interest).
+  Money itemized_interest;
   std::vector<CharitableCarryover> gifts_carryover_next;  // to next year, oldest first
   Money itemized_total;
   Money itemized_deduction_credit;
