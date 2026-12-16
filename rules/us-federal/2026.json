@@ -518,6 +518,30 @@
       "effective_tax_year": 2026,
       "retrieved": "2026-12-19",
       "locator": "Section 3101(a) OASDI 6.2%, 3101(b)(1) HI 1.45%, 3101(b)(2) Additional Medicare 0.9% over $250k/$125k/$200k"
+    },
+    "usc-26-2010": {
+      "ref_id": "usc-26-2010",
+      "source_type": "irc_section",
+      "title": "26 U.S.C. 2010: unified credit against estate tax",
+      "document_id": "IRC 2010",
+      "publisher": "Office of the Law Revision Counsel (via Cornell LII)",
+      "url": "https://www.law.cornell.edu/uscode/text/26/2010",
+      "effective_tax_year": 2026,
+      "locator": "2010(c)(3)(A): the basic exclusion amount is $15,000,000 (P.L. 119-21 sec. 70106); (c)(3)(B): for decedents dying after 2026, increased by the section 1(f)(3) cost-of-living adjustment with calendar year 2025 for 2016, rounded to the nearest multiple of $10,000; (c)(4): the deceased spousal unused exclusion amount is the lesser of the basic exclusion amount and what the last deceased spouse left unused; (c)(5)(A): only if the executor elects it on a timely estate tax return",
+      "retrieved": "2026-12-16",
+      "content_sha256": "f5d7c56d5804094b17cbea2954fa105d9e68b697cebdca12fc1549cfc0fa581a"
+    },
+    "usc-26-2001": {
+      "ref_id": "usc-26-2001",
+      "source_type": "irc_section",
+      "title": "26 U.S.C. 2001: imposition and rate of estate tax",
+      "document_id": "IRC 2001",
+      "publisher": "Office of the Law Revision Counsel (via Cornell LII)",
+      "url": "https://www.law.cornell.edu/uscode/text/26/2001",
+      "effective_tax_year": 2026,
+      "locator": "2001(c): over $1,000,000, $345,800 plus 40 percent of the excess",
+      "retrieved": "2026-12-16",
+      "content_sha256": "36d3004b0a9b29f2a0380c6120a66bc5096385c486de83d4ed349951c2d16a94"
     }
   },
   "rules": [
@@ -2860,6 +2884,37 @@
       ],
       "locator": "3101(b)(2)(C)",
       "note": "Single, head of household, and qualifying surviving spouse wages threshold. Not inflation indexed."
+    },
+    {
+      "rule_id": "fed.estate.basic_exclusion",
+      "value": "15000000",
+      "unit": "usd",
+      "effective_year": 2026,
+      "kind": "published",
+      "indexing": {
+        "index": "chained_cpi_u",
+        "round": "nearest",
+        "to": "10000"
+      },
+      "refs": [
+        "irs-rp-2025-32",
+        "usc-26-2010"
+      ],
+      "locator": "Rev. Proc. 2025-32 sec. 2.14: $15,000,000 for calendar year 2026 (IRC 2010(c)(3)(A) as P.L. 119-21 sec. 70106 amended it)",
+      "note": "Per person, for decedents dying in the year. A surviving spouse may add the deceased spouse's unused part (IRC 2010(c)(4)) if the executor elected it on a timely estate tax return. RetireTier compares plan balances with it to warn; it does not figure estate tax. Projection grows the latest published amount; the statute indexes the $15,000,000 from 2025, so projected amounts are approximate."
+    },
+    {
+      "rule_id": "fed.estate.top_rate",
+      "value": "0.40",
+      "unit": "rate",
+      "effective_year": 2026,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-2001"
+      ],
+      "locator": "IRC 2001(c): 40 percent of the excess over $1,000,000 (in practice, of the taxable estate over the exclusion)",
+      "note": "Quoted in the estate tax warning; not used to figure a tax."
     }
   ]
 }

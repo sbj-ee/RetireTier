@@ -892,6 +892,22 @@ class AppTest : public QObject {
     QVERIFY(noted);
   }
 
+  void summary_notes_estate_over_exclusion() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("plan.json"));
+    auto doc = read(kSource + QStringLiteral("/docs/example-plan.json"));
+    doc.erase("variants");
+    doc["estate"] = {{"other_assets", "40000000"}};
+    write(path, doc);
+    MainWindow w(kRules);
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    w.open(path);
+    QVERIFY(done.wait(20000));
+    QVERIFY(w.result());
+    QVERIFY(w.summary_notes()->text().contains(QStringLiteral("over the federal estate tax exclusion")));
+    QVERIFY(w.result()->nominal[0].estate_over_exclusion_from.has_value());
+  }
+
   void editor_edits_wisconsin_charitable_carryover() {
     QTemporaryDir dir;
     const QString path = dir.filePath(QStringLiteral("plan.json"));

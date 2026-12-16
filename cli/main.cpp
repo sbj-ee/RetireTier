@@ -1007,6 +1007,11 @@ void print_plan(const retiretier::Plan& plan, const retiretier::PlanResult& r,
   if (r.any_projected_rules) {
     std::cout << "  note: some years use projected rules (" << plan.rules_growth.describe() << ")\n";
   }
+  if (r.estate_over_exclusion_from) {
+    std::cout << "  WARNING: from " << *r.estate_over_exclusion_from
+              << " the estate is over the federal estate tax exclusion; estate tax is not modeled\n"
+                 "           (see the year notes, and an estate attorney)\n";
+  }
   for (const auto& y : r.years) {
     if (y.conversion_stopped_by == "irmaa") {
       std::cout << "  " << y.year << ": conversion stopped at the IRMAA tier " << *plan.conversions.max_irmaa_tier

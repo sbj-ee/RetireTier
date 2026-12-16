@@ -2888,3 +2888,79 @@ TEST_CASE("plan: WBS 8.17 I-bond federal interest deferral until redemption (pro
   });
   CHECK_THROWS_AS(plan_from_json(bad_brok), std::invalid_argument);
 }
+
+TEST_CASE("plan: estate tax warning against the federal exclusion", "[plan][estate]") {
+  const auto traditional_end = [](const PlanYear& y) {
+    Money t;
+    for (const auto& p : y.people) t += p.traditional_end + p.roth_end;
+    return t;
+  };
+  // One person: the basic exclusion, published for 2026 and 2027.
+  auto doc = single_doc();
+  doc["people"][0]["traditional_balance"] = "16000000";
+  auto r = run(doc);
+  REQUIRE(r.years.size() == 2);
+  CHECK(r.years[0].estate_exclusion == Money::dollars(15'000'000));
+  CHECK(r.years[1].estate_exclusion == Money::dollars(15'480'000));
+  CHECK(r.years[0].estate == traditional_end(r.years[0]));
+  REQUIRE(r.years[0].estate > r.years[0].estate_exclusion);
+  REQUIRE(r.estate_over_exclusion_from);
+  CHECK(*r.estate_over_exclusion_from == 2026);
+  CHECK(has_note(r.years[0], "estate tax: estate of about " + r.years[0].estate.to_string() +
+                                 " is over the federal exclusion of 15000000.00 (15000000.00 exclusion); estate tax, "
+                                 "40% over it, is not modeled: see an estate attorney"));
+
+  // Under it: no note, no flag; the figures are still reported.
+  doc["people"][0]["traditional_balance"] = "400000";
+  r = run(doc);
+  CHECK_FALSE(r.estate_over_exclusion_from);
+  CHECK_FALSE(has_note(r.years[0], "estate tax"));
+  CHECK(r.years[0].estate == traditional_end(r.years[0]));
+
+  // Other assets, grown each year, count too.
+  doc["estate"] = {{"other_assets", "15000000"}, {"growth", "0.03"}};
+  r = run(doc);
+  CHECK(r.years[0].estate == traditional_end(r.years[0]) + Money::dollars(15'000'000));
+  CHECK(r.years[1].estate == traditional_end(r.years[1]) + Money::dollars(15'450'000));
+  CHECK(has_note(r.years[0], "(other assets 15000000.00) is over"));
+
+  // A late spouse's unused exclusion adds to a one-person plan's.
+  doc["estate"]["unused_exclusion_from_spouse"] = "5000000";
+  r = run(doc);
+  CHECK(r.years[0].estate_exclusion == Money::dollars(20'000'000));
+  CHECK_FALSE(r.estate_over_exclusion_from);
+}
+
+TEST_CASE("plan: estate tax warning for a couple, before and after a death", "[plan][estate]") {
+  auto doc = couple_doc();
+  doc["end_year"] = 2027;
+  doc["people"][0].erase("death_date");
+  doc["people"][0]["traditional_balance"] = "20000000";
+  // Both living: two exclusions, the first spouse's carried to the survivor.
+  auto r = run(doc);
+  CHECK(r.years[0].estate_exclusion == Money::dollars(30'000'000));
+  CHECK_FALSE(r.estate_over_exclusion_from);
+  doc["people"][0]["traditional_balance"] = "31000000";
+  r = run(doc);
+  REQUIRE(r.estate_over_exclusion_from);
+  CHECK(has_note(r.years[0], "(two 15000000.00 exclusions: the first spouse's unused part carries to the survivor "
+                             "only if elected on an estate tax return at the first death)"));
+
+  // A death in 2026: the survivor's own plus the spouse's of the year of
+  // death, which is not indexed after it.
+  doc["people"][0]["death_date"] = "2026-04-20";
+  r = run(doc);
+  CHECK(r.years[0].estate_exclusion == Money::dollars(30'000'000));
+  CHECK(r.years[1].estate_exclusion == Money::dollars(15'480'000 + 15'000'000));
+  CHECK(has_note(r.years[1], "(15480000.00 exclusion and the spouse's unused 15000000.00)"));
+}
+
+TEST_CASE("plan: estate input is checked", "[plan][estate]") {
+  auto doc = couple_doc();
+  doc["estate"] = {{"unused_exclusion_from_spouse", "1000000"}};
+  CHECK_THROWS_AS(run(doc), std::invalid_argument);  // a couple's is figured at the death
+  doc["estate"] = {{"other_assets", "-1"}};
+  CHECK_THROWS_AS(run(doc), std::invalid_argument);
+  doc["estate"] = {{"home", "500000"}};
+  CHECK_THROWS_AS(plan_from_json(doc), std::invalid_argument);
+}

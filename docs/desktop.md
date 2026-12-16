@@ -47,7 +47,9 @@ The status bar shows the folder in use.
   `ending_traditional_tax_rate`, otherwise the balances' total), lifetime
   federal, state and IRMAA tax, whether spending was fully funded (and if not,
   by how much and from when), ending balances, and notes such as projected
-  rules, an unknown IRMAA, or Wisconsin's IRC 68 limitation (its applicable
+  rules, an unknown IRMAA, an estate over the federal estate tax exclusion
+  (from which year; the year's note gives the estate and the exclusion), or
+  Wisconsin's IRC 68 limitation (its applicable
   amounts are RetireTier's estimate until DOR publishes them; the year's
   note gives the amount, the reduction and what it took off Schedule 1).
   When the file has two or more plans, a framed line under the units names

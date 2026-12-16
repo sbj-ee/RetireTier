@@ -85,6 +85,8 @@ json year_json(const PlanYear& y) {
          {"brokerage_end", cents(y.brokerage_end)},
          {"traditional_end", cents(trad)},
          {"roth_end", cents(roth)},
+         {"estate", cents(y.estate)},
+         {"estate_exclusion", cents(y.estate_exclusion)},
          {"federal_rules", y.federal_rules},
          {"state_rules", y.state_rules},
          {"notes", y.notes}};
@@ -160,6 +162,8 @@ json plan_json(const NamedPlan& np, const PlanResult& r) {
            {"premium_tax_credit", cents(r.total_premium_tax_credit)}}},
          {"irmaa_unknown", r.irmaa_unknown},
          {"any_projected_rules", r.any_projected_rules},
+         {"estate_over_exclusion_from",
+          r.estate_over_exclusion_from ? json(*r.estate_over_exclusion_from) : json(nullptr)},
          {"ending",
           {{"traditional", cents(r.ending_traditional)},
            {"roth", cents(r.ending_roth)},
