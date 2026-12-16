@@ -49,6 +49,13 @@ void validate_household(const HouseholdYear& h) {
     throw std::invalid_argument("qualified_charitable_distributions cannot exceed ira_distributions");
   }
   if (h.itemized_deductions) require_non_negative("itemized_deductions", *h.itemized_deductions);
+  const WisconsinCreditInputs& wi = h.wi_credit_inputs;
+  require_non_negative("property_tax", wi.property_tax);
+  require_non_negative("rent_heat_included", wi.rent_heat_included);
+  require_non_negative("rent_heat_not_included", wi.rent_heat_not_included);
+  require_non_negative("medical_expenses", wi.medical_expenses);
+  require_non_negative("interest_paid", wi.interest_paid);
+  require_non_negative("charitable_gifts", wi.charitable_gifts);
   const bool joint = h.filing.status == FilingStatus::MarriedJoint;
   if (joint && !h.spouse) throw std::invalid_argument("a joint return needs the spouse");
   if (!joint && h.spouse) {

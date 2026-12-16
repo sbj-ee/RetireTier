@@ -1,5 +1,7 @@
 #pragma once
 
+#include <optional>
+
 #include "retiretier/household_tax.hpp"
 #include "retiretier/money.hpp"
 #include "retiretier/rules.hpp"
@@ -46,11 +48,23 @@ struct WisconsinTax {
   Money standard_deduction;  // sliding scale on Wisconsin income
   Money exemptions;          // $700 per person, + $250 per person 65+
   Money taxable_income;
-  Money tax;  // before credits
+  Money tax_before_credits;  // Form 1 line 12
+  // Credits (only when the 67+ subtraction is not claimed). Schedule 1:
+  // medical expenses above the AGI floor, the qualifying itemized total
+  // (line 5), and 5% of what exceeds the standard deduction (line 9).
+  Money itemized_medical;
+  Money itemized_total;
+  Money itemized_deduction_credit;
+  Money school_property_tax_credit;  // line 17: renter's and homeowner's
+  Money credits;  // line 22: the credits, not more than the tax
+  Money tax;      // line 23: net tax, after credits
   // Claiming the 67+ subtraction bars every Wisconsin credit that year
-  // (s. 71.05(6)(b)54m. d.). No credits are modeled yet, so the subtraction
-  // is always taken; this flag says the credits were given up.
-  bool credits_barred = false;
+  // (s. 71.05(6)(b)54m. d.). It is optional: the household claims it, or
+  // the credits, whichever leaves less tax (ties: the subtraction).
+  bool credits_barred = false;       // the subtraction was claimed
+  Money credits_given_up;            // the credits it barred
+  Money retirement_subtraction_declined;  // not claimed: the credits were worth more
+  std::optional<Money> other_choice_tax;  // net tax the other way, when there was a choice
   bool roth_conversions_counted = false;  // the option in effect, when it mattered
 };
 
@@ -82,8 +96,22 @@ struct WisconsinTax {
 // Ages are attained on the birthday (Wisconsin has no day-before rule in
 // these provisions).
 //
-// Not modeled: credits (itemized deduction, school property tax, etc.),
-// the $5,000 subtraction for 65+ under $15,000/$30,000 AGI, the 60%
+// Credits, from HouseholdYear::wi_credit_inputs, against the tax and not
+// more than it:
+// - Itemized deduction credit (s. 71.07(5), Schedule 1): 5% of medical
+//   expenses above 7.5% of federal AGI, interest paid and gifts to charity,
+//   less the Wisconsin standard deduction.
+// - School property tax credit (s. 71.07(9), Form 1 line 17): 12% of
+//   property taxes, or of rent constituting property taxes (20% of rent
+//   with heat, 25% without), on at most $2,500 ($1,250 married filing
+//   separately) in all. Figured as DOR's tables do: each amount falls in a
+//   $25 (property taxes) or $100 (rent) step, and the credit is that of
+//   the step's midpoint, rounded to the dollar.
+// Claiming the 67+ subtraction gives up the credits; both ways are
+// figured and the lower net tax is taken.
+//
+// Not modeled: other credits (homestead, married couple, earned income and
+// so on), the $5,000 subtraction for 65+ under $15,000/$30,000 AGI, the 60%
 // exclusion for farm assets, federal/Wisconsin basis differences,
 // dependents, part-year residency, other modifications. A married person
 // filing as head of household (married, not filing jointly: $1,500 loss
@@ -94,5 +122,9 @@ WisconsinTax wisconsin_household_tax(Rules wi_rules, const HouseholdYear& househ
 
 // The sliding-scale standard deduction for a status and Wisconsin income.
 Money wisconsin_standard_deduction(Rules wi_rules, FilingStatus status, Money wisconsin_income);
+
+// The school property tax credit for a year's property taxes and rent, by
+// DOR's tables, before the limit of the tax.
+Money school_property_tax_credit(Rules wi_rules, FilingStatus status, const WisconsinCreditInputs& inputs);
 
 }  // namespace retiretier

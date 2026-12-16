@@ -19,6 +19,7 @@
 #include "retiretier/irmaa.hpp"
 #include "retiretier/rmd.hpp"
 #include "retiretier/social_security_tax.hpp"
+#include "retiretier/wisconsin_tax.hpp"
 
 using namespace retiretier;
 using nlohmann::json;
@@ -139,6 +140,40 @@ void run_case(const json& c) {
     REQUIRE(got.computed());
     CHECK(got.year().lookback_tax_year == exp["lookback_tax_year"].get<int>());
     CHECK(got.year().tier == exp["tier"].get<int>());
+  } else if (calc == "wi_school_property_tax_credit_tables") {
+    // Each row at its lowest amount and one cent below the next row.
+    const auto credit = [&](const char* field, Money amount) {
+      WisconsinCreditInputs amounts;
+      amounts.*(std::string(field) == "property_tax"           ? &WisconsinCreditInputs::property_tax
+           : std::string(field) == "rent_heat_included" ? &WisconsinCreditInputs::rent_heat_included
+                                                        : &WisconsinCreditInputs::rent_heat_not_included) = amount;
+      return school_property_tax_credit(rules, FilingStatus::Single, amounts);
+    };
+    const auto check_row = [&](const char* field, const json& row, const char* column) {
+      const Money want = Money::parse(str(row[column]));
+      const Money low = Money::parse(str(row["at_least"]));
+      INFO(field << " " << str(row["at_least"]) << " " << column);
+      CHECK(credit(field, low) == want);
+      if (row.contains("less_than")) {
+        CHECK(credit(field, Money::parse(str(row["less_than"])) - Money::from_cents(1)) == want);
+      } else {
+        CHECK(credit(field, low * 10) == want);  // "or more"
+      }
+    };
+    std::size_t rows = 0;
+    for (const auto& row : exp["renter"]) {
+      check_row("rent_heat_included", row, "heat_included");
+      check_row("rent_heat_not_included", row, "heat_not_included");
+      ++rows;
+    }
+    check_row("rent_heat_included", exp["renter_or_more"], "heat_included");
+    check_row("rent_heat_not_included", exp["renter_or_more"], "heat_not_included");
+    for (const auto& row : exp["homeowner"]) {
+      check_row("property_tax", row, "credit");
+      ++rows;
+    }
+    check_row("property_tax", exp["homeowner_or_more"], "credit");
+    CHECK(rows == 225);
   } else {
     FAIL("unknown calc '" << calc << "'");
   }

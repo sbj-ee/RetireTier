@@ -4,7 +4,7 @@
   "jurisdiction": "us-wi",
   "tax_year": 2026,
   "status": "published",
-  "description": "Wisconsin 2026 individual income tax: rate schedules, sliding-scale standard deduction, exemptions, and the 67+ retirement income subtraction.",
+  "description": "Wisconsin 2026 individual income tax: rate schedules, sliding-scale standard deduction, exemptions, and the 67+ retirement income subtraction, and the itemized deduction and school property tax credits.",
   "references": {
     "wi-dor-taxrates": {
       "ref_id": "wi-dor-taxrates",
@@ -84,6 +84,66 @@
       "retrieved": "2026-12-15",
       "locator": "Part III lines 18-20 and 28 (smaller of the loss, $3,000/$1,500, or Wisconsin ordinary income); Part V lines 30-39 (carryovers)",
       "content_sha256": "a773f39a4b9ec840cfc335a322e079157c3041fd5bd1a1df8e883ba73320c7a7"
+    },
+    "wi-stat-71-07-5": {
+      "ref_id": "wi-stat-71-07-5",
+      "source_type": "other_official",
+      "title": "Wis. Stat. s. 71.07(5): itemized deduction credit",
+      "document_id": "Wis. Stat. 71.07(5)",
+      "publisher": "Wisconsin State Legislature",
+      "url": "https://docs.legis.wisconsin.gov/statutes/statutes/71/i/07/5/b",
+      "effective_tax_year": 2026,
+      "retrieved": "2026-12-15",
+      "locator": "s. 71.07(5)(a) (itemized deductions under the IRC, less taxes under IRC 164, casualty losses not from a federally declared disaster, interest on U.S. securities and on a second home outside Wisconsin or a boat, and others), (b) less the standard deduction under s. 71.05(22), (c) times .05",
+      "content_sha256": "dff622932737a4671563001d1e50921dede549606adc68f6ea0a602d97e60807"
+    },
+    "wi-stat-71-07-9": {
+      "ref_id": "wi-stat-71-07-9",
+      "source_type": "other_official",
+      "title": "Wis. Stat. s. 71.07(9): school property tax credit",
+      "document_id": "Wis. Stat. 71.07(9)",
+      "publisher": "Wisconsin State Legislature",
+      "url": "https://docs.legis.wisconsin.gov/statutes/statutes/71/i/07/9",
+      "effective_tax_year": 2026,
+      "retrieved": "2026-12-15",
+      "locator": "s. 71.07(9)(a)4. (rent constituting property taxes: 25 percent of rent if heat is not included, 20 percent if it is); (b) (12 percent of the first $2,500 of property taxes or rent constituting property taxes; the first $1,250 for a married person filing separately; not to exceed the tax)",
+      "content_sha256": "514e5fbf2cd23b8a145cabec8a72bee9877d0dacb4cadb9f7fe7acfc1b6c1cb1"
+    },
+    "wi-stat-71-05-6-b-54m-d": {
+      "ref_id": "wi-stat-71-05-6-b-54m-d",
+      "source_type": "other_official",
+      "title": "Wis. Stat. s. 71.05(6)(b)54m.d.: credits barred with the 67+ retirement subtraction",
+      "document_id": "Wis. Stat. 71.05(6)(b)54m.d.",
+      "publisher": "Wisconsin State Legislature",
+      "url": "https://docs.legis.wisconsin.gov/statutes/statutes/71/i/05/6/b/54m",
+      "effective_tax_year": 2026,
+      "retrieved": "2026-12-15",
+      "locator": "s. 71.05(6)(b)54m.d.: an individual who claims the subtraction may not claim any credit listed under s. 71.07 for the same taxable year",
+      "content_sha256": "a183683b4d968756b85c2395bf6f308359d863c0b41e3fac1866dd6f45dc46cf"
+    },
+    "wi-dor-2026-form1-inst": {
+      "ref_id": "wi-dor-2026-form1-inst",
+      "source_type": "wi_dor_document",
+      "title": "2026 Wisconsin Form 1 Instructions",
+      "document_id": "Wisconsin DOR I-111 (2026)",
+      "publisher": "Wisconsin Department of Revenue",
+      "url": "https://www.revenue.wi.gov/TaxForms2026/2026-Form1-Inst.pdf",
+      "effective_tax_year": 2026,
+      "retrieved": "2026-12-15",
+      "locator": "Line 13 Itemized Deduction Credit (Schedule 1; medical expenses after the 7.5% federal AGI floor, example); Line 17 Renter's and Homeowner's School Property Tax Credit (Special Cases: $300 total, $150 married filing separately; Renter's table in $100 steps, Homeowner's table in $25 steps); Line 22 (credits not more than the tax)",
+      "content_sha256": "ddb2e5b03180967c308e1d46d2f477ae28762ee41355567784746a788f85c3c5"
+    },
+    "wi-dor-2026-schedule-sb-inst": {
+      "ref_id": "wi-dor-2026-schedule-sb-inst",
+      "source_type": "wi_dor_document",
+      "title": "2026 Wisconsin Schedule SB Instructions",
+      "document_id": "Wisconsin DOR Schedule SB Instructions (2026)",
+      "publisher": "Wisconsin Department of Revenue",
+      "url": "https://www.revenue.wi.gov/TaxForms2026/2026-ScheduleSB-Inst.pdf",
+      "effective_tax_year": 2026,
+      "retrieved": "2026-12-15",
+      "locator": "Line 16 Retirement Income Subtraction (Credits Restricted): claiming it forgoes every credit on Schedule CR and Form 1 lines 13 through 21 and 31 through 36",
+      "content_sha256": "0c7ccaa60fdd0640fdcda9fcaf83a04534f02452fedba5355b112bc52cbf7eea"
     }
   },
   "rules": [
@@ -509,6 +569,127 @@
       ],
       "locator": "Schedule WD line 28(b) and its instructions",
       "note": "Most net capital loss deductible against Wisconsin income each year; also capped at Wisconsin ordinary income (line 28(c)); the rest carries over (Part V). Fixed amount, not indexed. From DOR's 2025 instructions (ch. 71 as enacted October 1, 2025): the statutes site did not respond when checked on 2026-12-15. Every other filer."
+    },
+    {
+      "rule_id": "wi.itemized_deduction_credit.rate",
+      "value": "0.05",
+      "unit": "rate",
+      "effective_year": 2026,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "wi-stat-71-07-5",
+        "wi-dor-2026-form1-inst"
+      ],
+      "locator": "s. 71.07(5)(c); Form 1 Schedule 1 line 8",
+      "note": "Of qualifying itemized deductions (medical, interest, gifts to charity, disaster casualty losses) above the Wisconsin standard deduction. Not indexed."
+    },
+    {
+      "rule_id": "wi.itemized_deduction_credit.medical_agi_floor",
+      "value": "0.075",
+      "unit": "rate",
+      "effective_year": 2026,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "wi-dor-2026-form1-inst"
+      ],
+      "locator": "Line 13 instructions, example ($20,000 - ($80,000 x 7.5%))",
+      "note": "Medical expenses count above this share of federal AGI (IRC 213(a), as on federal Schedule A line 3)."
+    },
+    {
+      "rule_id": "wi.school_property_tax_credit.rate",
+      "value": "0.12",
+      "unit": "rate",
+      "effective_year": 2026,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "wi-stat-71-07-9",
+        "wi-dor-2026-form1-inst"
+      ],
+      "locator": "s. 71.07(9)(b)",
+      "note": "Of property taxes or rent constituting property taxes. Not indexed."
+    },
+    {
+      "rule_id": "wi.school_property_tax_credit.max_property_tax",
+      "value": "2500",
+      "unit": "usd",
+      "effective_year": 2026,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "wi-stat-71-07-9",
+        "wi-dor-2026-form1-inst"
+      ],
+      "locator": "s. 71.07(9)(b); Line 17 Special Cases",
+      "note": "The credit is figured on at most this much (a $300 credit), renter's and homeowner's together. Not indexed."
+    },
+    {
+      "rule_id": "wi.school_property_tax_credit.max_property_tax_married_separate",
+      "value": "1250",
+      "unit": "usd",
+      "effective_year": 2026,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "wi-stat-71-07-9",
+        "wi-dor-2026-form1-inst"
+      ],
+      "locator": "s. 71.07(9)(b); Line 17 Special Cases",
+      "note": "Married filing separately: a $150 credit at most. Not indexed."
+    },
+    {
+      "rule_id": "wi.school_property_tax_credit.rent_share_heat_included",
+      "value": "0.20",
+      "unit": "rate",
+      "effective_year": 2026,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "wi-stat-71-07-9"
+      ],
+      "locator": "s. 71.07(9)(a)4.",
+      "note": "Share of rent counted as property taxes when heat is included."
+    },
+    {
+      "rule_id": "wi.school_property_tax_credit.rent_share_heat_not_included",
+      "value": "0.25",
+      "unit": "rate",
+      "effective_year": 2026,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "wi-stat-71-07-9"
+      ],
+      "locator": "s. 71.07(9)(a)4.",
+      "note": "Share of rent counted as property taxes when heat is not included."
+    },
+    {
+      "rule_id": "wi.school_property_tax_credit.table_step_property_tax",
+      "value": "25",
+      "unit": "usd",
+      "effective_year": 2026,
+      "kind": "published",
+      "indexing": "none",
+      "refs": [
+        "wi-dor-2026-form1-inst"
+      ],
+      "locator": "Line 17b Homeowner's School Property Tax Credit Table",
+      "note": "DOR's table is in $25 steps of property taxes; each step's credit is 12% of its midpoint, rounded to the dollar, half up (every 2025 and 2026 entry checked)."
+    },
+    {
+      "rule_id": "wi.school_property_tax_credit.table_step_rent",
+      "value": "100",
+      "unit": "usd",
+      "effective_year": 2026,
+      "kind": "published",
+      "indexing": "none",
+      "refs": [
+        "wi-dor-2026-form1-inst"
+      ],
+      "locator": "Line 17a Renter's School Property Tax Credit Table",
+      "note": "DOR's table is in $100 steps of rent; each step's credit is 12% of 20% (heat included) or 25% (not) of its midpoint, rounded to the dollar, half up, at most $300 (every 2025 and 2026 entry checked). Rent with and without heat: the two columns' credits added (Renter's Worksheet)."
     }
   ]
 }

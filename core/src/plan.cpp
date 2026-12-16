@@ -250,6 +250,26 @@ void validate_plan(const Plan& p) {
   if (c.max_aca_income_percent && *c.max_aca_income_percent < 100) {
     throw std::invalid_argument("conversions.max_aca_income_percent: at least 100 (no credit below 100%)");
   }
+  if (p.wisconsin_credits) {
+    if (p.state != std::optional<std::string>("us-wi")) {
+      throw std::invalid_argument("wisconsin_credits need state \"us-wi\"");
+    }
+    const auto& wc = *p.wisconsin_credits;
+    for (const auto& [name, a] : {std::pair<const char*, const YearlyAmount*>{"property_tax", &wc.property_tax},
+                                  {"rent", &wc.rent},
+                                  {"medical_expenses", &wc.medical_expenses},
+                                  {"mortgage_interest", &wc.mortgage_interest},
+                                  {"charitable_gifts", &wc.charitable_gifts}}) {
+      const std::string key = std::string("wisconsin_credits.") + name;
+      require_non_negative(key, a->start);
+      if (a->by_year) {
+        for (const auto& [y, m] : *a->by_year) require_non_negative(key, m);
+      }
+    }
+    if (wc.growth && !(Decimal::parse("-1") < *wc.growth)) {
+      throw std::invalid_argument("wisconsin_credits.growth must be above -1");
+    }
+  }
   if (p.spending) {
     require_non_negative("spending", *p.spending);
   } else if (p.cash_balance != Money{} || !p.cash_return.is_zero() || !p.spending_growth.is_zero()) {
@@ -316,6 +336,17 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
   Money brokerage = plan.brokerage ? plan.brokerage->balance : Money{};
   Money basis = plan.brokerage ? plan.brokerage->basis : Money{};
   CapitalLossCarryovers carry = plan.capital_loss_carryover;
+  // Wisconsin credit inputs given as start-year amounts, grown each year.
+  struct CreditAmounts {
+    Money property_tax, rent, medical_expenses, mortgage_interest, charitable_gifts;
+  } credit_amounts;
+  Decimal credit_growth = plan.spending_growth;
+  if (plan.wisconsin_credits) {
+    const auto& wc = *plan.wisconsin_credits;
+    credit_amounts = {wc.property_tax.start, wc.rent.start, wc.medical_expenses.start, wc.mortgage_interest.start,
+                      wc.charitable_gifts.start};
+    if (wc.growth) credit_growth = *wc.growth;
+  }
   // Marketplace premiums (monthly) at each person's start-year rating age,
   // grown each later year by health_premium_growth; age is applied per year.
   std::vector<Money> benchmark_base(n), premium_base(n);
@@ -353,6 +384,10 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
       for (auto& s : ss) s = grow(s, cola);
       for (auto& p : pia) p = apply_cola(p, cola);
       spending = grow(spending, plan.spending_growth);
+      for (Money* m : {&credit_amounts.property_tax, &credit_amounts.rent, &credit_amounts.medical_expenses,
+                       &credit_amounts.mortgage_interest, &credit_amounts.charitable_gifts}) {
+        *m = grow(*m, credit_growth);
+      }
       if (plan.health_premium_growth) {
         for (auto& m : benchmark_base) m = grow(m, *plan.health_premium_growth);
         for (auto& m : premium_base) m = grow(m, *plan.health_premium_growth);
@@ -393,6 +428,21 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
     h0.income.capital_loss_carryover_long = carry.long_term;
     h0.income.wi_capital_loss_carryover_short = carry.wi_short_term;
     h0.income.wi_capital_loss_carryover_long = carry.wi_long_term;
+    if (plan.wisconsin_credits) {
+      const auto& wc = *plan.wisconsin_credits;
+      const auto this_year = [&](const YearlyAmount& a, Money grown) {
+        if (!a.by_year) return grown;
+        const auto it = a.by_year->find(year);
+        return it == a.by_year->end() ? Money{} : it->second;
+      };
+      WisconsinCreditInputs& ci = h0.wi_credit_inputs;
+      ci.property_tax = this_year(wc.property_tax, credit_amounts.property_tax);
+      const Money rent = this_year(wc.rent, credit_amounts.rent);
+      (wc.rent_includes_heat ? ci.rent_heat_included : ci.rent_heat_not_included) = rent;
+      ci.medical_expenses = this_year(wc.medical_expenses, credit_amounts.medical_expenses);
+      ci.interest_paid = this_year(wc.mortgage_interest, credit_amounts.mortgage_interest);
+      ci.charitable_gifts = this_year(wc.charitable_gifts, credit_amounts.charitable_gifts);
+    }
     if (plan.spending) {
       out.cash_start = cash;
       out.cash_interest = multiply(cash, rates.cash);
@@ -779,6 +829,25 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
     out.state = e.state;
     out.premium_tax_credit = e.ptc;
     out.health_premiums = e.health;
+    if (const auto& st = out.state) {
+      if (st->credits > Money{}) {
+        std::string what = "Wisconsin credits " + st->credits.to_string() + " (";
+        if (st->itemized_deduction_credit > Money{}) what += "itemized deduction " + st->itemized_deduction_credit.to_string();
+        if (st->itemized_deduction_credit > Money{} && st->school_property_tax_credit > Money{}) what += ", ";
+        if (st->school_property_tax_credit > Money{}) what += "school property tax " + st->school_property_tax_credit.to_string();
+        what += ")";
+        if (st->credits < st->itemized_deduction_credit + st->school_property_tax_credit) what += ", limited to the tax";
+        out.notes.push_back(what);
+      }
+      if (st->retirement_subtraction_declined > Money{}) {
+        out.notes.push_back("Wisconsin 67+ retirement subtraction (" + st->retirement_subtraction_declined.to_string() +
+                            ") not claimed: the credits it bars save more (tax " + st->tax.to_string() + " instead of " +
+                            st->other_choice_tax->to_string() + ")");
+      } else if (st->credits_given_up > Money{}) {
+        out.notes.push_back("Wisconsin 67+ retirement subtraction claimed: it saves more than the credits it bars (" +
+                            st->credits_given_up.to_string() + ")");
+      }
+    }
     if (e.ptc) {
       out.notes.push_back("Marketplace: premiums " + e.ptc->enrollment_premiums.to_string() + ", premium tax credit " +
                           e.ptc->credit.to_string() + " (household income " +
@@ -1005,7 +1074,7 @@ Plan plan_from_json(const json& doc) {
               "magi_history", "investment_return", "ss_cola", "rules_growth", "spending", "spending_growth",
               "cash_balance", "cash_return", "ending_traditional_tax_rate", "brokerage", "withdrawal_order",
               "ending_capital_gains_tax_rate", "capital_loss_carryover", "health_premium_growth",
-              "withdrawal_limits", "inflation"},
+              "withdrawal_limits", "inflation", "wisconsin_credits"},
              "plan");
   Plan p;
   p.start_year = doc.at("start_year").get<int>();
@@ -1083,6 +1152,40 @@ Plan plan_from_json(const json& doc) {
   }
   if (doc.contains("state") && !doc.at("state").is_null()) p.state = doc.at("state").get<std::string>();
   p.wisconsin.roth_conversions_qualify_for_retirement_subtraction = !doc.value("wisconsin_exclude_conversions", false);
+  if (doc.contains("wisconsin_credits")) {
+    const auto& c = doc.at("wisconsin_credits");
+    check_keys(c,
+               {"property_tax", "rent", "rent_includes_heat", "medical_expenses", "mortgage_interest",
+                "charitable_gifts", "growth"},
+               "wisconsin_credits");
+    const std::string w = "wisconsin_credits.";
+    const auto amount = [&](const char* key) {
+      YearlyAmount a;
+      if (!c.contains(key)) return a;
+      if (c.at(key).is_object()) {
+        a.by_year = by_year(c, key, w);
+      } else {
+        a.start = money_field(c, key, w);
+      }
+      return a;
+    };
+    WisconsinCreditPlan wc;
+    wc.property_tax = amount("property_tax");
+    wc.rent = amount("rent");
+    wc.medical_expenses = amount("medical_expenses");
+    wc.mortgage_interest = amount("mortgage_interest");
+    wc.charitable_gifts = amount("charitable_gifts");
+    const bool has_rent = wc.rent.start != Money{} || (wc.rent.by_year && !wc.rent.by_year->empty());
+    if (c.contains("rent_includes_heat")) {
+      if (!c.at("rent_includes_heat").is_boolean()) throw std::invalid_argument(w + "rent_includes_heat: true or false");
+      wc.rent_includes_heat = c.at("rent_includes_heat").get<bool>();
+    } else if (has_rent) {
+      throw std::invalid_argument(w + "rent_includes_heat: true or false, needed with rent (the credit counts 20% of "
+                                      "rent with heat, 25% without)");
+    }
+    if (c.contains("growth")) wc.growth = rate_field(c, "growth", w);
+    p.wisconsin_credits = wc;
+  }
   if (doc.contains("conversions")) {
     const auto& c = doc.at("conversions");
     check_keys(c, {"strategy", "amounts", "fill_rate", "max_irmaa_tier", "max_aca_income_percent", "first_year", "last_year"},

@@ -150,6 +150,67 @@ TEST_CASE("plan: Wisconsin state tax each year", "[plan][wisconsin]") {
   CHECK(r.total_state == r.years[0].state->tax + r.years[1].state->tax);
 }
 
+TEST_CASE("plan: Wisconsin credit inputs by year, grown, and the choice they make", "[plan][wisconsin]") {
+  auto doc = single_doc();
+  doc["state"] = "us-wi";
+  doc["wisconsin_credits"] = nlohmann::json::parse(R"({
+    "property_tax": "3000", "rent": {"2027": "1200"}, "rent_includes_heat": true,
+    "medical_expenses": {"2027": "9000"}, "growth": "0.10"})");
+  const auto r = run(doc);
+  const auto& in26 = r.years[0].household.wi_credit_inputs;
+  const auto& in27 = r.years[1].household.wi_credit_inputs;
+  CHECK(in26.property_tax == Money::dollars(3000));
+  CHECK(in27.property_tax == Money::dollars(3300));  // grown 10%
+  CHECK(in26.rent_heat_included == Money{});          // by year: none listed for 2026
+  CHECK(in27.rent_heat_included == Money::dollars(1200));  // not grown
+  CHECK(in27.rent_heat_not_included == Money{});
+  CHECK(in26.medical_expenses == Money{});
+  CHECK(in27.medical_expenses == Money::dollars(9000));
+  // Sam's RMD (16,260.16) is under the $24,000 limit: the subtraction takes
+  // all of it, and is worth more than the $300 credit it bars.
+  const auto& st = *r.years[0].state;
+  CHECK(st.credits_barred);
+  CHECK(st.credits_given_up > Money{});
+  CHECK(st.other_choice_tax);
+  CHECK(*st.other_choice_tax >= st.tax);
+  bool noted = false;
+  for (const auto& n : r.years[0].notes) noted = noted || n.find("67+ retirement subtraction claimed") != std::string::npos;
+  CHECK(noted);
+  CHECK(r.total_state == r.years[0].state->tax + r.years[1].state->tax);
+
+  // Growth defaults to spending_growth.
+  doc["wisconsin_credits"].erase("growth");
+  doc["spending"] = "0";
+  doc["spending_growth"] = "0.05";
+  CHECK(run(doc).years[1].household.wi_credit_inputs.property_tax == Money::dollars(3150));
+
+  // Under 67 there is no subtraction to weigh: the credits apply.
+  doc["people"][0]["birth_date"] = "1966-06-01";
+  doc["people"][0]["social_security_annual"] = "0";
+  doc["recurring_income"]["wages"] = "40000";
+  const auto young = run(doc);
+  CHECK(young.years[0].state->school_property_tax_credit == Money::dollars(300));
+  CHECK(young.years[0].state->credits == Money::dollars(300));
+  noted = false;
+  for (const auto& n : young.years[0].notes) noted = noted || n.find("Wisconsin credits 300.00 (school property tax 300.00)") != std::string::npos;
+  CHECK(noted);
+}
+
+TEST_CASE("plan: Wisconsin credit inputs are checked", "[plan][wisconsin]") {
+  auto doc = single_doc();
+  doc["wisconsin_credits"] = {{"property_tax", "3000"}};
+  CHECK_THROWS_WITH(run(doc), ContainsSubstring("us-wi"));
+  doc["state"] = "us-wi";
+  doc["wisconsin_credits"] = {{"rent", "9000"}};
+  CHECK_THROWS_WITH(run(doc), ContainsSubstring("rent_includes_heat"));
+  doc["wisconsin_credits"] = {{"property_tax", "-1"}};
+  CHECK_THROWS_WITH(run(doc), ContainsSubstring("wisconsin_credits.property_tax"));
+  doc["wisconsin_credits"] = {{"mortgage_interest", {{"2026", "-5"}}}};
+  CHECK_THROWS_WITH(run(doc), ContainsSubstring("wisconsin_credits.mortgage_interest"));
+  doc["wisconsin_credits"] = {{"property_taxes", "1"}};
+  CHECK_THROWS_WITH(run(doc), ContainsSubstring("unknown field \"property_taxes\""));
+}
+
 TEST_CASE("plan: invalid plans are rejected with the field", "[plan]") {
   auto doc = single_doc();
   doc["recurring_income"]["ira_distributions"] = "5";
