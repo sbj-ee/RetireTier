@@ -22,6 +22,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Core API (breaking): the expenses moved from `WisconsinCreditInputs` to `HouseholdYear::expenses` (`DeductibleExpenses`; `interest_paid` is now `mortgage_interest`), and `school_property_tax_credit` takes the property tax separately. `household_taxes` (retiretier/household_taxes.hpp) figures the federal and Wisconsin returns together, with the Wisconsin tax on Schedule A. `Bracket` and `Schedule` are now in rules.hpp.
 - Speed: rule values and rate schedules are parsed once, when a rule set is built, not on every lookup. With the deductions, a stress test takes about 1.1 times as long as before them.
 - CI, to save runner minutes: pull requests run the Linux and Qt builds only; macOS and the ASan + UBSan build run on pushes to main and by hand. Changes only to Markdown files or to the release workflow skip CI.
+- README: notes that RetireTier is also called RT, a short name for everyday conversation.
 - Release archives are built without `-Werror`: GCC 12 at `-O3` gives false `-Wrestrict` warnings inside `std::string` (GCC bug 105329). CI still fails on any warning.
 
 ## [0.2.0] - 2026-12-16
