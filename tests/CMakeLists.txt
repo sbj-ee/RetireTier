@@ -191,3 +191,17 @@ if(RETIRETIER_BUILD_CLI)
     PASS_REGULAR_EXPRESSION "error: taxable income must not be negative"
     FAIL_REGULAR_EXPRESSION "tax 0")
 endif()
+
+# Install into a scratch prefix and run the installed programs from there.
+if(TARGET retiretier-cli)
+  if(TARGET retiretier)
+    set(RETIRETIER_SMOKE_QT ON)
+  else()
+    set(RETIRETIER_SMOKE_QT OFF)
+  endif()
+  add_test(NAME install:smoke COMMAND ${CMAKE_COMMAND} -DBUILD=${CMAKE_BINARY_DIR}
+    -DPREFIX=${CMAKE_BINARY_DIR}/install-smoke -DQT=${RETIRETIER_SMOKE_QT} -DBINDIR=${CMAKE_INSTALL_BINDIR}
+    -DDATADIR=${CMAKE_INSTALL_DATADIR} -DDOCDIR=${CMAKE_INSTALL_DOCDIR}
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/install_smoke.cmake)
+  set_tests_properties(install:smoke PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+endif()

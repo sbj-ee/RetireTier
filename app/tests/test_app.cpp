@@ -546,11 +546,19 @@ class AppTest : public QObject {
     QVERIFY(QFile::copy(kSource + QStringLiteral("/data/returns/us-annual.json"), here));
     QCOMPARE(default_returns_file(dir.path()), QFileInfo(here).absoluteFilePath());
     const QString source = kSource + QStringLiteral("/data/returns/us-annual.json");
+    // Installed: bin/ beside share/retiretier/data/returns.
+    QTemporaryDir prefix;
+    QVERIFY(QDir(prefix.path()).mkpath(QStringLiteral("bin")));
+    QVERIFY(QDir(prefix.path()).mkpath(QStringLiteral("share/retiretier/data/returns")));
+    const QString shared = prefix.filePath(QStringLiteral("share/retiretier/data/returns/us-annual.json"));
+    QVERIFY(QFile::copy(source, shared));
+    QCOMPARE(default_returns_file(prefix.filePath(QStringLiteral("bin"))), QFileInfo(shared).absoluteFilePath());
     qputenv("RETIRETIER_RETURNS", source.toUtf8());
     QCOMPARE(default_returns_file(dir.path()), QFileInfo(source).absoluteFilePath());
     qunsetenv("RETIRETIER_RETURNS");
     QTemporaryDir none;
-    QCOMPARE(default_returns_file(none.path()), source);  // the source tree, in a dev build
+    const QString installed = QStringLiteral(RETIRETIER_DATA_DIR "/data/returns/us-annual.json");
+    QCOMPARE(default_returns_file(none.path()), QFileInfo(installed).isFile() ? installed : source);
   }
 
   void percent_conversions() {
@@ -730,11 +738,20 @@ class AppTest : public QObject {
     QTemporaryDir dir;
     QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("rules/us-federal")));
     QCOMPARE(default_rules_dir(dir.path()), QDir(dir.filePath(QStringLiteral("rules"))).absolutePath());
+    // Installed: bin/ beside share/retiretier/rules.
+    QTemporaryDir prefix;
+    QVERIFY(QDir(prefix.path()).mkpath(QStringLiteral("bin")));
+    QVERIFY(QDir(prefix.path()).mkpath(QStringLiteral("share/retiretier/rules/us-federal")));
+    QCOMPARE(default_rules_dir(prefix.filePath(QStringLiteral("bin"))),
+             QDir(prefix.filePath(QStringLiteral("share/retiretier/rules"))).absolutePath());
     qputenv("RETIRETIER_RULES", kRules.toUtf8());
     QCOMPARE(default_rules_dir(dir.path()), QDir(kRules).absolutePath());
     qunsetenv("RETIRETIER_RULES");
     QTemporaryDir none;
-    QCOMPARE(default_rules_dir(none.path()), QDir(kRules).absolutePath());  // the source tree, in a dev build
+    // The install prefix's rules if installed there, else the source tree's (a dev build).
+    const QString installed = QStringLiteral(RETIRETIER_DATA_DIR "/rules");
+    QCOMPARE(default_rules_dir(none.path()),
+             QFileInfo(installed + QStringLiteral("/us-federal")).isDir() ? installed : QDir(kRules).absolutePath());
   }
 
   void settings_stay_in_the_test_folder() {

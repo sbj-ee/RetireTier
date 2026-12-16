@@ -65,6 +65,33 @@ cmake --build build
 
 It opens a plan file and runs it again each time the file is saved. See [docs/desktop.md](docs/desktop.md).
 
+## Install
+
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DRETIRETIER_BUILD_QT=ON -DCMAKE_INSTALL_PREFIX="$HOME/.local"
+cmake --build build
+cmake --install build
+```
+
+This installs, under the prefix:
+
+| Path | What |
+|---|---|
+| `bin/retiretier-cli`, `bin/retiretier` | The CLI, and the desktop app (with `-DRETIRETIER_BUILD_QT=ON`) |
+| `share/retiretier/rules/` | The tax rules; the app finds them here on its own |
+| `share/retiretier/data/returns/us-annual.json` | Market history for stress tests |
+| `share/applications/retiretier.desktop`, `share/icons/hicolor/scalable/apps/retiretier.svg` | Launcher entry and icon |
+| `share/doc/retiretier/` | README, changelog, license, and `docs/` with the example plans |
+
+With `~/.local` as the prefix, RetireTier shows up in the desktop's app list (log out and in if it does not appear at once), and `~/.local/bin` is usually on the `PATH`:
+
+```sh
+retiretier-cli plan ~/.local/share/retiretier/rules ~/.local/share/doc/retiretier/docs/example-plan.json
+retiretier ~/.local/share/doc/retiretier/docs/example-aca.json
+```
+
+A test (`install:smoke`) installs each build into a scratch folder and runs the installed programs from there.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).

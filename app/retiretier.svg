@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <title>RetireTier</title>
+  <!-- Rising tiers on a rounded tile, in the app's chart colors. -->
+  <rect x="4" y="4" width="120" height="120" rx="24" fill="#191919"/>
+  <rect x="22" y="76" width="22" height="30" rx="4" fill="#338ced"/>
+  <rect x="53" y="58" width="22" height="48" rx="4" fill="#e76624"/>
+  <rect x="84" y="36" width="22" height="70" rx="4" fill="#00a888"/>
+  <path d="M22 62 L53 44 L84 24 L106 14" fill="none" stroke="#efefef" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
