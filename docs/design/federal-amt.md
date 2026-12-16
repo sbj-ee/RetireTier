@@ -1,6 +1,6 @@
 # Design note: federal alternative minimum tax
 
-Status: proposal, 2026-12-16. Nothing here is built.
+Status: proposal, 2026-12-16; its questions researched the same day. Nothing here is built.
 
 ## Should RetireTier model it?
 
@@ -41,12 +41,20 @@ several years, which a real household would do partly for this reason.
 Form 6251 as it applies to what a plan models. The steps:
 
 1. **AMTI** = taxable income (Form 1040 line 15), plus:
+   - **The senior deduction** (Schedule 1-A line 37; Form 6251 lines
+     1a–1b). The 2025 instructions: it "is treated as a personal exemption
+     that is added back to alternative minimum taxable income".
    - **Itemizing:** the state and local taxes deducted (Schedule A line 7;
-     IRC 56(b)(1)(A)(ii)).
-   - **Standard deduction:** the standard deduction (IRC 56(b)(1)(E)).
-   - **Minus** the IRC 68 overall limitation reduction (the 2/37 rule), if
-     section 68 still does not apply for AMT (IRC 56(b)(1)(F)). See the open
-     questions.
+     Form 6251 line 2a; IRC 56(b)(1)(A)(ii)).
+   - **Standard deduction:** the standard deduction, Form 1040 line 12e
+     (line 2a; IRC 56(b)(1)(D)). Not line 12f, the deduction for
+     non-itemizers' gifts: it comes from §170(p) through §63(b), not the
+     §63(c) standard deduction that (D) disallows, and line 2a takes only
+     line 12e.
+   - **Minus** the IRC 68 overall limitation reduction (the 2/37 rule):
+     "Section 68 shall not apply" (IRC 56(b)(1)(E), unchanged by P.L.
+     119-21). The 2026 Form 6251 will say on which line; the 2025 form
+     predates the rule.
 
    No adjustment is needed for medical expenses (the 7.5% floor is the
    same), home mortgage interest (it is acquisition debt), or cash gifts.
@@ -70,11 +78,14 @@ Form 6251 as it applies to what a plan models. The steps:
   from deferral items, and none of these is one, so its omission is exact
   for what is modeled.
 
-**Wisconsin has no AMT of its own now.** The 2016 Form 1 had Schedule MT,
-but s. 71.08 is no longer in the current statutes (the statutes site
-answers "Stats. 71.08 not found"), and the last Schedule MT I found is for
-2017. To do: record the act that repealed it in the Wisconsin rules
-sources.
+**Wisconsin has no AMT of its own now.** The 2016 Form 1 had Schedule MT.
+The 2019 statutes gave s. 71.08 a sunset: "This section does not apply to
+taxable years beginning after December 31", with the year missing from
+the page's text. Its history lists 2017 Wis. Acts 58 and 59. The current
+statutes no longer have s. 71.08 ("Stats. 71.08 not found"), and the last
+Schedule MT I found is for 2017. So it most likely ended after tax year
+2017. That's enough to leave it out, but the act and year still need
+recording from the session law.
 
 ## Rules
 
@@ -87,16 +98,18 @@ New federal rules, with Rev. Proc. 2025-32 (2026) and Rev. Proc. 2026-35
 | `fed.amt.exemption.unmarried` | 90,100 | published |
 | `fed.amt.exemption.mfs` | 70,100 | published |
 | `fed.amt.phaseout_threshold.joint` | 1,000,000 | published |
-| `fed.amt.phaseout_threshold.other` | 500,000 | published |
+| `fed.amt.phaseout_threshold.other` | 500,000 (married filing separately too) | published |
 | `fed.amt.phaseout_rate` | 0.50 | statutory (P.L. 119-21) |
-| `fed.amt.rate_break.other` | 244,500 (to confirm) | published |
-| `fed.amt.rate_break.mfs` | half of it | published |
+| `fed.amt.rate_break.other` | 244,500 | published |
+| `fed.amt.rate_break.mfs` | 122,250 | published |
 | `fed.amt.rates` | 0.26, 0.28 | statutory |
 
-I confirmed the exemptions and thresholds in the news coverage of Rev.
-Proc. 2025-32. The $244,500 breakpoint is my estimate from 2025's $239,100,
-not a published figure. All of these get recorded from the revenue
-procedures themselves, with hashes, as the rest of the rules are.
+All from Rev. Proc. 2025-32 sec. 3.10 (sha256 e9ada115…635b, from
+irs.gov/pub/irs-drop/rp-25-32.pdf, 2026-12-16), which also gives the full
+phase-out points: $680,200 single and $1,280,400 joint. Those are what a
+50% rate gives, which confirms the rate. Sec. 2.07 notes the $1,000,000
+joint threshold isn't indexed before 2027. 2027's come from Rev. Proc.
+2026-35.
 
 ## Engine
 
@@ -158,22 +171,31 @@ a unit test in that band, even if one has to be constructed.
 - **Wisconsin:** a joint household over $408,900 that owes AMT gets no
   IRC 68 limitation.
 
-## Open questions
+## Questions settled
 
-Resolve these from the 2026 Form 6251 and its instructions, which may not
-be out yet; otherwise from the 2025 ones and the statute:
+Researched 2026-12-16 from the 2025 Form 6251 (sha256 6995bfd2…ea3f) and
+its instructions (Jan 8, 2026; sha256 b130e873…6753), Rev. Proc. 2025-32,
+and IRC 56 as it now reads (Cornell LII, with P.L. 119-21's §174A):
 
-1. **The senior deduction** (IRC 151(d)(5)(C), $6,000 a person). Is it
-   added back for AMT? IRC 56(b)(1)(E) disallows "the deduction for personal
-   exemptions under section 151", and the senior deduction sits in section
-   151. Adding it back would matter for joint filers 65 and older.
-2. **The new IRC 68 (2/37).** Does IRC 56(b)(1)(F) still turn it off for
-   AMT, and where does Form 6251 put it?
-3. **The non-itemizer charitable deduction** (Form 1040 line 12f, IRC
-   170(p)). Is it added back like the standard deduction?
-4. **The 2026 28% breakpoint:** record it from Rev. Proc. 2025-32.
-5. **The repeal of Wisconsin's minimum tax:** which act repealed s. 71.08,
-   and from which tax year.
+1. **The senior deduction is added back.** The 2025 instructions: it "is
+   treated as a personal exemption that is added back to alternative
+   minimum taxable income"; line 1 was split into 1a–1b for it. In
+   practice it rarely matters: the deduction phases out at 6% of MAGI over
+   $75,000 ($150,000 joint), so it's already zero in the large-gain years
+   where AMT binds. The engine still adds back whatever was taken.
+2. **The 2/37 IRC 68 limitation doesn't apply for AMT.** IRC 56(b)(1)(E),
+   "Section 68 shall not apply", is still in the statute. Its line on the
+   2026 Form 6251 is to be read when the form is out.
+3. **The deduction for non-itemizers' gifts stays allowed** (see step 1
+   above). To recheck against the 2026 form.
+4. **The 2026 28% breakpoint is $244,500** ($122,250 married filing
+   separately), from Rev. Proc. 2025-32.
+5. **Wisconsin's minimum tax most likely ended after tax year 2017.** The
+   statutes site's text leaves the year blank, so the act and year are
+   still to record from the session law.
+
+Still open: how the 2026 Form 6251 lays out points 2 and 3. That changes
+which lines the CLI prints, not the computation.
 
 ## Size
 
