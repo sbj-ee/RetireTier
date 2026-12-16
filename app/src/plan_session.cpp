@@ -12,7 +12,7 @@
 
 namespace retiretier::app {
 
-std::shared_ptr<const SessionResult> run_plan_file(const QString& path, const QString& rules_dir) {
+std::shared_ptr<const SessionResult> run_plan_file(const QString& path, const QString& rules_dir, bool search) {
   QElapsedTimer clock;
   clock.start();
   std::ifstream in(QFile::encodeName(path).toStdString());
@@ -33,6 +33,15 @@ std::shared_ptr<const SessionResult> run_plan_file(const QString& path, const QS
     out->inflation = inflation;
     for (std::size_t i = 0; i < out->plans.size(); ++i) {
       out->real.push_back(to_start_year_dollars(out->plans[i].plan, out->nominal[i], inflation));
+    }
+  }
+  if (search) {
+    // The base plan: variants are set by hand, and the search replaces their settings.
+    SearchSpec spec;
+    out->search = search_strategies(out->plans.front().plan, spec, cache);
+    if (out->inflation) {
+      spec.inflation = out->inflation;
+      out->search_real = search_strategies(out->plans.front().plan, spec, cache);
     }
   }
   out->milliseconds = clock.elapsed();
@@ -87,6 +96,12 @@ void PlanSession::set_rules_dir(const QString& dir) {
   if (!path_.isEmpty()) rerun();
 }
 
+void PlanSession::set_search(bool on) {
+  if (search_ == on) return;
+  search_ = on;
+  if (!path_.isEmpty()) rerun();
+}
+
 void PlanSession::watch() {
   if (path_.isEmpty()) return;
   if (QFileInfo::exists(path_) && !files_.files().contains(path_)) files_.addPath(path_);
@@ -105,10 +120,11 @@ void PlanSession::rerun() {
   const int generation = ++generation_;
   const QString path = path_;
   const QString rules = rules_dir_;
+  const bool search = search_;
   emit started();
-  watcher_.setFuture(QtConcurrent::run([path, rules, generation]() -> Outcome {
+  watcher_.setFuture(QtConcurrent::run([path, rules, search, generation]() -> Outcome {
     try {
-      return Outcome{run_plan_file(path, rules), QString(), generation};
+      return Outcome{run_plan_file(path, rules, search), QString(), generation};
     } catch (const std::exception& e) {
       return Outcome{nullptr, QString::fromStdString(e.what()), generation};
     }

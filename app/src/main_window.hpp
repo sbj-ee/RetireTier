@@ -3,10 +3,13 @@
 #include <QMainWindow>
 #include <memory>
 
+#include "chart.hpp"
 #include "models.hpp"
 #include "plan_session.hpp"
 
+class QCheckBox;
 class QComboBox;
+class QProgressBar;
 class QLabel;
 class QSortFilterProxyModel;
 class QTabWidget;
@@ -34,6 +37,15 @@ class MainWindow : public QMainWindow {
   QLabel* summary_value() const { return summary_value_; }
   const YearTableModel& years_model() const { return years_; }
   const CompareModel& compare_model() const { return compare_; }
+  const SearchModel& search_model() const { return search_model_; }
+  StackedBarChart* balances_chart() const { return balances_chart_; }
+  StackedBarChart* tax_chart() const { return tax_chart_; }
+  QCheckBox* search_toggle() const { return search_toggle_; }
+  QLabel* search_summary() const { return search_summary_; }
+  QWidget* compare_page() const { return compare_page_; }
+  QWidget* charts_page() const { return charts_page_; }
+  QWidget* search_page() const { return search_page_; }
+  QProgressBar* busy() const { return busy_; }
   const SessionResult* result() const { return result_.get(); }
   bool showing_real() const;
 
@@ -44,17 +56,30 @@ class MainWindow : public QMainWindow {
   void failed(const QString& message);
   void show_selection();
   void fill_summary(const Plan& plan, const PlanResult& r);
+  void fill_charts(const Plan& plan, const PlanResult& r);
+  void fill_search();
   const std::vector<PlanResult>& shown_results() const;
 
   PlanSession session_;
   std::shared_ptr<const SessionResult> result_;
   YearTableModel years_;
   CompareModel compare_;
+  SearchModel search_model_;
   QSortFilterProxyModel* years_sorted_ = nullptr;
   QSortFilterProxyModel* compare_sorted_ = nullptr;
   QTabWidget* tabs_ = nullptr;
   QWidget* summary_page_ = nullptr;
   QWidget* compare_page_ = nullptr;
+  QWidget* charts_page_ = nullptr;
+  QWidget* search_page_ = nullptr;
+  StackedBarChart* balances_chart_ = nullptr;
+  StackedBarChart* tax_chart_ = nullptr;
+  QLabel* charts_note_ = nullptr;
+  QCheckBox* search_toggle_ = nullptr;
+  QLabel* search_summary_ = nullptr;
+  QTableView* search_view_ = nullptr;
+  QSortFilterProxyModel* search_sorted_ = nullptr;
+  QProgressBar* busy_ = nullptr;
   QComboBox* plan_picker_ = nullptr;
   QComboBox* units_picker_ = nullptr;
   QLabel* error_ = nullptr;

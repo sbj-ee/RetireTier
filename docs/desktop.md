@@ -5,7 +5,7 @@ any text editor, and each time you save, the app runs it again and shows the
 new figures. Nothing is sent anywhere; the app reads the plan file and the
 rules folder and nothing else.
 
-This is the first milestone: it shows plans but does not edit them yet.
+It shows plans but does not edit them yet.
 
 ## Build and run
 
@@ -47,6 +47,10 @@ The status bar shows the folder in use.
   federal, state and IRMAA tax, whether spending was fully funded (and if not,
   by how much and from when), ending balances, and notes such as projected
   rules or an unknown IRMAA.
+- **Charts**: balances at the end of each year by account (traditional,
+  Roth, brokerage, cash) and tax each year (federal, state, IRMAA), as
+  stacked bars in the report's colors (dark ones with a dark desktop theme).
+  Hover a year for its figures.
 - **Year by year**: every year with the CLI `plan` columns (RMDs, QCDs,
   withdrawals, conversions, Social Security, AGI, federal, state, IRMAA, total
   tax; the premium tax credit, cash flow and brokerage columns when the plan
@@ -54,9 +58,17 @@ The status bar shows the folder in use.
   hover a figure for its exact cents.
 - **Strategies compared**: the base plan and every variant, side by side:
   tax, unfunded spending, ending balances and ending value.
+- **Strategy search**: tick the box to run the base plan with every
+  combination of conversion fill rate and window, IRMAA and premium-tax-credit
+  caps, withdrawal limits and withdrawal order (`retiretier-cli search` with
+  its defaults), ranked by the ending value, with where the plan as written
+  stands (in bold). It runs again on each save while ticked, and follows the
+  **Dollars** choice. A search takes about a second for docs/example-aca.json;
+  the status bar shows when it is running. See
+  [strategy-search.md](strategy-search.md).
 
-The figures are the engine's own, the same as `retiretier-cli plan` and
-`compare`; the app's tests check them against the engine.
+The figures are the engine's own, the same as `retiretier-cli plan`,
+`compare` and `search`; the app's tests check them against the engine.
 
 ## Errors
 
