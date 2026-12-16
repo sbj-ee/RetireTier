@@ -1,4 +1,4 @@
-// retiretier-cli: small developer tool for the 0.1.0 engine scaffold.
+// retiretier-cli: the command-line tool.
 //   retiretier-cli --version
 //   retiretier-cli validate <rules.json>...
 //   retiretier-cli tax <rules.json> <single|mfj|mfs|hoh|qss> <taxable-income>

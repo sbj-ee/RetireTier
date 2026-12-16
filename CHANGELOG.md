@@ -6,6 +6,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-16
+
 ### Added
 
 - Install: `cmake --install` puts `retiretier-cli` and the desktop app in `bin/`, the rules and market history in `share/retiretier/` (where the app finds them on its own, next to `bin/` or under the install prefix), a desktop launcher entry and icon, and the README, changelog, license and docs with the example plans in `share/doc/retiretier/`. A new `install:smoke` test installs each build into a scratch folder and runs the installed CLI (a plan and a stress test) and the app's `--version` from there. See the README's Install section.
@@ -55,17 +57,6 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Plans: a brokerage account (`brokerage`): dividends paid in cash, sales with average-cost basis and long-term gain, basis step-up at a death (half, full or none, required with a death_date), and `withdrawal_order` (brokerage_first or traditional_first). Bracket-filling conversions now fill ordinary taxable income, with qualified dividends and gains stacked above. `ending_capital_gains_tax_rate` values the account after tax in comparisons. Example: docs/example-brokerage.json.
 - Golden case investment-income-2026 (four household scenarios) and golden plan brokerage-2026-2028, both checked against an independent calculation that stacks gains by band rather than following the worksheet.
 
-### Changed
-
-- Rules: removed ss.full_retirement_age.born_1960_or_later from 2027 (unused; ss.full_retirement_age replaces it).
-
-- HouseholdIncome::long_term_capital_gains and short_term_capital_gains may now be negative (a net loss for the year, before carryovers). Plan `recurring_income` gains must still be non-negative, because they arrive as cash.
-- A brokerage sale below basis is now deducted instead of ignored. In the docs/example-brokerage.json bootstrap test (seed 3), the brokerage-first 10th percentile rises by $449, to 779,239.
-- Corrected a comment that gave Wisconsin's capital loss limit as $500. DOR's 2024 and 2025 Schedule WD instructions both say $3,000 ($1,500 married, not filing jointly).
-
-- Plan totals and each year's federal tax now include the net investment income tax. In docs/example-compare.json the two fill-22% strategies pay $684 more federal tax over ten years ($114 a year in 2027-2032, when AGI exceeds $250,000 and the $3,000 of interest becomes subject to NIIT).
-- The 2027 head-of-household standard deduction ($24,925) was checked against Rev. Proc. 2026-35 sec. 3.15(1): correct as published.
-
 - Plans: a spouse's death (`death_date`): joint return in the year of death, IRMAA through the month of death, then survivor filing (single, or qualifying surviving spouse for two years), both accounts held by the survivor, and the larger Social Security benefit.
 - Plans: spending and a cash account. Each year funds spending, taxes and IRMAA from income, the cash account, then the smallest grossed-up traditional withdrawal, then Roth; surpluses go to cash; shortfalls are reported as unfunded.
 - Plans: qualified charitable distributions, with the 70½ age test and the annual limit, counted toward RMDs. Rules qcd.annual_limit (2026 $111,000, IRS Notice 2025-67; 2027 $114,000, Notice 2026-66; indexed by chained CPI-U, nearest $1,000, IRC 408(d)(8)(G)) and qcd.minimum_age.
@@ -99,6 +90,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Version 0.2.0 (CMake project version).
+- Rules: removed ss.full_retirement_age.born_1960_or_later from 2027 (unused; ss.full_retirement_age replaces it).
+
+- HouseholdIncome::long_term_capital_gains and short_term_capital_gains may now be negative (a net loss for the year, before carryovers). Plan `recurring_income` gains must still be non-negative, because they arrive as cash.
+- A brokerage sale below basis is now deducted instead of ignored. In the docs/example-brokerage.json bootstrap test (seed 3), the brokerage-first 10th percentile rises by $449, to 779,239.
+- Corrected a comment that gave Wisconsin's capital loss limit as $500. DOR's 2024 and 2025 Schedule WD instructions both say $3,000 ($1,500 married, not filing jointly).
+
+- Plan totals and each year's federal tax now include the net investment income tax. In docs/example-compare.json the two fill-22% strategies pay $684 more federal tax over ten years ($114 a year in 2027-2032, when AGI exceeds $250,000 and the $3,000 of interest becomes subject to NIIT).
+- The 2027 head-of-household standard deduction ($24,925) was checked against Rev. Proc. 2026-35 sec. 3.15(1): correct as published.
+
 - **Breaking (engine API):** one `Filing` (a `FilingStatus` plus `lived_with_spouse`, meaningful only for married filing separately) replaces `IrmaaFiling` and `SsFiling`. `threshold_column(filing)` gives the shared Social Security / IRMAA column; `FilingStatus` and its helpers moved to retiretier/filing.hpp; `federal_status_key` maps qss to mfj.
 
 - **Breaking (engine API):** calculations take a `Rules` view (an immutable `RuleSet` plus a per-calculation `Trace`) instead of `const RuleSet&`. `RuleSet` no longer records lookups (`uses()` / `clear_uses()` and its `get` / `money` / `decimal` / `integer` / `table` are gone; `find()` is an untraced lookup for tooling), so one loaded rule set can be shared across years, scenarios and threads. `Rules::untraced(set)` makes an explicitly untraced view; a view over a temporary `RuleSet` does not compile.
@@ -112,14 +113,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - standard_deduction allows at most 2 aged/blind boxes for single and head of household (4 for married statuses).
 - CI: added an ASan + UBSan job.
 
-## [0.1.1] - not yet released
+## [0.1.1] - 2026-12-15
 
 ### Changed
 
 - Renamed the product from Tierline to RetireTier (decided by Stephen on December 15, 2026). The rename covers the README, security policy, docs, CMake project and options (RETIRETIER_*), targets (retiretier-core, retiretier-cli and the test targets), the header directory (core/include/retiretier, include as retiretier/...), the C++ namespace (retiretier), the generated version header, CI, tests, tools and the rules schema title and id. Older entries below were renamed to match. The logo is unchanged.
 - Version 0.1.1 (CMake project version).
 
-## [0.1.0] - not yet released
+## [0.1.0] - 2026-12-15
 
 ### Added
 
@@ -138,7 +139,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Real-world golden fixtures for 2026: 24 published base amounts, standard deduction amounts, and the CMS Part B tier table.
 - retiretier-cli tax now uses the rate schedule for the rules file's own jurisdiction (federal or Wisconsin); engine helpers bracket_rule_id and income_tax.
 
-### Fixed (found in the review of this PR)
+### Fixed
 
 - retiretier-cli tax failed on a Wisconsin rules file ("no rule 'fed.brackets.mfj'") because it always used federal brackets.
 - Negative taxable income silently produced $0.00. federal_income_tax, state_tax_from_rule, income_tax and the CLI now treat it as an error (std::invalid_argument; the CLI prints a message and exits 1).

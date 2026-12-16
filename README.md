@@ -11,13 +11,13 @@ claiming, RMDs and QCDs, year by year, with side-by-side scenarios.
   rules file with its official source cited (see [rules/](rules/README.md)).
 - **Explainable.** Every number can be traced to the rules and sources used.
 
-> **Status:** early development (0.1.0 engine scaffold). There is no app yet:
-> only the calculation library, its tests and a small developer CLI.
+> **Status:** 0.2.0, early development: the calculation library and its
+> tests, a command-line tool, and a desktop app (Qt 6).
 >
 > **Not tax, legal or investment advice.** RetireTier produces planning
 > estimates only.
 
-## What 0.1.0 contains
+## What 0.2.0 contains
 
 - retiretier-core: a Qt-free C++20 library.
   - Integer-cent money and exact decimal rates (no floating point).
