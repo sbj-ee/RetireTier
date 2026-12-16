@@ -894,6 +894,69 @@ TEST_CASE("plan: deductions itemize on federal Schedule A, with no state", "[pla
   CHECK_FALSE(plain.years[0].federal.itemized);
 }
 
+TEST_CASE("plan: gifts over 60% of AGI carry over, oldest used first", "[plan][schedule_a][carryover]") {
+  auto doc = single_doc();
+  doc["recurring_income"]["pensions_annuities"] = "60000";
+  doc["deductions"] = nlohmann::json::parse(R"({
+    "charitable_gifts": {"2026": "200000"}, "charitable_carryover": {"2022": "5000"}})");
+  const auto r = run(doc);
+  REQUIRE(r.years[0].federal.schedule_a);
+  const auto& a = *r.years[0].federal.schedule_a;
+  const Money agi = r.years[0].federal.agi;
+  const Money limit = multiply(agi, Decimal::parse("0.60"));
+  const Money floor = multiply(agi, Decimal::parse("0.005"));
+  // 2026: the year's gifts fill the limit; 2022's 5,000 waits. What is over
+  // the limit carries, with the floor (IRC 170(d)(1)(C)).
+  CHECK(a.gifts_over_limit == Money::dollars(200000) - limit);
+  CHECK(a.gifts_carryover_used == Money{});
+  CHECK(a.gifts_deducted == limit - floor);
+  REQUIRE(r.years[0].charitable_carryover_next.size() == 2);
+  CHECK(r.years[0].charitable_carryover_next[0].year == 2022);
+  CHECK(r.years[0].charitable_carryover_next[0].amount == Money::dollars(5000));
+  const Money from_2026 = a.gifts_over_limit + floor;
+  CHECK(r.years[0].charitable_carryover_next[1].amount == from_2026);
+  CHECK(has_note(r.years[0], "gifts carried over: 0.00 of 5000.00 used, " +
+                                 (from_2026 + Money::dollars(5000)).to_string() + " to next year"));
+  // 2027, no gifts: 2022's 5,000 first (its last year), then 2026's, up to
+  // 60% of 2027's AGI.
+  REQUIRE(r.years[1].federal.schedule_a);
+  const auto& b = *r.years[1].federal.schedule_a;
+  const Money limit27 = multiply(r.years[1].federal.agi, Decimal::parse("0.60"));
+  CHECK(b.gifts_carryover_in == from_2026 + Money::dollars(5000));
+  CHECK(b.gifts_carryover_used == limit27);
+  CHECK(b.gifts_carryover_expired == Money{});
+  REQUIRE(r.years[1].charitable_carryover_next.size() == 1);
+  CHECK(r.years[1].charitable_carryover_next[0].year == 2026);
+  CHECK(r.years[1].charitable_carryover_next[0].amount == from_2026 + Money::dollars(5000) - limit27);
+  CHECK(r.years[1].federal.itemized);
+
+  // Checked: each year in the 5 before start_year, not negative.
+  doc["deductions"]["charitable_carryover"] = {{"2020", "1"}};
+  CHECK_THROWS_WITH(run(doc), ContainsSubstring("deductions.charitable_carryover: 2020"));
+  doc["deductions"]["charitable_carryover"] = {{"2026", "1"}};
+  CHECK_THROWS_WITH(run(doc), ContainsSubstring("deductions.charitable_carryover: 2026"));
+  doc["deductions"]["charitable_carryover"] = {{"2025", "-1"}};
+  CHECK_THROWS_WITH(run(doc), ContainsSubstring("deductions.charitable_carryover"));
+  doc["deductions"]["charitable_carryover"] = "100";
+  CHECK_THROWS_WITH(run(doc), ContainsSubstring("by contribution year"));
+}
+
+TEST_CASE("plan: after a death the survivor keeps half the gifts carried over", "[plan][schedule_a][carryover][survivor]") {
+  auto doc = couple_doc();  // Ash dies in 2026
+  doc["end_year"] = 2027;
+  doc["deductions"] = {{"charitable_carryover", {{"2025", "1000000"}}}};
+  const auto r = run(doc);
+  REQUIRE(r.years[0].federal.schedule_a);
+  const auto& a = *r.years[0].federal.schedule_a;
+  // The joint return for the year of death uses the carryover as before.
+  CHECK(a.gifts_carryover_used == multiply(r.years[0].federal.agi, Decimal::parse("0.60")));
+  const Money left = Money::dollars(1000000) - a.gifts_carryover_used;
+  REQUIRE(r.years[0].charitable_carryover_next.size() == 1);
+  CHECK(r.years[0].charitable_carryover_next[0].amount == multiply(left, Decimal::parse("0.5")));
+  CHECK(has_note(r.years[0], "the survivor keeps half the gifts carried over"));
+  CHECK(r.years[1].federal.schedule_a->gifts_carryover_in == multiply(left, Decimal::parse("0.5")));
+}
+
 TEST_CASE("plan: the Wisconsin tax is deducted as state income tax", "[plan][schedule_a][wisconsin]") {
   auto doc = single_doc();
   doc["recurring_income"]["pensions_annuities"] = "60000";

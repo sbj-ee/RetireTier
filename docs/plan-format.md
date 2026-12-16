@@ -159,6 +159,7 @@ modeled, nor is the five-year rule.
   "property_tax": "5200",
   "mortgage_interest": {"2026": "6100", "2027": "5400", "2028": "4600"},
   "charitable_gifts": "3000",
+  "charitable_carryover": {"2024": "1800", "2025": "4200"},
   "growth": "0.03"
 }
 ~~~
@@ -170,6 +171,7 @@ modeled, nor is the five-year rule.
 | `property_tax` | Real estate taxes on the home (Schedule A line 5b), less special assessments and service charges. Wisconsin's school property tax credit uses it too. |
 | `mortgage_interest` | Deductible home mortgage interest (Schedule A line 8; enter what Form 1098 and the debt limits allow). |
 | `charitable_gifts` | Gifts to charity paid in cash. QCDs are excluded from income instead and do not belong here. |
+| `charitable_carryover` | Cash gifts from before `start_year` still to be deducted (your last return's carryover), by the year they were made: each year one of the 5 before `start_year`. Not grown. |
 | `growth` | Yearly growth of the amounts given as one figure. Default: `spending_growth`. |
 
 Each amount is either one figure (the `start_year` amount, grown each later
@@ -200,9 +202,19 @@ Each year federal Schedule A (2026 form, P.L. 119-21) is figured from these:
   year), not below $10,000. From 2030 the limit is $10,000. Married filing
   separately: half of each.
 - **Interest** (line 10): mortgage interest as entered.
-- **Gifts** (line 15): cash gifts within 60% of AGI, less 0.5% of AGI.
-  Gifts over 60% of AGI would carry over five years; the carryover is not
-  kept.
+- **Gifts** (line 15): cash gifts within 60% of AGI, then carryovers from
+  earlier years (line 14) within what is left of that limit, oldest first,
+  less 0.5% of AGI.
+- **Carryovers** (IRC 170(b)(1)(G)(ii), (d)(1); Treas. Reg. 1.170A-10). Gifts
+  over 60% of AGI carry over to the next 5 years; in a year over the limit,
+  the amount the 0.5% floor took carries with them (IRC 170(d)(1)(C)), and
+  otherwise it is lost. A year uses its own gifts first. What is left of a
+  year's gifts after the fifth year expires. A year that takes the standard
+  deduction uses up its carryover all the same, as much as itemizing would
+  have (Reg. 1.170A-10(b)(2)). After a death the deceased spouse's part
+  lapses (Reg. 1.170A-10(d)(4)(iii)); the plan keeps half for the survivor.
+  The year's notes show what was used, what expired and what carries to
+  next year (`charitable_carryover_next` in the results).
 - **Overall limitation** (IRC 68): 2/37 of the smaller of the total and AGI
   less the senior deduction over where the 37% bracket starts. The IRS
   worksheet rounds 2/37 to 5.4%, and so does the plan.
@@ -269,10 +281,13 @@ property tax credit.
 
 Not modeled: on Schedule A, general sales taxes (instead of income tax),
 personal property taxes, the mortgage interest limits (enter the deductible
-amount), investment interest, gifts of property, charitable carryovers,
+amount), investment interest, gifts of property and their 30% and 50% limits,
 casualty losses and other itemized deductions; in Wisconsin, the homestead
 credit, the married couple credit (it needs earned income) and other
-credits, and the long-term care insurance subtraction.
+credits, the long-term care insurance subtraction, and the AGI limits and
+carryovers of gifts on Schedule 1 (the itemized deduction credit counts the
+year's cash gifts as entered; Wisconsin follows the IRC as of December 31,
+2022).
 
 ## How a year runs
 

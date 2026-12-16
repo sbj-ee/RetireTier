@@ -445,7 +445,7 @@
       "publisher": "Office of the Law Revision Counsel (via Cornell LII)",
       "url": "https://www.law.cornell.edu/uscode/text/26/170",
       "effective_tax_year": 2026,
-      "locator": "170(b)(1)(G)(i): cash to public charities up to 60 percent of the contribution base; 170(b)(1)(H): contribution base is AGI; 170(b)(1)(I): allowed only to the extent the contributions exceed 0.5 percent of the contribution base; 170(p): a taxpayer who does not itemize deducts cash contributions to public charities (not supporting organizations or donor advised funds) up to $1,000 ($2,000 on a joint return), figured without the 0.5 percent floor (P.L. 119-21 secs. 70424, 70425)",
+      "locator": "170(b)(1)(G)(i): cash to public charities up to 60 percent of the contribution base; 170(b)(1)(H): contribution base is AGI; 170(b)(1)(I): allowed only to the extent the contributions exceed 0.5 percent of the contribution base; 170(p): a taxpayer who does not itemize deducts cash contributions to public charities (not supporting organizations or donor advised funds) up to $1,000 ($2,000 on a joint return), figured without the 0.5 percent floor (P.L. 119-21 secs. 70424, 70425); 170(b)(1)(G)(ii): cash over the 60 percent limit carries over to the 5 succeeding years in order of time; 170(d)(1)(A): a carryover is allowed in a later year only within the limit left after that year's own contributions and older carryovers; 170(d)(1)(C): the amount the 0.5 percent floor disallows carries over too, but only from a year whose contributions exceed the limit",
       "retrieved": "2026-12-16",
       "content_sha256": "8e20ca983673b500ff3ee40053c6b8515718f1c56142bd8e2c198e6107b0a191"
     },
@@ -484,6 +484,18 @@
       "locator": "Lines 1-4 (7.5% of Form 1040 line 11b); line 5e ($40,400, $20,200 married filing separately; see instructions over $505,000); lines 11-15; line 18",
       "retrieved": "2026-12-16",
       "content_sha256": "cb9d9e8da952e486d1e024a3b713021d63728a4b67b209290458f87a6aab6631"
+    },
+    "cfr-26-1-170a-10": {
+      "ref_id": "cfr-26-1-170a-10",
+      "source_type": "cfr",
+      "title": "Treas. Reg. 1.170A-10: charitable contributions carryovers of individuals",
+      "document_id": "26 CFR 1.170A-10",
+      "publisher": "Office of the Federal Register (via Cornell LII)",
+      "url": "https://www.law.cornell.edu/cfr/text/26/1.170A-10",
+      "effective_tax_year": 2026,
+      "retrieved": "2026-12-16",
+      "locator": "(a)(2) (excess contributions carry over even in a year the standard deduction is taken); (b)(2) (a carryover is treated as paid, but not allowed, in a standard deduction year, in the amount it would have been allowed); (d)(4)(iii) (the unused carryover allocable to a deceased spouse is not treated as paid after the joint return for the year of death)",
+      "content_sha256": "d74248877922048a3e123bea7b40ab32abb1942fc60e9a3317c7fcdb27ddfbd0"
     }
   },
   "rules": [
@@ -2664,7 +2676,21 @@
         "usc-26-170"
       ],
       "locator": "IRC 170(b)(1)(G)(i), (H)",
-      "note": "Cash gifts to public charities are deductible up to this share of AGI (the contribution base); the excess carries over five years (not modeled)."
+      "note": "Cash gifts to public charities are deductible up to this share of AGI (the contribution base); the excess carries over five years (fed.charitable.carryover_years)."
+    },
+    {
+      "rule_id": "fed.charitable.carryover_years",
+      "value": "5",
+      "unit": "integer",
+      "effective_year": 2026,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-170",
+        "cfr-26-1-170a-10"
+      ],
+      "locator": "IRC 170(b)(1)(G)(ii), (d)(1)(A)",
+      "note": "Cash gifts over the 60% limit (with the amount the 0.5% floor disallows in that year, IRC 170(d)(1)(C)) are treated as paid in each of this many succeeding years, oldest first, until used; what is left after that expires."
     },
     {
       "rule_id": "fed.charitable.agi_floor",

@@ -95,6 +95,10 @@ if(RETIRETIER_BUILD_CLI)
     ${PROJECT_SOURCE_DIR}/tests/data/household-wi-insurance.json)
   set_tests_properties(cli:household-wi-insurance PROPERTIES PASS_REGULAR_EXPRESSION
     "medical and dental \\(line 1\\) +8000.00.*federal income tax +2116.00.*retirement subtraction \\(67\\+\\) +24000.00.*- medical care insurance +6000.00.*Wisconsin income +0.00")
+  add_test(NAME cli:household-gift-carryover COMMAND retiretier-cli household ${PROJECT_SOURCE_DIR}/rules
+    ${PROJECT_SOURCE_DIR}/tests/data/household-gift-carryover.json)
+  set_tests_properties(cli:household-gift-carryover PROPERTIES PASS_REGULAR_EXPRESSION
+    "- over 60% of AGI +10000.00.*carryover available +7000.00.*carryover used \\(line 14\\) +0.00.*gifts \\(line 15\\) +59500.00.*carryover expired +4000.00.*carried to next year from 2023 +3000.00.*carried to next year from 2026 +10500.00")
   add_test(NAME cli:plan COMMAND retiretier-cli plan ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/docs/example-plan.json)
   set_tests_properties(cli:plan PROPERTIES PASS_REGULAR_EXPRESSION "all 40881.96")
