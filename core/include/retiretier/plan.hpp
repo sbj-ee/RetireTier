@@ -338,6 +338,21 @@ struct RecurringIncomePlan {
   YearlyAmount short_term_capital_gains;
 };
 
+// The estate tax warning (not a tax calculation): each year-end, the
+// plan's balances plus other_assets against the federal basic exclusion
+// (IRC 2010(c)). Wisconsin's estate tax is the federal credit for state
+// death taxes (s. 72.02), which federal law no longer allows: none.
+struct EstatePlan {
+  // What the estate holds beyond the plan's accounts (a home, life
+  // insurance, other property), net of debts: the start_year amount.
+  Money other_assets;
+  Decimal growth;  // yearly growth of other_assets
+  // A one-person plan: the unused exclusion of a spouse who died before
+  // start_year, as elected on that spouse's estate tax return (IRC
+  // 2010(c)(4), (5)(A)). Not grown.
+  Money unused_exclusion_from_spouse;
+};
+
 struct Plan {
   int start_year = 0;
   int end_year = 0;  // inclusive
@@ -392,6 +407,7 @@ struct Plan {
   // For comparisons: the tax rate assumed on the brokerage account's
   // unrealized gain at the end (0 if unset: heirs get a step-up in basis).
   Decimal ending_capital_gains_tax_rate;
+  std::optional<EstatePlan> estate;  // other assets for the estate tax warning
   // Capital loss carryovers into start_year (from last year's return). In
   // a joint plan they belong to both spouses equally: after a death the
   // survivor keeps half (IRS Pub. 550: a decedent's loss is deductible only
@@ -535,6 +551,14 @@ struct PlanYear {
   std::vector<CashBucketYear> cash_buckets;
   std::vector<BrokerageBucketYear> brokerage_buckets;
   bool ssa44_override = false;  // IRMAA this year used this year's own MAGI (Form SSA-44)
+  // The estate tax warning (zero when the year's rules have no exclusion):
+  // year-end balances (traditional at full value) plus other_assets, and
+  // what the federal exclusion covers: one basic exclusion; two for a
+  // couple (the first spouse's unused part carried to the survivor); after
+  // a death in the plan, the survivor's plus the spouse's from the year of
+  // death; a one-person plan's plus unused_exclusion_from_spouse.
+  Money estate;
+  Money estate_exclusion;
   std::vector<std::string> notes;
 };
 
@@ -549,6 +573,7 @@ struct PlanResult {
   Money total_premium_tax_credit;
   bool irmaa_unknown = false;
   bool any_projected_rules = false;
+  std::optional<int> estate_over_exclusion_from;  // the first year whose estate is over it
   Money ending_traditional;
   Money ending_roth;
   Money ending_cash;

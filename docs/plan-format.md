@@ -44,6 +44,7 @@ coverage before Medicare and the premium tax credit).
 | `withdrawal_limits` | Limits on the income that spending withdrawals and sales may create; Roth pays past them (below). Needs `spending`. |
 | `ending_traditional_tax_rate` | Tax rate assumed on traditional money left at the end, for the after-tax ending value. |
 | `ending_capital_gains_tax_rate` | Tax rate assumed on the brokerage account's unrealized gain at the end. Default 0: heirs get a step-up in basis. |
+| `estate` | What the estate holds beyond the plan's accounts, for the estate tax warning (below). |
 | `name`, `variants` | For `compare`: the base plan's name, and `[{"name": ..., "patch": {...}}]`. Each variant is the base with the patch applied as a JSON merge patch (RFC 7386): objects merge, `null` removes a field. |
 
 Each person:
@@ -649,6 +650,53 @@ be written with those limits in mind. Each linked section has the details.
 - IRMAA for the next two years still comes from the joint returns, unless those years are listed in `ssa44_override_years`. SSA can redetermine it after a death (a life-changing event, Form SSA-44); list the years to model that.
 - Capital loss carryovers: the brokerage account is joint, so the survivor keeps half of what is left after the year of death (federal and Wisconsin). A decedent's loss is deductible only on the final return, and a joint-return carryover only by the spouse who had the loss (IRS Pub. 550, "Decedent's capital loss" and "Joint and separate returns"; Wisconsin Schedule WD instructions).
 - Not modeled: the deceased's own planned withdrawals after death; with `social_security_annual`, the survivor benefit reduction for claiming before full retirement age.
+
+## Estate tax warning
+
+RetireTier doesn't figure estate tax. It warns when a plan's estate is over
+the federal exclusion, so you know to plan for it with an estate attorney.
+
+~~~json
+"estate": {
+  "other_assets": "1200000",
+  "growth": "0.03",
+  "unused_exclusion_from_spouse": "0"
+}
+~~~
+
+| Field | Meaning |
+|---|---|
+| `other_assets` | What the estate holds besides the plan's accounts, net of debts: a home, life insurance paid to the estate or counted in it, other property. The `start_year` amount. Default 0. |
+| `growth` | Yearly growth of `other_assets`. Default 0. |
+| `unused_exclusion_from_spouse` | A one-person plan: the unused exclusion of a spouse who died before `start_year`, as elected on that spouse's estate tax return (Form 706). Default 0. |
+
+Each year-end, the estate is the plan's balances (traditional at full
+value, Roth, brokerage, cash) plus `other_assets`. It's compared with what
+the federal exclusion covers (IRC 2010(c); $15,000,000 a person in 2026,
+$15,480,000 in 2027, `fed.estate.basic_exclusion`, projected after that):
+
+- One person: the year's basic exclusion, plus `unused_exclusion_from_spouse`.
+- A couple, both living: two exclusions. That assumes everything goes to the
+  survivor at the first death (no tax then, by the marital deduction) and the
+  first spouse's unused exclusion carries to the survivor, which needs an
+  estate tax return filed in time to elect it (IRC 2010(c)(4), (5)(A)).
+- After a death in the plan: the survivor's own exclusion plus the spouse's
+  unused one, the basic exclusion of the year of death (not grown after it).
+
+A year over it gets a note giving the estate, the exclusion and the 40%
+top rate (IRC 2001(c)), and the summaries say from which year. Every year
+reports `estate` and `estate_exclusion`. Not modeled: the tax itself,
+lifetime taxable gifts (they use up the exclusion), deductions from the
+estate (debts, expenses, gifts to charity), and life insurance or other
+property the plan doesn't know of unless it's in `other_assets`. Income tax
+heirs pay on inherited traditional money is what `ending_traditional_tax_rate`
+is for.
+
+Wisconsin has no estate or inheritance tax to warn about. Its estate tax
+(s. 72.02) equals the federal credit for state death taxes, as federal law
+has it on the day of death (s. 72.01(11m)), and federal law hasn't allowed
+that credit for deaths after 2004. A state estate or inheritance tax where
+the estate owns property, or where heirs live, isn't modeled.
 
 ## Comparing strategies
 

@@ -1630,6 +1630,11 @@ void MainWindow::fill_summary(const Plan& plan, const PlanResult& r) {
   QStringList notes;
   if (r.irmaa_unknown) notes << tr("IRMAA is unknown for years with no MAGI on record; add magi_history.");
   if (r.any_projected_rules) notes << tr("Some years use projected rules (see the year-by-year notes and rules_growth).");
+  if (r.estate_over_exclusion_from) {
+    notes << tr("From %1 the estate is over the federal estate tax exclusion. Estate tax isn't modeled: see the "
+                "year-by-year notes, and an estate attorney.")
+                 .arg(*r.estate_over_exclusion_from);
+  }
   if (std::any_of(r.years.begin(), r.years.end(),
                   [](const PlanYear& y) { return y.state && y.state->itemized_limitation > Money{}; })) {
     notes << tr("Wisconsin's IRC 68 limitation reduces the itemized deduction credit in some years; its applicable "

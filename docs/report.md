@@ -21,7 +21,9 @@ retiretier-cli report rules docs/example-stress.json -o report.html \
 - **Summary** of the selected plan: the ending value (after tax when
   `ending_traditional_tax_rate` is set), how it compares with the first plan,
   lifetime tax (federal, state, IRMAA), whether spending was funded every year,
-  and the ending balances by account.
+  the ending balances by account, and from which year the estate is over the
+  federal estate tax exclusion, if it is (see the estate tax warning in
+  [plan-format.md](plan-format.md)).
 - **Strategies compared** (plan files with `variants`): ending value and
   lifetime tax for each plan.
 - **Strategy search** (with `--search`): the best ten combinations of

@@ -615,6 +615,14 @@ void validate_plan(const Plan& p) {
   if (p.brokerage && !p.brokerage_buckets.empty()) {
     throw std::invalid_argument("specify either brokerage or brokerage_buckets, not both");
   }
+  if (p.estate) {
+    require_non_negative("estate.other_assets", p.estate->other_assets);
+    require_non_negative("estate.unused_exclusion_from_spouse", p.estate->unused_exclusion_from_spouse);
+    if (p.estate->unused_exclusion_from_spouse != Money{} && p.people.size() != 1) {
+      throw std::invalid_argument(
+          "estate.unused_exclusion_from_spouse: only for a one-person plan (a couple's is figured at the death)");
+    }
+  }
   if (p.brokerage) {
     const Brokerage& b = *p.brokerage;
     if (!p.spending) throw std::invalid_argument("brokerage needs spending (use \"0\" for none)");
@@ -763,6 +771,10 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
                        d.wi_mortgage_interest ? d.wi_mortgage_interest->start : Money{}};
     if (d.growth) expense_growth = *d.growth;
   }
+  // Estate tax warning: other assets, grown each year; the spouse's
+  // unused exclusion, fixed at the death.
+  Money other_assets = plan.estate ? plan.estate->other_assets : Money{};
+  Money spouse_unused = plan.estate ? plan.estate->unused_exclusion_from_spouse : Money{};
   Money rent_amount = plan.wisconsin_credits ? plan.wisconsin_credits->rent.start : Money{};
   const Decimal rent_growth =
       plan.wisconsin_credits && plan.wisconsin_credits->growth ? *plan.wisconsin_credits->growth : plan.spending_growth;
@@ -2036,6 +2048,36 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
     }
     break;
     }
+    // Estate tax warning (IRC 2010(c), 2001(c)): year-end balances, the
+    // traditional ones at full value, plus other assets, against what the
+    // exclusion covers. Everything is taken to go to the spouse at a first
+    // death (no tax: the marital deduction), with the unused exclusion
+    // elected for the survivor; the spouse's is the basic exclusion of the
+    // year of death (2010(c)(4)(A)).
+    if (year > plan.start_year && plan.estate) other_assets = grow(other_assets, plan.estate->growth);
+    if (fed_set.has("fed.estate.basic_exclusion")) {
+      const Money exclusion = fed.money("fed.estate.basic_exclusion");
+      if (n == 2 && deceased && year == death_year) spouse_unused = exclusion;
+      const bool couple = n == 2 && !(deceased && year >= death_year);
+      out.estate = sum(traditional) + sum(roth) + out.cash_end + out.brokerage_end + other_assets;
+      out.estate_exclusion = couple ? exclusion + exclusion : exclusion + spouse_unused;
+      if (out.estate > out.estate_exclusion) {
+        if (!result.estate_over_exclusion_from) result.estate_over_exclusion_from = year;
+        std::string pct = multiply(Money::dollars(100), fed.decimal("fed.estate.top_rate")).to_string();
+        if (pct.size() > 3 && pct.compare(pct.size() - 3, 3, ".00") == 0) pct.resize(pct.size() - 3);
+        std::string what_covers = exclusion.to_string() + " exclusion";
+        if (couple) {
+          what_covers = "two " + exclusion.to_string() + " exclusions: the first spouse's unused part carries to the "
+                    "survivor only if elected on an estate tax return at the first death";
+        } else if (spouse_unused > Money{}) {
+          what_covers += " and the spouse's unused " + spouse_unused.to_string();
+        }
+        out.notes.push_back("estate tax: estate of about " + out.estate.to_string() +
+                            (other_assets > Money{} ? " (other assets " + other_assets.to_string() + ")" : "") +
+                            " is over the federal exclusion of " + out.estate_exclusion.to_string() + " (" + what_covers +
+                            "); estate tax, " + pct + "% over it, is not modeled: see an estate attorney");
+      }
+    }
 
     const Money state_tax = out.state ? out.state->tax : Money{};
     out.total_tax = out.federal.total_federal_tax() + state_tax + out.irmaa_surcharge + out.payroll_tax;
@@ -2136,7 +2178,7 @@ Plan plan_from_json(const json& doc) {
               "survivor_filing_status", "recurring_income", "state", "wisconsin_exclude_conversions", "conversions",
               "magi_history", "investment_return", "ss_cola", "rules_growth", "spending", "spending_growth",
               "cash_balance", "cash_return", "cash_buckets", "ending_traditional_tax_rate", "brokerage",
-              "brokerage_buckets", "withdrawal_order", "ending_capital_gains_tax_rate", "capital_loss_carryover",
+              "brokerage_buckets", "withdrawal_order", "ending_capital_gains_tax_rate", "estate", "capital_loss_carryover",
               "health_premium_growth", "withdrawal_limits", "inflation", "wisconsin_credits", "deductions",
               "ssa44_override_years"},
              "plan");
@@ -2474,6 +2516,16 @@ Plan plan_from_json(const json& doc) {
   p.ending_capital_gains_tax_rate = rate_field(doc, "ending_capital_gains_tax_rate", "");
   if (doc.contains("brokerage") && doc.contains("brokerage_buckets")) {
     throw std::invalid_argument("specify either brokerage or brokerage_buckets, not both");
+  }
+  if (present("estate")) {
+    const auto& e = doc.at("estate");
+    check_keys(e, {"other_assets", "growth", "unused_exclusion_from_spouse"}, "estate");
+    const std::string w = "estate.";
+    EstatePlan est;
+    est.other_assets = money_field(e, "other_assets", w);
+    est.growth = rate_field(e, "growth", w);
+    est.unused_exclusion_from_spouse = money_field(e, "unused_exclusion_from_spouse", w);
+    p.estate = est;
   }
   if (doc.contains("brokerage")) {
     const auto& b = doc.at("brokerage");
