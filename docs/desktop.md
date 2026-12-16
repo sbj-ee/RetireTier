@@ -99,7 +99,8 @@ expenses, property tax, mortgage interest, gifts to charity and their
 growth), which federal Schedule A and Wisconsin's credits use; rent for
 Wisconsin's school property tax credit; and each person's birth date,
 balances, Social Security, Part D coverage and death date. Amounts given by
-year show as "by year (in the file)" and are edited in the file. A file
+year show as "by year (in the file)" and are edited in the file, as is a
+charitable carryover from before the plan (`deductions.charitable_carryover`). A file
 written before `deductions` keeps those amounts in `wisconsin_credits`; the
 panel edits them there.
 

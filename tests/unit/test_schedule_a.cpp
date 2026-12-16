@@ -275,3 +275,84 @@ TEST_CASE("household_taxes: the Wisconsin tax is deducted as state income tax", 
   auto survivor = household(FilingStatus::QualifyingSurvivingSpouse, 150000);
   CHECK_NOTHROW(retiretier::household_taxes(fed2026(), &wi_rules, survivor));
 }
+
+TEST_CASE("gift carryovers: used oldest first within the 60% limit", "[household][schedule_a][carryover]") {
+  // AGI 50,000: the limit is 30,000. The year's 20,000 leaves 10,000 of it,
+  // which takes all 8,000 from 2024 and 2,000 of 2025's 6,000. Floor 250:
+  // line 15 is 20,000 + 10,000 - 250. Nothing over the limit this year, so
+  // the floor's 250 is lost, not carried.
+  auto h = household(FilingStatus::Single, 50000);
+  h.expenses.charitable_gifts = Money::dollars(20000);
+  h.expenses.charitable_carryover = {{2024, Money::dollars(8000)}, {2025, Money::dollars(6000)}};
+  const auto t = tax(h);
+  REQUIRE(t.schedule_a);
+  const auto& a = *t.schedule_a;
+  CHECK(a.gifts_carryover_in == Money::dollars(14000));
+  CHECK(a.gifts_carryover_used == Money::dollars(10000));
+  CHECK(a.gifts_floor == Money::dollars(250));
+  CHECK(a.gifts_deducted == Money::dollars(29750));
+  CHECK(a.gifts_floor_carried == Money{});
+  REQUIRE(a.gifts_carryover_next.size() == 1);
+  CHECK(a.gifts_carryover_next[0].year == 2025);
+  CHECK(a.gifts_carryover_next[0].amount == Money::dollars(4000));
+  CHECK(t.itemized);
+}
+
+TEST_CASE("gift carryovers: over the limit, the floor carries, and the oldest expires", "[household][schedule_a][carryover]") {
+  // Joint, AGI 100,000: limit 60,000, all taken by 70,000 of gifts, so no
+  // carryover is used. 2021's 4,000 has had its 5 years (2022-2026) and
+  // expires. Floor 500: line 15 is 59,500. With the year over the limit,
+  // the 500 the floor took carries too (IRC 170(d)(1)(C)): 10,000 + 500.
+  auto h = household(FilingStatus::MarriedJoint, 100000);
+  h.expenses.charitable_gifts = Money::dollars(70000);
+  h.expenses.charitable_carryover = {{2021, Money::dollars(4000)}, {2023, Money::dollars(3000)}};
+  const auto t = tax(h);
+  REQUIRE(t.schedule_a);
+  const auto& a = *t.schedule_a;
+  CHECK(a.gifts_over_limit == Money::dollars(10000));
+  CHECK(a.gifts_carryover_used == Money{});
+  CHECK(a.gifts_carryover_expired == Money::dollars(4000));
+  CHECK(a.gifts_deducted == Money::dollars(59500));
+  CHECK(a.gifts_floor_carried == Money::dollars(500));
+  REQUIRE(a.gifts_carryover_next.size() == 2);
+  CHECK(a.gifts_carryover_next[0].year == 2023);
+  CHECK(a.gifts_carryover_next[0].amount == Money::dollars(3000));
+  CHECK(a.gifts_carryover_next[1].year == 2026);
+  CHECK(a.gifts_carryover_next[1].amount == Money::dollars(10500));
+  // Taxable income 100,000 - 59,500; tax 10% of 24,800 (2,480) and 12% of
+  // the other 15,700 (1,884).
+  CHECK(t.taxable_income == Money::dollars(40500));
+  CHECK(t.federal_income_tax == Money::parse("4364.00"));
+}
+
+TEST_CASE("gift carryovers: used up in a year that does not itemize", "[household][schedule_a][carryover]") {
+  // Reg. 1.170A-10(b)(2): a carryover is treated as paid in a standard
+  // deduction year, as much as itemizing would have allowed. 1,000 fits
+  // within 60% of 100,000; Schedule A (1,000 less the 500 floor) loses to
+  // the standard deduction, and nothing is left to carry.
+  auto h = household(FilingStatus::MarriedJoint, 100000);
+  h.expenses.charitable_carryover = {{2025, Money::dollars(1000)}};
+  const auto t = tax(h);
+  REQUIRE(t.schedule_a);
+  CHECK_FALSE(t.itemized);
+  CHECK(t.schedule_a->gifts_carryover_used == Money::dollars(1000));
+  CHECK(t.schedule_a->gifts_carryover_next.empty());
+  // Carryovers are not gifts for the non-itemizer deduction (line 12f).
+  CHECK(t.charitable_deduction == Money{});
+}
+
+TEST_CASE("gift carryovers are checked", "[household][schedule_a][carryover]") {
+  auto h = household(FilingStatus::Single, 50000);
+  h.expenses.charitable_carryover = {{2026, Money::dollars(100)}};  // not before the year
+  CHECK_THROWS_AS(tax(h), std::invalid_argument);
+  h.expenses.charitable_carryover = {{2020, Money::dollars(100)}};  // expired before 2026
+  CHECK_THROWS_AS(tax(h), std::invalid_argument);
+  h.expenses.charitable_carryover = {{2025, Money::dollars(100)}, {2024, Money::dollars(100)}};  // oldest first
+  CHECK_THROWS_AS(tax(h), std::invalid_argument);
+  h.expenses.charitable_carryover = {{2025, Money::dollars(-1)}};
+  CHECK_THROWS_AS(tax(h), std::invalid_argument);
+  // A carryover is an expense: it cannot go with a given itemized total.
+  h.expenses.charitable_carryover = {{2025, Money::dollars(100)}};
+  h.itemized_deductions = Money::dollars(20000);
+  CHECK_THROWS_AS(tax(h), std::invalid_argument);
+}
