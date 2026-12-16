@@ -1002,6 +1002,32 @@ TEST_CASE("plan: Wisconsin keeps its own gifts carried over", "[plan][wisconsin]
   CHECK_THROWS_WITH(run(doc), ContainsSubstring("wi_charitable_carryover needs state us-wi"));
 }
 
+TEST_CASE("plan: Wisconsin's own mortgage interest", "[plan][wisconsin][mortgage]") {
+  auto doc = single_doc();
+  doc["state"] = "us-wi";
+  doc["deductions"] = nlohmann::json::parse(R"({
+    "mortgage_interest": "6000", "wi_mortgage_interest": "8000", "growth": "0.03"})");
+  auto r = run(doc);
+  REQUIRE(r.years[0].state);
+  REQUIRE(r.years[0].federal.schedule_a);
+  CHECK(r.years[0].federal.schedule_a->interest == Money::dollars(6000));
+  CHECK(r.years[0].state->itemized_interest == Money::dollars(8000));
+  CHECK(r.years[1].federal.schedule_a->interest == Money::dollars(6180));  // grown alike
+  CHECK(r.years[1].state->itemized_interest == Money::dollars(8240));
+  // By year too.
+  doc["deductions"]["wi_mortgage_interest"] = {{"2026", "9000"}};
+  r = run(doc);
+  CHECK(r.years[0].state->itemized_interest == Money::dollars(9000));
+  CHECK(r.years[1].state->itemized_interest == Money{});
+  // Not given: the federal amount.
+  doc["deductions"].erase("wi_mortgage_interest");
+  CHECK(run(doc).years[0].state->itemized_interest == Money::dollars(6000));
+  // It needs a state.
+  doc["deductions"]["wi_mortgage_interest"] = "8000";
+  doc.erase("state");
+  CHECK_THROWS_WITH(run(doc), ContainsSubstring("wi_mortgage_interest needs state us-wi"));
+}
+
 TEST_CASE("plan: after a death the survivor keeps half of Wisconsin's gifts carried over", "[plan][wisconsin][carryover][survivor]") {
   auto doc = couple_doc();  // Ash dies in 2026
   doc["state"] = "us-wi";

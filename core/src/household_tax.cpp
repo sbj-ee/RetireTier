@@ -59,6 +59,7 @@ void validate_household(const HouseholdYear& h) {
   require_non_negative("state_income_tax", ex.state_income_tax);
   require_non_negative("property_tax", ex.property_tax);
   require_non_negative("mortgage_interest", ex.mortgage_interest);
+  if (ex.wi_mortgage_interest) require_non_negative("wi_mortgage_interest", *ex.wi_mortgage_interest);
   require_non_negative("charitable_gifts", ex.charitable_gifts);
   const auto check_carryover = [&](const std::vector<CharitableCarryover>& carryover, const std::string& what) {
     int last = 0;

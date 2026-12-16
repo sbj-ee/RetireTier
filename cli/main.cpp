@@ -402,6 +402,11 @@ retiretier::HouseholdYear read_household(const std::string& path) {
       continue;
     }
     if (k == "wi_charitable_carryover") continue;  // below
+    // Wisconsin's deductible mortgage interest, when its limits differ.
+    if (k == "wi_mortgage_interest") {
+      h.expenses.wi_mortgage_interest = money(v);
+      continue;
+    }
     // Medical care insurance premiums, as in a plan: medical expenses too.
     if (k == "medical_insurance_premiums") {
       h.expenses.medical_insurance = money(v);
@@ -1408,6 +1413,7 @@ int main(int argc, char** argv) {
           line(("  WI carried to next year from " + std::to_string(c.year)).c_str(), c.amount);
         }
       }
+      if (h.expenses.wi_mortgage_interest) line("  WI mortgage interest", w.itemized_interest);
       if (w.itemized_total > zero || w.itemized_deduction_credit > zero) {
         line("  itemized total (Sch. 1 line 5)", w.itemized_total);
         line("- itemized deduction credit", w.itemized_deduction_credit);

@@ -130,6 +130,12 @@ change copies the federal years in and then sets that year, so the others
 keep what the form showed. Clearing every row leaves an empty object (no
 Wisconsin carryover) while there is a federal one.
 
+**WI mortgage interest** (`deductions.wi_mortgage_interest`) is the
+interest Wisconsin's limits allow, when it differs from the mortgage
+interest above ($1,000,000 of debt and $100,000 of home equity debt from
+2026, against $750,000 federally). Empty, Wisconsin uses the federal
+amount.
+
 - **Plan**: plan years, description, filing status, survivor filing status,
   state, returns, Social Security COLA, health premium growth, inflation,
   spending, cash, withdrawal order, ending tax rates, Roth conversion

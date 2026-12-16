@@ -347,6 +347,7 @@ modeled, nor is the five-year rule.
 | `medical_insurance_premiums` | Medical care insurance premiums paid with after-tax money and not figured by the plan: Part D plans, Medigap, Medicare Advantage, dental and vision coverage. Not long-term care insurance, and not premiums an employer pays or that are paid before tax. They are medical expenses federally, and Wisconsin subtracts them (below). |
 | `property_tax` | Real estate taxes on the home (Schedule A line 5b), less special assessments and service charges. Wisconsin's school property tax and homestead credits use it too. |
 | `mortgage_interest` | Deductible home mortgage interest (Schedule A line 8; enter what Form 1098 and the debt limits allow). |
+| `wi_mortgage_interest` | The mortgage interest Wisconsin's limits allow, when it differs (below). Default: `mortgage_interest`. Needs `state`. |
 | `charitable_gifts` | Gifts to charity paid in cash. QCDs are excluded from income instead and do not belong here. |
 | `charitable_carryover` | Cash gifts from before `start_year` still to be deducted (your last return's carryover), by the year they were made: each year one of the 5 before `start_year`. Not grown. |
 | `wi_charitable_carryover` | Wisconsin's own carryover of those gifts (your last Wisconsin Schedule I), by contribution year, in the same 5 years. Wisconsin figures gifts under its own limits (below), so its carryover can differ. Default: `charitable_carryover`. Needs `state`. |
@@ -433,7 +434,8 @@ Each year Wisconsin's tax before credits is reduced, not below zero, by:
   dollar. The tests check every row of the 2026 tables.
 - **Itemized deduction credit** (s. 71.07(5), Schedule 1): 5% of medical
   expenses above 7.5% of federal AGI, mortgage interest and gifts to charity
-  as Wisconsin allows them (below; all from `deductions`, medical with the
+  as Wisconsin allows them (below; `wi_mortgage_interest` when given; all
+  from `deductions`, medical with the
   premiums the plan adds, less those subtracted as medical care insurance),
   less the Wisconsin standard deduction.
 - **Married couple credit** (s. 71.07(6), Form 1 line 18): on a joint return
@@ -502,9 +504,7 @@ personal property taxes, the mortgage interest limits (enter the deductible
 amount), investment interest, gifts of property and their 30% and 50% limits,
 casualty losses and other itemized deductions; in Wisconsin, other credits (earned income credit and so on), the long-term
 care insurance subtraction, and the other ways the IRC Wisconsin adopts differs
-on Schedule 1: its mortgage interest limits ($1,000,000 of debt, and home
-equity debt, from 2026; the plan uses `mortgage_interest` as entered) and
-its IRC 68 limitation. For the
+on Schedule 1: its IRC 68 limitation. For the
 homestead credit: a claimant under 62 who is disabled (only wages qualify
 one under 62), dependents ($500 each), married filing separately, a year of
 marriage, separation or a death (the plan uses the year's return as it is),
@@ -512,6 +512,21 @@ income Schedule H counts that a plan does not have (nontaxable pensions,
 support, public assistance, and so on), and the property tax bill's timing
 (the plan uses the year's `property_tax`, where Schedule H uses that year's
 bill, payable the next).
+
+**Mortgage interest in Wisconsin.** Under the IRC as amended to December 31,
+2022, the $750,000 limit and the bar on home equity interest (IRC
+163(h)(3)(F)) end after 2025. For 2026 on, Wisconsin allows interest on up
+to $1,000,000 of debt used to buy, build or improve the home ($500,000
+married filing separately) and on up to $100,000 of home equity debt
+($50,000), and not mortgage insurance premiums (IRC 163(h)(3)(B), (C), (E):
+those ended after 2021). Federally, P.L. 119-21 keeps $750,000 and no home
+equity interest. Work out the amount with IRS Publication 936's worksheet
+under Wisconsin's limits and give it as `wi_mortgage_interest`, one figure
+grown like the others or by year. Without it, the itemized deduction credit
+counts `mortgage_interest`, which is right when the debt is under $750,000,
+all used for the home, with no mortgage insurance. Interest Wisconsin
+leaves out regardless (a second home outside Wisconsin, a boat, U.S.
+securities: s. 71.07(5)(a)) belongs out of both amounts.
 
 ## Supported subset and current limitations
 

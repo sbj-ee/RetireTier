@@ -9,6 +9,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ### Added
 
 - Wisconsin gifts to charity under the IRC Wisconsin adopts (s. 71.01(6)(n): as amended to December 31, 2022; Schedule I Part II line 1c): the itemized deduction credit counts cash gifts up to 50% of federal AGI (IRC 170(b)(1)(A); the 60% limit ran through 2025), with no 0.5% floor, then Wisconsin's own carryovers, oldest first; the excess carries 5 years (IRC 170(d)(1)). Plans take `deductions.wi_charitable_carryover` (default: the federal carryover) and carry it year to year (`wi_charitable_carryover_next`, with a note; the survivor keeps half after a death). `retiretier-cli household` reads it and shows the lines. New rules `wi.charitable.cash_agi_limit` and `wi.charitable.carryover_years` cite the 2022 Edition of IRC 170, s. 71.01(6)(n) and the 2026 Schedule I (SHA-256 recorded).
+- Wisconsin mortgage interest: plans and household files take `deductions.wi_mortgage_interest`, the interest Wisconsin's limits allow (the IRC as amended to December 31, 2022: from 2026, $1,000,000 of acquisition debt and $100,000 of home equity debt, no mortgage insurance premiums; federally $750,000 and no home equity interest). Default: `mortgage_interest`; grown with the deductions, or by year. The itemized deduction credit counts it; `retiretier-cli household` shows it, and the desktop app's Wisconsin credits section has the field.
 
 ### Changed
 
