@@ -20,7 +20,8 @@ coverage before Medicare and the premium tax credit).
 | `recurring_income` | The same every year (not grown): `wages`, `taxable_interest`, `us_government_interest`, `tax_exempt_interest`, `tax_exempt_interest_wi_exempt`, `pensions_annuities`, `other_ordinary_income`, `adjustments`, `ordinary_dividends`, `qualified_dividends` (part of `ordinary_dividends`), `long_term_capital_gains`, `short_term_capital_gains` (net gains received in cash, non-negative). |
 | `capital_loss_carryover` | Capital loss carryovers into `start_year`, as positive amounts: `short_term`, `long_term` (federal, Schedule D lines 6 and 14) and `wi_short_term`, `wi_long_term` (Wisconsin keeps its own, Schedule WD lines 7 and 16). Default 0. |
 | `state` | `"us-wi"` or omitted. `wisconsin_exclude_conversions: true` takes the conservative reading of the 67+ subtraction. |
-| `wisconsin_credits` | What Wisconsin's credits are figured from (below). Needs `state` `"us-wi"`. |
+| `deductions` | Expenses that can be itemized: federal Schedule A, and Wisconsin's itemized deduction and school property tax credits (below). |
+| `wisconsin_credits` | Rent, for Wisconsin's school property tax credit (below). Needs `state` `"us-wi"`. |
 | `conversions` | Roth conversion strategy (below). |
 | `magi_history` | `{"2024": {"magi": "...", "filing_status": "mfj"}, ...}`: MAGI already on record. IRMAA looks back two years, so the first two plan years need it; without it IRMAA is reported unknown, never $0. |
 | `investment_return` | Annual return on both accounts. |
@@ -149,12 +150,12 @@ Roth ran out. Roth withdrawals are treated as tax-free (qualified: the owner
 because earnings taken early can be taxed and penalized; that is not
 modeled, nor is the five-year rule.
 
-## Wisconsin credits
+## Deductions
 
 ~~~json
-"wisconsin_credits": {
+"deductions": {
+  "medical_expenses": "4000",
   "property_tax": "5200",
-  "medical_expenses": "9000",
   "mortgage_interest": {"2026": "6100", "2027": "5400", "2028": "4600"},
   "charitable_gifts": "3000",
   "growth": "0.03"
@@ -163,28 +164,84 @@ modeled, nor is the five-year rule.
 
 | Field | Meaning |
 |---|---|
-| `property_tax` | Property taxes paid in the year on the home (principal dwelling), less special assessments and service charges. For the school property tax credit. |
-| `rent`, `rent_includes_heat` | Rent paid for the home, and whether heat was included (required with `rent`: the credit counts 20% of rent with heat, 25% without). |
-| `medical_expenses` | Medical and dental expenses as on a federal Schedule A, before the 7.5%-of-AGI floor (the plan applies it), less insurance premiums Wisconsin lets you subtract on Schedule SB. |
-| `mortgage_interest` | Home mortgage interest (not on a second home outside Wisconsin or a boat). |
-| `charitable_gifts` | Gifts to charity paid from cash. QCDs are excluded from income instead and do not belong here. |
+| `medical_expenses` | Medical and dental expenses as on Schedule A line 1, before the 7.5%-of-AGI floor (the plan applies it), other than the premiums the plan adds itself (below): out-of-pocket costs, Part D, Medigap and dental premiums. |
+| `property_tax` | Real estate taxes on the home (Schedule A line 5b), less special assessments and service charges. Wisconsin's school property tax credit uses it too. |
+| `mortgage_interest` | Deductible home mortgage interest (Schedule A line 8; enter what Form 1098 and the debt limits allow). |
+| `charitable_gifts` | Gifts to charity paid in cash. QCDs are excluded from income instead and do not belong here. |
 | `growth` | Yearly growth of the amounts given as one figure. Default: `spending_growth`. |
 
 Each amount is either one figure (the `start_year` amount, grown each later
 year by `growth`) or amounts by year (not grown; a year not listed is 0).
-They only feed the credits: pay them out of `spending` as usual.
+They only feed the returns: pay them out of `spending` as usual.
+
+The plan adds to medical expenses, each year, the premiums it figures
+itself: the standard Part B premium for each month on Medicare (through the
+month of death), the IRMAA surcharges, and Marketplace premiums less the
+premium tax credit. The year's `medical_premiums` shows that amount. So a plan
+with no `deductions` can still have a Schedule A: usually the standard
+deduction is larger, and nothing changes.
+
+State income tax is figured, not entered: the year's Wisconsin tax (after
+credits) is deducted on the same year's Schedule A. That treats the year's
+tax as paid in the year, as withholding and estimated payments come close to
+doing; a refund or balance due a year later is not modeled. Without `state`
+no state income tax is deducted.
+
+Each year federal Schedule A (2026 form, P.L. 119-21) is figured from these:
+
+- **Medical** (line 4): expenses over 7.5% of AGI.
+- **Taxes** (line 5e): state income tax plus property tax, within the SALT
+  limit: $40,400 in 2026, then 101% of the prior year's through 2029
+  ($40,804 in 2027; projected years use the statute's 1%, not an assumed
+  index). The limit is reduced by 30% of MAGI over $505,000 (also grown 1% a
+  year), not below $10,000. From 2030 the limit is $10,000. Married filing
+  separately: half of each.
+- **Interest** (line 10): mortgage interest as entered.
+- **Gifts** (line 15): cash gifts within 60% of AGI, less 0.5% of AGI.
+  Gifts over 60% of AGI would carry over five years; the carryover is not
+  kept.
+- **Overall limitation** (IRC 68): 2/37 of the smaller of the total and AGI
+  less the senior deduction over where the 37% bracket starts. The IRS
+  worksheet rounds 2/37 to 5.4%, and so does the plan.
+
+The household itemizes when Schedule A is larger than the standard
+deduction plus the charitable deduction for those who do not itemize
+(Form 1040 line 12f: cash gifts up to $1,000, or $2,000 joint, from 2026). A
+tie takes the standard deduction. The senior deduction is taken either way.
+
+Plans written before `deductions` kept `property_tax`, `medical_expenses`,
+`mortgage_interest` and `charitable_gifts` in `wisconsin_credits`. They are
+still read from there (as deductions, with that object's `growth`); a plan
+cannot give them in both places. The desktop app edits them where the file
+keeps them.
+
+## Wisconsin credits
+
+~~~json
+"wisconsin_credits": {
+  "rent": "9000",
+  "rent_includes_heat": false,
+  "growth": "0.03"
+}
+~~~
+
+| Field | Meaning |
+|---|---|
+| `rent`, `rent_includes_heat` | Rent paid for the home, and whether heat was included (required with `rent`: the credit counts 20% of rent with heat, 25% without). |
+| `growth` | Yearly growth of `rent` given as one figure. Default: `spending_growth`. |
 
 Each year Wisconsin's tax before credits is reduced, not below zero, by:
 
 - **School property tax credit** (s. 71.07(9), Form 1 line 17): 12% of
-  property taxes, or of rent counted as property taxes, on at most $2,500 in
-  all ($1,250 married filing separately), so at most $300 ($150). Figured as
-  DOR's tables do: the credit of the midpoint of each $25 step of property
-  taxes or $100 step of rent, rounded to the dollar. The tests check every
-  row of the 2026 tables.
+  property taxes (from `deductions`), or of rent counted as property taxes,
+  on at most $2,500 in all ($1,250 married filing separately), so at most
+  $300 ($150). Figured as DOR's tables do: the credit of the midpoint of
+  each $25 step of property taxes or $100 step of rent, rounded to the
+  dollar. The tests check every row of the 2026 tables.
 - **Itemized deduction credit** (s. 71.07(5), Schedule 1): 5% of medical
-  expenses above 7.5% of federal AGI, mortgage interest and gifts to charity,
-  less the Wisconsin standard deduction.
+  expenses above 7.5% of federal AGI, mortgage interest and gifts to charity
+  (all from `deductions`, medical with the premiums the plan adds), less the
+  Wisconsin standard deduction.
 
 Claiming the 67+ retirement subtraction gives up every Wisconsin credit for
 that year (s. 71.05(6)(b)54m.d.). The subtraction is optional, so each year
@@ -193,10 +250,13 @@ keeps the subtraction); the year's notes say which and by how much. The
 subtraction usually wins, but not with a small subtraction against a full
 property tax credit.
 
-Not modeled: federal itemizing (the federal standard deduction is always
-taken), the homestead credit, the married couple credit (it needs earned
-income) and other credits, charitable deduction limits, casualty losses, and
-the medical care insurance subtraction.
+Not modeled: on Schedule A, general sales taxes (instead of income tax),
+personal property taxes, the mortgage interest limits (enter the deductible
+amount), investment interest, gifts of property, charitable carryovers,
+casualty losses and other itemized deductions; in Wisconsin, the homestead
+credit, the married couple credit (it needs earned income) and other
+credits, and the medical care insurance subtraction (so premiums count as
+medical expenses there too).
 
 ## How a year runs
 
@@ -206,8 +266,8 @@ the medical care insurance subtraction.
 4. Brokerage dividends (taxable, paid in cash). Per person: RMD (prior year-end balance / Uniform Lifetime divisor for the age reached that year, from the first RMD year; the first-year deferral to April 1 is not used), QCD, and withdrawal = max(RMD, planned + QCD).
 5. With `spending`, after the cash account: a brokerage sale and extra traditional withdrawals, in `withdrawal_order`. Each source is used in full if needed, and the one that finishes the job is sized to the smallest whole-dollar amount that funds the year, including its own tax; the conversion is recomputed for each candidate. With `withdrawal_limits`, each source goes only as far as the limits allow, then Roth pays, and only if Roth runs out do the sources go past the limits.
 6. Roth conversion, per the strategy, from what is left.
-7. Federal tax (regular tax with 0/15/20% on qualified dividends and long-term gains, plus the 3.8% net investment income tax), state tax (Wisconsin subtracts 30% of long-term gains, and takes the 67+ subtraction or its credits, whichever leaves less tax), and IRMAA (each person on Medicare, tier from the household MAGI two years back: the Part B add-on, plus the Part D add-on unless the person has `medicare_part_d: false`).
-8. Marketplace coverage: the premium tax credit from the year's household income, as on Form 8962 ([aca.md](aca.md)).
+7. Federal tax (regular tax with 0/15/20% on qualified dividends and long-term gains, plus the 3.8% net investment income tax), state tax (Wisconsin subtracts 30% of long-term gains, and takes the 67+ subtraction or its credits, whichever leaves less tax), the federal deduction (Schedule A with the year's Wisconsin tax and premiums, or the standard deduction, whichever is larger), and IRMAA (each person on Medicare, tier from the household MAGI two years back: the Part B add-on, plus the Part D add-on unless the person has `medicare_part_d: false`).
+8. Marketplace coverage: the premium tax credit from the year's household income, as on Form 8962 ([aca.md](aca.md)). Household income does not depend on deductions, so the credit is figured first, and premiums less the credit are medical expenses on that year's Schedule A (step 7).
 9. Cash: income + dividends + brokerage sale + withdrawals (less QCDs) - spending - taxes - IRMAA - Marketplace premiums less the credit. A surplus goes to the cash account; a shortfall the cash account and traditional accounts cannot cover comes from Roth, then is reported as unfunded.
 10. Balances: flows at the start of the year, then growth.
 

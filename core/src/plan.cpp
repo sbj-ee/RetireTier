@@ -899,6 +899,26 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
     out.premium_tax_credit = e.ptc;
     out.health_premiums = e.health;
     out.medical_premiums += e.health;
+    if (out.federal.itemized && out.federal.schedule_a) {
+      const ScheduleA& a = *out.federal.schedule_a;
+      std::string what = "itemized deductions " + a.total.to_string() + " (standard " +
+                         out.federal.standard_deduction.to_string() + "): ";
+      std::vector<std::string> parts;
+      if (a.medical > Money{}) parts.push_back("medical " + a.medical.to_string());
+      if (a.taxes_deducted > Money{}) {
+        parts.push_back("taxes " + a.taxes_deducted.to_string() +
+                        (a.taxes_deducted < a.taxes ? " (SALT limit " + a.taxes_limit.to_string() + ")" : ""));
+      }
+      if (a.interest > Money{}) parts.push_back("interest " + a.interest.to_string());
+      if (a.gifts_deducted > Money{}) parts.push_back("gifts " + a.gifts_deducted.to_string());
+      if (a.overall_limitation > Money{}) parts.push_back("less " + a.overall_limitation.to_string() + " (IRC 68)");
+      for (std::size_t i = 0; i < parts.size(); ++i) what += (i ? ", " : "") + parts[i];
+      out.notes.push_back(what);
+    }
+    if (out.federal.charitable_deduction > Money{}) {
+      out.notes.push_back("charitable deduction without itemizing " + out.federal.charitable_deduction.to_string() +
+                          " (Form 1040 line 12f)");
+    }
     if (const auto& st = out.state) {
       if (st->credits > Money{}) {
         std::string what = "Wisconsin credits " + st->credits.to_string() + " (";

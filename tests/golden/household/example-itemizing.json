@@ -1,0 +1,21 @@
+{
+  "tax_year": 2026,
+  "filing_status": "mfj",
+  "primary": {
+    "birth_date": "1962-08-14"
+  },
+  "spouse": {
+    "birth_date": "1964-01-22"
+  },
+  "income": {
+    "wages": "95000",
+    "pensions_annuities": "40000",
+    "taxable_interest": "3000"
+  },
+  "deductions": {
+    "medical_expenses": "4500",
+    "property_tax": "7800",
+    "mortgage_interest": "18000",
+    "charitable_gifts": "6000"
+  }
+}

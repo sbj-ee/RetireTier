@@ -878,6 +878,8 @@ TEST_CASE("plan: deductions itemize on federal Schedule A, with no state", "[pla
   const auto& a27 = *r.years[1].federal.schedule_a;
   CHECK(a27.gifts == Money::dollars(2000));
   CHECK(a27.medical_expenses == Money::parse("2512.80"));  // 12 x 209.40
+  CHECK(has_note(y, "itemized deductions " + a.total.to_string() + " (standard 18150.00): taxes 6000.00, interest 15000.00"));
+  CHECK(has_note(r.years[1], "itemized deductions"));
 
   // Itemizing lowers the federal tax. Without deductions the premiums are
   // still on a Schedule A, which loses to the standard deduction.

@@ -28,7 +28,7 @@ Every rule declares how the law moves it from year to year, so the engine can bu
 | "not_projected" | a published outcome with no projection rule; absent in projected years, and looking it up says why | ss.cola, ss.max_benefit_at_fra_monthly |
 | index spec | grown by a scenario assumption, then rounded as the statute says | below |
 
-An index spec is {"index", "round", "to"}, plus "fields" for a table (the usd columns to index; other columns, such as rates, are untouched). A table can have several specs, one per index:
+An index spec is {"index", "round", "to"}, plus "fields" for a table (the usd columns to index; other columns, such as rates, are untouched). A table can have several specs, one per index. Index "fixed" is growth the statute itself sets, given as "rate" (such as 101% of the prior year's amount: "rate": "0.01"); it ignores the scenario's assumptions, and a value grown only that way stays kind "statutory". Every other index takes its rate from the scenario, and does not take "rate".
 
 | rule | index | rounding | basis |
 |---|---|---|---|
@@ -47,6 +47,7 @@ An index spec is {"index", "round", "to"}, plus "fields" for a table (the usd co
 | aca.poverty_line.* | cpi_u | nearest $10 | HHS updates the guidelines by CPI-U; approximate |
 | wi.brackets.* (over) | cpi_u | nearest $10 | Wis. Stat. 71.06(2e) |
 | wi.standard_deduction.* (over, base, minus_over) | cpi_u | nearest $10 | Wis. Stat. 71.05(22); phase-out end points are derived, so projected ones are approximate |
+| fed.salt.limit, fed.salt.phasedown_threshold | fixed, 1% | nearest $0.01 (unrounded in the statute) | IRC 164(b)(7)(B): 101% of the prior year's amount for 2027-2029; both end after 2029 (effective_through), when the $10,000 fed.salt.minimum applies |
 
 The growth rates themselves (cpi_u, chained_cpi_u, part_b_premium, awi, part_d_premium) are scenario assumptions, never rules data. All zero is "constant dollars" and reproduces the last published values exactly. A projected value has kind "projected", keeps the base value's references, and records its method ("projected from 2027 over 2 years (chained_cpi_u 3%/yr, rounded down to $50.00)"); a calculation's Trace reports it.
 

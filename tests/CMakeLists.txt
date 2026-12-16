@@ -71,6 +71,12 @@ if(RETIRETIER_BUILD_CLI)
     ${PROJECT_SOURCE_DIR}/tests/golden/household/example-household.json)
   set_tests_properties(cli:household PROPERTIES PASS_REGULAR_EXPRESSION
     "federal income tax +10940.00.*Wisconsin tax \\(before credits\\) +1217.65")
+  # household with deductions: the Wisconsin tax (4,922.24) and property tax
+  # are the SALT on Schedule A, which beats the standard deduction.
+  add_test(NAME cli:household-itemizing COMMAND retiretier-cli household ${PROJECT_SOURCE_DIR}/rules
+    ${PROJECT_SOURCE_DIR}/tests/golden/household/example-itemizing.json)
+  set_tests_properties(cli:household-itemizing PROPERTIES PASS_REGULAR_EXPRESSION
+    "Schedule A.*state income \\+ real estate tax +12722.24.*total \\(line 18\\) +36032.24.*itemized deduction +36032.24.*federal income tax +11856.91.*Wisconsin net tax +4922.24")
   add_test(NAME cli:plan COMMAND retiretier-cli plan ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/docs/example-plan.json)
   set_tests_properties(cli:plan PROPERTIES PASS_REGULAR_EXPRESSION "all 41793.67")
