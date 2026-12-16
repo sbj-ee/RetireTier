@@ -950,6 +950,34 @@ TEST_CASE("plan: premiums are subtracted in Wisconsin as medical care insurance"
   CHECK_THROWS_WITH(run(doc), ContainsSubstring("deductions.medical_insurance_premiums"));
 }
 
+TEST_CASE("plan: a homestead credit with Roth withdrawals counted as household income", "[plan][wisconsin][homestead]") {
+  // 71, single, Social Security 15,000, a Roth account and nothing else;
+  // spending 20,000; property tax 2,000. No income tax. Roth pays the
+  // 5,000 shortfall less the homestead credit, and that Roth withdrawal is
+  // household income: with none counted the credit would be 676 (Roth
+  // 4,324); with 4,324, household income 19,324 gives 380 (Roth 4,620);
+  // with 4,620, 19,620 gives 356 (Roth 4,644), the same Table A step
+  // (19,560-19,675: 1,015; 1,460 - 1,015 = 445; Table B 440-450: 356).
+  const auto doc = nlohmann::json::parse(R"({
+    "start_year": 2026, "end_year": 2026, "filing_status": "single", "state": "us-wi",
+    "people": [{"name": "Kim", "birth_date": "1955-06-01", "roth_balance": "100000",
+                "social_security_annual": "15000", "social_security_start_year": 2020}],
+    "magi_history": {"2024": {"magi": "20000", "filing_status": "single"},
+                     "2025": {"magi": "20000", "filing_status": "single"}},
+    "spending": "20000", "investment_return": "0.04", "ss_cola": "0.02",
+    "deductions": {"property_tax": "2000"}})");
+  const auto r = run(doc);
+  const auto& y = r.years[0];
+  REQUIRE(y.state);
+  CHECK(y.people[0].roth_withdrawal == Money::dollars(4644));
+  CHECK(y.household.income.roth_distributions == Money::dollars(4644));
+  CHECK(y.state->homestead_household_income == Money::dollars(19644));
+  CHECK(y.state->homestead_credit == Money::dollars(356));
+  CHECK(y.state->tax == Money::dollars(-356));
+  CHECK(r.total_state == Money::dollars(-356));
+  CHECK(has_note(y, "Wisconsin homestead credit 356.00 (refundable; household income 19644.00"));
+}
+
 TEST_CASE("plan: deductions are checked, and older files still load", "[plan][schedule_a]") {
   auto doc = single_doc();
   doc["deductions"] = {{"property_tax", "-1"}};

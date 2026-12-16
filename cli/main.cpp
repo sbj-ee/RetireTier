@@ -171,6 +171,7 @@ retiretier::HouseholdYear read_household(const std::string& path) {
       {"wi_capital_loss_carryover_short", &retiretier::HouseholdIncome::wi_capital_loss_carryover_short},
       {"wi_capital_loss_carryover_long", &retiretier::HouseholdIncome::wi_capital_loss_carryover_long},
       {"social_security_benefits", &retiretier::HouseholdIncome::social_security_benefits},
+      {"roth_distributions", &retiretier::HouseholdIncome::roth_distributions},
       {"adjustments", &retiretier::HouseholdIncome::adjustments}};
   const json income = j.value("income", json::object());
   for (const auto& [k, v] : income.items()) {
@@ -727,7 +728,14 @@ int main(int argc, char** argv) {
       if (w.school_property_tax_credit > zero) line("- school property tax credit", w.school_property_tax_credit);
       if (w.credits > zero) {
         line("credits allowed (up to the tax)", w.credits);
-        line("Wisconsin net tax", w.tax);
+        line("Wisconsin net tax", w.net_tax);
+      }
+      if (w.homestead_property_taxes > zero) {
+        std::cout << "  homestead credit (Schedule H)\n";
+        line("  household income (line 12c)", w.homestead_household_income);
+        line("  property tax + rent (line 15)", w.homestead_property_taxes);
+        line("- homestead credit (refundable)", w.homestead_credit);
+        if (w.homestead_credit > zero) line("Wisconsin tax less refund", w.tax);
       }
       if (w.capital_loss_carryover_short_next != zero || w.capital_loss_carryover_long_next != zero) {
         line("WI loss carryover, short", w.capital_loss_carryover_short_next);

@@ -174,6 +174,32 @@ void run_case(const json& c) {
     }
     check_row("property_tax", exp["homeowner_or_more"], "credit");
     CHECK(rows == 225);
+  } else if (calc == "wi_homestead_credit_tables") {
+    // Each row at its lowest amount and one cent below the next row.
+    using Table = Money (*)(Rules, Money);
+    const auto check = [&](Table table, const char* name, const json& rows, const json& below, const json& more) {
+      const Money cent = Money::from_cents(1);
+      const Money first = Money::parse(str(below["less_than"]));
+      INFO(name << " below " << str(below["less_than"]));
+      CHECK(table(rules, Money{}) == Money::parse(str(below["amount"])));
+      CHECK(table(rules, first - cent) == Money::parse(str(below["amount"])));
+      Money expect_from = first;
+      for (const auto& row : rows) {
+        const Money low = Money::parse(str(row["at_least"]));
+        const Money want = Money::parse(str(row["amount"]));
+        INFO(name << " " << str(row["at_least"]));
+        CHECK(low == expect_from);  // the rows leave no gaps
+        CHECK(table(rules, low) == want);
+        expect_from = Money::parse(str(row["less_than"]));
+        CHECK(table(rules, expect_from - cent) == want);
+      }
+      CHECK(Money::parse(str(more["at_least"])) == expect_from);
+      CHECK(table(rules, expect_from) == Money::parse(str(more["amount"])));
+      CHECK(table(rules, expect_from * 10) == Money::parse(str(more["amount"])));
+      return rows.size();
+    };
+    CHECK(check(&homestead_table_a, "A", exp["table_a"], exp["table_a_below"], exp["table_a_or_more"]) == 145);
+    CHECK(check(&homestead_table_b, "B", exp["table_b"], exp["table_b_below"], exp["table_b_or_more"]) == 146);
   } else {
     FAIL("unknown calc '" << calc << "'");
   }

@@ -168,6 +168,66 @@
       "retrieved": "2026-12-16",
       "locator": "s. 71.05(6)(b)38.a.-d. and 42.a.-d.: one hundred percent of the amount paid, not including amounts paid with a premium assistance credit, less amounts deducted in figuring federal AGI, not more than income taxable by this state",
       "content_sha256": "1a846a6f75701beedeafb3e8565ffe6b42a997ec3b5f9a518e8ca527c4c0bfb6"
+    },
+    "wi-stat-71-52": {
+      "ref_id": "wi-stat-71-52",
+      "source_type": "other_official",
+      "title": "Wis. Stat. s. 71.52: homestead credit definitions",
+      "document_id": "Wis. Stat. 71.52",
+      "publisher": "Wisconsin State Legislature",
+      "url": "https://docs.legis.wisconsin.gov/statutes/statutes/71/viii/52",
+      "effective_tax_year": 2026,
+      "retrieved": "2026-12-16",
+      "locator": "s. 71.52(4) household; (5) household income; (6) income (Wisconsin adjusted gross income plus the gross amount of any pension or annuity, including all Social Security payments, nontaxable interest, capital gains, and capital loss carryforwards and disqualified losses added back); (7) property taxes accrued; (8) rent constituting property taxes accrued (25 percent of rent, 20 percent if heat is included)",
+      "content_sha256": "23343bbb7521286d1d7aabb6b8dbc92a2ac1acacd7b8d15030959ec77054d5ba"
+    },
+    "wi-stat-71-54": {
+      "ref_id": "wi-stat-71-54",
+      "source_type": "other_official",
+      "title": "Wis. Stat. s. 71.54: homestead credit amount",
+      "document_id": "Wis. Stat. 71.54",
+      "publisher": "Wisconsin State Legislature",
+      "url": "https://docs.legis.wisconsin.gov/statutes/statutes/71/viii/54",
+      "effective_tax_year": 2026,
+      "retrieved": "2026-12-16",
+      "locator": "s. 71.54(1)(am)-(cm) (80 percent of property taxes accrued, less 8.785 percent of household income over $8,060; none over $24,680); (dm)-(gm) (over age 61, disabled, or with earned income); (2)(b) ($1,460 of property taxes at most); (3) ($10 minimum)",
+      "content_sha256": "51f2bfb49b29276549e34695cd86ae27dc8bd8a48cc0609f97610bfc51644bcd"
+    },
+    "wi-dor-2026-schedule-h-inst": {
+      "ref_id": "wi-dor-2026-schedule-h-inst",
+      "source_type": "wi_dor_document",
+      "title": "2026 Wisconsin Homestead Credit Instructions (Schedules H and H-EZ)",
+      "document_id": "Wisconsin DOR I-016a (2026)",
+      "publisher": "Wisconsin Department of Revenue",
+      "url": "https://www.revenue.wi.gov/TaxForms2026/2026-ScheduleH-Inst.pdf",
+      "effective_tax_year": 2026,
+      "retrieved": "2026-12-16",
+      "locator": "A. Do You Qualify? (Step 1: 62 or older, disabled, or earned income; household income under $24,680; Step 2h: no retirement income subtraction); F. Definitions 1 (age); Lines 7 through 12 (household income: Form 1 line 7 plus Social Security, nontaxable pensions and IRA distributions, nontaxable interest, the capital gain exclusion, capital loss carryforwards and disqualified losses); Lines 13 through 15; 2026 Homestead Credit Computation Tables A and B",
+      "content_sha256": "5dd4e24694d57ba318ee0f74e37ed6f7a83062d53cd17304f29035a0fce21f8c"
+    },
+    "wi-dor-2026-schedule-h": {
+      "ref_id": "wi-dor-2026-schedule-h",
+      "source_type": "wi_dor_document",
+      "title": "2026 Wisconsin Schedule H, Homestead Credit",
+      "document_id": "Wisconsin DOR I-016 (2026)",
+      "publisher": "Wisconsin Department of Revenue",
+      "url": "https://www.revenue.wi.gov/TaxForms2026/2026-ScheduleH.pdf",
+      "effective_tax_year": 2026,
+      "retrieved": "2026-12-16",
+      "locator": "Lines 13-19 (line 14: rent x .20 with heat, x .25 without; line 16: the smaller of line 15 or $1,460; line 17: Table A; line 18: line 16 less line 17; line 19: Table B)",
+      "content_sha256": "c9aef41f72c1a953b4ad25ed181d6c65c433875bf7a47649e8f19e7959c7c905"
+    },
+    "wi-dor-pb127-2025": {
+      "ref_id": "wi-dor-pb127-2025",
+      "source_type": "wi_dor_document",
+      "title": "Publication 127, Wisconsin Homestead Credit Situations and Solutions (for 2025 claims)",
+      "document_id": "Wisconsin DOR Pub. 127",
+      "publisher": "Wisconsin Department of Revenue",
+      "url": "https://www.revenue.wi.gov/DOR%20Publications/pb127.pdf",
+      "effective_tax_year": 2025,
+      "retrieved": "2026-12-16",
+      "locator": "Part 2: Pensions and annuities (the gross amount of distributions from an IRA, SEP, SIMPLE or qualified plan; the nontaxable portion on line 9d)",
+      "content_sha256": "8ec4659ebdf6f215f8ec03ab724e39fcc564aa6c26692304257d4ab9238013f3"
     }
   },
   "rules": [
@@ -742,6 +802,144 @@
       ],
       "locator": "Line 13 Itemized Deduction Credit, Worksheet for Medical Care Insurance and Long-Term Care Insurance Allowable for the Itemized Deduction Credit, line 3 (\"Carry the decimal to 4 places\")",
       "note": "Decimal places of the medical care insurance share of federal Schedule A line 1, which splits line 4 for the credit; the insurance part is reduced by the Schedule SB line 6 subtraction."
+    },
+    {
+      "rule_id": "wi.homestead_credit.age",
+      "value": "62",
+      "unit": "age",
+      "effective_year": 2026,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "wi-stat-71-54",
+        "wi-dor-2026-schedule-h-inst"
+      ],
+      "locator": "s. 71.54(1)(dm) (\"over the age of 61 at the close of the year\"); Definitions 1. Age",
+      "note": "The claimant or spouse at least this age by December 31 (a January 1 birthday counts the year before), or else with earned income. Not indexed."
+    },
+    {
+      "rule_id": "wi.homestead_credit.max_property_tax",
+      "value": "1460",
+      "unit": "usd",
+      "effective_year": 2026,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "wi-stat-71-54",
+        "wi-dor-2026-schedule-h"
+      ],
+      "locator": "s. 71.54(2)(b); Schedule H line 16",
+      "note": "Property taxes and rent constituting property taxes, together, are counted up to this much. Not indexed."
+    },
+    {
+      "rule_id": "wi.homestead_credit.income_threshold",
+      "value": "8060",
+      "unit": "usd",
+      "effective_year": 2026,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "wi-stat-71-54",
+        "wi-dor-2026-schedule-h-inst"
+      ],
+      "locator": "s. 71.54(1)(am), (bm)",
+      "note": "Household income above this reduces the property taxes counted. Not indexed."
+    },
+    {
+      "rule_id": "wi.homestead_credit.max_household_income",
+      "value": "24680",
+      "unit": "usd",
+      "effective_year": 2026,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "wi-stat-71-54",
+        "wi-dor-2026-schedule-h-inst"
+      ],
+      "locator": "s. 71.54(1)(cm); A. Do You Qualify? Step 1d",
+      "note": "No credit at this household income or more. Not indexed. The statute's 8.785 percent is 1,460 / 16,620 (this less the threshold) rounded; DOR's Table A uses the unrounded ratio (every 2026 row checked), so the credit reaches 0 exactly here."
+    },
+    {
+      "rule_id": "wi.homestead_credit.rate",
+      "value": "0.80",
+      "unit": "rate",
+      "effective_year": 2026,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "wi-stat-71-54",
+        "wi-dor-2026-schedule-h-inst"
+      ],
+      "locator": "s. 71.54(1)(am), (bm); Table B",
+      "note": "Share of the property taxes left after the household income reduction (Schedule H line 18). Not indexed."
+    },
+    {
+      "rule_id": "wi.homestead_credit.minimum",
+      "value": "10",
+      "unit": "usd",
+      "effective_year": 2026,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "wi-stat-71-54",
+        "wi-dor-2026-schedule-h-inst"
+      ],
+      "locator": "s. 71.54(3); Table B first row",
+      "note": "A credit above 0 but under this is this. Not indexed."
+    },
+    {
+      "rule_id": "wi.homestead_credit.rent_share_heat_included",
+      "value": "0.20",
+      "unit": "rate",
+      "effective_year": 2026,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "wi-stat-71-52",
+        "wi-dor-2026-schedule-h"
+      ],
+      "locator": "s. 71.52(8); Schedule H line 14b",
+      "note": "Share of rent counted as property taxes when heat is included."
+    },
+    {
+      "rule_id": "wi.homestead_credit.rent_share_heat_not_included",
+      "value": "0.25",
+      "unit": "rate",
+      "effective_year": 2026,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "wi-stat-71-52",
+        "wi-dor-2026-schedule-h"
+      ],
+      "locator": "s. 71.52(8); Schedule H line 14d",
+      "note": "Share of rent counted as property taxes when heat is not included."
+    },
+    {
+      "rule_id": "wi.homestead_credit.table_step_income",
+      "value": "115",
+      "unit": "usd",
+      "effective_year": 2026,
+      "kind": "published",
+      "indexing": "none",
+      "refs": [
+        "wi-dor-2026-schedule-h-inst"
+      ],
+      "locator": "2026 Homestead Credit Computation Table A",
+      "note": "DOR's Table A is in $115 steps of household income from the threshold (the last step ends at the maximum); each step's amount is the reduction at its midpoint, rounded to the dollar, half up."
+    },
+    {
+      "rule_id": "wi.homestead_credit.table_step_credit",
+      "value": "10",
+      "unit": "usd",
+      "effective_year": 2026,
+      "kind": "published",
+      "indexing": "none",
+      "refs": [
+        "wi-dor-2026-schedule-h-inst"
+      ],
+      "locator": "2026 Homestead Credit Computation Table B",
+      "note": "DOR's Table B is in $10 steps of Schedule H line 18; each step's credit is 80 percent of its midpoint, at least the minimum, rounded to the dollar, half up."
     }
   ]
 }

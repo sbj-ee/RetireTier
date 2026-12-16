@@ -1,0 +1,1499 @@
+{
+ "case_id": "wi-dor-2026-homestead-credit-tables",
+ "area": "state_tax",
+ "calc": "wi_homestead_credit_tables",
+ "summary": "Every row of DOR's 2026 Homestead Credit Computation Tables A (147) and B (148)",
+ "source": {
+  "title": "2026 Wisconsin Homestead Credit Instructions (Schedules H and H-EZ)",
+  "document_id": "Wisconsin DOR I-016a (2026)",
+  "publisher": "Wisconsin Department of Revenue",
+  "url": "https://www.revenue.wi.gov/TaxForms2026/2026-ScheduleH-Inst.pdf",
+  "retrieved": "2026-12-16",
+  "locator": "2026 Homestead Credit Computation Table A (household income, Schedule H line 12c, to line 17) and Table B (line 18 to the credit, line 19), pages 25-26",
+  "content_sha256": "5dd4e24694d57ba318ee0f74e37ed6f7a83062d53cd17304f29035a0fce21f8c"
+ },
+ "rules_file": "rules/us-wi/2026.json",
+ "tolerance_cents": 0,
+ "assumptions": [
+  "Each row is checked at its lowest amount and one cent below the next row (\"At least ... but less than\"); the \"or more\" rows at their amount and ten times it. Table A's first row (less than 8060: 0) and Table B's (less than .01: 0) are checked at zero and one cent below."
+ ],
+ "differences_from_retiretier_model": [],
+ "inputs": {},
+ "expected": {
+  "table_a_below": {
+   "less_than": "8060",
+   "amount": "0"
+  },
+  "table_a": [
+   {
+    "at_least": "8060",
+    "less_than": "8175",
+    "amount": "5"
+   },
+   {
+    "at_least": "8175",
+    "less_than": "8290",
+    "amount": "15"
+   },
+   {
+    "at_least": "8290",
+    "less_than": "8405",
+    "amount": "25"
+   },
+   {
+    "at_least": "8405",
+    "less_than": "8520",
+    "amount": "35"
+   },
+   {
+    "at_least": "8520",
+    "less_than": "8635",
+    "amount": "45"
+   },
+   {
+    "at_least": "8635",
+    "less_than": "8750",
+    "amount": "56"
+   },
+   {
+    "at_least": "8750",
+    "less_than": "8865",
+    "amount": "66"
+   },
+   {
+    "at_least": "8865",
+    "less_than": "8980",
+    "amount": "76"
+   },
+   {
+    "at_least": "8980",
+    "less_than": "9095",
+    "amount": "86"
+   },
+   {
+    "at_least": "9095",
+    "less_than": "9210",
+    "amount": "96"
+   },
+   {
+    "at_least": "9210",
+    "less_than": "9325",
+    "amount": "106"
+   },
+   {
+    "at_least": "9325",
+    "less_than": "9440",
+    "amount": "116"
+   },
+   {
+    "at_least": "9440",
+    "less_than": "9555",
+    "amount": "126"
+   },
+   {
+    "at_least": "9555",
+    "less_than": "9670",
+    "amount": "136"
+   },
+   {
+    "at_least": "9670",
+    "less_than": "9785",
+    "amount": "146"
+   },
+   {
+    "at_least": "9785",
+    "less_than": "9900",
+    "amount": "157"
+   },
+   {
+    "at_least": "9900",
+    "less_than": "10015",
+    "amount": "167"
+   },
+   {
+    "at_least": "10015",
+    "less_than": "10130",
+    "amount": "177"
+   },
+   {
+    "at_least": "10130",
+    "less_than": "10245",
+    "amount": "187"
+   },
+   {
+    "at_least": "10245",
+    "less_than": "10360",
+    "amount": "197"
+   },
+   {
+    "at_least": "10360",
+    "less_than": "10475",
+    "amount": "207"
+   },
+   {
+    "at_least": "10475",
+    "less_than": "10590",
+    "amount": "217"
+   },
+   {
+    "at_least": "10590",
+    "less_than": "10705",
+    "amount": "227"
+   },
+   {
+    "at_least": "10705",
+    "less_than": "10820",
+    "amount": "237"
+   },
+   {
+    "at_least": "10820",
+    "less_than": "10935",
+    "amount": "248"
+   },
+   {
+    "at_least": "10935",
+    "less_than": "11050",
+    "amount": "258"
+   },
+   {
+    "at_least": "11050",
+    "less_than": "11165",
+    "amount": "268"
+   },
+   {
+    "at_least": "11165",
+    "less_than": "11280",
+    "amount": "278"
+   },
+   {
+    "at_least": "11280",
+    "less_than": "11395",
+    "amount": "288"
+   },
+   {
+    "at_least": "11395",
+    "less_than": "11510",
+    "amount": "298"
+   },
+   {
+    "at_least": "11510",
+    "less_than": "11625",
+    "amount": "308"
+   },
+   {
+    "at_least": "11625",
+    "less_than": "11740",
+    "amount": "318"
+   },
+   {
+    "at_least": "11740",
+    "less_than": "11855",
+    "amount": "328"
+   },
+   {
+    "at_least": "11855",
+    "less_than": "11970",
+    "amount": "338"
+   },
+   {
+    "at_least": "11970",
+    "less_than": "12085",
+    "amount": "349"
+   },
+   {
+    "at_least": "12085",
+    "less_than": "12200",
+    "amount": "359"
+   },
+   {
+    "at_least": "12200",
+    "less_than": "12315",
+    "amount": "369"
+   },
+   {
+    "at_least": "12315",
+    "less_than": "12430",
+    "amount": "379"
+   },
+   {
+    "at_least": "12430",
+    "less_than": "12545",
+    "amount": "389"
+   },
+   {
+    "at_least": "12545",
+    "less_than": "12660",
+    "amount": "399"
+   },
+   {
+    "at_least": "12660",
+    "less_than": "12775",
+    "amount": "409"
+   },
+   {
+    "at_least": "12775",
+    "less_than": "12890",
+    "amount": "419"
+   },
+   {
+    "at_least": "12890",
+    "less_than": "13005",
+    "amount": "429"
+   },
+   {
+    "at_least": "13005",
+    "less_than": "13120",
+    "amount": "439"
+   },
+   {
+    "at_least": "13120",
+    "less_than": "13235",
+    "amount": "450"
+   },
+   {
+    "at_least": "13235",
+    "less_than": "13350",
+    "amount": "460"
+   },
+   {
+    "at_least": "13350",
+    "less_than": "13465",
+    "amount": "470"
+   },
+   {
+    "at_least": "13465",
+    "less_than": "13580",
+    "amount": "480"
+   },
+   {
+    "at_least": "13580",
+    "less_than": "13695",
+    "amount": "490"
+   },
+   {
+    "at_least": "13695",
+    "less_than": "13810",
+    "amount": "500"
+   },
+   {
+    "at_least": "13810",
+    "less_than": "13925",
+    "amount": "510"
+   },
+   {
+    "at_least": "13925",
+    "less_than": "14040",
+    "amount": "520"
+   },
+   {
+    "at_least": "14040",
+    "less_than": "14155",
+    "amount": "530"
+   },
+   {
+    "at_least": "14155",
+    "less_than": "14270",
+    "amount": "540"
+   },
+   {
+    "at_least": "14270",
+    "less_than": "14385",
+    "amount": "551"
+   },
+   {
+    "at_least": "14385",
+    "less_than": "14500",
+    "amount": "561"
+   },
+   {
+    "at_least": "14500",
+    "less_than": "14615",
+    "amount": "571"
+   },
+   {
+    "at_least": "14615",
+    "less_than": "14730",
+    "amount": "581"
+   },
+   {
+    "at_least": "14730",
+    "less_than": "14845",
+    "amount": "591"
+   },
+   {
+    "at_least": "14845",
+    "less_than": "14960",
+    "amount": "601"
+   },
+   {
+    "at_least": "14960",
+    "less_than": "15075",
+    "amount": "611"
+   },
+   {
+    "at_least": "15075",
+    "less_than": "15190",
+    "amount": "621"
+   },
+   {
+    "at_least": "15190",
+    "less_than": "15305",
+    "amount": "631"
+   },
+   {
+    "at_least": "15305",
+    "less_than": "15420",
+    "amount": "641"
+   },
+   {
+    "at_least": "15420",
+    "less_than": "15535",
+    "amount": "652"
+   },
+   {
+    "at_least": "15535",
+    "less_than": "15650",
+    "amount": "662"
+   },
+   {
+    "at_least": "15650",
+    "less_than": "15765",
+    "amount": "672"
+   },
+   {
+    "at_least": "15765",
+    "less_than": "15880",
+    "amount": "682"
+   },
+   {
+    "at_least": "15880",
+    "less_than": "15995",
+    "amount": "692"
+   },
+   {
+    "at_least": "15995",
+    "less_than": "16110",
+    "amount": "702"
+   },
+   {
+    "at_least": "16110",
+    "less_than": "16225",
+    "amount": "712"
+   },
+   {
+    "at_least": "16225",
+    "less_than": "16340",
+    "amount": "722"
+   },
+   {
+    "at_least": "16340",
+    "less_than": "16455",
+    "amount": "732"
+   },
+   {
+    "at_least": "16455",
+    "less_than": "16570",
+    "amount": "743"
+   },
+   {
+    "at_least": "16570",
+    "less_than": "16685",
+    "amount": "753"
+   },
+   {
+    "at_least": "16685",
+    "less_than": "16800",
+    "amount": "763"
+   },
+   {
+    "at_least": "16800",
+    "less_than": "16915",
+    "amount": "773"
+   },
+   {
+    "at_least": "16915",
+    "less_than": "17030",
+    "amount": "783"
+   },
+   {
+    "at_least": "17030",
+    "less_than": "17145",
+    "amount": "793"
+   },
+   {
+    "at_least": "17145",
+    "less_than": "17260",
+    "amount": "803"
+   },
+   {
+    "at_least": "17260",
+    "less_than": "17375",
+    "amount": "813"
+   },
+   {
+    "at_least": "17375",
+    "less_than": "17490",
+    "amount": "823"
+   },
+   {
+    "at_least": "17490",
+    "less_than": "17605",
+    "amount": "833"
+   },
+   {
+    "at_least": "17605",
+    "less_than": "17720",
+    "amount": "844"
+   },
+   {
+    "at_least": "17720",
+    "less_than": "17835",
+    "amount": "854"
+   },
+   {
+    "at_least": "17835",
+    "less_than": "17950",
+    "amount": "864"
+   },
+   {
+    "at_least": "17950",
+    "less_than": "18065",
+    "amount": "874"
+   },
+   {
+    "at_least": "18065",
+    "less_than": "18180",
+    "amount": "884"
+   },
+   {
+    "at_least": "18180",
+    "less_than": "18295",
+    "amount": "894"
+   },
+   {
+    "at_least": "18295",
+    "less_than": "18410",
+    "amount": "904"
+   },
+   {
+    "at_least": "18410",
+    "less_than": "18525",
+    "amount": "914"
+   },
+   {
+    "at_least": "18525",
+    "less_than": "18640",
+    "amount": "924"
+   },
+   {
+    "at_least": "18640",
+    "less_than": "18755",
+    "amount": "934"
+   },
+   {
+    "at_least": "18755",
+    "less_than": "18870",
+    "amount": "945"
+   },
+   {
+    "at_least": "18870",
+    "less_than": "18985",
+    "amount": "955"
+   },
+   {
+    "at_least": "18985",
+    "less_than": "19100",
+    "amount": "965"
+   },
+   {
+    "at_least": "19100",
+    "less_than": "19215",
+    "amount": "975"
+   },
+   {
+    "at_least": "19215",
+    "less_than": "19330",
+    "amount": "985"
+   },
+   {
+    "at_least": "19330",
+    "less_than": "19445",
+    "amount": "995"
+   },
+   {
+    "at_least": "19445",
+    "less_than": "19560",
+    "amount": "1005"
+   },
+   {
+    "at_least": "19560",
+    "less_than": "19675",
+    "amount": "1015"
+   },
+   {
+    "at_least": "19675",
+    "less_than": "19790",
+    "amount": "1025"
+   },
+   {
+    "at_least": "19790",
+    "less_than": "19905",
+    "amount": "1035"
+   },
+   {
+    "at_least": "19905",
+    "less_than": "20020",
+    "amount": "1046"
+   },
+   {
+    "at_least": "20020",
+    "less_than": "20135",
+    "amount": "1056"
+   },
+   {
+    "at_least": "20135",
+    "less_than": "20250",
+    "amount": "1066"
+   },
+   {
+    "at_least": "20250",
+    "less_than": "20365",
+    "amount": "1076"
+   },
+   {
+    "at_least": "20365",
+    "less_than": "20480",
+    "amount": "1086"
+   },
+   {
+    "at_least": "20480",
+    "less_than": "20595",
+    "amount": "1096"
+   },
+   {
+    "at_least": "20595",
+    "less_than": "20710",
+    "amount": "1106"
+   },
+   {
+    "at_least": "20710",
+    "less_than": "20825",
+    "amount": "1116"
+   },
+   {
+    "at_least": "20825",
+    "less_than": "20940",
+    "amount": "1126"
+   },
+   {
+    "at_least": "20940",
+    "less_than": "21055",
+    "amount": "1137"
+   },
+   {
+    "at_least": "21055",
+    "less_than": "21170",
+    "amount": "1147"
+   },
+   {
+    "at_least": "21170",
+    "less_than": "21285",
+    "amount": "1157"
+   },
+   {
+    "at_least": "21285",
+    "less_than": "21400",
+    "amount": "1167"
+   },
+   {
+    "at_least": "21400",
+    "less_than": "21515",
+    "amount": "1177"
+   },
+   {
+    "at_least": "21515",
+    "less_than": "21630",
+    "amount": "1187"
+   },
+   {
+    "at_least": "21630",
+    "less_than": "21745",
+    "amount": "1197"
+   },
+   {
+    "at_least": "21745",
+    "less_than": "21860",
+    "amount": "1207"
+   },
+   {
+    "at_least": "21860",
+    "less_than": "21975",
+    "amount": "1217"
+   },
+   {
+    "at_least": "21975",
+    "less_than": "22090",
+    "amount": "1227"
+   },
+   {
+    "at_least": "22090",
+    "less_than": "22205",
+    "amount": "1238"
+   },
+   {
+    "at_least": "22205",
+    "less_than": "22320",
+    "amount": "1248"
+   },
+   {
+    "at_least": "22320",
+    "less_than": "22435",
+    "amount": "1258"
+   },
+   {
+    "at_least": "22435",
+    "less_than": "22550",
+    "amount": "1268"
+   },
+   {
+    "at_least": "22550",
+    "less_than": "22665",
+    "amount": "1278"
+   },
+   {
+    "at_least": "22665",
+    "less_than": "22780",
+    "amount": "1288"
+   },
+   {
+    "at_least": "22780",
+    "less_than": "22895",
+    "amount": "1298"
+   },
+   {
+    "at_least": "22895",
+    "less_than": "23010",
+    "amount": "1308"
+   },
+   {
+    "at_least": "23010",
+    "less_than": "23125",
+    "amount": "1318"
+   },
+   {
+    "at_least": "23125",
+    "less_than": "23240",
+    "amount": "1328"
+   },
+   {
+    "at_least": "23240",
+    "less_than": "23355",
+    "amount": "1339"
+   },
+   {
+    "at_least": "23355",
+    "less_than": "23470",
+    "amount": "1349"
+   },
+   {
+    "at_least": "23470",
+    "less_than": "23585",
+    "amount": "1359"
+   },
+   {
+    "at_least": "23585",
+    "less_than": "23700",
+    "amount": "1369"
+   },
+   {
+    "at_least": "23700",
+    "less_than": "23815",
+    "amount": "1379"
+   },
+   {
+    "at_least": "23815",
+    "less_than": "23930",
+    "amount": "1389"
+   },
+   {
+    "at_least": "23930",
+    "less_than": "24045",
+    "amount": "1399"
+   },
+   {
+    "at_least": "24045",
+    "less_than": "24160",
+    "amount": "1409"
+   },
+   {
+    "at_least": "24160",
+    "less_than": "24275",
+    "amount": "1419"
+   },
+   {
+    "at_least": "24275",
+    "less_than": "24390",
+    "amount": "1429"
+   },
+   {
+    "at_least": "24390",
+    "less_than": "24505",
+    "amount": "1440"
+   },
+   {
+    "at_least": "24505",
+    "less_than": "24620",
+    "amount": "1450"
+   },
+   {
+    "at_least": "24620",
+    "less_than": "24680",
+    "amount": "1457"
+   }
+  ],
+  "table_a_or_more": {
+   "at_least": "24680",
+   "amount": "1460"
+  },
+  "table_b_below": {
+   "less_than": ".01",
+   "amount": "0"
+  },
+  "table_b": [
+   {
+    "at_least": ".01",
+    "less_than": "10",
+    "amount": "10"
+   },
+   {
+    "at_least": "10",
+    "less_than": "20",
+    "amount": "12"
+   },
+   {
+    "at_least": "20",
+    "less_than": "30",
+    "amount": "20"
+   },
+   {
+    "at_least": "30",
+    "less_than": "40",
+    "amount": "28"
+   },
+   {
+    "at_least": "40",
+    "less_than": "50",
+    "amount": "36"
+   },
+   {
+    "at_least": "50",
+    "less_than": "60",
+    "amount": "44"
+   },
+   {
+    "at_least": "60",
+    "less_than": "70",
+    "amount": "52"
+   },
+   {
+    "at_least": "70",
+    "less_than": "80",
+    "amount": "60"
+   },
+   {
+    "at_least": "80",
+    "less_than": "90",
+    "amount": "68"
+   },
+   {
+    "at_least": "90",
+    "less_than": "100",
+    "amount": "76"
+   },
+   {
+    "at_least": "100",
+    "less_than": "110",
+    "amount": "84"
+   },
+   {
+    "at_least": "110",
+    "less_than": "120",
+    "amount": "92"
+   },
+   {
+    "at_least": "120",
+    "less_than": "130",
+    "amount": "100"
+   },
+   {
+    "at_least": "130",
+    "less_than": "140",
+    "amount": "108"
+   },
+   {
+    "at_least": "140",
+    "less_than": "150",
+    "amount": "116"
+   },
+   {
+    "at_least": "150",
+    "less_than": "160",
+    "amount": "124"
+   },
+   {
+    "at_least": "160",
+    "less_than": "170",
+    "amount": "132"
+   },
+   {
+    "at_least": "170",
+    "less_than": "180",
+    "amount": "140"
+   },
+   {
+    "at_least": "180",
+    "less_than": "190",
+    "amount": "148"
+   },
+   {
+    "at_least": "190",
+    "less_than": "200",
+    "amount": "156"
+   },
+   {
+    "at_least": "200",
+    "less_than": "210",
+    "amount": "164"
+   },
+   {
+    "at_least": "210",
+    "less_than": "220",
+    "amount": "172"
+   },
+   {
+    "at_least": "220",
+    "less_than": "230",
+    "amount": "180"
+   },
+   {
+    "at_least": "230",
+    "less_than": "240",
+    "amount": "188"
+   },
+   {
+    "at_least": "240",
+    "less_than": "250",
+    "amount": "196"
+   },
+   {
+    "at_least": "250",
+    "less_than": "260",
+    "amount": "204"
+   },
+   {
+    "at_least": "260",
+    "less_than": "270",
+    "amount": "212"
+   },
+   {
+    "at_least": "270",
+    "less_than": "280",
+    "amount": "220"
+   },
+   {
+    "at_least": "280",
+    "less_than": "290",
+    "amount": "228"
+   },
+   {
+    "at_least": "290",
+    "less_than": "300",
+    "amount": "236"
+   },
+   {
+    "at_least": "300",
+    "less_than": "310",
+    "amount": "244"
+   },
+   {
+    "at_least": "310",
+    "less_than": "320",
+    "amount": "252"
+   },
+   {
+    "at_least": "320",
+    "less_than": "330",
+    "amount": "260"
+   },
+   {
+    "at_least": "330",
+    "less_than": "340",
+    "amount": "268"
+   },
+   {
+    "at_least": "340",
+    "less_than": "350",
+    "amount": "276"
+   },
+   {
+    "at_least": "350",
+    "less_than": "360",
+    "amount": "284"
+   },
+   {
+    "at_least": "360",
+    "less_than": "370",
+    "amount": "292"
+   },
+   {
+    "at_least": "370",
+    "less_than": "380",
+    "amount": "300"
+   },
+   {
+    "at_least": "380",
+    "less_than": "390",
+    "amount": "308"
+   },
+   {
+    "at_least": "390",
+    "less_than": "400",
+    "amount": "316"
+   },
+   {
+    "at_least": "400",
+    "less_than": "410",
+    "amount": "324"
+   },
+   {
+    "at_least": "410",
+    "less_than": "420",
+    "amount": "332"
+   },
+   {
+    "at_least": "420",
+    "less_than": "430",
+    "amount": "340"
+   },
+   {
+    "at_least": "430",
+    "less_than": "440",
+    "amount": "348"
+   },
+   {
+    "at_least": "440",
+    "less_than": "450",
+    "amount": "356"
+   },
+   {
+    "at_least": "450",
+    "less_than": "460",
+    "amount": "364"
+   },
+   {
+    "at_least": "460",
+    "less_than": "470",
+    "amount": "372"
+   },
+   {
+    "at_least": "470",
+    "less_than": "480",
+    "amount": "380"
+   },
+   {
+    "at_least": "480",
+    "less_than": "490",
+    "amount": "388"
+   },
+   {
+    "at_least": "490",
+    "less_than": "500",
+    "amount": "396"
+   },
+   {
+    "at_least": "500",
+    "less_than": "510",
+    "amount": "404"
+   },
+   {
+    "at_least": "510",
+    "less_than": "520",
+    "amount": "412"
+   },
+   {
+    "at_least": "520",
+    "less_than": "530",
+    "amount": "420"
+   },
+   {
+    "at_least": "530",
+    "less_than": "540",
+    "amount": "428"
+   },
+   {
+    "at_least": "540",
+    "less_than": "550",
+    "amount": "436"
+   },
+   {
+    "at_least": "550",
+    "less_than": "560",
+    "amount": "444"
+   },
+   {
+    "at_least": "560",
+    "less_than": "570",
+    "amount": "452"
+   },
+   {
+    "at_least": "570",
+    "less_than": "580",
+    "amount": "460"
+   },
+   {
+    "at_least": "580",
+    "less_than": "590",
+    "amount": "468"
+   },
+   {
+    "at_least": "590",
+    "less_than": "600",
+    "amount": "476"
+   },
+   {
+    "at_least": "600",
+    "less_than": "610",
+    "amount": "484"
+   },
+   {
+    "at_least": "610",
+    "less_than": "620",
+    "amount": "492"
+   },
+   {
+    "at_least": "620",
+    "less_than": "630",
+    "amount": "500"
+   },
+   {
+    "at_least": "630",
+    "less_than": "640",
+    "amount": "508"
+   },
+   {
+    "at_least": "640",
+    "less_than": "650",
+    "amount": "516"
+   },
+   {
+    "at_least": "650",
+    "less_than": "660",
+    "amount": "524"
+   },
+   {
+    "at_least": "660",
+    "less_than": "670",
+    "amount": "532"
+   },
+   {
+    "at_least": "670",
+    "less_than": "680",
+    "amount": "540"
+   },
+   {
+    "at_least": "680",
+    "less_than": "690",
+    "amount": "548"
+   },
+   {
+    "at_least": "690",
+    "less_than": "700",
+    "amount": "556"
+   },
+   {
+    "at_least": "700",
+    "less_than": "710",
+    "amount": "564"
+   },
+   {
+    "at_least": "710",
+    "less_than": "720",
+    "amount": "572"
+   },
+   {
+    "at_least": "720",
+    "less_than": "730",
+    "amount": "580"
+   },
+   {
+    "at_least": "730",
+    "less_than": "740",
+    "amount": "588"
+   },
+   {
+    "at_least": "740",
+    "less_than": "750",
+    "amount": "596"
+   },
+   {
+    "at_least": "750",
+    "less_than": "760",
+    "amount": "604"
+   },
+   {
+    "at_least": "760",
+    "less_than": "770",
+    "amount": "612"
+   },
+   {
+    "at_least": "770",
+    "less_than": "780",
+    "amount": "620"
+   },
+   {
+    "at_least": "780",
+    "less_than": "790",
+    "amount": "628"
+   },
+   {
+    "at_least": "790",
+    "less_than": "800",
+    "amount": "636"
+   },
+   {
+    "at_least": "800",
+    "less_than": "810",
+    "amount": "644"
+   },
+   {
+    "at_least": "810",
+    "less_than": "820",
+    "amount": "652"
+   },
+   {
+    "at_least": "820",
+    "less_than": "830",
+    "amount": "660"
+   },
+   {
+    "at_least": "830",
+    "less_than": "840",
+    "amount": "668"
+   },
+   {
+    "at_least": "840",
+    "less_than": "850",
+    "amount": "676"
+   },
+   {
+    "at_least": "850",
+    "less_than": "860",
+    "amount": "684"
+   },
+   {
+    "at_least": "860",
+    "less_than": "870",
+    "amount": "692"
+   },
+   {
+    "at_least": "870",
+    "less_than": "880",
+    "amount": "700"
+   },
+   {
+    "at_least": "880",
+    "less_than": "890",
+    "amount": "708"
+   },
+   {
+    "at_least": "890",
+    "less_than": "900",
+    "amount": "716"
+   },
+   {
+    "at_least": "900",
+    "less_than": "910",
+    "amount": "724"
+   },
+   {
+    "at_least": "910",
+    "less_than": "920",
+    "amount": "732"
+   },
+   {
+    "at_least": "920",
+    "less_than": "930",
+    "amount": "740"
+   },
+   {
+    "at_least": "930",
+    "less_than": "940",
+    "amount": "748"
+   },
+   {
+    "at_least": "940",
+    "less_than": "950",
+    "amount": "756"
+   },
+   {
+    "at_least": "950",
+    "less_than": "960",
+    "amount": "764"
+   },
+   {
+    "at_least": "960",
+    "less_than": "970",
+    "amount": "772"
+   },
+   {
+    "at_least": "970",
+    "less_than": "980",
+    "amount": "780"
+   },
+   {
+    "at_least": "980",
+    "less_than": "990",
+    "amount": "788"
+   },
+   {
+    "at_least": "990",
+    "less_than": "1000",
+    "amount": "796"
+   },
+   {
+    "at_least": "1000",
+    "less_than": "1010",
+    "amount": "804"
+   },
+   {
+    "at_least": "1010",
+    "less_than": "1020",
+    "amount": "812"
+   },
+   {
+    "at_least": "1020",
+    "less_than": "1030",
+    "amount": "820"
+   },
+   {
+    "at_least": "1030",
+    "less_than": "1040",
+    "amount": "828"
+   },
+   {
+    "at_least": "1040",
+    "less_than": "1050",
+    "amount": "836"
+   },
+   {
+    "at_least": "1050",
+    "less_than": "1060",
+    "amount": "844"
+   },
+   {
+    "at_least": "1060",
+    "less_than": "1070",
+    "amount": "852"
+   },
+   {
+    "at_least": "1070",
+    "less_than": "1080",
+    "amount": "860"
+   },
+   {
+    "at_least": "1080",
+    "less_than": "1090",
+    "amount": "868"
+   },
+   {
+    "at_least": "1090",
+    "less_than": "1100",
+    "amount": "876"
+   },
+   {
+    "at_least": "1100",
+    "less_than": "1110",
+    "amount": "884"
+   },
+   {
+    "at_least": "1110",
+    "less_than": "1120",
+    "amount": "892"
+   },
+   {
+    "at_least": "1120",
+    "less_than": "1130",
+    "amount": "900"
+   },
+   {
+    "at_least": "1130",
+    "less_than": "1140",
+    "amount": "908"
+   },
+   {
+    "at_least": "1140",
+    "less_than": "1150",
+    "amount": "916"
+   },
+   {
+    "at_least": "1150",
+    "less_than": "1160",
+    "amount": "924"
+   },
+   {
+    "at_least": "1160",
+    "less_than": "1170",
+    "amount": "932"
+   },
+   {
+    "at_least": "1170",
+    "less_than": "1180",
+    "amount": "940"
+   },
+   {
+    "at_least": "1180",
+    "less_than": "1190",
+    "amount": "948"
+   },
+   {
+    "at_least": "1190",
+    "less_than": "1200",
+    "amount": "956"
+   },
+   {
+    "at_least": "1200",
+    "less_than": "1210",
+    "amount": "964"
+   },
+   {
+    "at_least": "1210",
+    "less_than": "1220",
+    "amount": "972"
+   },
+   {
+    "at_least": "1220",
+    "less_than": "1230",
+    "amount": "980"
+   },
+   {
+    "at_least": "1230",
+    "less_than": "1240",
+    "amount": "988"
+   },
+   {
+    "at_least": "1240",
+    "less_than": "1250",
+    "amount": "996"
+   },
+   {
+    "at_least": "1250",
+    "less_than": "1260",
+    "amount": "1004"
+   },
+   {
+    "at_least": "1260",
+    "less_than": "1270",
+    "amount": "1012"
+   },
+   {
+    "at_least": "1270",
+    "less_than": "1280",
+    "amount": "1020"
+   },
+   {
+    "at_least": "1280",
+    "less_than": "1290",
+    "amount": "1028"
+   },
+   {
+    "at_least": "1290",
+    "less_than": "1300",
+    "amount": "1036"
+   },
+   {
+    "at_least": "1300",
+    "less_than": "1310",
+    "amount": "1044"
+   },
+   {
+    "at_least": "1310",
+    "less_than": "1320",
+    "amount": "1052"
+   },
+   {
+    "at_least": "1320",
+    "less_than": "1330",
+    "amount": "1060"
+   },
+   {
+    "at_least": "1330",
+    "less_than": "1340",
+    "amount": "1068"
+   },
+   {
+    "at_least": "1340",
+    "less_than": "1350",
+    "amount": "1076"
+   },
+   {
+    "at_least": "1350",
+    "less_than": "1360",
+    "amount": "1084"
+   },
+   {
+    "at_least": "1360",
+    "less_than": "1370",
+    "amount": "1092"
+   },
+   {
+    "at_least": "1370",
+    "less_than": "1380",
+    "amount": "1100"
+   },
+   {
+    "at_least": "1380",
+    "less_than": "1390",
+    "amount": "1108"
+   },
+   {
+    "at_least": "1390",
+    "less_than": "1400",
+    "amount": "1116"
+   },
+   {
+    "at_least": "1400",
+    "less_than": "1410",
+    "amount": "1124"
+   },
+   {
+    "at_least": "1410",
+    "less_than": "1420",
+    "amount": "1132"
+   },
+   {
+    "at_least": "1420",
+    "less_than": "1430",
+    "amount": "1140"
+   },
+   {
+    "at_least": "1430",
+    "less_than": "1440",
+    "amount": "1148"
+   },
+   {
+    "at_least": "1440",
+    "less_than": "1450",
+    "amount": "1156"
+   },
+   {
+    "at_least": "1450",
+    "less_than": "1460",
+    "amount": "1164"
+   }
+  ],
+  "table_b_or_more": {
+   "at_least": "1460",
+   "amount": "1168"
+  }
+ }
+}

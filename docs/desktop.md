@@ -97,7 +97,7 @@ state, returns and inflation; spending, cash and the withdrawal order; the
 Roth conversion strategy, its years and caps; the deductions (medical
 expenses, property tax, mortgage interest, gifts to charity and their
 growth), which federal Schedule A and Wisconsin's credits use; rent for
-Wisconsin's school property tax credit; and each person's birth date,
+Wisconsin's school property tax and homestead credits; and each person's birth date,
 balances, Social Security, Part D coverage and death date. Amounts given by
 year show as "by year (in the file)" and are edited in the file. A file
 written before `deductions` keeps those amounts in `wisconsin_credits`; the
