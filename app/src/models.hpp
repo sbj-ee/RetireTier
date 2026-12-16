@@ -7,6 +7,7 @@
 
 #include "retiretier/plan.hpp"
 #include "retiretier/strategy_search.hpp"
+#include "retiretier/stress.hpp"
 
 namespace retiretier::app {
 
@@ -92,6 +93,33 @@ class SearchModel : public QAbstractTableModel {
  private:
   const SearchResult* result_ = nullptr;
 };
+
+// A stress test, one row per plan: how often it was funded and the spread
+// of its ending values (after tax, start-year dollars).
+class StressModel : public QAbstractTableModel {
+  Q_OBJECT
+
+ public:
+  using QAbstractTableModel::QAbstractTableModel;
+
+  // Null clears. The result must outlive the model's use of it.
+  void set_result(const StressResult* result, const std::vector<StressPlanSummary>* summary);
+
+  int rowCount(const QModelIndex& parent = {}) const override;
+  int columnCount(const QModelIndex& parent = {}) const override;
+  QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const override;
+  QVariant headerData(int section, Qt::Orientation orientation, int role = Qt::DisplayRole) const override;
+
+  static QStringList headers();
+  enum Column { Plan, Funded, P10, P25, Median, P75, P90, MedianTax, WorstRun, WorstValue, BeatsBase };
+
+ private:
+  const StressResult* result_ = nullptr;
+  const std::vector<StressPlanSummary>* summary_ = nullptr;
+};
+
+// "98.6%": a share of runs, one decimal place, half away from zero.
+QString share(std::size_t part, std::size_t whole);
 
 // The ending value used to compare plans: after tax when the plan has an
 // ending_traditional_tax_rate, otherwise the total of the balances.

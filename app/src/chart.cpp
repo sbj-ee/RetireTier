@@ -82,17 +82,20 @@ qint64 StackedBarChart::total(int i) const {
   return t;
 }
 
-std::pair<qint64, int> StackedBarChart::axis() const {
-  qint64 top = 0;
-  for (int i = 0; i < years(); ++i) top = std::max(top, total(i));
-  // Whole dollars per tick at a round step; of 3 to 5 ticks, the lowest top (then more ticks).
-  const qint64 dollars_top = (top + 99) / 100;
+std::pair<qint64, int> nice_axis(qint64 top_cents) {
+  const qint64 dollars_top = (std::max<qint64>(0, top_cents) + 99) / 100;
   std::pair<qint64, int> best{0, 0};
   for (int n = 5; n >= 3; --n) {
     const qint64 axis = nice_step((dollars_top + n - 1) / n) * n * 100;
     if (best.second == 0 || axis < best.first) best = {axis, n};
   }
   return best;
+}
+
+std::pair<qint64, int> StackedBarChart::axis() const {
+  qint64 top = 0;
+  for (int i = 0; i < years(); ++i) top = std::max(top, total(i));
+  return nice_axis(top);
 }
 
 bool StackedBarChart::dark() const { return palette().color(QPalette::Window).lightness() < 128; }
@@ -290,6 +293,244 @@ void StackedBarChart::mouseMoveEvent(QMouseEvent* event) {
 }
 
 void StackedBarChart::leaveEvent(QEvent*) {
+  if (hovered_ != -1) {
+    hovered_ = -1;
+    update();
+  }
+}
+
+// ---- RangeChart ----------------------------------------------------------
+
+RangeChart::RangeChart(QWidget* parent) : QWidget(parent) {
+  setMouseTracking(true);
+  setAttribute(Qt::WA_Hover);
+}
+
+void RangeChart::set_data(const QString& title, std::vector<RangeRow> rows) {
+  title_ = title;
+  rows_ = std::move(rows);
+  if (hovered_ >= static_cast<int>(rows_.size())) hovered_ = -1;
+  setAccessibleName(title_);
+  updateGeometry();
+  update();
+}
+
+void RangeChart::clear() { set_data({}, {}); }
+
+bool RangeChart::dark() const { return palette().color(QPalette::Window).lightness() < 128; }
+
+std::pair<qint64, int> RangeChart::axis() const {
+  qint64 top = 0;
+  for (const auto& r : rows_) top = std::max(top, r.p90);
+  return nice_axis(top);
+}
+
+QSize RangeChart::minimumSizeHint() const {
+  const QFontMetrics fm(font());
+  return {360, fm.height() * 4 + static_cast<int>(rows_.size()) * fm.height() * 2};
+}
+
+QSize RangeChart::sizeHint() const {
+  const QFontMetrics fm(font());
+  return {720, fm.height() * 5 + static_cast<int>(std::max<std::size_t>(rows_.size(), 1)) * (fm.height() * 2 + 8)};
+}
+
+RangeChart::Layout RangeChart::layout() const {
+  Layout l;
+  const QFontMetrics fm(font());
+  QFont bold = font();
+  bold.setBold(true);
+  const int top = 8 + QFontMetrics(bold).height() + 6;
+  l.key_y = top;
+  const int key_h = fm.height() + 10;
+  int name_w = 0;
+  for (const auto& r : rows_) name_w = std::max(name_w, fm.horizontalAdvance(r.name));
+  // A few pixels of slack: eliding measures text a little differently.
+  l.name_w = std::min(name_w + 4, std::max(80, width() / 3));
+  const int left = 8 + l.name_w + 16;
+  // Room on the right for the median label of a bar that reaches the top.
+  const int right = fm.horizontalAdvance(QStringLiteral("$0,000,000")) / 2 + 12;
+  const int bottom = fm.height() + 10;
+  const int n = std::max<int>(1, static_cast<int>(rows_.size()));
+  const int avail = std::max(10, height() - top - key_h - bottom);
+  l.row_h = std::clamp(avail / n, fm.height() + 6, fm.height() * 3);
+  l.plot = QRect(left, top + key_h, std::max(10, width() - left - right), l.row_h * n);
+  return l;
+}
+
+double RangeChart::x_of(qint64 cents) const {
+  const Layout l = layout();
+  const qint64 max = axis_max();
+  if (max <= 0) return l.plot.left();
+  const double f = std::clamp(static_cast<double>(cents) / static_cast<double>(max), 0.0, 1.0);
+  return l.plot.left() + f * l.plot.width();
+}
+
+QRect RangeChart::box_rect(int i) const {
+  if (i < 0 || i >= static_cast<int>(rows_.size())) return {};
+  const Layout l = layout();
+  const auto& r = rows_.at(static_cast<std::size_t>(i));
+  const double h = std::min(16.0, l.row_h * 0.5);
+  const double cy = l.plot.top() + l.row_h * (i + 0.5);
+  const double x0 = x_of(r.p25), x1 = x_of(r.p75);
+  return QRectF(x0, cy - h / 2, std::max(2.0, x1 - x0), h).toAlignedRect();
+}
+
+int RangeChart::row_at(const QPoint& p) const {
+  if (rows_.empty()) return -1;
+  const Layout l = layout();
+  // The whole row, names included, is the hit target.
+  if (p.y() < l.plot.top() || p.y() >= l.plot.bottom() + 1 || p.x() < 0 || p.x() >= width()) return -1;
+  const int i = (p.y() - l.plot.top()) / std::max(1, l.row_h);
+  return i >= 0 && i < static_cast<int>(rows_.size()) ? i : -1;
+}
+
+QString RangeChart::hover_text(int i) const {
+  if (i < 0 || i >= static_cast<int>(rows_.size())) return {};
+  const auto& r = rows_.at(static_cast<std::size_t>(i));
+  const auto d = [](qint64 c) { return dollars(Money::from_cents(c)); };
+  QStringList lines{r.name,
+                    tr("90th percentile  %1").arg(d(r.p90)),
+                    tr("75th  %1").arg(d(r.p75)),
+                    tr("Median  %1").arg(d(r.p50)),
+                    tr("25th  %1").arg(d(r.p25)),
+                    tr("10th  %1").arg(d(r.p10))};
+  if (!r.note.isEmpty()) lines << r.note;
+  return lines.join(QLatin1Char('\n'));
+}
+
+void RangeChart::paintEvent(QPaintEvent*) {
+  QPainter g(this);
+  g.setRenderHint(QPainter::Antialiasing);
+  const Ink k = ink(dark());
+  const QColor mark(dark() ? kDark[0] : kLight[0]);
+  g.fillRect(rect(), k.surface);
+  const QFontMetrics fm(font());
+  QFont bold = font();
+  bold.setBold(true);
+  g.setFont(bold);
+  g.setPen(k.primary);
+  g.drawText(QPoint(8, 8 + QFontMetrics(bold).ascent()), title_);
+  g.setFont(font());
+  if (rows_.empty()) return;
+  const Layout l = layout();
+
+  // The key: what the line, the bar and the mark mean.
+  {
+    int x = l.plot.left();
+    const int cy = l.key_y + fm.height() / 2;
+    g.setPen(QPen(mark, 2));
+    g.drawLine(QPointF(x, cy), QPointF(x + 18, cy));
+    x += 24;
+    const QString a = tr("10th to 90th percentile");
+    g.setPen(k.secondary);
+    g.drawText(QPoint(x, l.key_y + fm.ascent()), a);
+    x += fm.horizontalAdvance(a) + 18;
+    g.setPen(Qt::NoPen);
+    g.setBrush(mark);
+    g.drawRoundedRect(QRectF(x, cy - 6, 18, 12), 3, 3);
+    x += 24;
+    const QString b = tr("25th to 75th");
+    g.setPen(k.secondary);
+    g.drawText(QPoint(x, l.key_y + fm.ascent()), b);
+    x += fm.horizontalAdvance(b) + 18;
+    g.setPen(QPen(k.primary, 2));
+    g.drawLine(QPointF(x + 4, cy - 7), QPointF(x + 4, cy + 7));
+    x += 14;
+    g.setPen(k.secondary);
+    g.drawText(QPoint(x, l.key_y + fm.ascent()), tr("median"));
+  }
+
+  // Grid and x axis.
+  const auto [max, ticks] = axis();
+  for (int t = 0; t <= ticks; ++t) {
+    const double x = l.plot.left() + static_cast<double>(l.plot.width()) * t / ticks;
+    g.setPen(QPen(t == 0 ? k.axis : k.grid, 1));
+    g.drawLine(QPointF(x, l.plot.top()), QPointF(x, l.plot.bottom() + 1));
+    g.setPen(k.secondary);
+    const QString label = compact_dollars(max / ticks * t);
+    g.drawText(QPointF(x - fm.horizontalAdvance(label) / 2.0, l.plot.bottom() + 6 + fm.ascent()), label);
+  }
+
+  for (int i = 0; i < static_cast<int>(rows_.size()); ++i) {
+    const auto& r = rows_.at(static_cast<std::size_t>(i));
+    const double top = l.plot.top() + static_cast<double>(l.row_h) * i;
+    const double cy = top + l.row_h / 2.0;
+    if (i == hovered_) g.fillRect(QRectF(0, top, width(), l.row_h), k.wash);
+    g.setPen(k.primary);
+    g.drawText(QRectF(8, top, l.name_w, l.row_h), Qt::AlignVCenter | Qt::AlignRight,
+               fm.elidedText(r.name, Qt::ElideMiddle, l.name_w));
+    // The whisker, then the bar over it, then the median through the bar.
+    g.setPen(QPen(mark, 2, Qt::SolidLine, Qt::RoundCap));
+    g.drawLine(QPointF(x_of(r.p10), cy), QPointF(x_of(r.p90), cy));
+    const QRect box = box_rect(i);
+    g.setPen(Qt::NoPen);
+    g.setBrush(mark);
+    g.drawRoundedRect(box, std::min(4.0, box.width() / 2.0), 4);
+    const double mx = x_of(r.p50);
+    g.setPen(QPen(k.surface, 4));
+    g.drawLine(QPointF(mx, box.top() - 3), QPointF(mx, box.bottom() + 4));
+    g.setPen(QPen(k.primary, 2));
+    g.drawLine(QPointF(mx, box.top() - 3), QPointF(mx, box.bottom() + 4));
+    // The median's value, past the end of the whisker.
+    g.setPen(k.secondary);
+    const QString label = compact_dollars(r.p50);
+    double lx = x_of(r.p90) + 8;
+    if (lx + fm.horizontalAdvance(label) > width() - 4) lx = x_of(r.p10) - 8 - fm.horizontalAdvance(label);
+    g.drawText(QPointF(lx, cy + fm.ascent() / 2.0 - 1), label);
+  }
+
+  // Tooltip for the hovered row: beside its marks (past the median label,
+  // or before the whisker), so the other rows stay in view; below or above
+  // the row only when neither side has room.
+  if (hovered_ >= 0) {
+    const QStringList lines = hover_text(hovered_).split(QLatin1Char('\n'));
+    int w = 0;
+    for (const auto& line : lines) w = std::max(w, fm.horizontalAdvance(line));
+    w += 20;
+    const int h = fm.height() * static_cast<int>(lines.size()) + 12;
+    const auto& r = rows_.at(static_cast<std::size_t>(hovered_));
+    const int cy = l.plot.top() + l.row_h * hovered_ + l.row_h / 2;
+    const int after = static_cast<int>(x_of(r.p90)) + 8 + fm.horizontalAdvance(compact_dollars(r.p50)) + 12;
+    const int before = static_cast<int>(x_of(r.p10)) - 12 - w;
+    int tx = 0;
+    int ty = std::clamp(cy - h / 2, 4, std::max(4, height() - h - 4));
+    if (after + w <= width() - 4) {
+      tx = after;
+    } else if (before >= l.plot.left()) {
+      tx = before;
+    } else {
+      const QRect box = box_rect(hovered_);
+      ty = l.plot.top() + l.row_h * (hovered_ + 1) + 4;
+      if (ty + h > height() - 4) ty = l.plot.top() + l.row_h * hovered_ - 4 - h;
+      ty = std::clamp(ty, 4, std::max(4, height() - h - 4));
+      tx = std::clamp(box.center().x() - w / 2, 4, std::max(4, width() - w - 4));
+    }
+    g.setPen(QPen(k.axis, 1));
+    g.setBrush(k.surface);
+    g.drawRoundedRect(QRect(tx, ty, w, h), 6, 6);
+    int ly = ty + 6;
+    for (int n = 0; n < lines.size(); ++n) {
+      QFont f = font();
+      f.setBold(n == 0 || n == 3);  // the name and the median
+      g.setFont(f);
+      g.setPen(k.primary);
+      g.drawText(QPoint(tx + 10, ly + fm.ascent()), lines.at(n));
+      ly += fm.height();
+    }
+    g.setFont(font());
+  }
+}
+
+void RangeChart::mouseMoveEvent(QMouseEvent* event) {
+  const int i = row_at(event->position().toPoint());
+  if (i != hovered_) {
+    hovered_ = i;
+    update();
+  }
+}
+
+void RangeChart::leaveEvent(QEvent*) {
   if (hovered_ != -1) {
     hovered_ = -1;
     update();

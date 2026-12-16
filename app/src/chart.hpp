@@ -61,7 +61,65 @@ class StackedBarChart : public QWidget {
   int hovered_ = -1;
 };
 
+// The spread of one plan's results across many runs, in cents.
+struct RangeRow {
+  QString name;
+  qint64 p10 = 0, p25 = 0, p50 = 0, p75 = 0, p90 = 0;
+  QString note;  // a last tooltip line, such as how often it was funded
+};
+
+// One row per plan: a thin line from the 10th to the 90th percentile, a bar
+// from the 25th to the 75th, a mark at the median, on one dollar axis from
+// zero. Hovering a row shows its figures.
+class RangeChart : public QWidget {
+  Q_OBJECT
+
+ public:
+  explicit RangeChart(QWidget* parent = nullptr);
+
+  void set_data(const QString& title, std::vector<RangeRow> rows);
+  void clear();
+
+  // For tests and accessibility.
+  const std::vector<RangeRow>& rows() const { return rows_; }
+  int row_at(const QPoint& p) const;     // row under p, or -1
+  QRect box_rect(int row) const;         // the 25th-75th bar
+  double x_of(qint64 cents) const;       // where a value sits on the axis
+  int hovered() const { return hovered_; }
+  QString hover_text(int row) const;
+  qint64 axis_max() const { return axis().first; }
+  int axis_ticks() const { return axis().second; }
+
+  QSize minimumSizeHint() const override;
+  QSize sizeHint() const override;
+
+ protected:
+  void paintEvent(QPaintEvent* event) override;
+  void mouseMoveEvent(QMouseEvent* event) override;
+  void leaveEvent(QEvent* event) override;
+
+ private:
+  struct Layout {
+    QRect plot;      // the value area, all rows
+    int key_y = 0;   // the line explaining the marks
+    int row_h = 0;
+    int name_w = 0;
+  };
+  Layout layout() const;
+  std::pair<qint64, int> axis() const;
+  bool dark() const;
+
+  QString title_;
+  std::vector<RangeRow> rows_;
+  int hovered_ = -1;
+};
+
 // Short dollars for axes: "$0", "$250K", "$1.5M".
 QString compact_dollars(qint64 cents);
+
+// A y or x axis from zero to at least top_cents: 3 to 5 ticks at a round
+// step in whole dollars, the lowest top (then the most ticks). Returns the
+// top in cents and the number of steps.
+std::pair<qint64, int> nice_axis(qint64 top_cents);
 
 }  // namespace retiretier::app

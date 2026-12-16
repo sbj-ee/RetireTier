@@ -3,24 +3,28 @@
 #include <QAction>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QCoreApplication>
 #include <QDockWidget>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QFrame>
+#include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
 #include <QMenuBar>
 #include <QProgressBar>
 #include <QSettings>
 #include <QSortFilterProxyModel>
+#include <QSpinBox>
 #include <QStatusBar>
 #include <QTabWidget>
 #include <QTableView>
 #include <QTime>
 #include <QToolBar>
 #include <QVBoxLayout>
+#include <limits>
 
 #include "format.hpp"
 
@@ -50,7 +54,8 @@ QTableView* make_table(QWidget* parent, QSortFilterProxyModel* proxy) {
 
 }  // namespace
 
-MainWindow::MainWindow(const QString& rules_dir, QWidget* parent) : QMainWindow(parent), session_(rules_dir) {
+MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
+    : QMainWindow(parent), session_(rules_dir), returns_file_(default_returns_file(QCoreApplication::applicationDirPath())) {
   setWindowTitle(QStringLiteral("RetireTier"));
   resize(1280, 780);
 
@@ -185,6 +190,63 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent) : QMainWindow(
   });
   fill_search();
 
+  // Stress test.
+  stress_page_ = new QWidget(tabs_);
+  auto* stress_layout = new QVBoxLayout(stress_page_);
+  stress_toggle_ = new QCheckBox(tr("Stress test: run every plan on sequences of returns from US market history, "
+                                    "now and on each save"),
+                                 stress_page_);
+  stress_layout->addWidget(stress_toggle_);
+  auto* stress_controls = new QHBoxLayout;
+  stress_controls->addWidget(new QLabel(tr("Stocks"), stress_page_));
+  stress_stocks_ = new QSpinBox(stress_page_);
+  stress_stocks_->setRange(0, 100);
+  stress_stocks_->setSingleStep(5);
+  stress_stocks_->setValue(60);
+  stress_stocks_->setSuffix(QStringLiteral("%"));
+  stress_stocks_->setToolTip(tr("The traditional and Roth accounts' share in the S&P 500; the rest is in 10-year "
+                                "Treasuries, rebalanced every year"));
+  stress_controls->addWidget(stress_stocks_);
+  stress_controls->addSpacing(12);
+  stress_controls->addWidget(new QLabel(tr("Sequences"), stress_page_));
+  stress_method_ = new QComboBox(stress_page_);
+  stress_method_->addItem(tr("Every historical window"));
+  stress_method_->addItem(tr("Years drawn at random"));
+  stress_method_->setToolTip(tr("Every run of consecutive years as long as the plan, or runs of years drawn at "
+                                "random from the whole history (a bootstrap)"));
+  stress_controls->addWidget(stress_method_);
+  stress_controls->addSpacing(12);
+  stress_controls->addWidget(new QLabel(tr("Runs"), stress_page_));
+  stress_runs_ = new QSpinBox(stress_page_);
+  stress_runs_->setRange(10, 100000);
+  stress_runs_->setSingleStep(100);
+  stress_runs_->setValue(1000);
+  stress_controls->addWidget(stress_runs_);
+  stress_controls->addWidget(new QLabel(tr("Seed"), stress_page_));
+  stress_seed_ = new QSpinBox(stress_page_);
+  stress_seed_->setRange(1, std::numeric_limits<int>::max());
+  stress_seed_->setValue(1);
+  stress_seed_->setToolTip(tr("The same seed draws the same years on every computer"));
+  stress_controls->addWidget(stress_seed_);
+  stress_controls->addStretch(1);
+  stress_layout->addLayout(stress_controls);
+  stress_summary_ = make_label(stress_page_);
+  stress_layout->addWidget(stress_summary_);
+  stress_chart_ = new RangeChart(stress_page_);
+  stress_layout->addWidget(stress_chart_, 2);
+  stress_sorted_ = new QSortFilterProxyModel(this);
+  stress_sorted_->setSourceModel(&stress_model_);
+  stress_view_ = make_table(stress_page_, stress_sorted_);
+  stress_layout->addWidget(stress_view_, 1);
+  tabs_->addTab(stress_page_, tr("Stress test"));
+  for (QSpinBox* spin : {stress_stocks_, stress_runs_, stress_seed_}) {
+    spin->setKeyboardTracking(false);  // run once the number is typed, not on every digit
+    connect(spin, qOverload<int>(&QSpinBox::valueChanged), this, [this] { apply_stress(); });
+  }
+  connect(stress_method_, qOverload<int>(&QComboBox::currentIndexChanged), this, [this] { apply_stress(); });
+  connect(stress_toggle_, &QCheckBox::toggled, this, [this] { apply_stress(); });
+  apply_stress();
+
   setCentralWidget(central);
 
   // The plan editor, beside the results so a change shows as it runs.
@@ -215,7 +277,10 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent) : QMainWindow(
   statusBar()->addPermanentWidget(busy_);
 
   connect(&session_, &PlanSession::started, this, [this] {
-    status_->setText(session_.search() ? tr("Running and searching strategies…") : tr("Running…"));
+    QString text = tr("Running");
+    if (session_.search()) text += tr(", searching strategies");
+    if (session_.stress()) text += tr(", stress testing");
+    status_->setText(text + QStringLiteral("…"));
     busy_->show();
   });
   connect(&session_, &PlanSession::finished, this, [this](std::shared_ptr<const SessionResult> r) { finished(std::move(r)); });
@@ -287,7 +352,8 @@ void MainWindow::finished(std::shared_ptr<const SessionResult> result) {
   show_selection();
   const auto n = result_->plans.size();
   QString ran = n == 1 ? tr("Ran 1 plan") : tr("Ran %1 plans").arg(n);
-  if (result_->search) ran += tr(" and %1 strategies").arg(result_->search->combinations);
+  if (result_->search) ran += tr(", %1 strategies").arg(result_->search->combinations);
+  if (result_->stress) ran += tr(", %1 stress runs").arg(result_->stress->result.sequences.size());
   status_->setText(tr("%4 in %1 ms at %2. Rules: %3")
                        .arg(result_->milliseconds)
                        .arg(QTime::currentTime().toString(QStringLiteral("HH:mm:ss")))
@@ -315,6 +381,110 @@ void MainWindow::show_selection() {
   fill_summary(np.plan, r);
   fill_charts(np.plan, r);
   fill_search();
+  fill_stress();
+}
+
+void MainWindow::set_returns_file(const QString& path) {
+  returns_file_ = path;
+  apply_stress();
+}
+
+void MainWindow::apply_stress() {
+  const bool bootstrap = stress_method_->currentIndex() == 1;
+  stress_runs_->setEnabled(bootstrap);
+  stress_seed_->setEnabled(bootstrap);
+  if (stress_toggle_->isChecked()) {
+    StressOptions o;
+    o.returns_file = returns_file_;
+    o.spec.stock_share = Decimal::from_units(stress_stocks_->value(), 2);
+    o.spec.method = bootstrap ? StressSpec::Method::Bootstrap : StressSpec::Method::Historical;
+    o.spec.runs = stress_runs_->value();
+    o.spec.seed = static_cast<std::uint64_t>(stress_seed_->value());
+    session_.set_stress(std::move(o));
+  } else {
+    session_.set_stress(std::nullopt);
+  }
+  fill_stress();
+}
+
+void MainWindow::fill_stress() {
+  // Only a result run with the settings now shown; a rerun is on its way otherwise.
+  const SessionStress* s = result_ && result_->stress && stress_toggle_->isChecked() ? &*result_->stress : nullptr;
+  if (s) {
+    const bool bootstrap = stress_method_->currentIndex() == 1;
+    const auto& spec = s->spec;
+    if (spec.stock_share != Decimal::from_units(stress_stocks_->value(), 2) ||
+        (spec.method == StressSpec::Method::Bootstrap) != bootstrap ||
+        (bootstrap && (spec.runs != stress_runs_->value() ||
+                       spec.seed != static_cast<std::uint64_t>(stress_seed_->value())))) {
+      s = nullptr;
+    }
+  }
+  stress_model_.set_result(s ? &s->result : nullptr, s ? &s->summary : nullptr);
+  if (!s) {
+    stress_chart_->clear();
+    if (!stress_toggle_->isChecked()) {
+      stress_summary_->setText(tr("Turn the stress test on to run every plan in the file on real sequences of market "
+                                  "returns since 1928 and see how often each runs out of money and how wide its "
+                                  "outcomes are. See docs/stress-test.md."));
+    } else if (result_ && !result_->stress_error.isEmpty() && !session_.running()) {
+      stress_summary_->setText(tr("The stress test could not run: %1").arg(result_->stress_error));
+    } else {
+      stress_summary_->setText(tr("Stress testing…"));
+    }
+    return;
+  }
+  const auto& spec = s->spec;
+  const int start = result_->plans.front().plan.start_year;
+  const int end = result_->plans.front().plan.end_year;
+  const auto runs = s->result.sequences.size();
+  QString text = spec.method == StressSpec::Method::Historical
+                     ? tr("%1 historical runs of %2 years: every window in %3–%4.")
+                           .arg(runs)
+                           .arg(end - start + 1)
+                           .arg(s->history_first)
+                           .arg(s->history_last)
+                     : tr("%1 runs of %2 years drawn at random from %3–%4 (seed %5).")
+                           .arg(runs)
+                           .arg(end - start + 1)
+                           .arg(s->history_first)
+                           .arg(s->history_last)
+                           .arg(spec.seed);
+  text += tr(" %1 stocks, the rest 10-year Treasuries; cash earns T-bill returns. Returns are made real, then put "
+             "on %2 inflation (%3). Ending values are after tax, in %4 dollars.")
+              .arg(percent(spec.stock_share), percent(spec.inflation),
+                   s->plan_inflation ? tr("the plan's") : tr("the plan sets none, so 2.5% is assumed"))
+              .arg(start);
+  QStringList shorts;
+  for (std::size_t i = 0; i < s->summary.size(); ++i) {
+    const auto& p = s->summary[i];
+    if (p.short_runs.empty()) continue;
+    QStringList labels;
+    for (std::size_t n = 0; n < p.short_runs.size() && n < 5; ++n) {
+      labels << QString::fromStdString(s->result.sequences.at(p.short_runs[n]).label);
+    }
+    if (p.short_runs.size() > 5) labels << tr("%1 more").arg(p.short_runs.size() - 5);
+    shorts << tr("%1 runs short in %2 of %3 (%4).")
+                  .arg(QString::fromStdString(p.name))
+                  .arg(p.short_runs.size())
+                  .arg(p.runs)
+                  .arg(labels.join(QStringLiteral(", ")));
+  }
+  if (shorts.isEmpty()) {
+    text += s->summary.size() == 1 ? tr(" The plan never runs short of money.")
+                                   : tr(" No plan runs short of money.");
+  } else {
+    text += QLatin1Char(' ') + shorts.join(QLatin1Char(' '));
+  }
+  text += tr(" Past returns, not a forecast.");
+  stress_summary_->setText(text);
+
+  std::vector<RangeRow> rows;
+  for (const auto& p : s->summary) {
+    rows.push_back({QString::fromStdString(p.name), p.p10.cents(), p.p25.cents(), p.p50.cents(), p.p75.cents(),
+                    p.p90.cents(), tr("Funded in %1 of runs").arg(share(p.funded, p.runs))});
+  }
+  stress_chart_->set_data(tr("Ending value after tax across %1 runs (%2 dollars)").arg(runs).arg(start), std::move(rows));
 }
 
 void MainWindow::fill_charts(const Plan& plan, const PlanResult& r) {

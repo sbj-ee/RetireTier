@@ -12,7 +12,8 @@
 
 namespace retiretier::app {
 
-std::shared_ptr<const SessionResult> run_plan_file(const QString& path, const QString& rules_dir, bool search) {
+std::shared_ptr<const SessionResult> run_plan_file(const QString& path, const QString& rules_dir, bool search,
+                                                   const StressOptions* stress) {
   QElapsedTimer clock;
   clock.start();
   std::ifstream in(QFile::encodeName(path).toStdString());
@@ -44,6 +45,24 @@ std::shared_ptr<const SessionResult> run_plan_file(const QString& path, const QS
       out->search_real = search_strategies(out->plans.front().plan, spec, cache);
     }
   }
+  if (stress) {
+    // The plans ran; a stress test that cannot run says why on its own tab.
+    try {
+      if (stress->returns_file.isEmpty()) throw std::runtime_error("no market history file (data/returns/us-annual.json) found");
+      const ReturnHistory history = load_return_history(QFile::encodeName(stress->returns_file).toStdString());
+      SessionStress s;
+      s.spec = stress->spec;
+      s.plan_inflation = !inflation.is_zero();
+      s.spec.inflation = s.plan_inflation ? inflation : stress->default_inflation;
+      s.history_first = history.years.front().year;
+      s.history_last = history.years.back().year;
+      s.result = run_stress(out->plans, history, s.spec, QFile::encodeName(rules_dir).toStdString());
+      s.summary = summarize_stress(s.result);
+      out->stress = std::move(s);
+    } catch (const std::exception& e) {
+      out->stress_error = QString::fromStdString(e.what());
+    }
+  }
   out->milliseconds = clock.elapsed();
   return out;
 }
@@ -60,6 +79,22 @@ QString default_rules_dir(const QString& application_dir) {
   }
 #ifdef RETIRETIER_SOURCE_DIR
   const QString source = QStringLiteral(RETIRETIER_SOURCE_DIR "/rules");
+  if (usable(source)) return source;
+#endif
+  return {};
+}
+
+QString default_returns_file(const QString& application_dir) {
+  const auto usable = [](const QString& f) { return !f.isEmpty() && QFileInfo(f).isFile(); };
+  const QString env = qEnvironmentVariable("RETIRETIER_RETURNS");
+  if (usable(env)) return QFileInfo(env).absoluteFilePath();
+  for (const QString& rel : {QStringLiteral("data/returns/us-annual.json"),
+                             QStringLiteral("../share/retiretier/data/returns/us-annual.json")}) {
+    const QString f = QDir(application_dir).filePath(rel);
+    if (usable(f)) return QFileInfo(f).absoluteFilePath();
+  }
+#ifdef RETIRETIER_SOURCE_DIR
+  const QString source = QStringLiteral(RETIRETIER_SOURCE_DIR "/data/returns/us-annual.json");
   if (usable(source)) return source;
 #endif
   return {};
@@ -102,6 +137,11 @@ void PlanSession::set_search(bool on) {
   if (!path_.isEmpty()) rerun();
 }
 
+void PlanSession::set_stress(std::optional<StressOptions> options) {
+  stress_ = std::move(options);
+  if (!path_.isEmpty()) rerun();
+}
+
 void PlanSession::watch() {
   if (path_.isEmpty()) return;
   if (QFileInfo::exists(path_) && !files_.files().contains(path_)) files_.addPath(path_);
@@ -121,10 +161,11 @@ void PlanSession::rerun() {
   const QString path = path_;
   const QString rules = rules_dir_;
   const bool search = search_;
+  const std::optional<StressOptions> stress = stress_;
   emit started();
-  watcher_.setFuture(QtConcurrent::run([path, rules, search, generation]() -> Outcome {
+  watcher_.setFuture(QtConcurrent::run([path, rules, search, stress, generation]() -> Outcome {
     try {
-      return Outcome{run_plan_file(path, rules, search), QString(), generation};
+      return Outcome{run_plan_file(path, rules, search, stress ? &*stress : nullptr), QString(), generation};
     } catch (const std::exception& e) {
       return Outcome{nullptr, QString::fromStdString(e.what()), generation};
     }

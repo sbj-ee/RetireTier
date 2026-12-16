@@ -326,4 +326,137 @@ QVariant SearchModel::headerData(int section, Qt::Orientation orientation, int r
   return {};
 }
 
+QString share(std::size_t part, std::size_t whole) {
+  if (whole == 0) return QStringLiteral("—");
+  // Tenths of a percent, rounded half away from zero, in integers.
+  const auto tenths = (static_cast<unsigned long long>(part) * 2000 + whole) / (2 * whole);
+  return QStringLiteral("%1.%2%").arg(tenths / 10).arg(tenths % 10);
+}
+
+void StressModel::set_result(const StressResult* result, const std::vector<StressPlanSummary>* summary) {
+  beginResetModel();
+  result_ = result && summary ? result : nullptr;
+  summary_ = result && summary ? summary : nullptr;
+  endResetModel();
+}
+
+int StressModel::rowCount(const QModelIndex& parent) const {
+  return parent.isValid() || !summary_ ? 0 : static_cast<int>(summary_->size());
+}
+
+int StressModel::columnCount(const QModelIndex& parent) const {
+  return parent.isValid() ? 0 : static_cast<int>(headers().size());
+}
+
+QStringList StressModel::headers() {
+  return {tr("Plan"), tr("Funded"), tr("10th"), tr("25th"), tr("Median"), tr("75th"), tr("90th"),
+          tr("Median tax"), tr("Worst run"), tr("Worst value"), tr("Beats base")};
+}
+
+QVariant StressModel::data(const QModelIndex& index, int role) const {
+  if (!index.isValid() || !summary_) return {};
+  const auto& s = summary_->at(static_cast<std::size_t>(index.row()));
+  const auto money = [&](Money m) -> QVariant {
+    switch (role) {
+      case Qt::DisplayRole:
+        return dollars(m);
+      case kRawRole:
+        return QVariant::fromValue<qlonglong>(m.cents());
+      case Qt::TextAlignmentRole:
+        return QVariant(Qt::AlignRight | Qt::AlignVCenter);
+      case Qt::ToolTipRole:
+        return QString::fromStdString(m.to_string());
+      default:
+        return {};
+    }
+  };
+  const auto ratio = [&](std::size_t part, std::size_t whole, const QString& tip) -> QVariant {
+    switch (role) {
+      case Qt::DisplayRole:
+        return share(part, whole);
+      case kRawRole:
+        return whole ? static_cast<double>(part) / static_cast<double>(whole) : 0.0;
+      case Qt::TextAlignmentRole:
+        return QVariant(Qt::AlignRight | Qt::AlignVCenter);
+      case Qt::ToolTipRole:
+        return tip;
+      default:
+        return {};
+    }
+  };
+  const auto label = [&](std::size_t run) { return QString::fromStdString(result_->sequences.at(run).label); };
+  switch (index.column()) {
+    case Plan:
+      if (role == Qt::DisplayRole || role == kRawRole) return QString::fromStdString(s.name);
+      return {};
+    case Funded: {
+      QString tip = tr("%1 of %2 runs paid every year's spending and tax").arg(s.funded).arg(s.runs);
+      if (!s.short_runs.empty()) {
+        QStringList shorts;
+        const auto& runs = result_->plans.at(static_cast<std::size_t>(index.row())).runs;
+        for (const auto r : s.short_runs) {
+          const auto& first = runs.at(r).first_unfunded_year;
+          shorts << (first ? tr("%1 (first short in %2)").arg(label(r)).arg(*first) : label(r));
+        }
+        tip += tr("\nShort of money:\n%1").arg(shorts.join(QLatin1Char('\n')));
+      }
+      return ratio(s.funded, s.runs, tip);
+    }
+    case P10:
+      return money(s.p10);
+    case P25:
+      return money(s.p25);
+    case Median:
+      return money(s.p50);
+    case P75:
+      return money(s.p75);
+    case P90:
+      return money(s.p90);
+    case MedianTax:
+      return money(s.median_tax);
+    case WorstRun:
+      if (role == Qt::DisplayRole || role == kRawRole) return label(s.worst);
+      if (role == Qt::ToolTipRole) return tr("The history years of the run that ended lowest");
+      return {};
+    case WorstValue:
+      return money(result_->plans.at(static_cast<std::size_t>(index.row())).runs.at(s.worst).ending_after_tax_real);
+    case BeatsBase:
+      if (!s.beats_base) {
+        if (role == Qt::DisplayRole) return QStringLiteral("—");
+        if (role == kRawRole) return -1.0;
+        if (role == Qt::ToolTipRole) return tr("The base plan, which the others are measured against");
+        return {};
+      }
+      return ratio(*s.beats_base, s.runs, tr("Runs in which this plan ends above the base plan on the same returns"));
+    default:
+      return {};
+  }
+}
+
+QVariant StressModel::headerData(int section, Qt::Orientation orientation, int role) const {
+  if (orientation != Qt::Horizontal) return {};
+  const auto h = headers();
+  if (section < 0 || section >= h.size()) return {};
+  if (role == Qt::DisplayRole) return h.at(section);
+  if (role == Qt::ToolTipRole) {
+    switch (section) {
+      case Funded:
+        return tr("Share of runs in which no year left spending or tax unfunded");
+      case P10:
+      case P25:
+      case Median:
+      case P75:
+      case P90:
+        return tr("Percentile of the ending value after tax, in start-year dollars (nearest rank)");
+      case MedianTax:
+        return tr("Median lifetime federal, state and IRMAA, nominal");
+      case BeatsBase:
+        return tr("Share of runs in which the plan ends above the base plan on the same returns");
+      default:
+        return {};
+    }
+  }
+  return {};
+}
+
 }  // namespace retiretier::app
