@@ -847,6 +847,34 @@ class AppTest : public QObject {
     QCOMPARE(file()["deductions"]["charitable_carryover"]["2026"], nlohmann::json("500"));
   }
 
+  void summary_notes_wisconsin_irc_68_estimate() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("plan.json"));
+    auto doc = read(kSource + QStringLiteral("/docs/example-plan.json"));
+    doc.erase("variants");
+    MainWindow w(kRules);
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    write(path, doc);
+    w.open(path);
+    QVERIFY(done.wait(20000));
+    QVERIFY(!w.summary_notes()->text().contains(QStringLiteral("IRC 68")));
+
+    // Over the applicable amount: the summary says the amounts are estimates,
+    // and the year's note shows the limitation.
+    doc["recurring_income"]["pensions_annuities"] = "600000";
+    doc["deductions"] = {{"mortgage_interest", "60000"}, {"charitable_gifts", "60000"}};
+    write(path, doc);
+    QVERIFY(done.wait(20000));
+    QVERIFY(w.result());
+    QVERIFY(w.summary_notes()->text().contains(QStringLiteral("Wisconsin's IRC 68 limitation")));
+    QVERIFY(w.summary_notes()->text().contains(QStringLiteral("RetireTier's estimate")));
+    bool noted = false;
+    for (const auto& s : w.result()->nominal[0].years[0].notes) {
+      noted = noted || s.find("Wisconsin IRC 68 limitation") != std::string::npos;
+    }
+    QVERIFY(noted);
+  }
+
   void editor_edits_wisconsin_charitable_carryover() {
     QTemporaryDir dir;
     const QString path = dir.filePath(QStringLiteral("plan.json"));

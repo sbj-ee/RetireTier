@@ -1672,6 +1672,16 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
                             st->homestead_household_income.to_string() + ", property taxes and rent " +
                             st->homestead_property_taxes.to_string() + ")");
       }
+      // IRC 68 as Wisconsin adopts it: the applicable amounts are
+      // RetireTier's estimate until DOR publishes them.
+      if (st->itemized_limitation > Money{}) {
+        out.notes.push_back("Wisconsin IRC 68 limitation: AGI over the " +
+                            st->itemized_limitation_threshold.to_string() +
+                            " applicable amount (estimated) takes " + st->itemized_limitation.to_string() +
+                            " off the limited deductions; Schedule 1's interest and gifts keep " +
+                            st->itemized_limitation_share->to_string() + " (" +
+                            st->itemized_limited_away.to_string() + " less)");
+      }
       if (st->retirement_subtraction_declined > Money{}) {
         out.notes.push_back("Wisconsin 67+ retirement subtraction (" + st->retirement_subtraction_declined.to_string() +
                             ") not claimed: the credits it bars save more (tax " + st->tax.to_string() + " instead of " +

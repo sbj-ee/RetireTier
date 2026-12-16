@@ -529,7 +529,9 @@ $340,750 single, $204,450 married filing separately, from the statute's
 $300,000, $275,000 and $250,000 grown by CPI-U from 2012 to 2016 and
 chained CPI-U from 2016 to 2025, rounded down to $50. They are marked
 projected, with their method, and may differ from DOR's by a $50 step or a
-little more; later years grow by the chained CPI-U assumption.
+little more; later years grow by the chained CPI-U assumption. A year it
+applies to has a note with the applicable amount, the reduction, the share
+kept and what it took off Schedule 1.
 
 **Mortgage interest in Wisconsin.** Under the IRC as amended to December 31,
 2022, the $750,000 limit and the bar on home equity interest (IRC

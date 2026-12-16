@@ -1028,6 +1028,29 @@ TEST_CASE("plan: Wisconsin's own mortgage interest", "[plan][wisconsin][mortgage
   CHECK_THROWS_WITH(run(doc), ContainsSubstring("wi_mortgage_interest needs state us-wi"));
 }
 
+TEST_CASE("plan: Wisconsin's IRC 68 limitation is noted", "[plan][wisconsin][limitation]") {
+  auto doc = single_doc();
+  doc["state"] = "us-wi";
+  doc["recurring_income"]["pensions_annuities"] = "500000";
+  doc["deductions"] = nlohmann::json::parse(R"({"mortgage_interest": "40000", "charitable_gifts": "40000"})");
+  const auto r = run(doc);
+  REQUIRE(r.years[0].state);
+  const auto& w = *r.years[0].state;
+  REQUIRE(w.itemized_limitation > Money{});
+  CHECK(w.itemized_limitation_threshold == Money::dollars(340750));
+  CHECK(has_note(r.years[0], "Wisconsin IRC 68 limitation: AGI over the 340750.00 applicable amount (estimated) takes " +
+                                 w.itemized_limitation.to_string() + " off the limited deductions; Schedule 1's "
+                                 "interest and gifts keep " + w.itemized_limitation_share->to_string() + " (" +
+                                 w.itemized_limited_away.to_string() + " less)"));
+  // 2027 grows the amount by the chained CPI-U assumption.
+  REQUIRE(r.years[1].state);
+  CHECK(r.years[1].state->itemized_limitation_threshold >= Money::dollars(340750));
+
+  // Under the applicable amount, no note.
+  doc["recurring_income"]["pensions_annuities"] = "50000";
+  CHECK_FALSE(has_note(run(doc).years[0], "IRC 68"));
+}
+
 TEST_CASE("plan: after a death the survivor keeps half of Wisconsin's gifts carried over", "[plan][wisconsin][carryover][survivor]") {
   auto doc = couple_doc();  // Ash dies in 2026
   doc["state"] = "us-wi";

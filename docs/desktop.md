@@ -47,7 +47,9 @@ The status bar shows the folder in use.
   `ending_traditional_tax_rate`, otherwise the balances' total), lifetime
   federal, state and IRMAA tax, whether spending was fully funded (and if not,
   by how much and from when), ending balances, and notes such as projected
-  rules or an unknown IRMAA.
+  rules, an unknown IRMAA, or Wisconsin's IRC 68 limitation (its applicable
+  amounts are RetireTier's estimate until DOR publishes them; the year's
+  note gives the amount, the reduction and what it took off Schedule 1).
 - **Charts**: three sub-tabs, all following the **Dollars** toggle (nominal
   or start-year dollars) and light/dark desktop theme:
   - **Balances & Tax**: balances at the end of each year by account
