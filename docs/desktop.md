@@ -120,6 +120,16 @@ first year. Clearing every row removes the object. A file written before
 them there, and has no insurance premium or carryover rows (they belong in
 `deductions`).
 
+**Wisconsin credits** has the same rows for Wisconsin's own carryover,
+**WI carryover from** each year (`deductions.wi_charitable_carryover`):
+Wisconsin limits gifts to 50% of AGI with no 0.5% floor, so its carryover
+can differ. They are on only when the plan's state is Wisconsin. While the
+file has no Wisconsin carryover, Wisconsin uses the federal one, and each
+row shows that year's federal amount greyed ("federal: 1800"). The first
+change copies the federal years in and then sets that year, so the others
+keep what the form showed. Clearing every row leaves an empty object (no
+Wisconsin carryover) while there is a federal one.
+
 - **Plan**: plan years, description, filing status, survivor filing status,
   state, returns, Social Security COLA, health premium growth, inflation,
   spending, cash, withdrawal order, ending tax rates, Roth conversion

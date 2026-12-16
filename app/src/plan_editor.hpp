@@ -149,6 +149,7 @@ class PlanEditor : public QWidget {
     // A charitable carryover row: the gift year is this many years before
     // start_year, so the path's last part and the label follow start_year.
     int years_before_start = 0;
+    bool wisconsin = false;  // in deductions.wi_charitable_carryover, not charitable_carryover
   };
 
   struct VariantField {
