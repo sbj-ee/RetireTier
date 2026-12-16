@@ -20,6 +20,7 @@ coverage before Medicare and the premium tax credit).
 | `recurring_income` | The same every year (not grown): `wages`, `taxable_interest`, `us_government_interest`, `tax_exempt_interest`, `tax_exempt_interest_wi_exempt`, `pensions_annuities`, `other_ordinary_income`, `adjustments`, `ordinary_dividends`, `qualified_dividends` (part of `ordinary_dividends`), `long_term_capital_gains`, `short_term_capital_gains` (net gains received in cash, non-negative). |
 | `capital_loss_carryover` | Capital loss carryovers into `start_year`, as positive amounts: `short_term`, `long_term` (federal, Schedule D lines 6 and 14) and `wi_short_term`, `wi_long_term` (Wisconsin keeps its own, Schedule WD lines 7 and 16). Default 0. |
 | `state` | `"us-wi"` or omitted. `wisconsin_exclude_conversions: true` takes the conservative reading of the 67+ subtraction. |
+| `wisconsin_credits` | What Wisconsin's credits are figured from (below). Needs `state` `"us-wi"`. |
 | `conversions` | Roth conversion strategy (below). |
 | `magi_history` | `{"2024": {"magi": "...", "filing_status": "mfj"}, ...}`: MAGI already on record. IRMAA looks back two years, so the first two plan years need it; without it IRMAA is reported unknown, never $0. |
 | `investment_return` | Annual return on both accounts. |
@@ -148,6 +149,55 @@ Roth ran out. Roth withdrawals are treated as tax-free (qualified: the owner
 because earnings taken early can be taxed and penalized; that is not
 modeled, nor is the five-year rule.
 
+## Wisconsin credits
+
+~~~json
+"wisconsin_credits": {
+  "property_tax": "5200",
+  "medical_expenses": "9000",
+  "mortgage_interest": {"2026": "6100", "2027": "5400", "2028": "4600"},
+  "charitable_gifts": "3000",
+  "growth": "0.03"
+}
+~~~
+
+| Field | Meaning |
+|---|---|
+| `property_tax` | Property taxes paid in the year on the home (principal dwelling), less special assessments and service charges. For the school property tax credit. |
+| `rent`, `rent_includes_heat` | Rent paid for the home, and whether heat was included (required with `rent`: the credit counts 20% of rent with heat, 25% without). |
+| `medical_expenses` | Medical and dental expenses as on a federal Schedule A, before the 7.5%-of-AGI floor (the plan applies it), less insurance premiums Wisconsin lets you subtract on Schedule SB. |
+| `mortgage_interest` | Home mortgage interest (not on a second home outside Wisconsin or a boat). |
+| `charitable_gifts` | Gifts to charity paid from cash. QCDs are excluded from income instead and do not belong here. |
+| `growth` | Yearly growth of the amounts given as one figure. Default: `spending_growth`. |
+
+Each amount is either one figure (the `start_year` amount, grown each later
+year by `growth`) or amounts by year (not grown; a year not listed is 0).
+They only feed the credits: pay them out of `spending` as usual.
+
+Each year Wisconsin's tax before credits is reduced, not below zero, by:
+
+- **School property tax credit** (s. 71.07(9), Form 1 line 17): 12% of
+  property taxes, or of rent counted as property taxes, on at most $2,500 in
+  all ($1,250 married filing separately), so at most $300 ($150). Figured as
+  DOR's tables do: the credit of the midpoint of each $25 step of property
+  taxes or $100 step of rent, rounded to the dollar. The tests check every
+  row of the 2026 tables.
+- **Itemized deduction credit** (s. 71.07(5), Schedule 1): 5% of medical
+  expenses above 7.5% of federal AGI, mortgage interest and gifts to charity,
+  less the Wisconsin standard deduction.
+
+Claiming the 67+ retirement subtraction gives up every Wisconsin credit for
+that year (s. 71.05(6)(b)54m.d.). The subtraction is optional, so each year
+the plan figures the return both ways and keeps the one with less tax (a tie
+keeps the subtraction); the year's notes say which and by how much. The
+subtraction usually wins, but not with a small subtraction against a full
+property tax credit.
+
+Not modeled: federal itemizing (the federal standard deduction is always
+taken), the homestead credit, the married couple credit (it needs earned
+income) and other credits, charitable deduction limits, casualty losses, and
+the medical care insurance subtraction.
+
 ## How a year runs
 
 1. Rules for the year: published, or projected from the latest published year.
@@ -156,7 +206,7 @@ modeled, nor is the five-year rule.
 4. Brokerage dividends (taxable, paid in cash). Per person: RMD (prior year-end balance / Uniform Lifetime divisor for the age reached that year, from the first RMD year; the first-year deferral to April 1 is not used), QCD, and withdrawal = max(RMD, planned + QCD).
 5. With `spending`, after the cash account: a brokerage sale and extra traditional withdrawals, in `withdrawal_order`. Each source is used in full if needed, and the one that finishes the job is sized to the smallest whole-dollar amount that funds the year, including its own tax; the conversion is recomputed for each candidate. With `withdrawal_limits`, each source goes only as far as the limits allow, then Roth pays, and only if Roth runs out do the sources go past the limits.
 6. Roth conversion, per the strategy, from what is left.
-7. Federal tax (regular tax with 0/15/20% on qualified dividends and long-term gains, plus the 3.8% net investment income tax), state tax (Wisconsin subtracts 30% of long-term gains), and IRMAA (each person on Medicare, tier from the household MAGI two years back: the Part B add-on, plus the Part D add-on unless the person has `medicare_part_d: false`).
+7. Federal tax (regular tax with 0/15/20% on qualified dividends and long-term gains, plus the 3.8% net investment income tax), state tax (Wisconsin subtracts 30% of long-term gains, and takes the 67+ subtraction or its credits, whichever leaves less tax), and IRMAA (each person on Medicare, tier from the household MAGI two years back: the Part B add-on, plus the Part D add-on unless the person has `medicare_part_d: false`).
 8. Marketplace coverage: the premium tax credit from the year's household income, as on Form 8962 ([aca.md](aca.md)).
 9. Cash: income + dividends + brokerage sale + withdrawals (less QCDs) - spending - taxes - IRMAA - Marketplace premiums less the credit. A surplus goes to the cash account; a shortfall the cash account and traditional accounts cannot cover comes from Roth, then is reported as unfunded.
 10. Balances: flows at the start of the year, then growth.

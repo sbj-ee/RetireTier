@@ -194,3 +194,127 @@ TEST_CASE("Wisconsin subtracts 30% of long-term gain, none of short-term", "[wis
   CHECK(w.subtraction_capital_gain == Money::dollars(3000));
   CHECK(w.wisconsin_income == Money::dollars(54000));  // 57,000 - 3,000; dividends fully taxed
 }
+
+namespace {
+Money spt(FilingStatus s, const char* property, const char* with_heat = "0", const char* without_heat = "0") {
+  retiretier::WisconsinCreditInputs in;
+  in.property_tax = Money::parse(property);
+  in.rent_heat_included = Money::parse(with_heat);
+  in.rent_heat_not_included = Money::parse(without_heat);
+  return retiretier::school_property_tax_credit(wi(), s, in);
+}
+
+// Both born so they are 67 by the end of 2026, filing jointly, with
+// Social Security of $40,000 and $6,000 of property taxes.
+HouseholdYear couple_67(const char* ira, const char* interest) {
+  HouseholdYear h;
+  h.tax_year = 2026;
+  h.filing = Filing{FilingStatus::MarriedJoint, false};
+  h.primary = Filer{Date{1958, 3, 1}, false};
+  h.spouse = Filer{Date{1959, 7, 1}, false};
+  h.income.ira_distributions = Money::parse(ira);
+  h.income.taxable_interest = Money::parse(interest);
+  h.income.social_security_benefits = Money::dollars(40000);
+  h.wi_credit_inputs.property_tax = Money::dollars(6000);
+  h.wi_credit_inputs.medical_expenses = Money::dollars(15000);
+  h.wi_credit_inputs.charitable_gifts = Money::dollars(8000);
+  return h;
+}
+}  // namespace
+
+TEST_CASE("school property tax credit: DOR's tables and their limits", "[wisconsin][credits]") {
+  // The full tables are checked row by row in the real-world fixture; here,
+  // how the amounts combine (Form 1 line 17, Special Cases).
+  CHECK(spt(FilingStatus::Single, "0") == Money{});
+  CHECK(spt(FilingStatus::Single, "1000") == Money::dollars(122));     // 1,000-1,025
+  CHECK(spt(FilingStatus::Single, "1000", "2000") == Money::dollars(171));  // + 49, rent with heat 2,000-2,100
+  // Renter's Worksheet: rent with heat and without, each from its column, added.
+  CHECK(spt(FilingStatus::Single, "0", "3000", "3000") == Money::dollars(73 + 92));
+  // At most $300 in all.
+  CHECK(spt(FilingStatus::MarriedJoint, "2000", "0", "4000") == Money::dollars(300));  // 242 + 122
+  CHECK(spt(FilingStatus::MarriedJoint, "9000") == Money::dollars(300));
+  // Married filing separately: 12% of the first $1,250, so $150 at most.
+  CHECK(spt(FilingStatus::MarriedSeparate, "1000") == Money::dollars(122));
+  CHECK(spt(FilingStatus::MarriedSeparate, "2500") == Money::dollars(150));
+  CHECK(spt(FilingStatus::MarriedSeparate, "0", "0", "20000") == Money::dollars(150));
+}
+
+TEST_CASE("itemized deduction credit: Schedule 1", "[wisconsin][credits]") {
+  auto h = single_2026(Date{1970, 6, 1});  // 56: no retirement subtraction
+  h.income.wages = Money::dollars(90000);
+  h.wi_credit_inputs.medical_expenses = Money::dollars(40000);
+  h.wi_credit_inputs.interest_paid = Money::dollars(12000);
+  h.wi_credit_inputs.charitable_gifts = Money::dollars(10000);
+  h.wi_credit_inputs.property_tax = Money::dollars(4000);
+  const auto t = both(h);
+  CHECK(t.standard_deduction == Money::parse("5574.40"));  // 13,960 - 12% x 69,880
+  // Taxable 90,000 - 5,574.40 - 700 = 83,725.60: 2,149.81 + 5.3% x 31,775.60.
+  CHECK(t.tax_before_credits == Money::parse("3833.92"));
+  CHECK(t.itemized_medical == Money::dollars(33250));  // 40,000 - 7.5% x 90,000
+  CHECK(t.itemized_total == Money::dollars(55250));
+  CHECK(t.itemized_deduction_credit == Money::parse("2483.78"));  // 5% x (55,250 - 5,574.40)
+  CHECK(t.school_property_tax_credit == Money::dollars(300));
+  CHECK(t.credits == Money::parse("2783.78"));
+  CHECK(t.tax == Money::parse("1050.14"));
+  CHECK_FALSE(t.credits_barred);
+  CHECK_FALSE(t.other_choice_tax);
+
+  // Below the standard deduction, no itemized credit.
+  h.wi_credit_inputs.medical_expenses = Money{};
+  h.wi_credit_inputs.interest_paid = Money{};
+  h.wi_credit_inputs.charitable_gifts = Money::dollars(5000);
+  CHECK(both(h).itemized_deduction_credit == Money{});
+}
+
+TEST_CASE("credits are not more than the tax", "[wisconsin][credits]") {
+  auto h = single_2026(Date{1970, 6, 1});
+  h.income.wages = Money::dollars(18000);
+  h.wi_credit_inputs.property_tax = Money::dollars(3000);
+  const auto t = both(h);
+  CHECK(t.tax_before_credits == Money::parse("116.90"));  // 3.5% x (18,000 - 13,960 - 700)
+  CHECK(t.school_property_tax_credit == Money::dollars(300));
+  CHECK(t.credits == Money::parse("116.90"));
+  CHECK(t.tax == Money{});
+}
+
+TEST_CASE("the 67+ subtraction or the credits, whichever leaves less tax", "[wisconsin][credits]") {
+  // $6,000 of IRA and $30,000 of interest: AGI 52,200 (taxable Social
+  // Security 16,200). Without the subtraction: Wisconsin income 36,000,
+  // standard deduction 25,840 - 19.778% x 6,960 = 24,463.45, taxable
+  // 9,636.55, tax 337.28, less the $300 credit: 37.28. With it: income
+  // 30,000, deduction 25,650.13, taxable 2,449.87, tax 85.75.
+  auto t = both(couple_67("6000", "30000"));
+  CHECK(t.federal_agi == Money::dollars(52200));
+  CHECK(t.subtraction_retirement == Money{});
+  CHECK(t.retirement_subtraction_declined == Money::dollars(6000));
+  CHECK_FALSE(t.credits_barred);
+  CHECK(t.tax_before_credits == Money::parse("337.28"));
+  CHECK(t.itemized_medical == Money::dollars(11085));  // 15,000 - 7.5% x 52,200
+  CHECK(t.itemized_deduction_credit == Money{});       // 19,085 is under the standard deduction
+  CHECK(t.school_property_tax_credit == Money::dollars(300));
+  CHECK(t.tax == Money::parse("37.28"));
+  CHECK(t.other_choice_tax == Money::parse("85.75"));
+
+  // $30,000 of IRA and $2,000 of interest: with the subtraction, no tax;
+  // without it, tax of 169.59 that the credits would only cancel. A tie
+  // keeps the subtraction.
+  t = both(couple_67("30000", "2000"));
+  CHECK(t.subtraction_retirement == Money::dollars(30000));
+  CHECK(t.credits_barred);
+  CHECK(t.credits == Money{});
+  CHECK(t.tax == Money{});
+  CHECK(t.credits_given_up == Money::parse("169.59"));
+  CHECK(t.other_choice_tax == Money{});
+  CHECK(t.retirement_subtraction_declined == Money{});
+
+  // Without credit inputs nothing is weighed.
+  auto plain = couple_67("30000", "2000");
+  plain.wi_credit_inputs = {};
+  t = both(plain);
+  CHECK(t.credits_barred);
+  CHECK_FALSE(t.other_choice_tax);
+
+  // Inputs are checked.
+  plain.wi_credit_inputs.rent_heat_included = Money::dollars(-1);
+  CHECK_THROWS_AS(both(plain), std::invalid_argument);
+}

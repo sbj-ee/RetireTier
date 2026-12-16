@@ -42,17 +42,37 @@ Money wisconsin_standard_deduction(Rules rules, FilingStatus status, Money incom
   return amount < base ? amount : base;
 }
 
-WisconsinTax wisconsin_household_tax(Rules rules, const HouseholdYear& h, const HouseholdTax& federal,
-                                     const WisconsinOptions& options) {
-  if (rules.jurisdiction() != "us-wi") {
-    throw RulesError("wisconsin_household_tax needs us-wi rules, not " + rules.jurisdiction());
-  }
-  if (rules.tax_year() != h.tax_year) {
-    throw RulesError("Wisconsin rules are for " + std::to_string(rules.tax_year()) + " but the household year is " +
-                     std::to_string(h.tax_year));
-  }
-  validate_household(h);
-  (void)wi_status_key(h.filing.status);  // no qualifying surviving spouse status in Wisconsin
+Money school_property_tax_credit(Rules rules, FilingStatus status, const WisconsinCreditInputs& in) {
+  const Money zero;
+  const Decimal rate = rules.decimal("wi.school_property_tax_credit.rate");
+  const Money most = multiply(rules.money(status == FilingStatus::MarriedSeparate
+                                              ? "wi.school_property_tax_credit.max_property_tax_married_separate"
+                                              : "wi.school_property_tax_credit.max_property_tax"),
+                              rate);
+  // DOR's tables: the credit for the midpoint of the step the amount is in.
+  const auto table = [&](Money amount, Money step, const Decimal* share) {
+    if (amount <= zero) return zero;
+    const Money low = Money::from_cents(amount.cents() / step.cents() * step.cents());
+    const Money mid = low + Money::from_cents(step.cents() / 2);
+    const Money taxes = share ? multiply(mid, *share) : mid;
+    return min(multiply(taxes, rate).round_to_dollar(), most);
+  };
+  const Money rent_step = rules.money("wi.school_property_tax_credit.table_step_rent");
+  const Decimal with_heat = rules.decimal("wi.school_property_tax_credit.rent_share_heat_included");
+  const Decimal without_heat = rules.decimal("wi.school_property_tax_credit.rent_share_heat_not_included");
+  const Money renter = min(table(in.rent_heat_included, rent_step, &with_heat) +
+                               table(in.rent_heat_not_included, rent_step, &without_heat),
+                           most);
+  const Money homeowner =
+      table(in.property_tax, rules.money("wi.school_property_tax_credit.table_step_property_tax"), nullptr);
+  return min(renter + homeowner, most);
+}
+
+namespace {
+
+// One way of filing: with the 67+ subtraction (and no credits) or without it.
+WisconsinTax figure(Rules rules, const HouseholdYear& h, const HouseholdTax& federal, const WisconsinOptions& options,
+                    bool claim_subtraction) {
   const HouseholdIncome& in = h.income;
   const bool joint = h.filing.status == FilingStatus::MarriedJoint;
   WisconsinTax out;
@@ -78,9 +98,11 @@ WisconsinTax wisconsin_household_tax(Rules rules, const HouseholdYear& h, const 
   if (options.roth_conversions_qualify_for_retirement_subtraction) {
     out.qualifying_retirement_income += in.roth_conversions;
   }
-  out.subtraction_retirement = min(out.qualifying_retirement_income, out.retirement_subtraction_limit);
+  if (claim_subtraction) {
+    out.subtraction_retirement = min(out.qualifying_retirement_income, out.retirement_subtraction_limit);
+  }
   out.credits_barred = out.subtraction_retirement > Money{};
-  out.roth_conversions_counted = options.roth_conversions_qualify_for_retirement_subtraction &&
+  out.roth_conversions_counted = claim_subtraction && options.roth_conversions_qualify_for_retirement_subtraction &&
                                  in.roth_conversions > Money{} && out.retirement_subtraction_limit > Money{};
 
   // Schedule WD, with Wisconsin's own carryovers.
@@ -133,8 +155,49 @@ WisconsinTax wisconsin_household_tax(Rules rules, const HouseholdYear& h, const 
   out.exemptions = personal * people + age65 * over65;
 
   out.taxable_income = clamp_zero(out.wisconsin_income - out.standard_deduction - out.exemptions);
-  out.tax = income_tax(rules, h.filing.status, out.taxable_income);
+  out.tax_before_credits = income_tax(rules, h.filing.status, out.taxable_income);
+
+  if (!out.credits_barred) {
+    const WisconsinCreditInputs& c = h.wi_credit_inputs;
+    // Schedule 1, with medical expenses above the federal AGI floor (Form 1 line 3).
+    out.itemized_medical = clamp_zero(
+        c.medical_expenses - multiply(out.federal_agi, rules.decimal("wi.itemized_deduction_credit.medical_agi_floor")));
+    out.itemized_total = out.itemized_medical + c.interest_paid + c.charitable_gifts;
+    out.itemized_deduction_credit = multiply(clamp_zero(out.itemized_total - out.standard_deduction),
+                                             rules.decimal("wi.itemized_deduction_credit.rate"));
+    out.school_property_tax_credit = school_property_tax_credit(rules, h.filing.status, c);
+    out.credits = min(out.itemized_deduction_credit + out.school_property_tax_credit, out.tax_before_credits);
+  }
+  out.tax = out.tax_before_credits - out.credits;
   return out;
+}
+
+}  // namespace
+
+WisconsinTax wisconsin_household_tax(Rules rules, const HouseholdYear& h, const HouseholdTax& federal,
+                                     const WisconsinOptions& options) {
+  if (rules.jurisdiction() != "us-wi") {
+    throw RulesError("wisconsin_household_tax needs us-wi rules, not " + rules.jurisdiction());
+  }
+  if (rules.tax_year() != h.tax_year) {
+    throw RulesError("Wisconsin rules are for " + std::to_string(rules.tax_year()) + " but the household year is " +
+                     std::to_string(h.tax_year));
+  }
+  validate_household(h);
+  (void)wi_status_key(h.filing.status);  // no qualifying surviving spouse status in Wisconsin
+  WisconsinTax with = figure(rules, h, federal, options, true);
+  if (!with.credits_barred) return with;  // nothing to choose: the credits apply
+  // The credits are only worth a look when there are some to claim.
+  if (!h.wi_credit_inputs.any()) return with;
+  WisconsinTax without = figure(rules, h, federal, options, false);
+  with.credits_given_up = without.credits;
+  if (without.tax < with.tax) {
+    without.retirement_subtraction_declined = with.subtraction_retirement;
+    without.other_choice_tax = with.tax;
+    return without;
+  }
+  with.other_choice_tax = without.tax;
+  return with;
 }
 
 }  // namespace retiretier

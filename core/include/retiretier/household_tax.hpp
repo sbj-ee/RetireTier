@@ -49,6 +49,29 @@ struct HouseholdIncome {
   Money adjustments;             // Schedule 1 adjustments to income
 };
 
+// What Wisconsin's credits are figured from, for the whole return; all
+// non-negative. Used only by Wisconsin (federal itemizing is
+// HouseholdYear::itemized_deductions).
+struct WisconsinCreditInputs {
+  // School property tax credit (s. 71.07(9)): property taxes paid in the
+  // year on the principal dwelling, and rent paid for it.
+  Money property_tax;
+  Money rent_heat_included;
+  Money rent_heat_not_included;
+  // Itemized deduction credit (s. 71.07(5), Schedule 1), as on a federal
+  // Schedule A figured as if itemizing: medical and dental expenses before
+  // the 7.5% AGI floor (less insurance Wisconsin lets you subtract),
+  // interest paid (home mortgage; not on a second home outside Wisconsin),
+  // gifts to charity (not QCDs, which are excluded from income instead).
+  Money medical_expenses;
+  Money interest_paid;
+  Money charitable_gifts;
+  bool any() const {
+    return property_tax > Money{} || rent_heat_included > Money{} || rent_heat_not_included > Money{} ||
+           medical_expenses > Money{} || interest_paid > Money{} || charitable_gifts > Money{};
+  }
+};
+
 struct HouseholdYear {
   int tax_year = 0;
   Filing filing;
@@ -56,6 +79,7 @@ struct HouseholdYear {
   std::optional<Filer> spouse;  // required for, and only for, married filing jointly
   HouseholdIncome income;
   std::optional<Money> itemized_deductions;  // used when larger than the standard deduction
+  WisconsinCreditInputs wi_credit_inputs;
 };
 
 // Every step from income to tax, as on Form 1040.

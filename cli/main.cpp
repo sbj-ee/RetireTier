@@ -177,6 +177,20 @@ retiretier::HouseholdYear read_household(const std::string& path) {
     if (it == slots.end()) throw std::invalid_argument("unknown income field '" + k + "'");
     h.income.*(it->second) = money(v);
   }
+  // Wisconsin credit inputs (see WisconsinCreditInputs).
+  const std::map<std::string, retiretier::Money retiretier::WisconsinCreditInputs::*> credit_slots{
+      {"property_tax", &retiretier::WisconsinCreditInputs::property_tax},
+      {"rent_heat_included", &retiretier::WisconsinCreditInputs::rent_heat_included},
+      {"rent_heat_not_included", &retiretier::WisconsinCreditInputs::rent_heat_not_included},
+      {"medical_expenses", &retiretier::WisconsinCreditInputs::medical_expenses},
+      {"interest_paid", &retiretier::WisconsinCreditInputs::interest_paid},
+      {"charitable_gifts", &retiretier::WisconsinCreditInputs::charitable_gifts}};
+  const json credits = j.value("wisconsin_credits", json::object());
+  for (const auto& [k, v] : credits.items()) {
+    const auto it = credit_slots.find(k);
+    if (it == credit_slots.end()) throw std::invalid_argument("unknown wisconsin_credits field '" + k + "'");
+    h.wi_credit_inputs.*(it->second) = money(v);
+  }
   return h;
 }
 // Whole dollars keep the tables narrow; every figure is exact to the cent underneath.
@@ -651,12 +665,32 @@ int main(int argc, char** argv) {
       line("standard deduction", w.standard_deduction);
       line("exemptions", w.exemptions);
       line("taxable income", w.taxable_income);
-      line("Wisconsin tax (before credits)", w.tax);
+      line("Wisconsin tax (before credits)", w.tax_before_credits);
+      if (w.itemized_total > zero || w.itemized_deduction_credit > zero) {
+        line("  itemized total (Sch. 1 line 5)", w.itemized_total);
+        line("- itemized deduction credit", w.itemized_deduction_credit);
+      }
+      if (w.school_property_tax_credit > zero) line("- school property tax credit", w.school_property_tax_credit);
+      if (w.credits > zero) {
+        line("credits allowed (up to the tax)", w.credits);
+        line("Wisconsin net tax", w.tax);
+      }
       if (w.capital_loss_carryover_short_next != zero || w.capital_loss_carryover_long_next != zero) {
         line("WI loss carryover, short", w.capital_loss_carryover_short_next);
         line("WI loss carryover, long", w.capital_loss_carryover_long_next);
       }
-      if (w.credits_barred) std::cout << "  note: the 67+ subtraction bars all Wisconsin credits this year\n";
+      if (w.retirement_subtraction_declined > zero) {
+        std::cout << "  note: the 67+ subtraction (" << w.retirement_subtraction_declined.to_string()
+                  << ") is not claimed: the credits it would bar save more (net tax " << w.tax.to_string()
+                  << " instead of " << w.other_choice_tax->to_string() << ")\n";
+      } else if (w.credits_barred) {
+        std::cout << "  note: the 67+ subtraction bars all Wisconsin credits this year";
+        if (w.credits_given_up > zero) {
+          std::cout << " (" << w.credits_given_up.to_string() << " given up; net tax without it would be "
+                    << w.other_choice_tax->to_string() << ")";
+        }
+        std::cout << "\n";
+      }
       if (w.roth_conversions_counted) {
         std::cout << "  note: Roth conversions counted toward the 67+ subtraction (plain reading of\n"
                      "        s. 71.05(6)(b)54m.; --wi-exclude-conversions for the conservative reading)\n";

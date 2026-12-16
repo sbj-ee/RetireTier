@@ -170,6 +170,28 @@ struct YearReturns {
   Decimal brokerage_price;  // the brokerage account's price return (dividends aside)
 };
 
+// An amount for each plan year: the start-year amount, grown each later
+// year by a rate; or amounts by year (no growth; a year not listed is 0).
+struct YearlyAmount {
+  Money start;
+  std::optional<std::map<int, Money>> by_year;
+};
+
+// What Wisconsin's credits are figured from (wisconsin_tax.hpp): the home's
+// property taxes or rent, and the itemized deductions Schedule 1 counts.
+// Needs state "us-wi". Used only for the Wisconsin credits: federal
+// itemizing is not modeled (the federal standard deduction is taken).
+struct WisconsinCreditPlan {
+  YearlyAmount property_tax;      // on the principal dwelling
+  YearlyAmount rent;              // for the principal dwelling
+  bool rent_includes_heat = false;  // required with rent
+  YearlyAmount medical_expenses;  // before the 7.5% AGI floor
+  YearlyAmount mortgage_interest;
+  YearlyAmount charitable_gifts;  // not QCDs
+  // Growth of start-year amounts; default: spending_growth.
+  std::optional<Decimal> growth;
+};
+
 struct Plan {
   int start_year = 0;
   int end_year = 0;  // inclusive
@@ -185,6 +207,7 @@ struct Plan {
   HouseholdIncome recurring;
   std::optional<std::string> state;  // "us-wi" or none
   WisconsinOptions wisconsin;
+  std::optional<WisconsinCreditPlan> wisconsin_credits;
   ConversionStrategy conversions;
   // MAGI already on record for years before start_year (IRMAA looks back
   // two years). Missing years make that IRMAA unknown, never zero.

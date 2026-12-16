@@ -1,0 +1,1287 @@
+{
+ "case_id": "wi-dor-2026-school-property-tax-credit-tables",
+ "area": "state_tax",
+ "calc": "wi_school_property_tax_credit_tables",
+ "summary": "Every row of DOR's 2026 Renter's (126) and Homeowner's (101) School Property Tax Credit Tables",
+ "source": {
+  "title": "2026 Wisconsin Form 1 Instructions",
+  "document_id": "Wisconsin DOR I-111 (2026)",
+  "publisher": "Wisconsin Department of Revenue",
+  "url": "https://www.revenue.wi.gov/TaxForms2026/2026-Form1-Inst.pdf",
+  "retrieved": "2026-12-15",
+  "locator": "Line 17a Renter's School Property Tax Credit Table (Col. 1 heat included, Col. 2 heat not included); Line 17b Homeowner's School Property Tax Credit Table",
+  "content_sha256": "ddb2e5b03180967c308e1d46d2f477ae28762ee41355567784746a788f85c3c5"
+ },
+ "rules_file": "rules/us-wi/2026.json",
+ "tolerance_cents": 0,
+ "assumptions": [
+  "Each row is checked at its lowest amount and one cent below the next row (\"At least ... but less than\"); the first row starts at $1. A filer other than married filing separately ($300 maximum)."
+ ],
+ "differences_from_retiretier_model": [],
+ "inputs": {},
+ "expected": {
+  "renter": [
+   {
+    "at_least": "1",
+    "less_than": "100",
+    "heat_included": "1",
+    "heat_not_included": "2"
+   },
+   {
+    "at_least": "100",
+    "less_than": "200",
+    "heat_included": "4",
+    "heat_not_included": "5"
+   },
+   {
+    "at_least": "200",
+    "less_than": "300",
+    "heat_included": "6",
+    "heat_not_included": "8"
+   },
+   {
+    "at_least": "300",
+    "less_than": "400",
+    "heat_included": "8",
+    "heat_not_included": "11"
+   },
+   {
+    "at_least": "400",
+    "less_than": "500",
+    "heat_included": "11",
+    "heat_not_included": "14"
+   },
+   {
+    "at_least": "500",
+    "less_than": "600",
+    "heat_included": "13",
+    "heat_not_included": "17"
+   },
+   {
+    "at_least": "600",
+    "less_than": "700",
+    "heat_included": "16",
+    "heat_not_included": "20"
+   },
+   {
+    "at_least": "700",
+    "less_than": "800",
+    "heat_included": "18",
+    "heat_not_included": "23"
+   },
+   {
+    "at_least": "800",
+    "less_than": "900",
+    "heat_included": "20",
+    "heat_not_included": "26"
+   },
+   {
+    "at_least": "900",
+    "less_than": "1000",
+    "heat_included": "23",
+    "heat_not_included": "29"
+   },
+   {
+    "at_least": "1000",
+    "less_than": "1100",
+    "heat_included": "25",
+    "heat_not_included": "32"
+   },
+   {
+    "at_least": "1100",
+    "less_than": "1200",
+    "heat_included": "28",
+    "heat_not_included": "35"
+   },
+   {
+    "at_least": "1200",
+    "less_than": "1300",
+    "heat_included": "30",
+    "heat_not_included": "38"
+   },
+   {
+    "at_least": "1300",
+    "less_than": "1400",
+    "heat_included": "32",
+    "heat_not_included": "41"
+   },
+   {
+    "at_least": "1400",
+    "less_than": "1500",
+    "heat_included": "35",
+    "heat_not_included": "44"
+   },
+   {
+    "at_least": "1500",
+    "less_than": "1600",
+    "heat_included": "37",
+    "heat_not_included": "47"
+   },
+   {
+    "at_least": "1600",
+    "less_than": "1700",
+    "heat_included": "40",
+    "heat_not_included": "50"
+   },
+   {
+    "at_least": "1700",
+    "less_than": "1800",
+    "heat_included": "42",
+    "heat_not_included": "53"
+   },
+   {
+    "at_least": "1800",
+    "less_than": "1900",
+    "heat_included": "44",
+    "heat_not_included": "56"
+   },
+   {
+    "at_least": "1900",
+    "less_than": "2000",
+    "heat_included": "47",
+    "heat_not_included": "59"
+   },
+   {
+    "at_least": "2000",
+    "less_than": "2100",
+    "heat_included": "49",
+    "heat_not_included": "62"
+   },
+   {
+    "at_least": "2100",
+    "less_than": "2200",
+    "heat_included": "52",
+    "heat_not_included": "65"
+   },
+   {
+    "at_least": "2200",
+    "less_than": "2300",
+    "heat_included": "54",
+    "heat_not_included": "68"
+   },
+   {
+    "at_least": "2300",
+    "less_than": "2400",
+    "heat_included": "56",
+    "heat_not_included": "71"
+   },
+   {
+    "at_least": "2400",
+    "less_than": "2500",
+    "heat_included": "59",
+    "heat_not_included": "74"
+   },
+   {
+    "at_least": "2500",
+    "less_than": "2600",
+    "heat_included": "61",
+    "heat_not_included": "77"
+   },
+   {
+    "at_least": "2600",
+    "less_than": "2700",
+    "heat_included": "64",
+    "heat_not_included": "80"
+   },
+   {
+    "at_least": "2700",
+    "less_than": "2800",
+    "heat_included": "66",
+    "heat_not_included": "83"
+   },
+   {
+    "at_least": "2800",
+    "less_than": "2900",
+    "heat_included": "68",
+    "heat_not_included": "86"
+   },
+   {
+    "at_least": "2900",
+    "less_than": "3000",
+    "heat_included": "71",
+    "heat_not_included": "89"
+   },
+   {
+    "at_least": "3000",
+    "less_than": "3100",
+    "heat_included": "73",
+    "heat_not_included": "92"
+   },
+   {
+    "at_least": "3100",
+    "less_than": "3200",
+    "heat_included": "76",
+    "heat_not_included": "95"
+   },
+   {
+    "at_least": "3200",
+    "less_than": "3300",
+    "heat_included": "78",
+    "heat_not_included": "98"
+   },
+   {
+    "at_least": "3300",
+    "less_than": "3400",
+    "heat_included": "80",
+    "heat_not_included": "101"
+   },
+   {
+    "at_least": "3400",
+    "less_than": "3500",
+    "heat_included": "83",
+    "heat_not_included": "104"
+   },
+   {
+    "at_least": "3500",
+    "less_than": "3600",
+    "heat_included": "85",
+    "heat_not_included": "107"
+   },
+   {
+    "at_least": "3600",
+    "less_than": "3700",
+    "heat_included": "88",
+    "heat_not_included": "110"
+   },
+   {
+    "at_least": "3700",
+    "less_than": "3800",
+    "heat_included": "90",
+    "heat_not_included": "113"
+   },
+   {
+    "at_least": "3800",
+    "less_than": "3900",
+    "heat_included": "92",
+    "heat_not_included": "116"
+   },
+   {
+    "at_least": "3900",
+    "less_than": "4000",
+    "heat_included": "95",
+    "heat_not_included": "119"
+   },
+   {
+    "at_least": "4000",
+    "less_than": "4100",
+    "heat_included": "97",
+    "heat_not_included": "122"
+   },
+   {
+    "at_least": "4100",
+    "less_than": "4200",
+    "heat_included": "100",
+    "heat_not_included": "125"
+   },
+   {
+    "at_least": "4200",
+    "less_than": "4300",
+    "heat_included": "102",
+    "heat_not_included": "128"
+   },
+   {
+    "at_least": "4300",
+    "less_than": "4400",
+    "heat_included": "104",
+    "heat_not_included": "131"
+   },
+   {
+    "at_least": "4400",
+    "less_than": "4500",
+    "heat_included": "107",
+    "heat_not_included": "134"
+   },
+   {
+    "at_least": "4500",
+    "less_than": "4600",
+    "heat_included": "109",
+    "heat_not_included": "137"
+   },
+   {
+    "at_least": "4600",
+    "less_than": "4700",
+    "heat_included": "112",
+    "heat_not_included": "140"
+   },
+   {
+    "at_least": "4700",
+    "less_than": "4800",
+    "heat_included": "114",
+    "heat_not_included": "143"
+   },
+   {
+    "at_least": "4800",
+    "less_than": "4900",
+    "heat_included": "116",
+    "heat_not_included": "146"
+   },
+   {
+    "at_least": "4900",
+    "less_than": "5000",
+    "heat_included": "119",
+    "heat_not_included": "149"
+   },
+   {
+    "at_least": "5000",
+    "less_than": "5100",
+    "heat_included": "121",
+    "heat_not_included": "152"
+   },
+   {
+    "at_least": "5100",
+    "less_than": "5200",
+    "heat_included": "124",
+    "heat_not_included": "155"
+   },
+   {
+    "at_least": "5200",
+    "less_than": "5300",
+    "heat_included": "126",
+    "heat_not_included": "158"
+   },
+   {
+    "at_least": "5300",
+    "less_than": "5400",
+    "heat_included": "128",
+    "heat_not_included": "161"
+   },
+   {
+    "at_least": "5400",
+    "less_than": "5500",
+    "heat_included": "131",
+    "heat_not_included": "164"
+   },
+   {
+    "at_least": "5500",
+    "less_than": "5600",
+    "heat_included": "133",
+    "heat_not_included": "167"
+   },
+   {
+    "at_least": "5600",
+    "less_than": "5700",
+    "heat_included": "136",
+    "heat_not_included": "170"
+   },
+   {
+    "at_least": "5700",
+    "less_than": "5800",
+    "heat_included": "138",
+    "heat_not_included": "173"
+   },
+   {
+    "at_least": "5800",
+    "less_than": "5900",
+    "heat_included": "140",
+    "heat_not_included": "176"
+   },
+   {
+    "at_least": "5900",
+    "less_than": "6000",
+    "heat_included": "143",
+    "heat_not_included": "179"
+   },
+   {
+    "at_least": "6000",
+    "less_than": "6100",
+    "heat_included": "145",
+    "heat_not_included": "182"
+   },
+   {
+    "at_least": "6100",
+    "less_than": "6200",
+    "heat_included": "148",
+    "heat_not_included": "185"
+   },
+   {
+    "at_least": "6200",
+    "less_than": "6300",
+    "heat_included": "150",
+    "heat_not_included": "188"
+   },
+   {
+    "at_least": "6300",
+    "less_than": "6400",
+    "heat_included": "152",
+    "heat_not_included": "191"
+   },
+   {
+    "at_least": "6400",
+    "less_than": "6500",
+    "heat_included": "155",
+    "heat_not_included": "194"
+   },
+   {
+    "at_least": "6500",
+    "less_than": "6600",
+    "heat_included": "157",
+    "heat_not_included": "197"
+   },
+   {
+    "at_least": "6600",
+    "less_than": "6700",
+    "heat_included": "160",
+    "heat_not_included": "200"
+   },
+   {
+    "at_least": "6700",
+    "less_than": "6800",
+    "heat_included": "162",
+    "heat_not_included": "203"
+   },
+   {
+    "at_least": "6800",
+    "less_than": "6900",
+    "heat_included": "164",
+    "heat_not_included": "206"
+   },
+   {
+    "at_least": "6900",
+    "less_than": "7000",
+    "heat_included": "167",
+    "heat_not_included": "209"
+   },
+   {
+    "at_least": "7000",
+    "less_than": "7100",
+    "heat_included": "169",
+    "heat_not_included": "212"
+   },
+   {
+    "at_least": "7100",
+    "less_than": "7200",
+    "heat_included": "172",
+    "heat_not_included": "215"
+   },
+   {
+    "at_least": "7200",
+    "less_than": "7300",
+    "heat_included": "174",
+    "heat_not_included": "218"
+   },
+   {
+    "at_least": "7300",
+    "less_than": "7400",
+    "heat_included": "176",
+    "heat_not_included": "221"
+   },
+   {
+    "at_least": "7400",
+    "less_than": "7500",
+    "heat_included": "179",
+    "heat_not_included": "224"
+   },
+   {
+    "at_least": "7500",
+    "less_than": "7600",
+    "heat_included": "181",
+    "heat_not_included": "227"
+   },
+   {
+    "at_least": "7600",
+    "less_than": "7700",
+    "heat_included": "184",
+    "heat_not_included": "230"
+   },
+   {
+    "at_least": "7700",
+    "less_than": "7800",
+    "heat_included": "186",
+    "heat_not_included": "233"
+   },
+   {
+    "at_least": "7800",
+    "less_than": "7900",
+    "heat_included": "188",
+    "heat_not_included": "236"
+   },
+   {
+    "at_least": "7900",
+    "less_than": "8000",
+    "heat_included": "191",
+    "heat_not_included": "239"
+   },
+   {
+    "at_least": "8000",
+    "less_than": "8100",
+    "heat_included": "193",
+    "heat_not_included": "242"
+   },
+   {
+    "at_least": "8100",
+    "less_than": "8200",
+    "heat_included": "196",
+    "heat_not_included": "245"
+   },
+   {
+    "at_least": "8200",
+    "less_than": "8300",
+    "heat_included": "198",
+    "heat_not_included": "248"
+   },
+   {
+    "at_least": "8300",
+    "less_than": "8400",
+    "heat_included": "200",
+    "heat_not_included": "251"
+   },
+   {
+    "at_least": "8400",
+    "less_than": "8500",
+    "heat_included": "203",
+    "heat_not_included": "254"
+   },
+   {
+    "at_least": "8500",
+    "less_than": "8600",
+    "heat_included": "205",
+    "heat_not_included": "257"
+   },
+   {
+    "at_least": "8600",
+    "less_than": "8700",
+    "heat_included": "208",
+    "heat_not_included": "260"
+   },
+   {
+    "at_least": "8700",
+    "less_than": "8800",
+    "heat_included": "210",
+    "heat_not_included": "263"
+   },
+   {
+    "at_least": "8800",
+    "less_than": "8900",
+    "heat_included": "212",
+    "heat_not_included": "266"
+   },
+   {
+    "at_least": "8900",
+    "less_than": "9000",
+    "heat_included": "215",
+    "heat_not_included": "269"
+   },
+   {
+    "at_least": "9000",
+    "less_than": "9100",
+    "heat_included": "217",
+    "heat_not_included": "272"
+   },
+   {
+    "at_least": "9100",
+    "less_than": "9200",
+    "heat_included": "220",
+    "heat_not_included": "275"
+   },
+   {
+    "at_least": "9200",
+    "less_than": "9300",
+    "heat_included": "222",
+    "heat_not_included": "278"
+   },
+   {
+    "at_least": "9300",
+    "less_than": "9400",
+    "heat_included": "224",
+    "heat_not_included": "281"
+   },
+   {
+    "at_least": "9400",
+    "less_than": "9500",
+    "heat_included": "227",
+    "heat_not_included": "284"
+   },
+   {
+    "at_least": "9500",
+    "less_than": "9600",
+    "heat_included": "229",
+    "heat_not_included": "287"
+   },
+   {
+    "at_least": "9600",
+    "less_than": "9700",
+    "heat_included": "232",
+    "heat_not_included": "290"
+   },
+   {
+    "at_least": "9700",
+    "less_than": "9800",
+    "heat_included": "234",
+    "heat_not_included": "293"
+   },
+   {
+    "at_least": "9800",
+    "less_than": "9900",
+    "heat_included": "236",
+    "heat_not_included": "296"
+   },
+   {
+    "at_least": "9900",
+    "less_than": "10000",
+    "heat_included": "239",
+    "heat_not_included": "299"
+   },
+   {
+    "at_least": "10000",
+    "less_than": "10100",
+    "heat_included": "241",
+    "heat_not_included": "300"
+   },
+   {
+    "at_least": "10100",
+    "less_than": "10200",
+    "heat_included": "244",
+    "heat_not_included": "300"
+   },
+   {
+    "at_least": "10200",
+    "less_than": "10300",
+    "heat_included": "246",
+    "heat_not_included": "300"
+   },
+   {
+    "at_least": "10300",
+    "less_than": "10400",
+    "heat_included": "248",
+    "heat_not_included": "300"
+   },
+   {
+    "at_least": "10400",
+    "less_than": "10500",
+    "heat_included": "251",
+    "heat_not_included": "300"
+   },
+   {
+    "at_least": "10500",
+    "less_than": "10600",
+    "heat_included": "253",
+    "heat_not_included": "300"
+   },
+   {
+    "at_least": "10600",
+    "less_than": "10700",
+    "heat_included": "256",
+    "heat_not_included": "300"
+   },
+   {
+    "at_least": "10700",
+    "less_than": "10800",
+    "heat_included": "258",
+    "heat_not_included": "300"
+   },
+   {
+    "at_least": "10800",
+    "less_than": "10900",
+    "heat_included": "260",
+    "heat_not_included": "300"
+   },
+   {
+    "at_least": "10900",
+    "less_than": "11000",
+    "heat_included": "263",
+    "heat_not_included": "300"
+   },
+   {
+    "at_least": "11000",
+    "less_than": "11100",
+    "heat_included": "265",
+    "heat_not_included": "300"
+   },
+   {
+    "at_least": "11100",
+    "less_than": "11200",
+    "heat_included": "268",
+    "heat_not_included": "300"
+   },
+   {
+    "at_least": "11200",
+    "less_than": "11300",
+    "heat_included": "270",
+    "heat_not_included": "300"
+   },
+   {
+    "at_least": "11300",
+    "less_than": "11400",
+    "heat_included": "272",
+    "heat_not_included": "300"
+   },
+   {
+    "at_least": "11400",
+    "less_than": "11500",
+    "heat_included": "275",
+    "heat_not_included": "300"
+   },
+   {
+    "at_least": "11500",
+    "less_than": "11600",
+    "heat_included": "277",
+    "heat_not_included": "300"
+   },
+   {
+    "at_least": "11600",
+    "less_than": "11700",
+    "heat_included": "280",
+    "heat_not_included": "300"
+   },
+   {
+    "at_least": "11700",
+    "less_than": "11800",
+    "heat_included": "282",
+    "heat_not_included": "300"
+   },
+   {
+    "at_least": "11800",
+    "less_than": "11900",
+    "heat_included": "284",
+    "heat_not_included": "300"
+   },
+   {
+    "at_least": "11900",
+    "less_than": "12000",
+    "heat_included": "287",
+    "heat_not_included": "300"
+   },
+   {
+    "at_least": "12000",
+    "less_than": "12100",
+    "heat_included": "289",
+    "heat_not_included": "300"
+   },
+   {
+    "at_least": "12100",
+    "less_than": "12200",
+    "heat_included": "292",
+    "heat_not_included": "300"
+   },
+   {
+    "at_least": "12200",
+    "less_than": "12300",
+    "heat_included": "294",
+    "heat_not_included": "300"
+   },
+   {
+    "at_least": "12300",
+    "less_than": "12400",
+    "heat_included": "296",
+    "heat_not_included": "300"
+   },
+   {
+    "at_least": "12400",
+    "less_than": "12500",
+    "heat_included": "299",
+    "heat_not_included": "300"
+   }
+  ],
+  "renter_or_more": {
+   "at_least": "12500",
+   "heat_included": "300",
+   "heat_not_included": "300"
+  },
+  "homeowner": [
+   {
+    "at_least": "1",
+    "less_than": "25",
+    "credit": "2"
+   },
+   {
+    "at_least": "25",
+    "less_than": "50",
+    "credit": "5"
+   },
+   {
+    "at_least": "50",
+    "less_than": "75",
+    "credit": "8"
+   },
+   {
+    "at_least": "75",
+    "less_than": "100",
+    "credit": "11"
+   },
+   {
+    "at_least": "100",
+    "less_than": "125",
+    "credit": "14"
+   },
+   {
+    "at_least": "125",
+    "less_than": "150",
+    "credit": "17"
+   },
+   {
+    "at_least": "150",
+    "less_than": "175",
+    "credit": "20"
+   },
+   {
+    "at_least": "175",
+    "less_than": "200",
+    "credit": "23"
+   },
+   {
+    "at_least": "200",
+    "less_than": "225",
+    "credit": "26"
+   },
+   {
+    "at_least": "225",
+    "less_than": "250",
+    "credit": "29"
+   },
+   {
+    "at_least": "250",
+    "less_than": "275",
+    "credit": "32"
+   },
+   {
+    "at_least": "275",
+    "less_than": "300",
+    "credit": "35"
+   },
+   {
+    "at_least": "300",
+    "less_than": "325",
+    "credit": "38"
+   },
+   {
+    "at_least": "325",
+    "less_than": "350",
+    "credit": "41"
+   },
+   {
+    "at_least": "350",
+    "less_than": "375",
+    "credit": "44"
+   },
+   {
+    "at_least": "375",
+    "less_than": "400",
+    "credit": "47"
+   },
+   {
+    "at_least": "400",
+    "less_than": "425",
+    "credit": "50"
+   },
+   {
+    "at_least": "425",
+    "less_than": "450",
+    "credit": "53"
+   },
+   {
+    "at_least": "450",
+    "less_than": "475",
+    "credit": "56"
+   },
+   {
+    "at_least": "475",
+    "less_than": "500",
+    "credit": "59"
+   },
+   {
+    "at_least": "500",
+    "less_than": "525",
+    "credit": "62"
+   },
+   {
+    "at_least": "525",
+    "less_than": "550",
+    "credit": "65"
+   },
+   {
+    "at_least": "550",
+    "less_than": "575",
+    "credit": "68"
+   },
+   {
+    "at_least": "575",
+    "less_than": "600",
+    "credit": "71"
+   },
+   {
+    "at_least": "600",
+    "less_than": "625",
+    "credit": "74"
+   },
+   {
+    "at_least": "625",
+    "less_than": "650",
+    "credit": "77"
+   },
+   {
+    "at_least": "650",
+    "less_than": "675",
+    "credit": "80"
+   },
+   {
+    "at_least": "675",
+    "less_than": "700",
+    "credit": "83"
+   },
+   {
+    "at_least": "700",
+    "less_than": "725",
+    "credit": "86"
+   },
+   {
+    "at_least": "725",
+    "less_than": "750",
+    "credit": "89"
+   },
+   {
+    "at_least": "750",
+    "less_than": "775",
+    "credit": "92"
+   },
+   {
+    "at_least": "775",
+    "less_than": "800",
+    "credit": "95"
+   },
+   {
+    "at_least": "800",
+    "less_than": "825",
+    "credit": "98"
+   },
+   {
+    "at_least": "825",
+    "less_than": "850",
+    "credit": "101"
+   },
+   {
+    "at_least": "850",
+    "less_than": "875",
+    "credit": "104"
+   },
+   {
+    "at_least": "875",
+    "less_than": "900",
+    "credit": "107"
+   },
+   {
+    "at_least": "900",
+    "less_than": "925",
+    "credit": "110"
+   },
+   {
+    "at_least": "925",
+    "less_than": "950",
+    "credit": "113"
+   },
+   {
+    "at_least": "950",
+    "less_than": "975",
+    "credit": "116"
+   },
+   {
+    "at_least": "975",
+    "less_than": "1000",
+    "credit": "119"
+   },
+   {
+    "at_least": "1000",
+    "less_than": "1025",
+    "credit": "122"
+   },
+   {
+    "at_least": "1025",
+    "less_than": "1050",
+    "credit": "125"
+   },
+   {
+    "at_least": "1050",
+    "less_than": "1075",
+    "credit": "128"
+   },
+   {
+    "at_least": "1075",
+    "less_than": "1100",
+    "credit": "131"
+   },
+   {
+    "at_least": "1100",
+    "less_than": "1125",
+    "credit": "134"
+   },
+   {
+    "at_least": "1125",
+    "less_than": "1150",
+    "credit": "137"
+   },
+   {
+    "at_least": "1150",
+    "less_than": "1175",
+    "credit": "140"
+   },
+   {
+    "at_least": "1175",
+    "less_than": "1200",
+    "credit": "143"
+   },
+   {
+    "at_least": "1200",
+    "less_than": "1225",
+    "credit": "146"
+   },
+   {
+    "at_least": "1225",
+    "less_than": "1250",
+    "credit": "149"
+   },
+   {
+    "at_least": "1250",
+    "less_than": "1275",
+    "credit": "152"
+   },
+   {
+    "at_least": "1275",
+    "less_than": "1300",
+    "credit": "155"
+   },
+   {
+    "at_least": "1300",
+    "less_than": "1325",
+    "credit": "158"
+   },
+   {
+    "at_least": "1325",
+    "less_than": "1350",
+    "credit": "161"
+   },
+   {
+    "at_least": "1350",
+    "less_than": "1375",
+    "credit": "164"
+   },
+   {
+    "at_least": "1375",
+    "less_than": "1400",
+    "credit": "167"
+   },
+   {
+    "at_least": "1400",
+    "less_than": "1425",
+    "credit": "170"
+   },
+   {
+    "at_least": "1425",
+    "less_than": "1450",
+    "credit": "173"
+   },
+   {
+    "at_least": "1450",
+    "less_than": "1475",
+    "credit": "176"
+   },
+   {
+    "at_least": "1475",
+    "less_than": "1500",
+    "credit": "179"
+   },
+   {
+    "at_least": "1500",
+    "less_than": "1525",
+    "credit": "182"
+   },
+   {
+    "at_least": "1525",
+    "less_than": "1550",
+    "credit": "185"
+   },
+   {
+    "at_least": "1550",
+    "less_than": "1575",
+    "credit": "188"
+   },
+   {
+    "at_least": "1575",
+    "less_than": "1600",
+    "credit": "191"
+   },
+   {
+    "at_least": "1600",
+    "less_than": "1625",
+    "credit": "194"
+   },
+   {
+    "at_least": "1625",
+    "less_than": "1650",
+    "credit": "197"
+   },
+   {
+    "at_least": "1650",
+    "less_than": "1675",
+    "credit": "200"
+   },
+   {
+    "at_least": "1675",
+    "less_than": "1700",
+    "credit": "203"
+   },
+   {
+    "at_least": "1700",
+    "less_than": "1725",
+    "credit": "206"
+   },
+   {
+    "at_least": "1725",
+    "less_than": "1750",
+    "credit": "209"
+   },
+   {
+    "at_least": "1750",
+    "less_than": "1775",
+    "credit": "212"
+   },
+   {
+    "at_least": "1775",
+    "less_than": "1800",
+    "credit": "215"
+   },
+   {
+    "at_least": "1800",
+    "less_than": "1825",
+    "credit": "218"
+   },
+   {
+    "at_least": "1825",
+    "less_than": "1850",
+    "credit": "221"
+   },
+   {
+    "at_least": "1850",
+    "less_than": "1875",
+    "credit": "224"
+   },
+   {
+    "at_least": "1875",
+    "less_than": "1900",
+    "credit": "227"
+   },
+   {
+    "at_least": "1900",
+    "less_than": "1925",
+    "credit": "230"
+   },
+   {
+    "at_least": "1925",
+    "less_than": "1950",
+    "credit": "233"
+   },
+   {
+    "at_least": "1950",
+    "less_than": "1975",
+    "credit": "236"
+   },
+   {
+    "at_least": "1975",
+    "less_than": "2000",
+    "credit": "239"
+   },
+   {
+    "at_least": "2000",
+    "less_than": "2025",
+    "credit": "242"
+   },
+   {
+    "at_least": "2025",
+    "less_than": "2050",
+    "credit": "245"
+   },
+   {
+    "at_least": "2050",
+    "less_than": "2075",
+    "credit": "248"
+   },
+   {
+    "at_least": "2075",
+    "less_than": "2100",
+    "credit": "251"
+   },
+   {
+    "at_least": "2100",
+    "less_than": "2125",
+    "credit": "254"
+   },
+   {
+    "at_least": "2125",
+    "less_than": "2150",
+    "credit": "257"
+   },
+   {
+    "at_least": "2150",
+    "less_than": "2175",
+    "credit": "260"
+   },
+   {
+    "at_least": "2175",
+    "less_than": "2200",
+    "credit": "263"
+   },
+   {
+    "at_least": "2200",
+    "less_than": "2225",
+    "credit": "266"
+   },
+   {
+    "at_least": "2225",
+    "less_than": "2250",
+    "credit": "269"
+   },
+   {
+    "at_least": "2250",
+    "less_than": "2275",
+    "credit": "272"
+   },
+   {
+    "at_least": "2275",
+    "less_than": "2300",
+    "credit": "275"
+   },
+   {
+    "at_least": "2300",
+    "less_than": "2325",
+    "credit": "278"
+   },
+   {
+    "at_least": "2325",
+    "less_than": "2350",
+    "credit": "281"
+   },
+   {
+    "at_least": "2350",
+    "less_than": "2375",
+    "credit": "284"
+   },
+   {
+    "at_least": "2375",
+    "less_than": "2400",
+    "credit": "287"
+   },
+   {
+    "at_least": "2400",
+    "less_than": "2425",
+    "credit": "290"
+   },
+   {
+    "at_least": "2425",
+    "less_than": "2450",
+    "credit": "293"
+   },
+   {
+    "at_least": "2450",
+    "less_than": "2475",
+    "credit": "296"
+   },
+   {
+    "at_least": "2475",
+    "less_than": "2500",
+    "credit": "299"
+   }
+  ],
+  "homeowner_or_more": {
+   "at_least": "2500",
+   "credit": "300"
+  }
+ }
+}
