@@ -1,0 +1,15 @@
+{
+  "tax_year": 2026,
+  "filing_status": "single",
+  "primary": {
+    "birth_date": "1970-06-01"
+  },
+  "income": {
+    "wages": "400000"
+  },
+  "deductions": {
+    "property_tax": "10000",
+    "mortgage_interest": "30000",
+    "charitable_gifts": "20000"
+  }
+}

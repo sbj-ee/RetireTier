@@ -423,6 +423,20 @@ def wisconsin_return(w, h, fed, insurance):
             gifts = min(h.get("gifts", F(0)), cents(pos(fed["agi"]) * w.d("wi.charitable.cash_agi_limit")))
             # Mortgage interest under Wisconsin's limits when given.
             interest = h.get("wi_interest_paid", h.get("interest_paid", F(0)))
+            # IRC 68 before P.L. 115-97 (Wisconsin Tax Bulletin 234): over
+            # the applicable amount, interest and gifts keep the share of
+            # the limited deductions (taxes, interest, gifts) left after
+            # the lesser of 3% of AGI over it or 80% of them, to 4 places
+            # (2016 Form 1 instructions' worksheet).
+            threshold = w.d("wi.itemized_limitation.applicable_amount." + st)
+            if fed["agi"] > threshold:
+                limited = h.get("property_tax", F(0)) + before + interest + gifts
+                if limited > 0:
+                    cut = min(cents((fed["agi"] - threshold) * w.d("wi.itemized_limitation.rate")),
+                              cents(limited * w.d("wi.itemized_limitation.max_share")))
+                    places = int(w.d("wi.itemized_limitation.ratio_places"))
+                    left = F(whole((limited - cut) / limited * 10 ** places), 10 ** places)
+                    interest, gifts = cents(interest * left), cents(gifts * left)
             total = medical + interest + gifts
             credit = cents(pos(total - o["standard"]) * w.d("wi.itemized_deduction_credit.rate"))
             if h.get("property_tax", F(0)) > 0:

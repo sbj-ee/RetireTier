@@ -503,8 +503,9 @@ Not modeled: on Schedule A, general sales taxes (instead of income tax),
 personal property taxes, the mortgage interest limits (enter the deductible
 amount), investment interest, gifts of property and their 30% and 50% limits,
 casualty losses and other itemized deductions; in Wisconsin, other credits (earned income credit and so on), the long-term
-care insurance subtraction, and the other ways the IRC Wisconsin adopts differs on Schedule 1: its IRC 68
-limitation. For the
+care insurance subtraction, and federal AMT (a
+household that owes it need not apply Wisconsin's IRC 68 limitation; the
+plan always does). For the
 homestead credit: a claimant under 62 who is disabled (only wages qualify
 one under 62), dependents ($500 each), married filing separately, a year of
 marriage, separation or a death (the plan uses the year's return as it is),
@@ -512,6 +513,24 @@ income Schedule H counts that a plan does not have (nontaxable pensions,
 support, public assistance, and so on), and the property tax bill's timing
 (the plan uses the year's `property_tax`, where Schedule H uses that year's
 bill, payable the next).
+
+**Wisconsin's IRC 68 limitation.** Wisconsin follows IRC 68 as it was
+before P.L. 115-97 (Wisconsin Tax Bulletin 234), which the 2022 IRC
+suspends only for 2018 through 2025. Over the applicable amount of federal
+AGI, the deductions it limits (state and local taxes, mortgage interest and
+gifts; not medical expenses) are reduced by the lesser of 3% of AGI over it
+or 80% of them. As DOR's worksheet for it did in 2016, Schedule 1's
+mortgage interest and gifts are multiplied by the share of the limited
+deductions left (to 4 places); medical expenses are not reduced. The taxes
+are the property tax and Wisconsin's tax before credits, with no SALT limit
+(the 2022 IRC's ran through 2025). The 2026 applicable amounts are
+RetireTier's own (DOR had not published its Schedule I instructions on
+2026-12-16): $408,900 married filing jointly, $374,800 head of household,
+$340,750 single, $204,450 married filing separately, from the statute's
+$300,000, $275,000 and $250,000 grown by CPI-U from 2012 to 2016 and
+chained CPI-U from 2016 to 2025, rounded down to $50. They are marked
+projected, with their method, and may differ from DOR's by a $50 step or a
+little more; later years grow by the chained CPI-U assumption.
 
 **Mortgage interest in Wisconsin.** Under the IRC as amended to December 31,
 2022, the $750,000 limit and the bar on home equity interest (IRC

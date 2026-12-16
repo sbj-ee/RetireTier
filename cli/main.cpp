@@ -1414,6 +1414,16 @@ int main(int argc, char** argv) {
         }
       }
       if (h.expenses.wi_mortgage_interest) line("  WI mortgage interest", w.itemized_interest);
+      // IRC 68 as Wisconsin adopts it, over the applicable amount.
+      if (w.itemized_limitation > zero) {
+        line("  WI IRC 68 applicable amount", w.itemized_limitation_threshold);
+        line("  WI limited deductions", w.itemized_limited_deductions);
+        line("  WI IRC 68 reduction", w.itemized_limitation);
+        const std::string share_label = "  WI share left";
+        std::cout << "  " << share_label << std::string(34 - share_label.size(), ' ')
+                  << w.itemized_limitation_share->to_string() << '\n';
+        line("  - interest and gifts limited", w.itemized_limited_away);
+      }
       if (w.itemized_total > zero || w.itemized_deduction_credit > zero) {
         line("  itemized total (Sch. 1 line 5)", w.itemized_total);
         line("- itemized deduction credit", w.itemized_deduction_credit);

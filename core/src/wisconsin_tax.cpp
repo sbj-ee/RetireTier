@@ -276,7 +276,26 @@ WisconsinTax figure(Rules rules, const HouseholdYear& h, const HouseholdTax& fed
       out.itemized_medical = (out.itemized_medical - insurance_part) +                          // line 10
                              clamp_zero(insurance_part - out.subtraction_medical_care_insurance);  // line 12
     }
-    out.itemized_total = out.itemized_medical + out.itemized_interest + out.gifts_allowed;
+    Money interest = out.itemized_interest;
+    Money gifts = out.gifts_allowed;
+    const Money threshold = rules.money("wi.itemized_limitation.applicable_amount." + wi_status_key(h.filing.status));
+    if (out.federal_agi > threshold) {
+      out.itemized_limitation_threshold = threshold;
+      out.itemized_limited_deductions = c.property_tax + out.tax_before_credits + interest + gifts;
+      if (out.itemized_limited_deductions > zero) {
+        out.itemized_limitation =
+            min(multiply(out.federal_agi - threshold, rules.decimal("wi.itemized_limitation.rate")),
+                multiply(out.itemized_limited_deductions, rules.decimal("wi.itemized_limitation.max_share")));
+        const Decimal left = share(out.itemized_limited_deductions - out.itemized_limitation,
+                                   out.itemized_limited_deductions,
+                                   static_cast<int>(rules.integer("wi.itemized_limitation.ratio_places")));
+        out.itemized_limitation_share = left;
+        interest = multiply(interest, left);
+        gifts = multiply(gifts, left);
+        out.itemized_limited_away = (out.itemized_interest + out.gifts_allowed) - (interest + gifts);
+      }
+    }
+    out.itemized_total = out.itemized_medical + interest + gifts;
     out.itemized_deduction_credit = multiply(clamp_zero(out.itemized_total - out.standard_deduction),
                                              rules.decimal("wi.itemized_deduction_credit.rate"));
     out.school_property_tax_credit = school_property_tax_credit(rules, h.filing.status, c.property_tax, h.wi_credit_inputs);
