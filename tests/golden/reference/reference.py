@@ -20,14 +20,16 @@ Security, the senior deduction, Schedule A, the 0/15/20% rates, capital
 losses and carryovers, the NIIT, QCDs, RMDs, IRMAA, Wisconsin's return
 (Schedule WD, the 67+ subtraction against its credits, the medical care
 insurance subtraction, cash gifts under its 50% limit with its own
-carryovers, its own mortgage interest and its IRC 68 limitation; mortgage
-interest, gifts and Wisconsin's gift carryover from `deductions`, by year),
+carryovers, its own mortgage interest and its IRC 68 limitation), federal
+cash gifts with the 60% limit, the 0.5% floor and the carryovers (the
+floor carried in a year over the limit), mortgage interest, gifts and the
+gift carryovers from `deductions` (amounts by year),
 spending funded from cash, a brokerage account and
 traditional withdrawals, Roth conversions, a death, and per-year returns
 for the stress case. Not covered (and refused): Marketplace coverage,
 Social Security from a PIA, withdrawal limits, planned withdrawals, other
-deductions (medical expenses, property tax, the federal gift carryover)
-and amounts grown by `growth`.
+deductions (medical expenses, property tax), amounts grown by `growth`,
+and gift carryovers at a death.
 """
 
 import argparse
@@ -276,11 +278,22 @@ def federal_return(r, h):
         else:
             limit = r.d("fed.salt.minimum")
         taxes = min(taxes, limit)
-    gifts = h.get("gifts", F(0))
-    if gifts > 0:
-        if gifts > cents(pos(agi) * r.d("fed.charitable.cash_agi_limit")):
-            raise NotImplementedError("federal charitable carryover")
-        gifts = pos(gifts - cents(pos(agi) * r.d("fed.charitable.agi_floor")))
+    # Cash gifts (IRC 170(b)(1)(G), (d)(1)(A)): the year's within 60% of
+    # AGI, then carryovers; less the 0.5% floor (170(b)(1)(I)). In a year
+    # over the limit, what the floor disallows carries over with the excess
+    # (170(d)(1)(C)): that year's carryovers are not used, so it is the
+    # floor, up to what is allowed. Figured whether or not the return
+    # itemizes (Reg. 1.170A-10(b)(2)).
+    g = gift_limit(h.get("gifts", F(0)), h.get("fed_carry", []),
+                   cents(pos(agi) * r.d("fed.charitable.cash_agi_limit")), h["year"],
+                   int(r.d("fed.charitable.carryover_years")))
+    g["floor"] = cents(pos(agi) * r.d("fed.charitable.agi_floor")) if g["allowed"] > 0 or g["over"] > 0 else F(0)
+    g["floor_carried"] = F(0)
+    if g["over"] > 0:
+        g["floor_carried"] = min(g["floor"], g["allowed"])
+        g["carry_next"] = [(y_, a_ + (g["floor_carried"] if y_ == h["year"] else 0)) for y_, a_ in g["carry_next"]]
+    gifts = g["deducted"] = pos(g["allowed"] - g["floor"])
+    out["gifts"] = g
     itemized = medical + taxes + h.get("interest_paid", F(0)) + gifts
     top = D(r.t("fed.brackets." + st)[-1]["over"])
     over_top = agi - senior - top
@@ -346,21 +359,16 @@ def wi_standard_deduction(w, st, income):
     return pos(cents(D(row["base"]) - D(row["rate"]) * (income - D(row["minus_over"]))))
 
 
-def wisconsin_gifts(w, h, fed):
-    """Cash gifts under IRC 170 as amended to December 31, 2022 (Wis. Stat.
-    71.01(6)(n); Schedule I line 1c): the year's gifts up to 50% of federal
-    AGI (170(b)(1)(A)), no 0.5% floor; then the carryovers, oldest first,
-    within what the year's gifts leave of that limit (170(d)(1)(A)). A gift
-    over the limit carries to the 5 years after it and then expires."""
-    year = h["year"]
-    limit = cents(pos(fed["agi"]) * w.d("wi.charitable.cash_agi_limit"))
-    gifts = h.get("gifts", F(0))
+def gift_limit(gifts, carry, limit, year, years):
+    """The year's cash gifts within limit; then the carryovers [(year,
+    amount)], oldest first, within what the year's gifts leave of it
+    (IRC 170(d)(1)(A)). A gift over the limit carries to the 5 years after
+    it and then expires."""
     current = min(gifts, limit)
     room = limit - current
-    years = int(w.d("wi.charitable.carryover_years"))
     used = expired = F(0)
     left = []
-    for c_year, amount in sorted(h.get("wi_carry", [])):
+    for c_year, amount in sorted(carry):
         take = min(amount, room)
         room -= take
         used += take
@@ -373,6 +381,15 @@ def wisconsin_gifts(w, h, fed):
         left.append((year, gifts - current))
     return {"allowed": current + used, "used": used, "expired": expired, "over": gifts - current,
             "carry_next": left}
+
+
+def wisconsin_gifts(w, h, fed):
+    """Cash gifts under IRC 170 as amended to December 31, 2022 (Wis. Stat.
+    71.01(6)(n); Schedule I line 1c): 50% of federal AGI (170(b)(1)(A)), no
+    0.5% floor, Wisconsin's own carryovers."""
+    return gift_limit(h.get("gifts", F(0)), h.get("wi_carry", []),
+                      cents(pos(fed["agi"]) * w.d("wi.charitable.cash_agi_limit")), h["year"],
+                      int(w.d("wi.charitable.carryover_years")))
 
 
 def wisconsin_return(w, h, fed, insurance):
@@ -530,15 +547,20 @@ def run_plan(plan, insurance=True, rates_by_year=None):
     # listed is 0).
     ded = plan.get("deductions", {})
     for k, v in ded.items():
-        if k not in ("mortgage_interest", "wi_mortgage_interest", "charitable_gifts", "wi_charitable_carryover"):
+        if k not in ("mortgage_interest", "wi_mortgage_interest", "charitable_gifts", "charitable_carryover",
+                     "wi_charitable_carryover"):
             raise NotImplementedError("deductions." + k)
-        if k != "wi_charitable_carryover" and not isinstance(v, dict):
+        if not k.endswith("charitable_carryover") and not isinstance(v, dict):
             raise NotImplementedError("deductions grown by growth")
 
     def by_year(k, year):
         v = ded.get(k)
         return D(v.get(str(year), "0")) if v is not None else None
-    wi_gift_carry = [(int(y), D(v)) for y, v in ded.get("wi_charitable_carryover", {}).items() if D(v) > 0]
+    # Carryovers by contribution year; Wisconsin's is the federal one unless
+    # given.
+    fed_gift_carry = [(int(y), D(v)) for y, v in ded.get("charitable_carryover", {}).items() if D(v) > 0]
+    wi_gift_carry = [(int(y), D(v)) for y, v in ded.get("wi_charitable_carryover",
+                                                       ded.get("charitable_carryover", {})).items() if D(v) > 0]
     for k in unsupported:
         if k in plan:
             raise NotImplementedError(k)
@@ -659,7 +681,7 @@ def run_plan(plan, insurance=True, rates_by_year=None):
                  "carry_lt": carry["long_term"], "wi_carry_st": carry["wi_short_term"],
                  "wi_carry_lt": carry["wi_long_term"],
                  "medical": premiums if insurance else F(0), "medical_insurance": premiums if insurance else F(0),
-                 "state_tax": F(0), "wi_carry": wi_gift_carry}
+                 "state_tax": F(0), "wi_carry": wi_gift_carry, "fed_carry": fed_gift_carry}
             if ded:
                 h["interest_paid"] = by_year("mortgage_interest", year) or F(0)
                 h["gifts"] = by_year("charitable_gifts", year) or F(0)
@@ -771,6 +793,9 @@ def run_plan(plan, insurance=True, rates_by_year=None):
             if wi_gift_carry and dying:
                 raise NotImplementedError("gift carryovers at a death")
             wi_gift_carry = s["gifts"]["carry_next"]
+        if fed_gift_carry and dying:
+            raise NotImplementedError("gift carryovers at a death")
+        fed_gift_carry = f["gifts"]["carry_next"]
         # Carryovers.
         if brk or any(carry.values()):
             carry = {"short_term": f["carry_st_next"], "long_term": f["carry_lt_next"],
@@ -916,7 +941,29 @@ def wisconsin_gifts_case(case, insurance):
     return {"years": rows, "total_tax": m(res["total_tax"])}
 
 
+def federal_gifts_case(case, insurance):
+    res = run_plan(case["plan"], insurance)
+    rows = []
+    for y in res["years"]:
+        f, s = y["fed"], y["wi"]
+        g, wg = f["gifts"], s["gifts"]
+        rows.append({
+            "year": y["year"], "agi": m(f["agi"]), "federal_itemized": f["itemized"],
+            "gifts_over_limit": m(g["over"]), "gifts_carryover_used": m(g["used"]),
+            "gifts_carryover_expired": m(g["expired"]), "gifts_floor": m(g["floor"]),
+            "gifts_floor_carried": m(g["floor_carried"]), "gifts_deducted": m(g["deducted"]),
+            "gifts_carryover_next": {str(cy): m(a) for cy, a in g["carry_next"]},
+            "federal_taxable_income": m(f["taxable"]), "federal_tax": m(f["income_tax"]), "niit": m(f["niit"]),
+            "wi_gifts_allowed": m(wg["allowed"]), "wi_gifts_carryover_used": m(wg["used"]),
+            "wi_gifts_carryover_expired": m(wg["expired"]),
+            "wi_gifts_carryover_next": {str(cy): m(a) for cy, a in wg["carry_next"]},
+            "wi_itemized_deduction_credit": m(s["itemized_credit"]), "wi_tax": m(s["tax"]),
+            "irmaa_surcharge": m(y["irmaa"]), "total_tax": m(y["total_tax"])})
+    return {"years": rows, "total_tax": m(res["total_tax"])}
+
+
 CASES = {
+    "federal-gifts-2026-2028": federal_gifts_case,
     "wisconsin-couple-2026-2028": wisconsin_couple,
     "wisconsin-gifts-2026-2028": wisconsin_gifts_case,
     "survivor-spending-2026-2028": survivor,
