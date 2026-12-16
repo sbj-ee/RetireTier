@@ -11,6 +11,7 @@
 
 using Catch::Matchers::ContainsSubstring;
 using retiretier::Date;
+using retiretier::Decimal;
 using retiretier::Filer;
 using retiretier::Filing;
 using retiretier::FilingStatus;
@@ -328,6 +329,46 @@ TEST_CASE("gifts to charity under the IRC Wisconsin adopts: 50% of AGI, no floor
   // A Wisconsin carryover older than 5 years has expired.
   h.expenses.wi_charitable_carryover = {{2020, Money::dollars(1)}};
   CHECK_THROWS_WITH(both(h), ContainsSubstring("wi_charitable_carryover: 2020 has expired"));
+}
+
+TEST_CASE("IRC 68 as Wisconsin adopts it limits Schedule 1's interest and gifts", "[wisconsin][credits][limitation]") {
+  // Wisconsin Tax Bulletin 234: sec. 68 as before P.L. 115-97. Single,
+  // AGI 400,000, over the computed 2026 applicable amount of 340,750.
+  auto h = single_2026(Date{1970, 6, 1});
+  h.income.wages = Money::dollars(400000);
+  h.expenses.property_tax = Money::dollars(10000);
+  h.expenses.mortgage_interest = Money::dollars(30000);
+  h.expenses.charitable_gifts = Money::dollars(20000);
+  h.expenses.medical_expenses = Money::dollars(40000);
+  auto t = both(h);
+  CHECK(t.itemized_limitation_threshold == Money::dollars(340750));
+  // The taxes count: property tax and Wisconsin's tax before credits (no
+  // SALT limit under the 2022 IRC). Medical expenses do not (68(c)).
+  CHECK(t.itemized_limited_deductions == Money::dollars(60000) + t.tax_before_credits);
+  CHECK(t.tax_before_credits == Money::parse("22123.99"));
+  CHECK(t.itemized_limitation == Money::parse("1777.50"));  // 3% x 59,250, under 80%
+  REQUIRE(t.itemized_limitation_share);
+  CHECK(*t.itemized_limitation_share == Decimal::parse("0.9784"));  // 80,346.49 / 82,123.99
+  CHECK(t.itemized_limited_away == Money::dollars(1080));
+  CHECK(t.itemized_medical == Money::dollars(10000));  // 40,000 - 7.5% x 400,000: not limited
+  CHECK(t.itemized_total == Money::dollars(10000 + 29352 + 19568));
+  CHECK(t.itemized_deduction_credit == Money::parse("2946.00"));  // 5% x 58,920 (standard deduction 0)
+
+  // The 80% cap does not bind here: Wisconsin's own tax (about 7.65% of
+  // income at the top) is among the limited deductions, so 80% of them is
+  // more than 3% of the excess even at $5,000,000.
+  h.income.wages = Money::dollars(5000000);
+  h.expenses.property_tax = Money{};
+  t = both(h);
+  CHECK(t.itemized_limitation == multiply(Money::dollars(5000000 - 340750), Decimal::parse("0.03")));
+  CHECK(t.itemized_limitation < multiply(t.itemized_limited_deductions, Decimal::parse("0.80")));
+
+  // At or under the applicable amount, nothing is limited.
+  h.income.wages = Money::dollars(340750);
+  t = both(h);
+  CHECK(t.itemized_limitation == Money{});
+  CHECK_FALSE(t.itemized_limitation_share);
+  CHECK(t.itemized_total == t.itemized_medical + Money::dollars(50000));
 }
 
 TEST_CASE("credits are not more than the tax", "[wisconsin][credits]") {

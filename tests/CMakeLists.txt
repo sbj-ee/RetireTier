@@ -119,6 +119,10 @@ if(RETIRETIER_BUILD_CLI)
     ${PROJECT_SOURCE_DIR}/tests/data/household-wi-mortgage.json)
   set_tests_properties(cli:household-wi-mortgage PROPERTIES PASS_REGULAR_EXPRESSION
     "mortgage interest.*30000.00.*WI mortgage interest +38000.00.*itemized total \\(Sch. 1 line 5\\) +38000.00")
+  add_test(NAME cli:household-wi-itemized-limitation COMMAND retiretier-cli household ${PROJECT_SOURCE_DIR}/rules
+    ${PROJECT_SOURCE_DIR}/tests/data/household-wi-itemized-limitation.json)
+  set_tests_properties(cli:household-wi-itemized-limitation PROPERTIES PASS_REGULAR_EXPRESSION
+    "WI IRC 68 applicable amount +340750.00.*WI IRC 68 reduction +1777.50.*WI share left +0.9784.*interest and gifts limited +1080.00.*itemized deduction credit +2446.00")
   add_test(NAME cli:plan COMMAND retiretier-cli plan ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/docs/example-plan.json)
   set_tests_properties(cli:plan PROPERTIES PASS_REGULAR_EXPRESSION "all 40881.96")

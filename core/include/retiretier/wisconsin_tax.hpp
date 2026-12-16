@@ -2,6 +2,7 @@
 
 #include <optional>
 
+#include "retiretier/decimal.hpp"
 #include "retiretier/household_tax.hpp"
 #include "retiretier/money.hpp"
 #include "retiretier/rules.hpp"
@@ -73,6 +74,18 @@ struct WisconsinTax {
   // else mortgage_interest).
   Money itemized_interest;
   std::vector<CharitableCarryover> gifts_carryover_next;  // to next year, oldest first
+  // IRC 68 as Wisconsin adopts it (Wisconsin Tax Bulletin 234: the version
+  // before P.L. 115-97). Over the applicable amount of federal AGI, the
+  // limited deductions (state and local taxes, mortgage interest, gifts;
+  // not medical expenses) lose the lesser of 3% of AGI over it or 80% of
+  // them. Schedule 1's interest and gifts keep the share left, to 4 places
+  // (DOR's 2016 worksheet). The taxes are property tax and Wisconsin's tax
+  // before credits; the 2022 IRC has no SALT limit from 2026.
+  Money itemized_limitation_threshold;  // the applicable amount, when AGI is over it
+  Money itemized_limited_deductions;    // what the limitation applies to
+  Money itemized_limitation;            // the reduction of them
+  std::optional<Decimal> itemized_limitation_share;  // the share left
+  Money itemized_limited_away;          // interest and gifts it took off Schedule 1
   Money itemized_total;
   Money itemized_deduction_credit;
   Money school_property_tax_credit;  // line 17: renter's and homeowner's
