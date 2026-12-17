@@ -1,6 +1,8 @@
 # Design note: federal alternative minimum tax
 
-Status: proposal, 2026-12-16; its questions researched the same day. Nothing here is built.
+Status: built 2026-12-16 (see "As built" at the end, which says where the
+build differs from this proposal). The user-facing description is the
+"Alternative minimum tax" section of docs/plan-format.md.
 
 ## Should RetireTier model it?
 
@@ -104,7 +106,7 @@ New federal rules, with Rev. Proc. 2025-32 (2026) and Rev. Proc. 2026-35
 | `fed.amt.rate_break.mfs` | 122,250 | published |
 | `fed.amt.rates` | 0.26, 0.28 | statutory |
 
-All from Rev. Proc. 2025-32 sec. 3.10 (sha256 e9ada115…635b, from
+All from Rev. Proc. 2025-32 sec. 4.10 (sha256 e9ada115…635b, from
 irs.gov/pub/irs-drop/rp-25-32.pdf, 2026-12-16), which also gives the full
 phase-out points: $680,200 single and $1,280,400 joint. Those are what a
 50% rate gives, which confirms the rate. Sec. 2.07 notes the $1,000,000
@@ -189,7 +191,7 @@ and IRC 56 as it now reads (Cornell LII, with P.L. 119-21's §174A):
 3. **The deduction for non-itemizers' gifts stays allowed** (see step 1
    above). To recheck against the 2026 form.
 4. **The 2026 28% breakpoint is $244,500** ($122,250 married filing
-   separately), from Rev. Proc. 2025-32.
+   separately), from Rev. Proc. 2025-32 sec. 4.10.
 5. **Wisconsin's minimum tax most likely ended after tax year 2017.** The
    statutes site's text leaves the year blank, so the act and year are
    still to record from the session law.
@@ -208,3 +210,37 @@ About the size of the Wisconsin gift work:
 
 The desktop app needs nothing beyond the note, because AMT is part of the
 federal tax it already shows.
+
+## As built
+
+- **Rules.** Fewer than proposed: `fed.amt.exemption.joint` and
+  `.unmarried`, `fed.amt.phaseout_threshold.joint` and `.other`,
+  `fed.amt.phaseout_rate`, `fed.amt.rate_break`, `fed.amt.rate_low` and
+  `fed.amt.rate_high`. Married filing separately takes half the joint
+  exemption and half the breakpoint in code (IRC 55(d)(1)(C), (b)(1)(C)),
+  so projected years keep the halves exact. 2027: $144,700 / $93,000
+  exemptions, $1,031,900 / $515,950 thresholds, $252,500 breakpoint (Rev.
+  Proc. 2026-35 sec. 3.11). IRC 55 and 56 are references (Cornell LII,
+  sha256 abb9f5e4… and 327af435…).
+- **Married filing separately.** Not in the proposal: the sentence of IRC
+  55(d)(2) after (C) adds to AMT income the lesser of a share of the excess
+  over the point where the exemption is gone, or the exemption. (d)(4)(A)(ii)(IV)
+  puts "50 percent" for "25 percent" in paragraph (2), so the share is
+  50%, and the point is $500,000 + $70,100 / 50% = $640,200, which is
+  Rev. Proc. 2025-32's complete phase-out amount. The 2025 Form 6251
+  instructions show the old 25% version.
+- **Engine.** `HouseholdTax::amt` holds Form 6251's lines; `apply_amt`
+  follows the 2025 form line by line, Part III included. Years whose rules
+  have no AMT amounts (2025's partial file) figure none.
+- **Wisconsin.** As proposed, in `household_taxes`; the rare case where the
+  waiver would undo the AMT is tested with the SALT floor lifted, since at
+  incomes that owe AMT the $10,000 floor otherwise keeps the Wisconsin tax
+  from moving anything federal.
+- **Golden case.** A plan cannot schedule a sale: the brokerage account
+  sells only what spending needs. So the proposed one-year-versus-three-years
+  case needs a plan field for planned sales, which is not built.
+  amt-2026-2028 instead has a Wisconsin single filer on $150,000 of interest
+  spending $750,000 a year from a low-basis account: AMT of about $10,500
+  each year and the Wisconsin limitation waived. The reference figures AMT
+  its own way, from IRC 55-56 (AMT income as AGI less the deductions AMT
+  allows; the gains' rates by bracket room), not from the form's lines.

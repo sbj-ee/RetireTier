@@ -504,8 +504,7 @@ Not modeled: on Schedule A, general sales taxes (instead of income tax),
 personal property taxes, the mortgage interest limits (enter the deductible
 amount), investment interest, gifts of property and their 30% and 50% limits,
 casualty losses and other itemized deductions; in Wisconsin, other credits (earned income credit and so on), the long-term
-care insurance subtraction, and federal AMT (a household that owes it need not
-apply Wisconsin's IRC 68 limitation; the plan always does). For the
+care insurance subtraction. For the
 homestead credit: a claimant under 62 who is disabled (only wages qualify
 one under 62), dependents ($500 each), married filing separately, a year of
 marriage, separation or a death (the plan uses the year's return as it is),
@@ -534,6 +533,17 @@ little more; later years grow by the chained CPI-U assumption. A year it
 applies to has a note with the applicable amount, the reduction, the share
 kept and what it took off Schedule 1.
 
+A household that owes federal AMT doesn't apply the limitation (DOR's 2016
+Form 1 instructions: "If you owe federal alternative minimum tax ... you do
+not have to limit your federal itemized deductions"). The plan figures the
+returns with it first; if the federal return then owes AMT, it figures
+Wisconsin again without it, and the federal return again with that lower
+Wisconsin tax. The waiver is kept if AMT is still owed. If it isn't (the
+lower Wisconsin tax, deducted federally, raised regular tax past the
+minimum tax), the limitation stays and the year's note says so. That needs
+the Wisconsin tax to be deductible in full; at incomes that owe AMT, the
+SALT limit is at its $10,000 floor, so in practice it doesn't happen.
+
 **Mortgage interest in Wisconsin.** Under the IRC as amended to December 31,
 2022, the $750,000 limit and the bar on home equity interest (IRC
 163(h)(3)(F)) end after 2025. For 2026 on, Wisconsin allows interest on up
@@ -548,6 +558,42 @@ counts `mortgage_interest`, which is right when the debt is under $750,000,
 all used for the home, with no mortgage insurance. Interest Wisconsin
 leaves out regardless (a second home outside Wisconsin, a boat, U.S.
 securities: s. 71.07(5)(a)) belongs out of both amounts.
+
+## Alternative minimum tax
+
+Each year's federal return includes AMT (Form 6251; IRC 55-56), and the
+Federal column, the totals and the cash flow include it. It is figured from
+the year's return:
+
+- **AMT income:** taxable income, plus the senior deduction (treated as a
+  personal exemption), plus the state and local taxes deducted on Schedule
+  A, or the standard deduction when not itemizing; less the IRC 68
+  limitation (IRC 56(b)(1)(E): it doesn't apply). The deduction for gifts
+  without itemizing stays allowed: it isn't the standard deduction.
+- **Exemption:** $90,100 single and head of household, $140,200 joint, half
+  of that married filing separately (2026), less 50% of AMT income over
+  $500,000 ($1,000,000 joint). Married filing separately also adds 50% of
+  AMT income past the point where the exemption is gone, up to the
+  exemption (IRC 55(d)(2); P.L. 119-21 put 50% in place of its 25%).
+- **Tentative minimum tax:** 26%, and 28% over $244,500 ($122,250 married
+  filing separately), of AMT income less the exemption. Qualified dividends
+  and long-term gains keep their 0/15/20% rates (Form 6251 Part III).
+- **AMT:** what the tentative minimum tax is over regular tax.
+
+The 2026 and 2027 amounts are from Rev. Proc. 2025-32 and 2026-35 (rules
+`fed.amt.*`); later years are projected. A year that owes AMT has a note,
+and the report gives `amt` for each year (part of `federal`).
+
+For a retiree, AMT comes with large capital gains, around $600,000 of gain
+for a single filer and $1,000,000 joint, with ordinary income on top. On
+ordinary income alone the exemption is larger than anything AMT adds back.
+Wisconsin has had no minimum tax of its own since about 2017 (s. 71.08 is
+gone), but owing federal AMT waives Wisconsin's IRC 68 limitation (above).
+
+Not modeled: private activity bond interest (`tax_exempt_interest` is taken
+to be none of it), incentive stock options, depreciation, net operating
+losses, the AMT foreign tax credit, and the minimum tax credit (only
+deferral items create it, and a plan has none).
 
 ## Supported subset and current limitations
 
@@ -638,7 +684,7 @@ be written with those limits in mind. Each linked section has the details.
 4. Brokerage dividends (taxable, paid in cash). Per person: RMD (prior year-end balance / Uniform Lifetime divisor for the age reached that year, from the first RMD year; the first-year deferral to April 1 is not used), QCD, and withdrawal = max(RMD, planned + QCD).
 5. With `spending`, after the cash account: a brokerage sale and extra traditional withdrawals, in `withdrawal_order`. Each source is used in full if needed, and the one that finishes the job is sized to the smallest whole-dollar amount that funds the year, including its own tax; the conversion is recomputed for each candidate. With `withdrawal_limits`, each source goes only as far as the limits allow, then Roth pays, and only if Roth runs out do the sources go past the limits.
 6. Roth conversion, per the strategy, from what is left.
-7. Federal tax (regular tax with 0/15/20% on qualified dividends and long-term gains, plus the 3.8% net investment income tax), state tax (Wisconsin subtracts 30% of long-term gains, and takes the 67+ subtraction or its credits, whichever leaves less tax), the federal deduction (Schedule A with the year's Wisconsin tax and premiums, or the standard deduction, whichever is larger), and IRMAA (each person on Medicare, tier from the household MAGI two years back: the Part B add-on, plus the Part D add-on unless the person has `medicare_part_d: false`).
+7. Federal tax (regular tax with 0/15/20% on qualified dividends and long-term gains, AMT, plus the 3.8% net investment income tax), state tax (Wisconsin subtracts 30% of long-term gains, and takes the 67+ subtraction or its credits, whichever leaves less tax), the federal deduction (Schedule A with the year's Wisconsin tax and premiums, or the standard deduction, whichever is larger), and IRMAA (each person on Medicare, tier from the household MAGI two years back: the Part B add-on, plus the Part D add-on unless the person has `medicare_part_d: false`).
 8. Marketplace coverage: the premium tax credit from the year's household income, as on Form 8962 ([aca.md](aca.md)). Household income does not depend on deductions, so the credit is figured first, and premiums less the credit are medical expenses on that year's Schedule A (step 7).
 9. Cash: income + dividends + brokerage sale + withdrawals (less QCDs) - spending - taxes - IRMAA - Marketplace premiums less the credit. A surplus goes to the cash account; a shortfall the cash account and traditional accounts cannot cover comes from Roth, then is reported as unfunded.
 10. Balances: flows at the start of the year, then growth.

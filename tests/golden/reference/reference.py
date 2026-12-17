@@ -20,7 +20,8 @@ Security, the senior deduction, Schedule A, the 0/15/20% rates, capital
 losses and carryovers, the NIIT, QCDs, RMDs, IRMAA, Wisconsin's return
 (Schedule WD, the 67+ subtraction against its credits, the medical care
 insurance subtraction, cash gifts under its 50% limit with its own
-carryovers, its own mortgage interest and its IRC 68 limitation), federal
+carryovers, its own mortgage interest and its IRC 68 limitation, waived
+with federal AMT owed), federal AMT (from IRC 55-56), federal
 cash gifts with the 60% limit, the 0.5% floor and the carryovers (the
 floor carried in a year over the limit), mortgage interest, gifts and the
 gift carryovers from `deductions` (amounts by year),
@@ -295,6 +296,7 @@ def federal_return(r, h):
     gifts = g["deducted"] = pos(g["allowed"] - g["floor"])
     out["gifts"] = g
     itemized = medical + taxes + h.get("interest_paid", F(0)) + gifts
+    amt_itemized = medical + h.get("interest_paid", F(0)) + gifts  # IRC 56(b)(1)(A)(ii), (E)
     top = D(r.t("fed.brackets." + st)[-1]["over"])
     over_top = agi - senior - top
     if itemized > 0 and over_top > 0:
@@ -344,8 +346,50 @@ def federal_return(r, h):
     nii = pos(h["interest"] + h["dividends"] + cg)
     over = pos(out["irmaa_magi"] - h["tax_exempt"] - r.d("niit.threshold." + ("joint" if joint else "other")))
     out["niit"] = cents(min(nii, over) * r.d("niit.rate"))
-    out["total"] = out["income_tax"] + out["niit"]
+    out["amti"], out["amt_exemption"], out["amt"] = alternative_minimum_tax(
+        r, joint, st, agi, amt_itemized if out["itemized"] else nonitemizer, ordinary,
+        h["qualified_dividends"] + ncg, tax)
+    out["total"] = out["income_tax"] + out["amt"] + out["niit"]
     return out
+
+
+def amt_rates(r, amount):
+    """IRC 55(b)(1)(A): 26%, and 28% over the breakpoint."""
+    brk = r.d("fed.amt.rate_break")
+    if amount <= brk:
+        return cents(amount * r.d("fed.amt.rate_low"))
+    return cents(brk * r.d("fed.amt.rate_low")) + cents((amount - brk) * r.d("fed.amt.rate_high"))
+
+
+def alternative_minimum_tax(r, joint, st, agi, deductions, regular_ordinary, preferential, regular_tax):
+    """IRC 55-56 for a joint or single return: AMT income is AGI less the
+    deductions AMT allows (itemized: medical, interest and gifts, with no
+    taxes, no standard deduction and no IRC 68 limitation; otherwise the
+    non-itemizer gift deduction, which is not the 63(c) standard deduction;
+    no senior deduction, a personal exemption). Less the exemption, phased
+    out at 50% (55(d)); qualified dividends and net capital gain at the
+    regular rates on top of the rest (55(b)(3)), the rest at 26/28%."""
+    if not r.has("fed.amt.exemption.joint"):
+        return F(0), F(0), F(0)
+    amti = agi - deductions
+    exemption = r.d("fed.amt.exemption.joint" if joint else "fed.amt.exemption.unmarried")
+    threshold = r.d("fed.amt.phaseout_threshold." + ("joint" if joint else "other"))
+    exemption = pos(exemption - cents(pos(amti - threshold) * r.d("fed.amt.phaseout_rate")))
+    excess = pos(amti - exemption)
+    if excess == 0:
+        return amti, exemption, F(0)
+    pref = min(excess, preferential)
+    # 55(b)(3)(B)-(C): the regular brackets' room, measured from regular
+    # ordinary taxable income.
+    zero_top = r.d("fed.capital_gains.zero_rate_max." + st)
+    fifteen_top = r.d("fed.capital_gains.fifteen_rate_max." + st)
+    at0 = min(pref, pos(zero_top - regular_ordinary))
+    at15 = min(pref - at0, pos(fifteen_top - max(regular_ordinary, zero_top)))
+    at20 = pref - at0 - at15
+    split = amt_rates(r, excess - pref) + cents(at15 * r.d("fed.capital_gains.rate_15")) + \
+        cents(at20 * r.d("fed.capital_gains.rate_20"))
+    tentative = min(split, amt_rates(r, excess))
+    return amti, exemption, pos(tentative - regular_tax)
 
 
 # ---------------------------------------------------------------- Wisconsin return
@@ -392,8 +436,9 @@ def wisconsin_gifts(w, h, fed):
                       int(w.d("wi.charitable.carryover_years")))
 
 
-def wisconsin_return(w, h, fed, insurance):
-    """2026 Form 1 for a full-year resident. h as for federal_return."""
+def wisconsin_return(w, h, fed, insurance, owes_federal_amt=False):
+    """2026 Form 1 for a full-year resident. h as for federal_return. Owing
+    federal AMT waives the IRC 68 limitation (2016 Form 1 instructions)."""
     st = "mfj" if h["filing"] == "mfj" else "single"
     g = wisconsin_gifts(w, h, fed)
 
@@ -480,7 +525,7 @@ def wisconsin_return(w, h, fed, insurance):
             # (2016 Form 1 instructions' worksheet).
             threshold = w.d("wi.itemized_limitation.applicable_amount." + st)
             o["limitation"], o["share"] = F(0), None
-            if fed["agi"] > threshold:
+            if fed["agi"] > threshold and not owes_federal_amt:
                 limited = h.get("property_tax", F(0)) + before + interest + gifts
                 if limited > 0:
                     cut = min(cents((fed["agi"] - threshold) * w.d("wi.itemized_limitation.rate")),
@@ -691,13 +736,20 @@ def run_plan(plan, insurance=True, rates_by_year=None):
             return h, gain
 
         def returns(h):
-            f = federal_return(r, h)
+            f = f0 = federal_return(r, h)
             s = None
             if w is not None:
                 s = wisconsin_return(w, dict(h, filing="mfj" if h["filing"] == "mfj" else "single"), f, insurance)
                 if s["tax"] > 0:
-                    h2 = dict(h, state_tax=s["tax"])
-                    f = federal_return(r, h2)
+                    f = federal_return(r, dict(h, state_tax=s["tax"]))
+                # With federal AMT owed, Wisconsin without its limitation,
+                # if AMT is still owed with that (lower) Wisconsin tax.
+                if f["amt"] > 0 and s.get("limitation", 0) > 0:
+                    s2 = wisconsin_return(w, dict(h, filing="mfj" if h["filing"] == "mfj" else "single"), f0,
+                                          insurance, owes_federal_amt=True)
+                    f2 = federal_return(r, dict(h, state_tax=s2["tax"])) if s2["tax"] > 0 else f0
+                    if f2["amt"] > 0:
+                        f, s = f2, s2
             return f, s
 
         def conversion_for(extra, sale):
@@ -962,7 +1014,24 @@ def federal_gifts_case(case, insurance):
     return {"years": rows, "total_tax": m(res["total_tax"])}
 
 
+def amt_case(case, insurance):
+    res = run_plan(case["plan"], insurance)
+    rows = []
+    for y in res["years"]:
+        f, s = y["fed"], y["wi"]
+        rows.append({
+            "year": y["year"], "brokerage_sale": m(y["brokerage_sale"]), "realized_gain": m(y["realized_gain"]),
+            "agi": m(f["agi"]), "federal_itemized": f["itemized"], "federal_taxable_income": m(f["taxable"]),
+            "federal_income_tax": m(f["income_tax"]), "amt_income": m(f["amti"]),
+            "amt_exemption": m(f["amt_exemption"]), "amt": m(f["amt"]), "niit": m(f["niit"]),
+            "wi_itemized_limitation": m(s["limitation"]), "wi_itemized_total": m(s["itemized_total"]),
+            "wi_itemized_deduction_credit": m(s["itemized_credit"]), "wi_tax": m(s["tax"]),
+            "total_tax": m(y["total_tax"]), "cash_end": m(y["cash_end"]), "brokerage_end": m(y["brokerage_end"])})
+    return {"years": rows, "total_tax": m(res["total_tax"])}
+
+
 CASES = {
+    "amt-2026-2028": amt_case,
     "federal-gifts-2026-2028": federal_gifts_case,
     "wisconsin-couple-2026-2028": wisconsin_couple,
     "wisconsin-gifts-2026-2028": wisconsin_gifts_case,

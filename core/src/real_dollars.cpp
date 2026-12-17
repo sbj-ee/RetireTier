@@ -74,7 +74,10 @@ PlanResult to_base_year_dollars(const Plan& plan, const PlanResult& result, cons
                      &t.income_before_social_security, &t.provisional_income, &t.taxable_social_security, &t.agi,
                      &t.standard_deduction, &t.deduction, &t.senior_deduction, &t.taxable_income,
                      &t.ordinary_taxable_income, &t.preferential_income, &t.taxed_at_0, &t.taxed_at_15,
-                     &t.taxed_at_20, &t.federal_income_tax, &t.net_investment_income, &t.niit, &t.irmaa_magi}) {
+                     &t.taxed_at_20, &t.federal_income_tax, &t.net_investment_income, &t.niit, &t.irmaa_magi,
+                     &t.amt.income_before_adjustments, &t.amt.taxes_or_standard_deduction,
+                     &t.amt.overall_limitation, &t.amt.separate_return_addition, &t.amt.amti, &t.amt.exemption,
+                     &t.amt.taxable_excess, &t.amt.tentative_minimum_tax, &t.amt.regular_tax, &t.amt.amt}) {
       f(*m);
     }
     e(t.capital_loss_carryover_short_next);

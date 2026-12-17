@@ -86,6 +86,15 @@ struct WisconsinTax {
   Money itemized_limitation;            // the reduction of them
   std::optional<Decimal> itemized_limitation_share;  // the share left
   Money itemized_limited_away;          // interest and gifts it took off Schedule 1
+  // AGI was over the applicable amount, but the household owes federal AMT,
+  // so the limitation does not apply (DOR's 2016 Form 1 instructions: "If
+  // you owe federal alternative minimum tax ... you do not have to limit
+  // your federal itemized deductions").
+  bool itemized_limitation_waived = false;
+  // Federal AMT is owed with the limitation, but would not be without it
+  // (the lower Wisconsin tax, deducted federally, raises regular tax past
+  // the minimum tax), so the limitation is kept. Set by household_taxes.
+  bool itemized_limitation_waiver_undone = false;
   Money itemized_total;
   Money itemized_deduction_credit;
   Money school_property_tax_credit;  // line 17: renter's and homeowner's
@@ -173,8 +182,10 @@ struct WisconsinTax {
 // filing as head of household (married, not filing jointly: $1,500 loss
 // limit) is not distinguished: head of household gets $3,000.
 // Wisconsin has no qualifying surviving spouse status: RulesError.
+// `owes_federal_amt`: the household owes federal AMT this year, which
+// waives the IRC 68 limitation. household_taxes figures it.
 WisconsinTax wisconsin_household_tax(Rules wi_rules, const HouseholdYear& household, const HouseholdTax& federal,
-                                     const WisconsinOptions& options = {});
+                                     const WisconsinOptions& options = {}, bool owes_federal_amt = false);
 
 // The sliding-scale standard deduction for a status and Wisconsin income.
 Money wisconsin_standard_deduction(Rules wi_rules, FilingStatus status, Money wisconsin_income);

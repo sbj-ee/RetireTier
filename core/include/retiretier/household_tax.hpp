@@ -188,6 +188,35 @@ struct ScheduleA {
   Money total;  // line 18
 };
 
+// Form 6251 (2025 form; IRC 55-56), as far as a plan's income goes. Line
+// numbers in comments. All zero when the year's rules have no AMT amounts.
+struct AlternativeMinimumTax {
+  // Line 1b: AGI less the deductions other than the senior deduction (it
+  // is added back, as a personal exemption); negative when they are more.
+  Money income_before_adjustments;
+  // Line 2a: the state and local taxes deducted on Schedule A when
+  // itemizing (IRC 56(b)(1)(A)(ii)), else the standard deduction (IRC
+  // 56(b)(1)(D)). Not the non-itemizer charitable deduction (line 12f): it
+  // is not the IRC 63(c) standard deduction, so it stays allowed. A given
+  // itemized_deductions total is taken to hold no taxes.
+  Money taxes_or_standard_deduction;
+  // Line 3, subtracted: the IRC 68 limitation on itemized deductions, which
+  // does not apply for AMT (IRC 56(b)(1)(E)).
+  Money overall_limitation;
+  // Married filing separately: what IRC 55(d)(2) adds to AMT income over the
+  // point where the exemption is gone (the phase-out rate on the excess, at
+  // most the exemption).
+  Money separate_return_addition;
+  Money amti;            // line 4
+  Money exemption;       // line 5: after the phase-out
+  Money taxable_excess;  // line 6
+  // Line 7 (Part III line 40 with qualified dividends or a net capital
+  // gain: those taxed at the regular 0/15/20% rates, the rest at 26/28%).
+  Money tentative_minimum_tax;
+  Money regular_tax;  // line 10: Form 1040 line 16 (no credits are modeled)
+  Money amt;          // line 11: tentative minimum tax over regular tax
+};
+
 // Every step from income to tax, as on Form 1040.
 struct HouseholdTax {
   // Schedule D: net short-term (line 7) and long-term (line 15) gain or
@@ -233,7 +262,8 @@ struct HouseholdTax {
   // investment income and MAGI over the threshold.
   Money net_investment_income;  // taxable interest + dividends + line 7 (an allowed loss reduces it), not below 0
   Money niit;
-  Money total_federal_tax() const { return federal_income_tax + niit; }
+  AlternativeMinimumTax amt;  // Form 6251; amt.amt is Schedule 2 line 2
+  Money total_federal_tax() const { return federal_income_tax + amt.amt + niit; }
   // AGI + tax-exempt interest: what SSA uses for IRMAA two years later.
   Money irmaa_magi;
   MagiRecord irmaa_record() const { return MagiRecord{irmaa_magi, filing}; }
@@ -266,20 +296,28 @@ void validate_household(const HouseholdYear& household);
 //   7. regular tax: the rate schedule on ordinary taxable income, plus
 //      0/15/20% on qualified dividends and net capital gain stacked on
 //      top (Qualified Dividends and Capital Gain Tax Worksheet)
-//   8. NIIT on the lesser of net investment income and AGI over the
+//   8. AMT (Form 6251): taxable income plus the senior deduction and the
+//      taxes deducted (or the standard deduction), less the IRC 68
+//      limitation; the exemption less 50% of that over the threshold; 26%
+//      and 28% on the rest, qualified dividends and net capital gain at
+//      their regular rates; what that is over regular tax
+//   9. NIIT on the lesser of net investment income and AGI over the
 //      threshold (IRA distributions and Social Security are not investment
 //      income; no deductions are allocated against it; the allowed capital
 //      loss reduces it, Reg. 1.1411-4(d)(3) Example 1)
-//   9. IRMAA MAGI = AGI + tax-exempt interest
-//  10. carryovers to next year (Capital Loss Carryover Worksheet, from
+//  10. IRMAA MAGI = AGI + tax-exempt interest
+//  11. carryovers to next year (Capital Loss Carryover Worksheet, from
 //      taxable income before the zero floor)
 // Out of scope so far, so not computed: 25%/28% gains (collectibles,
-// unrecaptured section 1250 gain), credits, AMT, the QCD annual limit and
-// age test, after-tax IRA basis, foreign income exclusions, and on
-// Schedule A: general sales taxes, personal property taxes, mortgage
-// interest limits, investment interest, gifts of property, charitable
-// carryovers, casualty losses and other itemized deductions. State
-// tax is separate: see wisconsin_tax.hpp. Throws std::invalid_argument for inconsistent input (negative
+// unrecaptured section 1250 gain), credits (the minimum tax credit among
+// them), AMT items a plan does not have (private activity bond interest,
+// incentive stock options, depreciation, net operating losses, the AMT
+// foreign tax credit), the QCD annual limit and age test, after-tax IRA
+// basis, foreign income exclusions, and on Schedule A: general sales
+// taxes, personal property taxes, mortgage interest limits, investment
+// interest, gifts of property, casualty losses and other itemized
+// deductions. State tax is separate: see wisconsin_tax.hpp. Throws
+// std::invalid_argument for inconsistent input (negative
 // amounts, QCDs above IRA distributions, a spouse on a non-joint return, a
 // joint return without one) and RulesError if the rules do not match
 // household.tax_year or are not federal.

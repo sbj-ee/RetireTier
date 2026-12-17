@@ -132,7 +132,7 @@ namespace {
 
 // One way of filing: with the 67+ subtraction (and no credits) or without it.
 WisconsinTax figure(Rules rules, const HouseholdYear& h, const HouseholdTax& federal, const WisconsinOptions& options,
-                    bool claim_subtraction) {
+                    bool claim_subtraction, bool owes_federal_amt) {
   const HouseholdIncome& in = h.income;
   const bool joint = h.filing.status == FilingStatus::MarriedJoint;
   WisconsinTax out;
@@ -279,7 +279,9 @@ WisconsinTax figure(Rules rules, const HouseholdYear& h, const HouseholdTax& fed
     Money interest = out.itemized_interest;
     Money gifts = out.gifts_allowed;
     const Money threshold = rules.money("wi.itemized_limitation.applicable_amount." + wi_status_key(h.filing.status));
-    if (out.federal_agi > threshold) {
+    if (out.federal_agi > threshold && owes_federal_amt) {
+      out.itemized_limitation_waived = true;
+    } else if (out.federal_agi > threshold) {
       out.itemized_limitation_threshold = threshold;
       out.itemized_limited_deductions = c.property_tax + out.tax_before_credits + interest + gifts;
       if (out.itemized_limited_deductions > zero) {
@@ -338,7 +340,7 @@ WisconsinTax figure(Rules rules, const HouseholdYear& h, const HouseholdTax& fed
 }  // namespace
 
 WisconsinTax wisconsin_household_tax(Rules rules, const HouseholdYear& h, const HouseholdTax& federal,
-                                     const WisconsinOptions& options) {
+                                     const WisconsinOptions& options, bool owes_federal_amt) {
   if (rules.jurisdiction() != "us-wi") {
     throw RulesError("wisconsin_household_tax needs us-wi rules, not " + rules.jurisdiction());
   }
@@ -348,7 +350,7 @@ WisconsinTax wisconsin_household_tax(Rules rules, const HouseholdYear& h, const 
   }
   validate_household(h);
   (void)wi_status_key(h.filing.status);  // no qualifying surviving spouse status in Wisconsin
-  WisconsinTax with = figure(rules, h, federal, options, true);
+  WisconsinTax with = figure(rules, h, federal, options, true, owes_federal_amt);
   if (!with.credits_barred) return with;  // nothing to choose: the credits apply
   // The credits are only worth a look when there are some to claim.
   const DeductibleExpenses& c = h.expenses;
@@ -357,7 +359,7 @@ WisconsinTax wisconsin_household_tax(Rules rules, const HouseholdYear& h, const 
                                  c.wi_mortgage_interest.value_or(Money{}) > Money{} ||
                                  c.wi_charitable_carryover_total() > Money{};
   if (!any_credit_inputs) return with;
-  WisconsinTax without = figure(rules, h, federal, options, false);
+  WisconsinTax without = figure(rules, h, federal, options, false, owes_federal_amt);
   with.credits_given_up = without.credits + without.homestead_credit;
   if (without.tax < with.tax) {
     without.retirement_subtraction_declined = with.subtraction_retirement;

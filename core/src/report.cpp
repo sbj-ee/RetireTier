@@ -63,6 +63,7 @@ json year_json(const PlanYear& y) {
          {"social_security", cents(ss)},
          {"agi", cents(y.federal.agi)},
          {"federal", cents(y.federal.total_federal_tax())},
+         {"amt", cents(y.federal.amt.amt)},  // part of federal
          {"state", cents(y.state ? y.state->tax : Money{})},
          {"magi", cents(y.federal.irmaa_magi)},
          {"irmaa", cents(y.irmaa_surcharge)},

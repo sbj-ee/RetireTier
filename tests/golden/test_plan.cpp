@@ -157,6 +157,50 @@ TEST_CASE("plan: federal gifts over 60% of AGI, the floor carried, carryovers", 
   CHECK(r.total == m(doc["expected"]["total_tax"]));
 }
 
+TEST_CASE("plan: federal AMT on large gains waives Wisconsin's IRC 68 limitation", "[golden][plan][amt]") {
+  const auto doc = test::read_json(test::source_dir() / "tests/golden/plan/amt-2026-2028.json");
+  const PlanResult r = run_plan(plan_from_json(doc["plan"]), test::rules_dir());
+  const auto m = [](const nlohmann::json& j) { return Money::parse(j.get<std::string>()); };
+  const auto& expected = doc["expected"]["years"];
+  REQUIRE(r.years.size() == expected.size());
+  for (std::size_t i = 0; i < expected.size(); ++i) {
+    const auto& e = expected[i];
+    const PlanYear& y = r.years[i];
+    INFO("year " << y.year);
+    REQUIRE(y.year == e["year"].get<int>());
+    CHECK(y.brokerage_sale == m(e["brokerage_sale"]));
+    CHECK(y.realized_gain == m(e["realized_gain"]));
+    CHECK(y.federal.agi == m(e["agi"]));
+    CHECK(y.federal.itemized == e["federal_itemized"].get<bool>());
+    CHECK(y.federal.taxable_income == m(e["federal_taxable_income"]));
+    CHECK(y.federal.federal_income_tax == m(e["federal_income_tax"]));
+    CHECK(y.federal.amt.amti == m(e["amt_income"]));
+    CHECK(y.federal.amt.exemption == m(e["amt_exemption"]));
+    CHECK(y.federal.amt.amt == m(e["amt"]));
+    CHECK(y.federal.niit == m(e["niit"]));
+    REQUIRE(y.state);
+    const auto& w = *y.state;
+    CHECK(w.itemized_limitation_waived == (y.federal.amt.amt > Money{}));
+    const auto has_note = [&](const std::string& start) {
+      for (const auto& n : y.notes) {
+        if (n.rfind(start, 0) == 0) return true;
+      }
+      return false;
+    };
+    CHECK(has_note("AMT " + y.federal.amt.amt.to_string() + ": AMT income"));
+    CHECK(has_note("Wisconsin IRC 68 limitation waived: federal AMT is owed"));
+    CHECK_FALSE(has_note("Wisconsin IRC 68 limitation: AGI over"));
+    CHECK(w.itemized_limitation == m(e["wi_itemized_limitation"]));
+    CHECK(w.itemized_total == m(e["wi_itemized_total"]));
+    CHECK(w.itemized_deduction_credit == m(e["wi_itemized_deduction_credit"]));
+    CHECK(w.tax == m(e["wi_tax"]));
+    CHECK(y.total_tax == m(e["total_tax"]));
+    CHECK(y.cash_end == m(e["cash_end"]));
+    CHECK(y.brokerage_end == m(e["brokerage_end"]));
+  }
+  CHECK(r.total == m(doc["expected"]["total_tax"]));
+}
+
 TEST_CASE("plan: death in 2026, survivor, spending, QCDs", "[golden][plan]") {
   const auto doc = test::read_json(test::source_dir() / "tests/golden/plan/survivor-spending-2026-2028.json");
   const PlanResult r = run_plan(plan_from_json(doc["plan"]), test::rules_dir());
