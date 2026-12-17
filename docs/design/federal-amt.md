@@ -238,7 +238,9 @@ federal tax it already shows.
   from moving anything federal.
 - **Golden case.** A plan cannot schedule a sale: the brokerage account
   sells only what spending needs. So the proposed one-year-versus-three-years
-  case needs a plan field for planned sales, which is not built.
+  case needs a plan field for planned sales: since built
+  (`brokerage.planned_sales`, golden plan planned-sales-2026-2028, where the
+  one-year sale owes $13,630 of AMT and the spread one none).
   amt-2026-2028 instead has a Wisconsin single filer on $150,000 of interest
   spending $750,000 a year from a low-basis account: AMT of about $10,500
   each year and the Wisconsin limitation waived. The reference figures AMT

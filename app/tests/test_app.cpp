@@ -833,6 +833,21 @@ class AppTest : public QObject {
     QCOMPARE(r->plans.front().plan.brokerage->balance, Money::dollars(250000));
     QCOMPARE(r->nominal[0].years.front().dividends, Money::dollars(5000));
 
+    // Planned sales: a row for each of the first 5 years, named by year.
+    const int start = file()["start_year"].get<int>();
+    const QString second = QStringLiteral("brokerage/planned_sales/%1").arg(start + 1);
+    QVERIFY(ed.has_field(QStringLiteral("brokerage/planned_sales/%1").arg(start)));
+    QVERIFY(ed.has_field(QStringLiteral("brokerage/planned_sales/%1").arg(start + 4)));
+    QVERIFY(!ed.has_field(QStringLiteral("brokerage/planned_sales/%1").arg(start + 5)));
+    QVERIFY(ed.edit(second, QStringLiteral("100000")));
+    QCOMPARE(file()["brokerage"]["planned_sales"], (nlohmann::json{{std::to_string(start + 1), "100000"}}));
+    r = run_plan_file(path, kRules);
+    const PlanYear& sold = r->nominal[0].years[1];
+    QCOMPARE(sold.planned_sale, Money::dollars(100000));
+    QVERIFY(sold.brokerage_sale >= Money::dollars(100000));
+    QVERIFY(ed.edit(second, QString()));
+    QVERIFY(!file()["brokerage"].contains("planned_sales"));
+
     // Clearing every brokerage field removes the account.
     for (const char* key : {"brokerage/balance", "brokerage/basis", "brokerage/dividend_yield",
                             "brokerage/price_return"}) {

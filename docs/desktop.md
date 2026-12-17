@@ -137,6 +137,12 @@ plan **Spouse's unused estate exclusion**. Clearing the last field of any
 object (the brokerage account, `estate`, `wisconsin_credits`, a carryover)
 removes the object from the file.
 
+The **Brokerage** tab also has **Planned sale** rows, one for each of the
+plan's first 5 years (named by year, following the first year), for
+`brokerage.planned_sales`: the least to sell that year, such as a large
+position sold at once or over several years. Sales in later years are
+edited in the file.
+
 **Wisconsin credits** has the same rows for Wisconsin's own carryover,
 **WI carryover from** each year (`deductions.wi_charitable_carryover`):
 Wisconsin limits gifts to 50% of AGI with no 0.5% floor, so its carryover
@@ -170,8 +176,9 @@ amount.
   income, adjustments, interest (taxable, U.S. government, tax-exempt, and
   Wisconsin-exempt), dividends, and capital gains.
 - **Brokerage**: market value, cost basis, dividend yield, qualified
-  dividend share, price return, step-up at death, and a button to remove the
-  brokerage account cleanly.
+  dividend share, price return, step-up at death, planned sales for the
+  plan's first 5 years, and a button to remove the brokerage account
+  cleanly.
 - **Variants**: add, duplicate, rename, and remove scenario variants, edit
   common overrides directly, or edit the variant's full RFC 7386 JSON merge
   patch with live validation.

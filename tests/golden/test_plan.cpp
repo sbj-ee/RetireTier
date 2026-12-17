@@ -201,6 +201,42 @@ TEST_CASE("plan: federal AMT on large gains waives Wisconsin's IRC 68 limitation
   CHECK(r.total == m(doc["expected"]["total_tax"]));
 }
 
+TEST_CASE("plan: a $1M position sold in one year or over three", "[golden][plan][amt][brokerage]") {
+  const auto doc = test::read_json(test::source_dir() / "tests/golden/plan/planned-sales-2026-2028.json");
+  const auto m = [](const nlohmann::json& j) { return Money::parse(j.get<std::string>()); };
+  nlohmann::json spread = doc["plan"];
+  spread.merge_patch(doc["three_years"]);
+  for (const auto& [name, plan] : {std::pair{"one_year", doc["plan"]}, std::pair{"three_years", spread}}) {
+    INFO(name);
+    const PlanResult r = run_plan(plan_from_json(plan), test::rules_dir());
+    const auto& expected = doc["expected"][name];
+    REQUIRE(r.years.size() == expected["years"].size());
+    for (std::size_t i = 0; i < r.years.size(); ++i) {
+      const auto& e = expected["years"][i];
+      const PlanYear& y = r.years[i];
+      INFO("year " << y.year);
+      REQUIRE(y.year == e["year"].get<int>());
+      CHECK(y.planned_sale == m(e["planned_sale"]));
+      CHECK(y.brokerage_sale == m(e["brokerage_sale"]));
+      CHECK(y.realized_gain == m(e["realized_gain"]));
+      CHECK(y.federal.agi == m(e["agi"]));
+      CHECK(y.federal.federal_income_tax == m(e["federal_income_tax"]));
+      CHECK(y.federal.amt.amt == m(e["amt"]));
+      CHECK(y.federal.niit == m(e["niit"]));
+      REQUIRE(y.state);
+      CHECK(y.state->tax == m(e["wi_tax"]));
+      CHECK(y.total_tax == m(e["total_tax"]));
+      CHECK(y.cash_end == m(e["cash_end"]));
+      CHECK(y.brokerage_end == m(e["brokerage_end"]));
+      CHECK(y.brokerage_basis_end == m(e["brokerage_basis_end"]));
+    }
+    CHECK(r.total == m(expected["total_tax"]));
+  }
+  // The planning point: AMT in the one-year sale only.
+  CHECK(Money::parse(doc["expected"]["one_year"]["years"][0]["amt"].get<std::string>()) > Money{});
+  for (const auto& y : doc["expected"]["three_years"]["years"]) CHECK(y["amt"] == "0.00");
+}
+
 TEST_CASE("plan: death in 2026, survivor, spending, QCDs", "[golden][plan]") {
   const auto doc = test::read_json(test::source_dir() / "tests/golden/plan/survivor-spending-2026-2028.json");
   const PlanResult r = run_plan(plan_from_json(doc["plan"]), test::rules_dir());

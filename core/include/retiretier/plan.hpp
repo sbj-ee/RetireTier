@@ -195,6 +195,12 @@ struct Brokerage {
   // when the plan has both a brokerage account and a death.
   enum class StepUp { Half, Full, None };
   std::optional<StepUp> step_up_at_death;
+  // Sales wanted by year, such as a concentrated position sold at once or
+  // spread over years: at least this much is sold that year (all of the
+  // account if it holds less), at the start of the year. Spending can
+  // sell more; what spending does not need goes to the cash account.
+  // withdrawal_limits do not hold a planned sale back.
+  std::map<int, Money> planned_sales;
 };
 
 // Tax treatment of a cash or brokerage bucket's annual income (interest or
@@ -511,7 +517,8 @@ struct PlanYear {
   Money brokerage_start;
   Money dividends;
   Money brokerage_interest;  // interest from non-equity brokerage buckets (ordinary/treasury/municipal)
-  Money brokerage_sale;
+  Money brokerage_sale;  // all of it: the planned sale and any more spending needed
+  Money planned_sale;    // brokerage.planned_sales for the year, up to the account's value
   Money realized_gain;  // long-term; negative for a loss
   // Capital loss carryovers left after this year, into the next (halved
   // at the end of the year of death).

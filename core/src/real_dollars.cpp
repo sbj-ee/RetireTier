@@ -89,7 +89,7 @@ PlanResult to_base_year_dollars(const Plan& plan, const PlanResult& result, cons
     for (Money* m : {&y.irmaa_surcharge, &y.irmaa_part_d, &y.payroll.oasdi, &y.payroll.medicare,
                      &y.payroll.additional_medicare, &y.payroll_tax, &y.total_tax, &y.spending, &y.cash_start,
                      &y.cash_interest, &y.unfunded,
-                     &y.brokerage_start, &y.dividends, &y.brokerage_interest, &y.brokerage_sale, &y.realized_gain,
+                     &y.brokerage_start, &y.dividends, &y.brokerage_interest, &y.brokerage_sale, &y.planned_sale, &y.realized_gain,
                      &y.health_premiums, &y.roth_for_limit}) {
       f(*m);
     }
