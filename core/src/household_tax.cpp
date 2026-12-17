@@ -455,19 +455,8 @@ HouseholdTax federal_household_tax(Rules rules, const HouseholdYear& h) {
     out.schedule_a = figure_schedule_a(rules, h, out.agi, out.senior_deduction);
     itemized = out.schedule_a->total;
   }
-  out.itemized = itemized && out.standard_deduction + nonitemizer < *itemized;
-  out.deduction = out.itemized ? *itemized : out.standard_deduction;
-  out.charitable_deduction = out.itemized ? Money{} : nonitemizer;
-
-  // 6-7. Taxable income and tax.
-  const Money taxable = out.agi - out.deduction - out.charitable_deduction - out.senior_deduction;
-  out.taxable_income = taxable > Money{} ? taxable : Money{};
-  apply_capital_gain_worksheet(rules, h.filing.status, in, out);
-
-  // 8. AMT.
-  apply_amt(rules, h, taxable, out);
-
   // 9. NIIT (IRC 1411). MAGI is AGI: no foreign exclusions are modeled.
+  // Neither it nor IRMAA MAGI depends on the deduction.
   out.net_investment_income =
       max(in.taxable_interest + in.ordinary_dividends + out.capital_gain_or_loss, Money{});
   if (out.net_investment_income > Money{}) {
@@ -479,8 +468,36 @@ HouseholdTax federal_household_tax(Rules rules, const HouseholdYear& h) {
   // 10. IRMAA MAGI.
   out.irmaa_magi = out.agi + in.tax_exempt_interest;
 
-  // 11. Carryovers to next year.
-  carryovers(taxable, out);
+  // 6-8 and 11, for one choice of deduction.
+  const auto finish = [&](bool itemize, HouseholdTax& t) {
+    t.itemized = itemize;
+    t.deduction = itemize ? *itemized : t.standard_deduction;
+    t.charitable_deduction = itemize ? Money{} : nonitemizer;
+    // 6-7. Taxable income and tax.
+    const Money taxable = t.agi - t.deduction - t.charitable_deduction - t.senior_deduction;
+    t.taxable_income = taxable > Money{} ? taxable : Money{};
+    apply_capital_gain_worksheet(rules, h.filing.status, in, t);
+    // 8. AMT.
+    apply_amt(rules, h, taxable, t);
+    // 11. Carryovers to next year.
+    carryovers(taxable, t);
+  };
+  const bool itemize = itemized && out.standard_deduction + nonitemizer < *itemized;
+  const HouseholdTax before = out;
+  finish(itemize, out);
+  // A household may itemize even when Schedule A is smaller (IRC 63(e)).
+  // That can pay when AMT is owed, which allows no standard deduction but
+  // Schedule A's medical expenses, interest and gifts (Form 6251
+  // instructions). Not with a given itemized_deductions total, whose taxes
+  // AMT cannot add back.
+  if (!itemize && out.schedule_a && out.amt.amt > Money{}) {
+    HouseholdTax elected = before;
+    finish(true, elected);
+    if (elected.total_federal_tax() < out.total_federal_tax()) {
+      elected.itemized_for_amt = true;
+      out = std::move(elected);
+    }
+  }
   return out;
 }
 

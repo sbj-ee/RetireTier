@@ -235,8 +235,9 @@ def taxable_social_security(r, benefits, other_income, tax_exempt, joint):
     return min(l16, l17)
 
 
-def federal_return(r, h):
-    """h: filing ('mfj' or 'single'), people [{birth}], income and expenses."""
+def federal_return(r, h, elect_itemized=False):
+    """h: filing ('mfj' or 'single'), people [{birth}], income and expenses.
+    elect_itemized: itemize whatever the amounts (IRC 63(e))."""
     joint = h["filing"] == "mfj"
     st = "mfj" if joint else "single"
     out = {}
@@ -305,7 +306,7 @@ def federal_return(r, h):
     if h.get("gifts", F(0)) > 0 and r.has("fed.charitable.nonitemizer_limit.joint"):
         nonitemizer = min(min(h["gifts"], cents(pos(agi) * r.d("fed.charitable.cash_agi_limit"))),
                           r.d("fed.charitable.nonitemizer_limit." + ("joint" if joint else "other")))
-    out["itemized"] = standard + nonitemizer < itemized
+    out["itemized"] = elect_itemized or standard + nonitemizer < itemized
     deduction = itemized if out["itemized"] else standard + nonitemizer
     before_floor = agi - deduction - senior
     taxable = pos(before_floor)
@@ -350,6 +351,12 @@ def federal_return(r, h):
         r, joint, st, agi, amt_itemized if out["itemized"] else nonitemizer, ordinary,
         h["qualified_dividends"] + ncg, tax)
     out["total"] = out["income_tax"] + out["amt"] + out["niit"]
+    # With AMT owed, itemizing can leave less tax even below the standard
+    # deduction, which AMT does not allow (Form 6251 instructions).
+    if not out["itemized"] and out["amt"] > 0 and itemized > 0:
+        elected = federal_return(r, h, elect_itemized=True)
+        if elected["total"] < out["total"]:
+            return elected
     return out
 
 

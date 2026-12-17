@@ -580,6 +580,13 @@ the year's return:
   and long-term gains keep their 0/15/20% rates (Form 6251 Part III).
 - **AMT:** what the tentative minimum tax is over regular tax.
 
+AMT allows no standard deduction, but it does allow Schedule A's medical
+expenses, interest and gifts. So when AMT is owed, the plan also figures
+the return itemized, even if Schedule A is smaller than the standard
+deduction, and keeps whichever leaves less tax in all (IRC 63(e) lets a
+household itemize; the Form 6251 instructions suggest it). The year's
+note on itemized deductions says when that happened.
+
 The 2026 and 2027 amounts are from Rev. Proc. 2025-32 and 2026-35 (rules
 `fed.amt.*`); later years are projected. A year that owes AMT has a note,
 and the report gives `amt` for each year (part of `federal`).

@@ -242,7 +242,13 @@ struct HouseholdTax {
   // itemize (IRC 170(p), 2026 on): cash gifts up to $1,000 ($2,000 joint).
   // Zero when itemizing.
   Money charitable_deduction;
-  bool itemized = false;  // itemized deductions exceeded the standard one (plus line 12f)
+  // Itemized: Schedule A exceeded the standard deduction (plus line 12f),
+  // or itemized_for_amt.
+  bool itemized = false;
+  // Itemized although Schedule A was smaller, because with AMT owed it left
+  // less tax in all (IRC 63(e); Form 6251 instructions: the standard
+  // deduction is not allowed for AMT, Schedule A's other lines are).
+  bool itemized_for_amt = false;
   Money deduction;        // line 12e: the standard deduction or the itemized total
   int senior_qualified_individuals = 0;
   Money senior_deduction;
@@ -290,7 +296,8 @@ void validate_household(const HouseholdYear& household);
 //      household.expenses (medical over 7.5% of AGI; state income and real
 //      estate taxes within the SALT limit; mortgage interest; gifts within
 //      60% of AGI over 0.5% of AGI; less the IRC 68 limitation), whichever
-//      is larger (a tie takes the standard deduction)
+//      is larger (a tie takes the standard deduction); with AMT owed,
+//      Schedule A even when smaller if that leaves less tax in all
 //   6. taxable income = AGI - deduction - non-itemizer charitable deduction
 //      - senior deduction, not below 0
 //   7. regular tax: the rate schedule on ordinary taxable income, plus

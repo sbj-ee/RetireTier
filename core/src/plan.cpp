@@ -50,7 +50,12 @@ Money largest_fitting(Money upper, Fits fits) {
 
 // Smallest whole-dollar amount in [0, upper] (or upper itself, if it is not
 // whole dollars) for which funded(amount) holds, given funded is monotone
-// (false, then true) and funded(upper) holds.
+// (false, then true) and funded(upper) holds. Tax can jump as income rises
+// (the premium tax credit ends past 400% of the poverty line; Wisconsin's
+// IRC 68 limitation returns when more ordinary income ends federal AMT), so
+// funded may turn false again for a stretch. The amount returned still
+// funds the year (hi moves only to amounts that do), but may then be past
+// a smaller one that also would.
 template <typename Funded>
 Money smallest_funding(Money upper, Funded funded) {
   std::int64_t lo = 0;
@@ -1411,7 +1416,8 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
     const auto search_federal = [&](const HouseholdYear& h) {
       if (!state_set && !covered) return federal_household_tax(Rules::untraced(fed_set), h);
       HouseholdTax first = federal_household_tax(Rules::untraced(fed_set), h);
-      if (!first.itemized) {
+      // With AMT owed, itemizing can pay below the standard deduction.
+      if (!first.itemized && first.amt.amt == Money{}) {
         HouseholdYear most = h;
         most.expenses.medical_expenses += gross_premiums;
         most.expenses.state_income_tax = Money::dollars(1'000'000'000);  // past any SALT limit
@@ -1645,7 +1651,8 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
     if (out.federal.itemized && out.federal.schedule_a) {
       const ScheduleA& a = *out.federal.schedule_a;
       std::string what = "itemized deductions " + a.total.to_string() + " (standard " +
-                         out.federal.standard_deduction.to_string() + "): ";
+                         out.federal.standard_deduction.to_string() +
+                         (out.federal.itemized_for_amt ? ", smaller, but itemizing lowers AMT more" : "") + "): ";
       std::vector<std::string> parts;
       if (a.medical > Money{}) parts.push_back("medical " + a.medical.to_string());
       if (a.taxes_deducted > Money{}) {

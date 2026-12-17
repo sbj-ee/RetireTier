@@ -1335,7 +1335,11 @@ int main(int argc, char** argv) {
       line("taxable Social Security", t.taxable_social_security);
       line("AGI", t.agi);
       if (const auto& sa = t.schedule_a) {
-        std::cout << "  Schedule A" << (t.itemized ? "" : " (not used: the standard deduction is larger)") << '\n';
+        std::cout << "  Schedule A"
+                  << (t.itemized_for_amt ? " (smaller than the standard deduction, but itemizing lowers AMT more)"
+                      : t.itemized   ? ""
+                                     : " (not used: the standard deduction is larger)")
+                  << '\n';
         line("  medical and dental (line 1)", sa->medical_expenses);
         line("  - 7.5% of AGI (line 3)", sa->medical_floor);
         line("  medical (line 4)", sa->medical);

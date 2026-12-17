@@ -25,8 +25,9 @@ HouseholdTaxes with_state(Rules federal_rules, Rules state_rules, const Househol
   // A, nothing else on the return moves (AGI, the senior deduction, the
   // non-itemizer charitable deduction and AMT do not depend on it):
   // Schedule A's own lines are all that change, so a second full pass is
-  // not needed.
-  if (!first.itemized) {
+  // not needed. Not with AMT owed: a larger Schedule A can then pay even
+  // below the standard deduction.
+  if (!first.itemized && first.amt.amt == Money{}) {
     ScheduleA a = figure_schedule_a(federal_rules, out.household, first.agi, first.senior_deduction);
     if (a.total <= first.standard_deduction + first.charitable_deduction) {
       out.federal = first;

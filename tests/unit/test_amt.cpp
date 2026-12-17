@@ -137,6 +137,41 @@ TEST_CASE("AMT: an itemizer adds back the taxes, and the IRC 68 limitation comes
   CHECK(a.amt == Money::parse("21483.44"));
 }
 
+TEST_CASE("AMT: itemizing below the standard deduction when that lowers AMT", "[amt][schedule_a]") {
+  auto h = year_2026(FilingStatus::MarriedJoint);
+  h.income.pensions_annuities = Money::dollars(200000);
+  h.income.long_term_capital_gains = Money::dollars(1500000);
+  h.expenses.mortgage_interest = Money::dollars(18000);
+  h.expenses.charitable_gifts = Money::dollars(18500);
+  const auto t = retiretier::federal_household_tax(fed2026(), h);
+  // Schedule A: 18,000 of interest and 18,500 - 8,500 of gifts, less 5.4%
+  // of 28,000; under the 32,200 standard deduction plus 2,000 of gifts.
+  REQUIRE(t.schedule_a);
+  CHECK(t.schedule_a->total == Money::dollars(26488));
+  // With the standard deduction: regular tax 303,505, tentative minimum
+  // tax 329,085 on AMT income of 1,698,000. Itemized: regular tax
+  // 305,587.24, but AMT income 1,672,000 and tentative minimum tax
+  // 322,710.60, so 6,374.40 less in all.
+  CHECK(t.itemized);
+  CHECK(t.itemized_for_amt);
+  CHECK(t.deduction == Money::dollars(26488));
+  CHECK(t.charitable_deduction == Money{});
+  CHECK(t.taxable_income == Money::dollars(1673512));
+  CHECK(t.federal_income_tax == Money::parse("305587.24"));
+  CHECK(t.amt.amti == Money::dollars(1672000));
+  CHECK(t.amt.tentative_minimum_tax == Money::parse("322710.60"));
+  CHECK(t.amt.amt == Money::parse("17123.36"));
+
+  // A smaller gain owes no AMT: the standard deduction, as before (18,000
+  // of interest and 10,000 - 1,500 of gifts are under it).
+  h.income.long_term_capital_gains = Money::dollars(100000);
+  h.expenses.charitable_gifts = Money::dollars(10000);
+  const auto no_amt = retiretier::federal_household_tax(fed2026(), h);
+  CHECK(no_amt.amt.amt == Money{});
+  CHECK_FALSE(no_amt.itemized);
+  CHECK_FALSE(no_amt.itemized_for_amt);
+}
+
 TEST_CASE("AMT: the senior deduction is added back", "[amt]") {
   auto h = year_2026(FilingStatus::Single);
   h.primary.birth = Date{1955, 1, 1};
