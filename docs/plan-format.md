@@ -321,7 +321,10 @@ out, the sources go past the limits rather than leave spending unfunded. A
 conversion then fills what room is left by its own strategy, so give it the
 same limit (for example `conversions.max_aca_income_percent`) or it can undo
 the limit's effect. A planned sale (`brokerage.planned_sales`) is made whatever the
-limits; its gain counts toward them, leaving less room for the rest.
+limits; its gain counts toward them, leaving less room for the rest. If the
+sale alone goes past a limit, the rest of the year comes from Roth, just as
+when income before any sale or withdrawal is already past it: more income
+would only go further past (a higher IRMAA tier, a smaller credit).
 
 The year's notes say how much came from Roth because of a limit, or that
 Roth ran out. Roth withdrawals are treated as tax-free (qualified: the owner

@@ -1541,6 +1541,7 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
     Money extra;
     // A planned sale is the least the year sells; spending can raise it.
     Money sale;
+    bool limit_already_passed = false;  // by income and any planned sale, before more is drawn
     if (plan.brokerage) {
       if (auto it = plan.brokerage->planned_sales.find(year); it != plan.brokerage->planned_sales.end()) {
         sale = min(it->second, brokerage);
@@ -1610,6 +1611,7 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
           // Each source's most within the limits, in order, the earlier at its
           // most. A planned sale stays, whatever the limits.
           const Money planned = sale;
+          limit_already_passed = !broken(Money{}, planned).empty();
           Money cap_sale = planned;
           Money cap_extra;
           std::string limited_by;
@@ -1894,10 +1896,15 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
           const std::string which = out.withdrawal_limited_by == "bracket" ? "the bracket"
                                     : out.withdrawal_limited_by == "irmaa" ? "the IRMAA tier"
                                                                            : "the premium tax credit";
-          out.notes.push_back(out.withdrawal_limit_exceeded
-                                  ? "withdrawals went past the limit for " + which + ": Roth ran out (" +
-                                        out.roth_for_limit.to_string() + " from Roth)"
-                                  : out.roth_for_limit.to_string() + " from Roth to stay within the limit for " + which);
+          const std::string from_roth = out.roth_for_limit.to_string() + " from Roth";
+          if (out.withdrawal_limit_exceeded) {
+            out.notes.push_back("withdrawals went past the limit for " + which + ": Roth ran out (" + from_roth + ")");
+          } else if (limit_already_passed) {
+            out.notes.push_back(from_roth + ": income was already past the limit for " + which +
+                                ", and more sales or withdrawals would only go further past it");
+          } else {
+            out.notes.push_back(from_roth + " to stay within the limit for " + which);
+          }
         }
         if (left < Money{}) {
           out.unfunded = -left;

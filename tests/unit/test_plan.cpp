@@ -816,6 +816,31 @@ TEST_CASE("plan: withdrawal limits hold withdrawals back and spend Roth", "[plan
   CHECK(y.unfunded == Money{});
   CHECK(has_note(y, "from Roth to stay within the limit for the bracket"));
 
+  // Income already past the limit, before anything is drawn: Roth still
+  // pays the rest, and the note says the limit was already passed.
+  auto past = limits_doc();
+  past["recurring_income"]["pensions_annuities"] = "80000";
+  const PlanYear over = run(past).years[0];
+  CHECK(over.people[0].spending_withdrawal == Money{});
+  CHECK(over.roth_for_limit > Money{});
+  CHECK(has_note(over, "from Roth: income was already past the limit for the bracket, and more sales or withdrawals "
+                       "would only go further past it"));
+  CHECK_FALSE(has_note(over, "to stay within the limit"));
+
+  // So with a planned sale past it (an IRMAA tier: a sale's gain counts
+  // toward MAGI, not toward the bracket).
+  auto sale = limits_doc();
+  sale["people"][0]["birth_date"] = "1960-06-01";  // on Medicare in the premium year, two years on
+  sale["withdrawal_limits"] = {{"max_irmaa_tier", 0}};
+  sale["spending"] = "260000";  // more than the sale and the pension bring in
+  sale["brokerage"] = {{"balance", "800000"}, {"basis", "100000"}, {"price_return", "0"},
+                       {"planned_sales", {{"2026", "200000"}}}};
+  const PlanYear sold = run(sale).years[0];
+  CHECK(sold.brokerage_sale == Money::dollars(200000));
+  CHECK(sold.withdrawal_limited_by == "irmaa");
+  CHECK(sold.roth_for_limit > Money{});
+  CHECK(has_note(sold, "from Roth: income was already past the limit for the IRMAA tier"));
+
   // Without the limit the traditional account pays it all, at 22%.
   auto doc = limits_doc();
   doc.erase("withdrawal_limits");
