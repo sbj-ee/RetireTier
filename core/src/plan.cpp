@@ -792,7 +792,8 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
         if (deceased && i == *deceased && year == death_year) {
           through.month = std::min(through.month, person.death_date->month);
         }
-        const int usual_months = py.irmaa.months_on_medicare;
+        // Months on Medicare without the deferral, through the month of death.
+        const int usual_months = months_between(medicare_start(fed, person.birth), through, year);
         const int months = months_between(start, through, year);
         if (months < usual_months) py.irmaa.set_months_on_medicare(months);
         if (months == 0) {

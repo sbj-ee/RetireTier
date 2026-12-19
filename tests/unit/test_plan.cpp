@@ -1477,6 +1477,19 @@ TEST_CASE("plan: Medicare deferral and Marketplace coverage, death, and missing 
   CHECK(medicare_months(ru, 2, 0) > 0);
   CHECK(rd.years[2].medical_premiums < ru.years[2].medical_premiums);
 
+  // Deferral asked for, but retired before 65: nothing is deferred, and a
+  // death while on Medicare gives no deferral note.
+  auto early = joint;
+  early["people"][0]["retirement_date"] = "2023-06-30";
+  early["people"][0]["death_date"] = "2028-05-10";
+  const auto re = run(early);
+  auto early_usual = early;
+  early_usual["people"][0].erase("defer_medicare_until_retirement");
+  const auto reu = run(early_usual);
+  CHECK(medicare_months(re, 2, 0) == medicare_months(reu, 2, 0));
+  CHECK(medicare_months(re, 2, 0) > 0);
+  for (const auto& y : re.years) CHECK_FALSE(has_note(y, "Alex: Medicare"));
+
   // Deferred with no MAGI on record: not "unknown", since nobody deferred is on Medicare.
   auto nomagi = defer_doc();
   nomagi["people"][0]["defer_medicare_until_retirement"] = true;
