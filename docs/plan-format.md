@@ -59,8 +59,10 @@ Each person:
 | `retirement_date` | Optional `"YYYY-MM-DD"` when this person stops working. Scalar `wages` and workplace contributions below are prorated by working months in that year (retiring on the 1st of a month means retired before that month starts, so `month - 1` working months; any later day works through that month) and drop to 0 in later years. Explicit by-year maps are used as given in any working year and drop to 0 once fully retired or after `death_date`. |
 | `medicare_start_year`, `medicare_start_month` | Optional Medicare deferral past 65, for someone who keeps creditable health coverage from current work (their own or a spouse's) past 65. `medicare_start_year` is the year Medicare starts, and `medicare_start_month` (1-12, default 1) its first month. Before that month there is no Part B premium and no Part B or Part D IRMAA. The start cannot be before the usual Medicare month at 65 (the birthday month, or the month before for a birthday on the 1st). `medicare_start_month` needs `medicare_start_year`. |
 | `defer_medicare_until_retirement` | `true` or `false` (default): Medicare starts the first month this person is retired, by `retirement_date`'s convention: the retirement month when retiring on the 1st, otherwise the month after. Never before the usual month at 65, so retiring before 65 changes nothing. Needs `retirement_date`, and cannot be combined with `medicare_start_year`. In a year Medicare is deferred, the notes say so and when it starts. Marketplace coverage is not extended: it still ends the month before the usual Medicare month at 65. |
-| `wages` | Optional gross annual wages for this person (before pre-tax 401(k) deferral), as a constant string or `{"2026": "120000"}` by year. Summed into household wages (less `traditional_contribution`) and cash flow (less `traditional_contribution` and `roth_contribution`). Payroll / FICA taxes are not modeled. |
+| `wages` | Optional gross annual wages for this person (before pre-tax 401(k) deferral), as a constant string or `{"2026": "120000"}` by year. Summed into household wages (less `traditional_contribution`) and cash flow (less `traditional_contribution` and `roth_contribution`). Subject to employee FICA payroll taxes on gross wages (pre-tax 401(k) deferrals do not reduce FICA wages): 6.2% OASDI per person up to `ss.max_taxable_earnings` ($184,500 in 2026, $192,300 in 2027, indexed by AWI rounded to nearest $300 thereafter), uncapped 1.45% Medicare, and 0.9% Additional Medicare Tax (Form 8959) on combined household wages over $250,000 MFJ / $125,000 MFS / $200,000 Single, HoH, or QSS. |
 | `traditional_contribution`, `roth_contribution`, `employer_match` | Optional pre-retirement workplace plan contributions (constant string or by-year map). `traditional_contribution` lowers taxable wages and cash flow and adds to `traditional_balance` at year end; `roth_contribution` stays in taxable wages, lowers cash flow, and adds to `roth_balance` at year end; `employer_match` adds to `traditional_balance` at year end with no tax or cash-flow effect. Employee contributions cannot exceed `wages`. |
+| `pension_lump_sum` | Optional tax-free direct rollover of a lump-sum pension into this person's traditional IRA: `{"year": 2027, "amount": "250000"}` (or `null` to clear in a variant). Adds `amount` directly to this person's traditional balance at the end of `year` with zero ordinary income, AGI, MAGI, IRMAA, or NIIT impact, raising subsequent year-end balances and future RMDs. `year` must fall within `start_year`..`end_year` and not after `death_date`. |
+| `traditional_return`, `roth_return` | Optional per-account annual expected return overrides for this person's traditional and Roth balances (e.g. `"0.05"` and `"0.08"`, or `null` to inherit). When omitted, both accounts use the plan's `investment_return`. During stress tests (`returns_by_year`), the historical sequence return overrides per-account rates for that year. |
 
 The brokerage account (held jointly in a joint plan):
 
@@ -358,6 +360,10 @@ Each year Wisconsin's tax before credits is reduced, not below zero, by:
   (all from `deductions`, medical with the premiums the plan adds, less
   those subtracted as medical care insurance), less the Wisconsin standard
   deduction.
+- **Married couple credit** (s. 71.07(6), Form 1 line 18): on a joint return
+  when both spouses have positive qualified earned income (taxable wages,
+  i.e. `wages - traditional_contribution`), 3% of the lesser-earning
+  spouse's earned income up to $16,000 (maximum $480), nonrefundable.
 
 And then, refundable (it can take the year's Wisconsin tax below zero, a
 refund the plan counts in the year):
@@ -406,8 +412,7 @@ little tax.
 Not modeled: on Schedule A, general sales taxes (instead of income tax),
 personal property taxes, the mortgage interest limits (enter the deductible
 amount), investment interest, gifts of property and their 30% and 50% limits,
-casualty losses and other itemized deductions; in Wisconsin, the married
-couple credit (it needs earned income) and other credits, the long-term
+casualty losses and other itemized deductions; in Wisconsin, other credits (earned income credit and so on), the long-term
 care insurance subtraction, and the AGI limits and carryovers of gifts on
 Schedule 1 (the itemized deduction credit counts the year's cash gifts as
 entered; Wisconsin follows the IRC as of December 31, 2022). For the

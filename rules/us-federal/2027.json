@@ -530,6 +530,17 @@
       "retrieved": "2026-12-16",
       "locator": "(a)(2) (excess contributions carry over even in a year the standard deduction is taken); (b)(2) (a carryover is treated as paid, but not allowed, in a standard deduction year, in the amount it would have been allowed); (d)(4)(iii) (the unused carryover allocable to a deceased spouse is not treated as paid after the joint return for the year of death)",
       "content_sha256": "d74248877922048a3e123bea7b40ab32abb1942fc60e9a3317c7fcdb27ddfbd0"
+    },
+    "usc-26-3101": {
+      "ref_id": "usc-26-3101",
+      "source_type": "irc_section",
+      "title": "26 U.S.C. section 3101 (Rate of tax — Federal Insurance Contributions Act)",
+      "document_id": "IRC section 3101",
+      "publisher": "U.S. Government Publishing Office (govinfo)",
+      "url": "https://www.govinfo.gov/content/pkg/USCODE-2023-title26/html/USCODE-2023-title26-subtitleC-chap21-subchapA-sec3101.htm",
+      "effective_tax_year": 2027,
+      "retrieved": "2026-12-19",
+      "locator": "Section 3101(a) OASDI 6.2%, 3101(b)(1) HI 1.45%, 3101(b)(2) Additional Medicare 0.9% over $250k/$125k/$200k"
     }
   },
   "rules": [
@@ -2859,6 +2870,84 @@
       ],
       "locator": "Itemized Deduction Worksheet, Line 18, line 8; IRC 68(a)",
       "note": "IRC 68 reduces itemized deductions by 2/37 (5.405...%) of the smaller of the deductions or income over where the 37% bracket starts; the IRS worksheet uses 5.4%, as here. The threshold comes from fed.brackets.*."
+    },
+    {
+      "rule_id": "fica.oasdi.rate",
+      "value": "0.062",
+      "unit": "rate",
+      "effective_year": 1990,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-3101"
+      ],
+      "locator": "3101(a)",
+      "note": "Employee Social Security (OASDI) tax rate on wages up to ss.max_taxable_earnings."
+    },
+    {
+      "rule_id": "fica.medicare.rate",
+      "value": "0.0145",
+      "unit": "rate",
+      "effective_year": 1986,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-3101"
+      ],
+      "locator": "3101(b)(1)",
+      "note": "Employee Medicare (Hospital Insurance) tax rate on all wages, uncapped."
+    },
+    {
+      "rule_id": "fica.additional_medicare.rate",
+      "value": "0.009",
+      "unit": "rate",
+      "effective_year": 2013,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-3101"
+      ],
+      "locator": "3101(b)(2)",
+      "note": "Additional Medicare Tax (Form 8959) on combined wages exceeding the filing-status threshold."
+    },
+    {
+      "rule_id": "fica.additional_medicare.threshold.joint",
+      "value": "250000",
+      "unit": "usd",
+      "effective_year": 2013,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-3101"
+      ],
+      "locator": "3101(b)(2)(A)",
+      "note": "Married filing jointly combined wages threshold. Not inflation indexed."
+    },
+    {
+      "rule_id": "fica.additional_medicare.threshold.mfs",
+      "value": "125000",
+      "unit": "usd",
+      "effective_year": 2013,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-3101"
+      ],
+      "locator": "3101(b)(2)(B)",
+      "note": "Married filing separately wages threshold. Not inflation indexed."
+    },
+    {
+      "rule_id": "fica.additional_medicare.threshold.other",
+      "value": "200000",
+      "unit": "usd",
+      "effective_year": 2013,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-3101"
+      ],
+      "locator": "3101(b)(2)(C)",
+      "note": "Single, head of household, and qualifying surviving spouse wages threshold. Not inflation indexed."
     }
   ]
 }

@@ -34,6 +34,7 @@ json year_json(const PlanYear& y) {
                       {"withdrawn", cents(p.withdrawal)},
                       {"converted", cents(p.conversion)},
                       {"roth_withdrawn", cents(p.roth_withdrawal)},
+                      {"pension_lump_sum", cents(p.pension_lump_sum)},
                       {"traditional_end", cents(p.traditional_end)},
                       {"roth_end", cents(p.roth_end)}});
   }
@@ -52,6 +53,7 @@ json year_json(const PlanYear& y) {
          {"irmaa", cents(y.irmaa_surcharge)},
          {"irmaa_part_d", cents(y.irmaa_part_d)},
          {"irmaa_unknown", y.irmaa_unknown},
+         {"payroll", cents(y.payroll_tax)},
          {"total_tax", cents(y.total_tax)},
          {"spending", cents(y.spending)},
          {"cash_end", cents(y.cash_end)},
@@ -129,6 +131,7 @@ json plan_json(const NamedPlan& np, const PlanResult& r) {
           {{"federal", cents(r.total_federal)},
            {"state", cents(r.total_state)},
            {"irmaa", cents(r.total_irmaa)},
+           {"payroll", cents(r.total_payroll)},
            {"tax", cents(r.total)},
            {"unfunded", cents(r.total_unfunded)},
            {"health_premiums", cents(r.total_health_premiums)},

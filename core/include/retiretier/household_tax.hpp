@@ -110,7 +110,15 @@ struct DeductibleExpenses {
 struct WisconsinCreditInputs {
   Money rent_heat_included;
   Money rent_heat_not_included;
-  bool any() const { return rent_heat_included > Money{} || rent_heat_not_included > Money{}; }
+  // Per-spouse qualified earned income (taxable wages, W-2 Box 1 after
+  // pre-tax 401(k) deferrals) for Wisconsin's married-couple credit
+  // (s. 71.07(6), Form 1 line 18).
+  Money primary_earned_income;
+  Money spouse_earned_income;
+  bool any() const {
+    return rent_heat_included > Money{} || rent_heat_not_included > Money{} ||
+           (primary_earned_income > Money{} && spouse_earned_income > Money{});
+  }
 };
 
 struct HouseholdYear {

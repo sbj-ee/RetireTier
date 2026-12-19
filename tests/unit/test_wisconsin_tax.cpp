@@ -40,6 +40,15 @@ HouseholdYear single_2026(Date birth) {
   return h;
 }
 
+HouseholdYear mfj_2026(Date primary_birth, Date spouse_birth) {
+  HouseholdYear h;
+  h.tax_year = 2026;
+  h.filing = Filing{FilingStatus::MarriedJoint, false};
+  h.primary = Filer{primary_birth, false};
+  h.spouse = Filer{spouse_birth, false};
+  return h;
+}
+
 retiretier::WisconsinTax both(const HouseholdYear& h, retiretier::WisconsinOptions o = {}) {
   return retiretier::wisconsin_household_tax(wi(), h, retiretier::federal_household_tax(fed(), h), o);
 }
@@ -498,4 +507,73 @@ TEST_CASE("homestead credit: Schedule A deducts the tax before the refund", "[wi
   CHECK(r.state->homestead_credit > r.state->net_tax);
   CHECK(r.state->tax == r.state->net_tax - r.state->homestead_credit);
   CHECK(r.household.expenses.state_income_tax == r.state->net_tax);
+}
+
+
+TEST_CASE("wisconsin married couple credit: caps, single earner, non-MFJ, and nonrefundable limit",
+          "[wisconsin][married_couple_credit]") {
+  const Rules w = wi();
+
+  // Direct helper checks:
+  // Both spouses >= $16,000 -> 3% * $16,000 = $480.
+  CHECK(retiretier::married_couple_credit(w, FilingStatus::MarriedJoint, Money::dollars(80000), Money::dollars(50000)) ==
+        Money::dollars(480));
+  // Lesser earner at $10,000 -> 3% * $10,000 = $300.
+  CHECK(retiretier::married_couple_credit(w, FilingStatus::MarriedJoint, Money::dollars(80000), Money::dollars(10000)) ==
+        Money::dollars(300));
+  // Single earner -> $0.
+  CHECK(retiretier::married_couple_credit(w, FilingStatus::MarriedJoint, Money::dollars(80000), Money{}) == Money{});
+  // Single filing status -> $0.
+  CHECK(retiretier::married_couple_credit(w, FilingStatus::Single, Money::dollars(80000), Money::dollars(50000)) ==
+        Money{});
+
+  // Full Wisconsin return: both spouses earning >= $16,000 -> $480 credit reduces WI tax.
+  auto h = mfj_2026(Date{1970, 5, 1}, Date{1971, 8, 1});
+  h.income.wages = Money::dollars(130000);
+  h.wi_credit_inputs.primary_earned_income = Money::dollars(80000);
+  h.wi_credit_inputs.spouse_earned_income = Money::dollars(50000);
+  const auto r_both = both(h);
+  CHECK(r_both.married_couple_credit == Money::dollars(480));
+  CHECK(r_both.credits == Money::dollars(480));
+  CHECK(r_both.net_tax == r_both.tax_before_credits - Money::dollars(480));
+
+  // Lesser earner at $10,000 -> $300 credit.
+  h.income.wages = Money::dollars(90000);
+  h.wi_credit_inputs.spouse_earned_income = Money::dollars(10000);
+  const auto r_ten = both(h);
+  CHECK(r_ten.married_couple_credit == Money::dollars(300));
+  CHECK(r_ten.credits == Money::dollars(300));
+
+  // Single earner -> $0 credit.
+  h.income.wages = Money::dollars(80000);
+  h.wi_credit_inputs.spouse_earned_income = Money{};
+  const auto r_one = both(h);
+  CHECK(r_one.married_couple_credit == Money{});
+
+  // Nonrefundable cap: when WI tax_before_credits < $480, credits stop at tax_before_credits (net_tax == 0).
+  // MFJ WI standard deduction ~$25,840 + exemptions $1,400 = $27,240; at $35,000 wages,
+  // taxable income ~$7,760 -> tax ~$271.60 < $480.
+  auto h_low = mfj_2026(Date{1970, 5, 1}, Date{1971, 8, 1});
+  h_low.income.wages = Money::dollars(35000);
+  h_low.wi_credit_inputs.primary_earned_income = Money::dollars(18000);
+  h_low.wi_credit_inputs.spouse_earned_income = Money::dollars(17000);
+  const auto r_low = both(h_low);
+  CHECK(r_low.married_couple_credit == Money::dollars(480));
+  CHECK(r_low.tax_before_credits > Money{});
+  CHECK(r_low.tax_before_credits < Money::dollars(480));
+  CHECK(r_low.credits == r_low.tax_before_credits);
+  CHECK(r_low.net_tax == Money{});
+  CHECK(r_low.tax == Money{});
+
+  // Interaction with 67+ retirement subtraction: small pension ($1,000 -> saves ~$44)
+  // vs. $480 married-couple credit -> declines subtraction and claims the credit.
+  auto h_choice = mfj_2026(Date{1958, 5, 1}, Date{1960, 8, 1});
+  h_choice.income.wages = Money::dollars(100000);
+  h_choice.income.pensions_annuities = Money::dollars(1000);
+  h_choice.wi_credit_inputs.primary_earned_income = Money::dollars(60000);
+  h_choice.wi_credit_inputs.spouse_earned_income = Money::dollars(40000);
+  const auto r_choice = both(h_choice);
+  CHECK_FALSE(r_choice.credits_barred);
+  CHECK(r_choice.married_couple_credit == Money::dollars(480));
+  CHECK(r_choice.retirement_subtraction_declined == Money::dollars(1000));
 }

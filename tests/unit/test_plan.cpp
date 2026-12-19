@@ -2234,3 +2234,193 @@ TEST_CASE("multi-bucket: validation rejects ambiguous, duplicate, negative, and 
     CHECK_THROWS_AS(plan_from_json(d), std::invalid_argument);
   }
 }
+
+
+TEST_CASE("plan: lump-sum pension rollover into Traditional IRA is tax-free and raises future RMDs",
+          "[plan][pension_rollover]") {
+  // Person born 1954-06-01: turns 72 in 2026 (no RMD yet under SECURE 2.0, applicable age 73),
+  // turns 73 in 2027 (first RMD year, based on 2026 year-end traditional balance).
+  const auto base_doc = nlohmann::json::parse(R"({
+    "start_year": 2026, "end_year": 2028, "filing_status": "single",
+    "people": [{
+      "name": "Jordan", "birth_date": "1954-06-01",
+      "traditional_balance": "100000", "roth_balance": "20000"
+    }],
+    "investment_return": "0.05", "ss_cola": "0.02"
+  })");
+  auto rollover_doc = base_doc;
+  rollover_doc["people"][0]["pension_lump_sum"] = {{"year", 2026}, {"amount", "200000"}};
+
+  const auto r_base = run(base_doc);
+  const auto r_roll = run(rollover_doc);
+  REQUIRE(r_roll.years.size() == 3);
+
+  // In rollover year 2026: zero AGI/MAGI/federal/state/IRMAA/NIIT impact; balance grows by 5% then adds $200k.
+  const auto& y26_b = r_base.years[0];
+  const auto& y26_r = r_roll.years[0];
+  CHECK(y26_r.people[0].pension_lump_sum == Money::dollars(200000));
+  CHECK(y26_r.federal.agi == y26_b.federal.agi);
+  CHECK(y26_r.federal.irmaa_magi == y26_b.federal.irmaa_magi);
+  CHECK(y26_r.federal.niit == y26_b.federal.niit);
+  CHECK(y26_r.federal.total_federal_tax() == y26_b.federal.total_federal_tax());
+  CHECK(y26_r.total_tax == y26_b.total_tax);
+  CHECK(y26_r.people[0].traditional_end == Money::dollars(105000) + Money::dollars(200000));
+  CHECK(has_note(y26_r, "Jordan pension lump-sum rollover 200000.00 into traditional IRA (tax-free)"));
+
+  // In 2027 (age 73, first RMD year): prior year-end balance is $305,000 vs $105,000 -> higher RMD!
+  CHECK(r_roll.years[1].people[0].traditional_start == Money::dollars(305000));
+  CHECK(r_roll.years[1].people[0].rmd > r_base.years[1].people[0].rmd);
+  CHECK(r_roll.years[1].people[0].pension_lump_sum == Money{});
+
+  // Variants comparison: monthly annuity pension vs. lump-sum rollover into Traditional IRA.
+  const auto cmp_doc = nlohmann::json::parse(R"({
+    "name": "annuity",
+    "start_year": 2026, "end_year": 2028, "filing_status": "single",
+    "people": [{
+      "name": "Jordan", "birth_date": "1954-06-01",
+      "traditional_balance": "100000", "roth_balance": "20000"
+    }],
+    "recurring_income": {"pensions_annuities": "18000"},
+    "investment_return": "0.05", "ss_cola": "0.02",
+    "variants": [{
+      "name": "lump-sum-rollover",
+      "patch": {
+        "recurring_income": {"pensions_annuities": "0"},
+        "people": [{
+          "name": "Jordan", "birth_date": "1954-06-01",
+          "traditional_balance": "100000", "roth_balance": "20000",
+          "pension_lump_sum": {"year": 2026, "amount": "250000"}
+        }]
+      }
+    }]
+  })");
+  const auto named = plans_from_json(cmp_doc);
+  REQUIRE(named.size() == 2);
+  const auto res_annuity = run_plan(named[0].plan, retiretier::test::rules_dir());
+  const auto res_lump = run_plan(named[1].plan, retiretier::test::rules_dir());
+  CHECK(res_annuity.years[0].federal.agi == Money::dollars(18000));
+  CHECK(res_lump.years[0].federal.agi == Money{});
+  CHECK(res_lump.years[0].people[0].traditional_end == Money::dollars(355000));
+
+  // Validation: negative amount, year out of range, year after death_date.
+  auto bad = base_doc;
+  bad["people"][0]["pension_lump_sum"] = {{"year", 2026}, {"amount", "-100"}};
+  CHECK_THROWS_WITH(plan_from_json(bad), ContainsSubstring("pension_lump_sum.amount"));
+
+  bad = base_doc;
+  bad["people"][0]["pension_lump_sum"] = {{"year", 2030}, {"amount", "100000"}};
+  CHECK_THROWS_WITH(plan_from_json(bad), ContainsSubstring("pension_lump_sum.year"));
+
+  auto bad_death = nlohmann::json::parse(R"({
+    "start_year": 2026, "end_year": 2029, "filing_status": "mfj",
+    "people": [
+      {"name": "Alex", "birth_date": "1960-01-01", "traditional_balance": "100000",
+       "death_date": "2027-05-01", "pension_lump_sum": {"year": 2028, "amount": "50000"}},
+      {"name": "Sam", "birth_date": "1962-01-01", "traditional_balance": "100000"}
+    ],
+    "investment_return": "0.05", "ss_cola": "0.02"
+  })");
+  CHECK_THROWS_WITH(plan_from_json(bad_death), ContainsSubstring("after death_date"));
+}
+
+TEST_CASE("plan: per-account expected returns (traditional_return and roth_return)", "[plan][returns]") {
+  const auto base_doc = nlohmann::json::parse(R"({
+    "start_year": 2026, "end_year": 2027, "filing_status": "single",
+    "people": [{
+      "name": "Taylor", "birth_date": "1964-01-01",
+      "traditional_balance": "100000", "roth_balance": "50000"
+    }],
+    "investment_return": "0.06", "ss_cola": "0.02"
+  })");
+
+  // Omitting overrides (or setting them to null) is bit-for-bit identical to investment_return.
+  auto null_doc = base_doc;
+  null_doc["people"][0]["traditional_return"] = nullptr;
+  null_doc["people"][0]["roth_return"] = nullptr;
+  const auto r_base = run(base_doc);
+  const auto r_null = run(null_doc);
+  CHECK(r_base.ending_traditional == r_null.ending_traditional);
+  CHECK(r_base.ending_roth == r_null.ending_roth);
+  CHECK(r_base.total == r_null.total);
+
+  // Distinct traditional_return (4%) and roth_return (10%) compound independently.
+  auto split_doc = base_doc;
+  split_doc["people"][0]["traditional_return"] = "0.04";
+  split_doc["people"][0]["roth_return"] = "0.10";
+  const auto r_split = run(split_doc);
+  // 2026: trad = 100k * 1.04 = 104k; roth = 50k * 1.10 = 55k.
+  CHECK(r_split.years[0].people[0].traditional_end == Money::dollars(104000));
+  CHECK(r_split.years[0].people[0].roth_end == Money::dollars(55000));
+  // 2027: trad = 104k * 1.04 = 108,160; roth = 55k * 1.10 = 60,500.
+  CHECK(r_split.years[1].people[0].traditional_end == Money::dollars(108160));
+  CHECK(r_split.years[1].people[0].roth_end == Money::dollars(60500));
+
+  // Stress-test returns_by_year overrides per-account return overrides for that year.
+  auto p_stress = plan_from_json(split_doc);
+  p_stress.returns_by_year[2026] = YearReturns{Decimal::parse("-0.10"), Decimal{}, Decimal{}};
+  const auto r_stress = run_plan(p_stress, retiretier::test::rules_dir());
+  CHECK(r_stress.years[0].people[0].traditional_end == Money::dollars(90000));
+  CHECK(r_stress.years[0].people[0].roth_end == Money::dollars(45000));
+
+  // Validation: invalid return rate rejected.
+  auto bad = base_doc;
+  bad["people"][0]["traditional_return"] = "-1.5";
+  CHECK_THROWS_AS(plan_from_json(bad), std::invalid_argument);
+  bad = base_doc;
+  bad["people"][0]["roth_return"] = "2.0";
+  CHECK_THROWS_AS(plan_from_json(bad), std::invalid_argument);
+}
+
+TEST_CASE("plan: working-year FICA payroll taxes and Wisconsin married-couple credit integration",
+          "[plan][payroll][wisconsin]") {
+  // Synthetic MFJ Wisconsin couple:
+  // Alex: $220,000 gross wages, $20,000 pre-tax 401(k) -> W-2 Box 1 = $200,000, retires 2027-01-01 (works 2026 only).
+  // Sam:  $100,000 gross wages, $10,000 pre-tax 401(k) -> W-2 Box 1 = $90,000, works 2026-2027.
+  const auto doc = nlohmann::json::parse(R"({
+    "start_year": 2026, "end_year": 2027, "filing_status": "mfj", "state": "us-wi",
+    "people": [
+      {"name": "Alex", "birth_date": "1968-03-01", "traditional_balance": "100000",
+       "retirement_date": "2027-01-01", "wages": "220000", "traditional_contribution": "20000"},
+      {"name": "Sam", "birth_date": "1969-07-01", "traditional_balance": "100000",
+       "retirement_date": "2028-01-01", "wages": "100000", "traditional_contribution": "10000"}
+    ],
+    "spending": "80000", "cash_balance": "50000", "cash_return": "0",
+    "investment_return": "0.05", "ss_cola": "0.02"
+  })");
+  const auto plan = plan_from_json(doc);
+  const auto r = run_plan(plan, retiretier::test::rules_dir());
+  REQUIRE(r.years.size() == 2);
+
+  // 2026: FICA uses gross wages ($220k and $100k; pre-tax 401(k) does NOT reduce FICA!).
+  // Alex OASDI = 6.2% * $184,500 = $11,439.00; Sam OASDI = 6.2% * $100,000 = $6,200.00 -> total OASDI = $17,639.00.
+  // Medicare = 1.45% * ($220k + $100k) = $4,640.00.
+  // Additional Medicare (MFJ threshold $250k) = 0.9% * ($320k - $250k) = $630.00.
+  // Total 2026 payroll = $22,909.00.
+  const auto& y26 = r.years[0];
+  CHECK(y26.payroll.oasdi == Money::dollars(17639));
+  CHECK(y26.payroll.medicare == Money::dollars(4640));
+  CHECK(y26.payroll.additional_medicare == Money::dollars(630));
+  CHECK(y26.payroll_tax == Money::dollars(22909));
+  CHECK(y26.total_tax == y26.federal.total_federal_tax() + y26.state->tax + y26.irmaa_surcharge + y26.payroll_tax);
+  // Wisconsin married-couple credit: both spouses have taxable earned income >= $16k -> $480.
+  REQUIRE(y26.state);
+  CHECK(y26.state->married_couple_credit == Money::dollars(480));
+  CHECK(has_note(y26, "married couple 480.00"));
+  // Cash flow deducts payroll tax too: start $50k + take-home ($200k + $90k) - spending $80k - total_tax.
+  CHECK(y26.cash_end == Money::dollars(50000) + Money::dollars(290000) - Money::dollars(80000) - y26.total_tax);
+
+  // 2027: Alex retired ($0 wages), Sam earns $100k gross ($90k taxable).
+  // OASDI = 6.2% * $100,000 = $6,200; Medicare = 1.45% * $100,000 = $1,450; Additional Medicare = $0 -> $7,650.
+  // Single earner in 2027 -> WI married-couple credit = $0!
+  const auto& y27 = r.years[1];
+  CHECK(y27.payroll_tax == Money::dollars(7650));
+  REQUIRE(y27.state);
+  CHECK(y27.state->married_couple_credit == Money{});
+  CHECK(r.total_payroll == Money::dollars(22909 + 7650));
+
+  // Real-dollar deflation deflates payroll_tax and total_payroll.
+  const auto real = to_start_year_dollars(plan, r, Decimal::parse("0.03"));
+  CHECK(real.years[0].payroll_tax == y26.payroll_tax);
+  CHECK(real.years[1].payroll_tax < y27.payroll_tax);
+  CHECK(real.total_payroll == real.years[0].payroll_tax + real.years[1].payroll_tax);
+}

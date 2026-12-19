@@ -93,6 +93,15 @@ Money wisconsin_standard_deduction(Rules rules, FilingStatus status, Money incom
   return amount < base ? amount : base;
 }
 
+Money married_couple_credit(Rules rules, FilingStatus status, Money primary_earned_income, Money spouse_earned_income) {
+  if (status != FilingStatus::MarriedJoint) return Money{};
+  const Money lesser = min(primary_earned_income, spouse_earned_income);
+  if (lesser <= Money{}) return Money{};
+  const Money cap = rules.money("wi.married_couple_credit.max_earned_income");
+  const Decimal rate = rules.decimal("wi.married_couple_credit.rate");
+  return multiply(min(lesser, cap), rate);
+}
+
 Money school_property_tax_credit(Rules rules, FilingStatus status, Money property_tax, const WisconsinCreditInputs& in) {
   const Money zero;
   const Decimal rate = rules.decimal("wi.school_property_tax_credit.rate");
@@ -248,7 +257,11 @@ WisconsinTax figure(Rules rules, const HouseholdYear& h, const HouseholdTax& fed
     out.itemized_deduction_credit = multiply(clamp_zero(out.itemized_total - out.standard_deduction),
                                              rules.decimal("wi.itemized_deduction_credit.rate"));
     out.school_property_tax_credit = school_property_tax_credit(rules, h.filing.status, c.property_tax, h.wi_credit_inputs);
-    out.credits = min(out.itemized_deduction_credit + out.school_property_tax_credit, out.tax_before_credits);
+    out.married_couple_credit = married_couple_credit(rules, h.filing.status,
+                                                      h.wi_credit_inputs.primary_earned_income,
+                                                      h.wi_credit_inputs.spouse_earned_income);
+    out.credits = min(out.itemized_deduction_credit + out.school_property_tax_credit + out.married_couple_credit,
+                      out.tax_before_credits);
   }
   out.net_tax = out.tax_before_credits - out.credits;
 

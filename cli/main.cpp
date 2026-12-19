@@ -485,8 +485,11 @@ void print_plan(const retiretier::Plan& plan, const retiretier::PlanResult& r,
   const bool returns = !plan.returns_by_year.empty();
   std::cout << "  year filing ";
   if (returns) std::cout << "  return ";
+  const bool has_payroll = r.total_payroll > retiretier::Money{};
   std::cout << "      RMDs       QCDs  withdrawn  converted    Soc.Sec        AGI    federal"
-               "      state      IRMAA  total tax";
+               "      state      IRMAA";
+  if (has_payroll) std::cout << "    payroll";
+  std::cout << "  total tax";
   bool marketplace = false;
   for (const auto& p : plan.people) marketplace = marketplace || p.marketplace_benchmark_premium.has_value();
   if (marketplace) std::cout << "        PTC     health";
@@ -517,6 +520,7 @@ void print_plan(const retiretier::Plan& plan, const retiretier::PlanResult& r,
     } else {
       cell(y.irmaa_surcharge);
     }
+    if (has_payroll) cell(y.payroll_tax);
     cell(y.total_tax);
     if (marketplace) {
       cell(y.premium_tax_credit ? y.premium_tax_credit->credit : retiretier::Money{});
@@ -538,7 +542,9 @@ void print_plan(const retiretier::Plan& plan, const retiretier::PlanResult& r,
     std::cout << '\n';
   }
   std::cout << "  totals: federal " << r.total_federal.to_string() << ", state " << r.total_state.to_string()
-            << ", IRMAA " << r.total_irmaa.to_string() << ", all " << r.total.to_string() << '\n';
+            << ", IRMAA " << r.total_irmaa.to_string();
+  if (r.total_payroll > retiretier::Money{}) std::cout << ", payroll " << r.total_payroll.to_string();
+  std::cout << ", all " << r.total.to_string() << '\n';
   if (marketplace) {
     std::cout << "  Marketplace: premiums less the premium tax credit " << r.total_health_premiums.to_string()
               << " (credit " << r.total_premium_tax_credit.to_string() << "), paid like spending, not tax\n";

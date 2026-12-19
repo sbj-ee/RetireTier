@@ -59,6 +59,7 @@ struct WisconsinTax {
   Money itemized_total;
   Money itemized_deduction_credit;
   Money school_property_tax_credit;  // line 17: renter's and homeowner's
+  Money married_couple_credit;       // line 18: 3% of lesser-earning spouse's earned income up to $16,000 (max $480)
   Money credits;     // line 22: the credits, not more than the tax
   Money net_tax;     // line 23: net tax, after those credits (deducted federally as state income tax)
   // Homestead credit (Schedule H, Form 1 line 34): refundable, so it can
@@ -132,7 +133,11 @@ struct WisconsinTax {
 // Not modeled: for the homestead credit, disability (under 62 without
 // wages), dependents, married filing separately, and the other income
 // Schedule H counts (nontaxable pensions, support, public assistance);
-// other credits (married couple, earned income and so on), the $5,000 subtraction for 65+ under $15,000/$30,000 AGI, the 60%
+// - Married couple credit (s. 71.07(6), Form 1 line 18): on a joint return
+//   when both spouses have positive qualified earned income, 3% of the
+//   lesser-earning spouse's earned income up to $16,000 (max $480),
+//   nonrefundable.
+// other credits (earned income and so on), the $5,000 subtraction for 65+ under $15,000/$30,000 AGI, the 60%
 // exclusion for farm assets, federal/Wisconsin basis differences,
 // dependents, part-year residency, other modifications. A married person
 // filing as head of household (married, not filing jointly: $1,500 loss
@@ -147,6 +152,12 @@ Money wisconsin_standard_deduction(Rules wi_rules, FilingStatus status, Money wi
 // The school property tax credit for a year's property taxes and rent, by
 // DOR's tables, before the limit of the tax.
 Money school_property_tax_credit(Rules wi_rules, FilingStatus status, Money property_tax, const WisconsinCreditInputs& rent);
+
+// The married couple credit (s. 71.07(6), Form 1 line 18) before the limit
+// of the tax: on a joint return when both spouses have positive qualified
+// earned income, 3% of the lesser-earning spouse's earned income capped at
+// $16,000 (max $480); $0 otherwise.
+Money married_couple_credit(Rules wi_rules, FilingStatus status, Money primary_earned_income, Money spouse_earned_income);
 
 // Homestead credit Table A: the amount for a household income (Schedule H
 // line 17). Table B: the credit for line 18 (property taxes counted, up to

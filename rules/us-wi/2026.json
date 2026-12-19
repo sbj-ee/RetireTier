@@ -228,6 +228,17 @@
       "retrieved": "2026-12-16",
       "locator": "Part 2: Pensions and annuities (the gross amount of distributions from an IRA, SEP, SIMPLE or qualified plan; the nontaxable portion on line 9d)",
       "content_sha256": "8ec4659ebdf6f215f8ec03ab724e39fcc564aa6c26692304257d4ab9238013f3"
+    },
+    "wi-stat-71-07-6": {
+      "ref_id": "wi-stat-71-07-6",
+      "source_type": "other_official",
+      "title": "Wisconsin Statutes section 71.07(6) (Married persons credit)",
+      "document_id": "Wis. Stat. s. 71.07(6)",
+      "publisher": "Wisconsin Legislature",
+      "url": "https://docs.legis.wisconsin.gov/statutes/statutes/71/i/07/6",
+      "effective_tax_year": 2026,
+      "retrieved": "2026-12-19",
+      "locator": "s. 71.07(6)(am)2.d.: 3% of the lesser-earning spouse's qualified earned income up to $16,000 (max $480), nonrefundable"
     }
   },
   "rules": [
@@ -940,6 +951,34 @@
       ],
       "locator": "2026 Homestead Credit Computation Table B",
       "note": "DOR's Table B is in $10 steps of Schedule H line 18; each step's credit is 80 percent of its midpoint, at least the minimum, rounded to the dollar, half up."
+    },
+    {
+      "rule_id": "wi.married_couple_credit.rate",
+      "value": "0.03",
+      "unit": "rate",
+      "effective_year": 2001,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "wi-stat-71-07-6",
+        "wi-dor-2026-form1-inst"
+      ],
+      "locator": "71.07(6)(am)2.d.",
+      "note": "Married couple credit (Form 1 line 18): 3% of the lesser-earning spouse's qualified earned income on a joint return."
+    },
+    {
+      "rule_id": "wi.married_couple_credit.max_earned_income",
+      "value": "16000",
+      "unit": "usd",
+      "effective_year": 2001,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "wi-stat-71-07-6",
+        "wi-dor-2026-form1-inst"
+      ],
+      "locator": "71.07(6)(am)2.d.",
+      "note": "Cap on qualified earned income for the married couple credit ($16,000 x 3% = $480 max credit)."
     }
   ]
 }

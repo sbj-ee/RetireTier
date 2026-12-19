@@ -75,6 +75,8 @@ void validate_household(const HouseholdYear& h) {
   }
   require_non_negative("rent_heat_included", h.wi_credit_inputs.rent_heat_included);
   require_non_negative("rent_heat_not_included", h.wi_credit_inputs.rent_heat_not_included);
+  require_non_negative("primary_earned_income", h.wi_credit_inputs.primary_earned_income);
+  require_non_negative("spouse_earned_income", h.wi_credit_inputs.spouse_earned_income);
   const bool joint = h.filing.status == FilingStatus::MarriedJoint;
   if (joint && !h.spouse) throw std::invalid_argument("a joint return needs the spouse");
   if (!joint && h.spouse) {

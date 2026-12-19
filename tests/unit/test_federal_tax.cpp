@@ -108,3 +108,64 @@ TEST_CASE("2026 federal rules (Rev. Proc. 2025-32)", "[federal][2026]") {
                              Money::dollars(50000));
   CHECK(retiretier::test::federal_2026().reference(trace.uses().at(0).refs.at(0)).document_id == "Rev. Proc. 2025-32");
 }
+
+
+TEST_CASE("payroll_tax: FICA OASDI, Medicare, and Additional Medicare", "[federal][payroll]") {
+  const auto r26 = retiretier::Rules::untraced(retiretier::test::federal_2026());
+  const auto r27 = retiretier::Rules::untraced(retiretier::test::federal_2027());
+
+  // Zero wages -> zero FICA.
+  const auto z = retiretier::payroll_tax(r26, FilingStatus::Single, {Money{}});
+  CHECK(z.oasdi == Money{});
+  CHECK(z.medicare == Money{});
+  CHECK(z.additional_medicare == Money{});
+  CHECK(z.total() == Money{});
+
+  // Single earner below 2026 OASDI cap ($184,500) and Additional Medicare threshold ($200,000).
+  const auto s1 = retiretier::payroll_tax(r26, FilingStatus::Single, {Money::dollars(100000)});
+  CHECK(s1.oasdi == Money::dollars(6200));
+  CHECK(s1.medicare == Money::dollars(1450));
+  CHECK(s1.additional_medicare == Money{});
+  CHECK(s1.total() == Money::dollars(7650));
+
+  // Single earner above both OASDI cap ($184,500) and Additional Medicare threshold ($200,000).
+  // OASDI = 6.2% * 184,500 = 11,439.00; Medicare = 1.45% * 250,000 = 3,625.00;
+  // Additional Medicare = 0.9% * (250,000 - 200,000) = 450.00.
+  const auto s2 = retiretier::payroll_tax(r26, FilingStatus::Single, {Money::dollars(250000)});
+  CHECK(s2.oasdi == Money::dollars(11439));
+  CHECK(s2.medicare == Money::dollars(3625));
+  CHECK(s2.additional_medicare == Money::dollars(450));
+  CHECK(s2.total() == Money::dollars(15514));
+
+  // MFJ two high earners: each spouse caps OASDI independently at $184,500.
+  // Combined wages = $400,000; Additional Medicare = 0.9% * (400,000 - 250,000) = $1,350.00.
+  const auto mfj2 = retiretier::payroll_tax(r26, FilingStatus::MarriedJoint,
+                                            {Money::dollars(200000), Money::dollars(200000)});
+  CHECK(mfj2.oasdi == Money::dollars(22878));
+  CHECK(mfj2.medicare == Money::dollars(5800));
+  CHECK(mfj2.additional_medicare == Money::dollars(1350));
+  CHECK(mfj2.total() == Money::dollars(30028));
+
+  // MFJ single high earner with same $400,000 household wages: only ONE OASDI cap ($11,439),
+  // same Medicare ($5,800) and Additional Medicare ($1,350).
+  const auto mfj1 = retiretier::payroll_tax(r26, FilingStatus::MarriedJoint, {Money::dollars(400000), Money{}});
+  CHECK(mfj1.oasdi == Money::dollars(11439));
+  CHECK(mfj1.medicare == Money::dollars(5800));
+  CHECK(mfj1.additional_medicare == Money::dollars(1350));
+  CHECK(mfj1.total() == Money::dollars(18589));
+
+  // MFS Additional Medicare threshold is $125,000.
+  const auto mfs = retiretier::payroll_tax(r26, FilingStatus::MarriedSeparate, {Money::dollars(150000)});
+  CHECK(mfs.oasdi == Money::dollars(9300));
+  CHECK(mfs.medicare == Money::dollars(2175));
+  CHECK(mfs.additional_medicare == Money::dollars(225));
+
+  // 2027 published OASDI wage base is $192,300 -> 6.2% * 192,300 = $11,922.60.
+  const auto s27 = retiretier::payroll_tax(r27, FilingStatus::Single, {Money::dollars(200000)});
+  CHECK(s27.oasdi.to_string() == "11922.60");
+  CHECK(s27.medicare == Money::dollars(2900));
+  CHECK(s27.additional_medicare == Money{});
+
+  // Negative wages rejected.
+  CHECK_THROWS_AS(retiretier::payroll_tax(r26, FilingStatus::Single, {Money::dollars(-1)}), std::invalid_argument);
+}
