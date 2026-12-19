@@ -129,6 +129,16 @@ Money sum(const std::vector<Money>& v) {
   return s;
 }
 
+template <typename Bucket>
+std::vector<std::size_t> priority_order(const std::vector<Bucket>& buckets) {
+  std::vector<std::size_t> order(buckets.size());
+  for (std::size_t i = 0; i < buckets.size(); ++i) order[i] = i;
+  std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
+    return buckets[a].withdrawal_priority < buckets[b].withdrawal_priority;
+  });
+  return order;
+}
+
 // True if the person reaches `age` (whole or half years) by December 31.
 bool reaches_age_by_dec_31(const Date& birth, const Decimal& age, int year) {
   const std::int64_t half_years = age.units() * 2 / age.denominator();
@@ -252,6 +262,29 @@ void check_yearly_amount(const std::string& key, const YearlyAmount& a) {
 }
 
 }  // namespace
+
+std::string tax_treatment_key(BucketTaxTreatment t) {
+  switch (t) {
+    case BucketTaxTreatment::Ordinary:
+      return "ordinary";
+    case BucketTaxTreatment::Treasury:
+      return "treasury";
+    case BucketTaxTreatment::Municipal:
+      return "municipal";
+    case BucketTaxTreatment::TaxableEquity:
+      return "taxable_equity";
+  }
+  throw std::invalid_argument("unknown bucket tax_treatment");
+}
+
+BucketTaxTreatment parse_tax_treatment(const std::string& s) {
+  if (s == "ordinary") return BucketTaxTreatment::Ordinary;
+  if (s == "treasury") return BucketTaxTreatment::Treasury;
+  if (s == "municipal") return BucketTaxTreatment::Municipal;
+  if (s == "taxable_equity") return BucketTaxTreatment::TaxableEquity;
+  throw std::invalid_argument("tax_treatment: \"" + s +
+                              "\" (expected ordinary, treasury, municipal, or taxable_equity)");
+}
 
 void validate_plan(const Plan& p) {
   if (p.start_year <= 0 || p.end_year < p.start_year) throw std::invalid_argument("plan years: end_year before start_year");
@@ -445,6 +478,35 @@ void validate_plan(const Plan& p) {
   require_non_negative("cash_balance", p.cash_balance);
   if (p.ending_traditional_tax_rate) require_rate("ending_traditional_tax_rate", *p.ending_traditional_tax_rate);
   require_rate("ending_capital_gains_tax_rate", p.ending_capital_gains_tax_rate);
+  if (!p.cash_buckets.empty()) {
+    if (p.cash_balance != Money{} || !p.cash_return.is_zero()) {
+      throw std::invalid_argument("specify either cash_balance/cash_return or cash_buckets, not both");
+    }
+    if (!p.spending) throw std::invalid_argument("cash_buckets need spending (use \"0\" for none)");
+    std::set<std::string> names;
+    for (const auto& b : p.cash_buckets) {
+      if (b.name.empty()) throw std::invalid_argument("cash_buckets: bucket name must not be empty");
+      if (!names.insert(b.name).second) {
+        throw std::invalid_argument("cash_buckets: duplicate bucket name \"" + b.name + "\"");
+      }
+      const std::string w = "cash_buckets." + b.name + ".";
+      require_non_negative(w + "balance", b.balance);
+      if (!(Decimal::parse("-1") < b.interest_rate)) {
+        throw std::invalid_argument(w + "interest_rate must be above -1");
+      }
+      if (b.tax_treatment == BucketTaxTreatment::TaxableEquity) {
+        throw std::invalid_argument(w + "tax_treatment: cash buckets support ordinary, treasury, or municipal "
+                                        "(use brokerage_buckets for taxable_equity)");
+      }
+      if (b.state_tax_exempt && b.tax_treatment != BucketTaxTreatment::Municipal) {
+        throw std::invalid_argument(w + "state_tax_exempt: only applies to municipal buckets "
+                                        "(treasury buckets are always state tax-exempt)");
+      }
+    }
+  }
+  if (p.brokerage && !p.brokerage_buckets.empty()) {
+    throw std::invalid_argument("specify either brokerage or brokerage_buckets, not both");
+  }
   if (p.brokerage) {
     const Brokerage& b = *p.brokerage;
     if (!p.spending) throw std::invalid_argument("brokerage needs spending (use \"0\" for none)");
@@ -457,6 +519,35 @@ void validate_plan(const Plan& p) {
       throw std::invalid_argument(
           "brokerage.step_up_at_death is required with a death_date: half (joint tenancy), full (community or "
           "Wisconsin marital property) or none");
+    }
+  }
+  if (!p.brokerage_buckets.empty()) {
+    if (!p.spending) throw std::invalid_argument("brokerage_buckets need spending (use \"0\" for none)");
+    std::set<std::string> names;
+    for (const auto& b : p.brokerage_buckets) {
+      if (b.name.empty()) throw std::invalid_argument("brokerage_buckets: bucket name must not be empty");
+      if (!names.insert(b.name).second) {
+        throw std::invalid_argument("brokerage_buckets: duplicate bucket name \"" + b.name + "\"");
+      }
+      const std::string w = "brokerage_buckets." + b.name + ".";
+      require_non_negative(w + "balance", b.balance);
+      require_non_negative(w + "basis", b.basis);
+      if (b.dividend_yield < Decimal{}) throw std::invalid_argument(w + "dividend_yield must not be negative");
+      if (b.tax_treatment == BucketTaxTreatment::TaxableEquity) {
+        require_rate(w + "qualified_share", b.qualified_share);
+      }
+      if (!(Decimal::parse("-1") < b.price_return)) {
+        throw std::invalid_argument(w + "price_return must be above -1");
+      }
+      if (b.state_tax_exempt && b.tax_treatment != BucketTaxTreatment::Municipal) {
+        throw std::invalid_argument(w + "state_tax_exempt: only applies to municipal buckets "
+                                        "(treasury buckets are always state tax-exempt)");
+      }
+      if (deaths > 0 && b.balance > Money{} && !b.step_up_at_death) {
+        throw std::invalid_argument(
+            w + "step_up_at_death is required with a death_date: half (joint tenancy), full (community or "
+                "Wisconsin marital property) or none");
+      }
     }
   }
   for (const auto& [y, yr] : p.returns_by_year) {
@@ -499,10 +590,21 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
     }
   }
   std::map<int, MagiRecord> magi = plan.magi_history;
-  Money cash = plan.cash_balance;
+  const bool multi_cash = !plan.cash_buckets.empty();
+  const bool multi_brokerage = !plan.brokerage_buckets.empty();
+  std::vector<Money> cash_bal;
+  for (const auto& b : plan.cash_buckets) cash_bal.push_back(b.balance);
+  const std::vector<std::size_t> cash_order = priority_order(plan.cash_buckets);
+  std::vector<Money> brok_bal, brok_basis;
+  for (const auto& b : plan.brokerage_buckets) {
+    brok_bal.push_back(b.balance);
+    brok_basis.push_back(b.basis);
+  }
+  const std::vector<std::size_t> brok_order = priority_order(plan.brokerage_buckets);
+  Money cash = multi_cash ? sum(cash_bal) : plan.cash_balance;
   Money spending = plan.spending.value_or(Money{});
-  Money brokerage = plan.brokerage ? plan.brokerage->balance : Money{};
-  Money basis = plan.brokerage ? plan.brokerage->basis : Money{};
+  Money brokerage = multi_brokerage ? sum(brok_bal) : (plan.brokerage ? plan.brokerage->balance : Money{});
+  Money basis = multi_brokerage ? sum(brok_basis) : (plan.brokerage ? plan.brokerage->basis : Money{});
   CapitalLossCarryovers carry = plan.capital_loss_carryover;
   std::vector<CharitableCarryover> gift_carry;
   if (plan.deductions) gift_carry = plan.deductions->charitable_carryover;
@@ -534,6 +636,7 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
     out.year = year;
     YearReturns rates{plan.investment_return, plan.cash_return,
                       plan.brokerage ? plan.brokerage->price_return : Decimal{}};
+    const bool has_year_returns = plan.returns_by_year.count(year) > 0;
     if (auto it = plan.returns_by_year.find(year); it != plan.returns_by_year.end()) rates = it->second;
     out.investment_return = rates.investment;
     const RuleSet& fed_set = rules.get("us-federal", year, plan.rules_growth);
@@ -583,6 +686,9 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
     const Money cash_year_start = cash;
     const Money brokerage_year_start = brokerage;
     const Money basis_year_start = basis;
+    const std::vector<Money> cash_bal_year_start = cash_bal;
+    const std::vector<Money> brok_bal_year_start = brok_bal;
+    const std::vector<Money> brok_basis_year_start = brok_basis;
     const CapitalLossCarryovers carry_year_start = carry;
     const std::vector<CharitableCarryover> gift_carry_year_start = gift_carry;
     const std::vector<Money> traditional_year_start = traditional;
@@ -591,6 +697,7 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
     bool ssa44_first = true;
     PlanYear settled_year;
     Money settled_cash{}, settled_brokerage{}, settled_basis{};
+    std::vector<Money> settled_cash_bal, settled_brok_bal, settled_brok_basis;
     CapitalLossCarryovers settled_carry;
     std::vector<CharitableCarryover> settled_gift_carry;
     std::vector<Money> settled_traditional, settled_roth;
@@ -601,6 +708,9 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
       cash = cash_year_start;
       brokerage = brokerage_year_start;
       basis = basis_year_start;
+      cash_bal = cash_bal_year_start;
+      brok_bal = brok_bal_year_start;
+      brok_basis = brok_basis_year_start;
       carry = carry_year_start;
       gift_carry = gift_carry_year_start;
       traditional = traditional_year_start;
@@ -681,13 +791,75 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
       (wc.rent_includes_heat ? ci.rent_heat_included : ci.rent_heat_not_included) = this_year(wc.rent, rent_amount);
     }
     if (plan.spending) {
-      out.cash_start = cash;
-      out.cash_interest = multiply(cash, rates.cash);
       out.spending = spending;
-      // A negative return (possible in returns_by_year) is a loss of value, not negative interest.
-      h0.income.taxable_interest += max(out.cash_interest, Money{});
+      if (multi_cash) {
+        cash = sum(cash_bal);
+        out.cash_start = cash;
+        out.cash_buckets.resize(plan.cash_buckets.size());
+        for (std::size_t i = 0; i < plan.cash_buckets.size(); ++i) {
+          const auto& b = plan.cash_buckets[i];
+          const Decimal r = has_year_returns ? rates.cash : b.interest_rate;
+          const Money interest = multiply(cash_bal[i], r);
+          out.cash_interest += interest;
+          const Money pos = max(interest, Money{});
+          if (b.tax_treatment == BucketTaxTreatment::Ordinary) {
+            h0.income.taxable_interest += pos;
+          } else if (b.tax_treatment == BucketTaxTreatment::Treasury) {
+            h0.income.taxable_interest += pos;
+            h0.income.us_government_interest += pos;
+          } else if (b.tax_treatment == BucketTaxTreatment::Municipal) {
+            h0.income.tax_exempt_interest += pos;
+            if (b.state_tax_exempt) h0.income.tax_exempt_interest_wi_exempt += pos;
+          }
+          auto& cby = out.cash_buckets[i];
+          cby.name = b.name;
+          cby.tax_treatment = b.tax_treatment;
+          cby.state_tax_exempt = b.state_tax_exempt;
+          cby.start = cash_bal[i];
+          cby.interest = interest;
+        }
+      } else {
+        out.cash_start = cash;
+        out.cash_interest = multiply(cash, rates.cash);
+        // A negative return (possible in returns_by_year) is a loss of value, not negative interest.
+        h0.income.taxable_interest += max(out.cash_interest, Money{});
+      }
     }
-    if (plan.brokerage) {
+    if (multi_brokerage) {
+      brokerage = sum(brok_bal);
+      basis = sum(brok_basis);
+      out.brokerage_start = brokerage;
+      out.brokerage_buckets.resize(plan.brokerage_buckets.size());
+      for (std::size_t i = 0; i < plan.brokerage_buckets.size(); ++i) {
+        const auto& b = plan.brokerage_buckets[i];
+        const Money payout = multiply(brok_bal[i], b.dividend_yield);
+        auto& bby = out.brokerage_buckets[i];
+        bby.name = b.name;
+        bby.tax_treatment = b.tax_treatment;
+        bby.state_tax_exempt = b.state_tax_exempt;
+        bby.start = brok_bal[i];
+        if (b.tax_treatment == BucketTaxTreatment::TaxableEquity) {
+          out.dividends += payout;
+          bby.dividends = payout;
+          h0.income.ordinary_dividends += payout;
+          h0.income.qualified_dividends += multiply(payout, b.qualified_share);
+        } else if (b.tax_treatment == BucketTaxTreatment::Ordinary) {
+          out.brokerage_interest += payout;
+          bby.interest = payout;
+          h0.income.taxable_interest += payout;
+        } else if (b.tax_treatment == BucketTaxTreatment::Treasury) {
+          out.brokerage_interest += payout;
+          bby.interest = payout;
+          h0.income.taxable_interest += payout;
+          h0.income.us_government_interest += payout;
+        } else if (b.tax_treatment == BucketTaxTreatment::Municipal) {
+          out.brokerage_interest += payout;
+          bby.interest = payout;
+          h0.income.tax_exempt_interest += payout;
+          if (b.state_tax_exempt) h0.income.tax_exempt_interest_wi_exempt += payout;
+        }
+      }
+    } else if (plan.brokerage) {
       out.brokerage_start = brokerage;
       out.dividends = multiply(brokerage, plan.brokerage->dividend_yield);
       h0.income.ordinary_dividends += out.dividends;
@@ -740,7 +912,8 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
 
     // Per person: wages/contributions, RMD, QCD, withdrawal, Social Security.
     const Money qcd_limit = fed.has("qcd.annual_limit") ? fed.money("qcd.annual_limit") : Money{};
-    Money cash_in = out.cash_interest + out.dividends + h0.income.wages + recurring.taxable_interest.for_year(year) +
+    Money cash_in = out.cash_interest + out.dividends + out.brokerage_interest + h0.income.wages +
+                    recurring.taxable_interest.for_year(year) +
                     recurring.tax_exempt_interest.for_year(year) + recurring.pensions_annuities.for_year(year) +
                     recurring.other_ordinary_income.for_year(year) + recurring.ordinary_dividends.for_year(year) +
                     recurring.long_term_capital_gains.for_year(year) + recurring.short_term_capital_gains.for_year(year);
@@ -964,7 +1137,15 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
     const Money room_total = sum(room);
 
     // Long-term gain (negative: loss) realized by a brokerage sale.
-    const auto gain_of = [&](Money sale) { return sale - basis_of_sale(sale, brokerage, basis); };
+    const auto gain_of = [&](Money sale) {
+      if (!multi_brokerage) return sale - basis_of_sale(sale, brokerage, basis);
+      const std::vector<Money> sales = take_in_order(sale, brok_bal, brok_order);
+      Money total_gain;
+      for (std::size_t i = 0; i < brok_bal.size(); ++i) {
+        total_gain += sales[i] - basis_of_sale(sales[i], brok_bal[i], brok_basis[i]);
+      }
+      return total_gain;
+    };
 
     // The year's returns for a household: the premium tax credit (from
     // income alone), Marketplace premiums after it as medical expenses, then
@@ -1319,7 +1500,20 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
       if (out.people[i].alive) roth_room[i] = roth[i] + conversion_from[i];
     }
     if (plan.spending) {
-      Money left = net(extra, sale, e) + cash;
+      const Money delta = net(extra, sale, e);
+      Money left = delta + cash;
+      if (multi_cash) {
+        if (delta >= Money{}) {
+          cash_bal[0] += delta;
+          out.cash_buckets[0].deposit = delta;
+        } else {
+          const std::vector<Money> drawn = take_in_order(-delta, cash_bal, cash_order);
+          for (std::size_t i = 0; i < cash_bal.size(); ++i) {
+            cash_bal[i] -= drawn[i];
+            out.cash_buckets[i].withdrawal = drawn[i];
+          }
+        }
+      }
       if (left < Money{}) {
         const std::vector<Money> roth_from = take_in_order(-left, roth_room, order);
         for (std::size_t i = 0; i < n; ++i) {
@@ -1350,12 +1544,55 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
           left = Money{};
         }
       }
-      cash = left;
+      if (multi_cash) {
+        for (std::size_t i = 0; i < cash_bal.size(); ++i) out.cash_buckets[i].end = cash_bal[i];
+        cash = sum(cash_bal);
+      } else {
+        cash = left;
+      }
       out.cash_end = cash;
     }
 
     // Brokerage: the sale's basis leaves; the rest grows.
-    if (plan.brokerage) {
+    if (multi_brokerage) {
+      const std::vector<Money> sales = take_in_order(sale, brok_bal, brok_order);
+      out.brokerage_sale = sale;
+      out.realized_gain = Money{};
+      for (std::size_t i = 0; i < brok_bal.size(); ++i) {
+        const auto& b = plan.brokerage_buckets[i];
+        const Money s_i = sales[i];
+        const Money sb_i = basis_of_sale(s_i, brok_bal[i], brok_basis[i]);
+        const Money g_i = s_i - sb_i;
+        out.realized_gain += g_i;
+        brok_basis[i] -= sb_i;
+        const Decimal gr =
+            (has_year_returns && b.tax_treatment == BucketTaxTreatment::TaxableEquity) ? rates.brokerage_price : b.price_return;
+        brok_bal[i] = grow(brok_bal[i] - s_i, gr);
+        if (deceased && year == death_year && brok_bal[i] > Money{}) {
+          const auto step = *b.step_up_at_death;
+          if (step == Brokerage::StepUp::Full) {
+            brok_basis[i] = brok_bal[i];
+          } else if (step == Brokerage::StepUp::Half) {
+            brok_basis[i] = Money::from_cents(detail::to_i64(detail::round_div(
+                static_cast<detail::i128>(brok_basis[i].cents()) + brok_bal[i].cents(), 2)));
+          }
+          if (step != Brokerage::StepUp::None) {
+            out.notes.push_back(b.name + ": brokerage basis stepped up (" +
+                                (step == Brokerage::StepUp::Full ? "full" : "half") + ") to " +
+                                brok_basis[i].to_string() + " at year-end value");
+          }
+        }
+        auto& bby = out.brokerage_buckets[i];
+        bby.sale = s_i;
+        bby.realized_gain = g_i;
+        bby.end = brok_bal[i];
+        bby.basis_end = brok_basis[i];
+      }
+      brokerage = sum(brok_bal);
+      basis = sum(brok_basis);
+      out.brokerage_end = brokerage;
+      out.brokerage_basis_end = basis;
+    } else if (plan.brokerage) {
       const Money sold_basis = basis_of_sale(sale, brokerage, basis);
       out.brokerage_sale = sale;
       out.realized_gain = gain_of(sale);
@@ -1432,6 +1669,9 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
         settled_cash = cash;
         settled_brokerage = brokerage;
         settled_basis = basis;
+        settled_cash_bal = cash_bal;
+        settled_brok_bal = brok_bal;
+        settled_brok_basis = brok_basis;
         settled_carry = carry;
         settled_gift_carry = gift_carry;
         settled_traditional = traditional;
@@ -1452,6 +1692,9 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
         cash = settled_cash;
         brokerage = settled_brokerage;
         basis = settled_basis;
+        cash_bal = settled_cash_bal;
+        brok_bal = settled_brok_bal;
+        brok_basis = settled_brok_basis;
         carry = settled_carry;
         gift_carry = settled_gift_carry;
         traditional = settled_traditional;
@@ -1569,9 +1812,9 @@ Plan plan_from_json(const json& doc) {
              {"name", "description", "variants", "start_year", "end_year", "filing_status", "lived_with_spouse", "people",
               "survivor_filing_status", "recurring_income", "state", "wisconsin_exclude_conversions", "conversions",
               "magi_history", "investment_return", "ss_cola", "rules_growth", "spending", "spending_growth",
-              "cash_balance", "cash_return", "ending_traditional_tax_rate", "brokerage", "withdrawal_order",
-              "ending_capital_gains_tax_rate", "capital_loss_carryover", "health_premium_growth",
-              "withdrawal_limits", "inflation", "wisconsin_credits", "deductions",
+              "cash_balance", "cash_return", "cash_buckets", "ending_traditional_tax_rate", "brokerage",
+              "brokerage_buckets", "withdrawal_order", "ending_capital_gains_tax_rate", "capital_loss_carryover",
+              "health_premium_growth", "withdrawal_limits", "inflation", "wisconsin_credits", "deductions",
               "ssa44_override_years"},
              "plan");
   Plan p;
@@ -1818,10 +2061,47 @@ Plan plan_from_json(const json& doc) {
   }
   if (doc.contains("spending")) p.spending = money_field(doc, "spending", "");
   p.spending_growth = rate_field(doc, "spending_growth", "");
+  if (doc.contains("cash_buckets") && (doc.contains("cash_balance") || doc.contains("cash_return"))) {
+    throw std::invalid_argument("specify either cash_balance/cash_return or cash_buckets, not both");
+  }
   p.cash_balance = money_field(doc, "cash_balance", "");
   p.cash_return = rate_field(doc, "cash_return", "");
+  if (doc.contains("cash_buckets")) {
+    const auto& arr = doc.at("cash_buckets");
+    if (!arr.is_array()) throw std::invalid_argument("cash_buckets: expected an array");
+    for (const auto& j : arr) {
+      check_keys(j, {"name", "balance", "interest_rate", "tax_treatment", "state_tax_exempt", "withdrawal_priority"},
+                 "cash_buckets[]");
+      if (!j.contains("name") || !j.at("name").is_string()) {
+        throw std::invalid_argument("cash_buckets[].name: required string");
+      }
+      CashBucket b;
+      b.name = j.at("name").get<std::string>();
+      const std::string w = "cash_buckets." + b.name + ".";
+      b.balance = money_field(j, "balance", w);
+      b.interest_rate = rate_field(j, "interest_rate", w);
+      if (j.contains("tax_treatment")) {
+        if (!j.at("tax_treatment").is_string()) throw std::invalid_argument(w + "tax_treatment: expected a string");
+        b.tax_treatment = parse_tax_treatment(j.at("tax_treatment").get<std::string>());
+      }
+      if (j.contains("state_tax_exempt")) {
+        if (!j.at("state_tax_exempt").is_boolean()) throw std::invalid_argument(w + "state_tax_exempt: true or false");
+        b.state_tax_exempt = j.at("state_tax_exempt").get<bool>();
+      }
+      if (j.contains("withdrawal_priority")) {
+        if (!j.at("withdrawal_priority").is_number_integer()) {
+          throw std::invalid_argument(w + "withdrawal_priority: integer");
+        }
+        b.withdrawal_priority = j.at("withdrawal_priority").get<int>();
+      }
+      p.cash_buckets.push_back(std::move(b));
+    }
+  }
   if (doc.contains("ending_traditional_tax_rate")) p.ending_traditional_tax_rate = rate_field(doc, "ending_traditional_tax_rate", "");
   p.ending_capital_gains_tax_rate = rate_field(doc, "ending_capital_gains_tax_rate", "");
+  if (doc.contains("brokerage") && doc.contains("brokerage_buckets")) {
+    throw std::invalid_argument("specify either brokerage or brokerage_buckets, not both");
+  }
   if (doc.contains("brokerage")) {
     const auto& b = doc.at("brokerage");
     check_keys(b, {"balance", "basis", "dividend_yield", "qualified_share", "price_return", "step_up_at_death"},
@@ -1846,6 +2126,68 @@ Plan plan_from_json(const json& doc) {
       }
     }
     p.brokerage = br;
+  }
+  if (doc.contains("brokerage_buckets")) {
+    const auto& arr = doc.at("brokerage_buckets");
+    if (!arr.is_array()) throw std::invalid_argument("brokerage_buckets: expected an array");
+    for (const auto& j : arr) {
+      check_keys(j,
+                 {"name", "balance", "basis", "dividend_yield", "interest_rate", "qualified_share", "price_return",
+                  "tax_treatment", "state_tax_exempt", "withdrawal_priority", "step_up_at_death"},
+                 "brokerage_buckets[]");
+      if (!j.contains("name") || !j.at("name").is_string()) {
+        throw std::invalid_argument("brokerage_buckets[].name: required string");
+      }
+      BrokerageBucket b;
+      b.name = j.at("name").get<std::string>();
+      const std::string w = "brokerage_buckets." + b.name + ".";
+      b.balance = money_field(j, "balance", w);
+      b.basis = j.contains("basis") ? money_field(j, "basis", w) : b.balance;
+      if (j.contains("tax_treatment")) {
+        if (!j.at("tax_treatment").is_string()) throw std::invalid_argument(w + "tax_treatment: expected a string");
+        b.tax_treatment = parse_tax_treatment(j.at("tax_treatment").get<std::string>());
+      }
+      if (j.contains("dividend_yield") && j.contains("interest_rate")) {
+        throw std::invalid_argument(w + "specify either dividend_yield or interest_rate, not both");
+      }
+      if (j.contains("dividend_yield")) {
+        b.dividend_yield = rate_field(j, "dividend_yield", w);
+      } else if (j.contains("interest_rate")) {
+        b.dividend_yield = rate_field(j, "interest_rate", w);
+      }
+      if (j.contains("qualified_share")) {
+        if (b.tax_treatment != BucketTaxTreatment::TaxableEquity) {
+          throw std::invalid_argument(w + "qualified_share: only applies to taxable_equity buckets");
+        }
+        b.qualified_share = rate_field(j, "qualified_share", w);
+      } else if (b.tax_treatment != BucketTaxTreatment::TaxableEquity) {
+        b.qualified_share = Decimal{};
+      }
+      b.price_return = rate_field(j, "price_return", w);
+      if (j.contains("state_tax_exempt")) {
+        if (!j.at("state_tax_exempt").is_boolean()) throw std::invalid_argument(w + "state_tax_exempt: true or false");
+        b.state_tax_exempt = j.at("state_tax_exempt").get<bool>();
+      }
+      if (j.contains("withdrawal_priority")) {
+        if (!j.at("withdrawal_priority").is_number_integer()) {
+          throw std::invalid_argument(w + "withdrawal_priority: integer");
+        }
+        b.withdrawal_priority = j.at("withdrawal_priority").get<int>();
+      }
+      if (j.contains("step_up_at_death")) {
+        const std::string v = j.at("step_up_at_death").get<std::string>();
+        if (v == "half") {
+          b.step_up_at_death = Brokerage::StepUp::Half;
+        } else if (v == "full") {
+          b.step_up_at_death = Brokerage::StepUp::Full;
+        } else if (v == "none") {
+          b.step_up_at_death = Brokerage::StepUp::None;
+        } else {
+          throw std::invalid_argument(w + "step_up_at_death: \"" + v + "\" (expected half, full or none)");
+        }
+      }
+      p.brokerage_buckets.push_back(std::move(b));
+    }
   }
   if (doc.contains("withdrawal_order")) {
     const std::string v = doc.at("withdrawal_order").get<std::string>();

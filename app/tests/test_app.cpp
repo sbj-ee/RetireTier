@@ -1765,6 +1765,58 @@ class AppTest : public QObject {
     QCOMPARE(file_text(), original);
   }
 
+  void loads_and_runs_multi_bucket_plan_without_data_loss() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("multi-bucket.json"));
+    const nlohmann::json doc = nlohmann::json::parse(R"({
+      "name": "base",
+      "start_year": 2026,
+      "end_year": 2028,
+      "filing_status": "mfj",
+      "state": "us-wi",
+      "people": [
+        {"name": "Alex", "birth_date": "1960-04-10", "traditional_balance": "300000", "roth_balance": "50000"},
+        {"name": "Jordan", "birth_date": "1961-08-20", "traditional_balance": "200000", "roth_balance": "50000"}
+      ],
+      "investment_return": "0.05",
+      "ss_cola": "0.02",
+      "spending": "70000",
+      "spending_growth": "0.02",
+      "cash_buckets": [
+        {"name": "Bank Checking", "balance": "25000", "interest_rate": "0.01", "tax_treatment": "ordinary", "withdrawal_priority": 2},
+        {"name": "Treasury MMF", "balance": "40000", "interest_rate": "0.04", "tax_treatment": "treasury", "withdrawal_priority": 1}
+      ],
+      "brokerage_buckets": [
+        {"name": "Muni Fund", "balance": "80000", "interest_rate": "0.035", "tax_treatment": "municipal", "state_tax_exempt": true, "withdrawal_priority": 1},
+        {"name": "Core Index", "balance": "150000", "basis": "100000", "tax_treatment": "taxable_equity", "dividend_yield": "0.02", "qualified_share": "0.90", "price_return": "0.05", "withdrawal_priority": 2}
+      ]
+    })");
+    write(path, doc);
+
+    MainWindow w(kRules);
+    QSignalSpy done(&w, &MainWindow::run_finished);
+    w.open_file(path);
+    QVERIFY(done.wait(20000));
+    QVERIFY(w.result().has_value());
+    QCOMPARE(w.result()->plans.size(), std::size_t{1});
+    const auto& pr = w.result()->plans[0].result;
+    QCOMPARE(pr.years.size(), std::size_t{3});
+    QCOMPARE(pr.years[0].cash_buckets.size(), std::size_t{2});
+    QCOMPARE(pr.years[0].brokerage_buckets.size(), std::size_t{2});
+
+    // Editing another field preserves cash_buckets and brokerage_buckets intact on round-trip.
+    auto* e = w.editor();
+    QVERIFY(e != nullptr);
+    QVERIFY(e->set_field(QStringLiteral("spending"), QStringLiteral("72000")));
+    QVERIFY(done.wait(20000));
+    QFile f(path);
+    QVERIFY(f.open(QIODevice::ReadOnly));
+    const nlohmann::json saved = nlohmann::json::parse(f.readAll().toStdString());
+    QCOMPARE(saved["spending"], nlohmann::json("72000"));
+    QCOMPARE(saved["cash_buckets"], doc["cash_buckets"]);
+    QCOMPARE(saved["brokerage_buckets"], doc["brokerage_buckets"]);
+  }
+
  private:
   QTemporaryDir settings_;
 };

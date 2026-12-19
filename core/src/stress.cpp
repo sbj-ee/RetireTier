@@ -152,7 +152,18 @@ std::map<int, YearReturns> sequence_returns(const ReturnHistory& history, const 
     const i128 investment = nominal_nano(mix, spec.inflation);
     r.investment = from_nano(investment);
     r.cash = from_nano(nominal_nano(real_nano(h.bills, h.inflation), spec.inflation));
-    if (plan.brokerage) r.brokerage_price = from_nano(investment - to_nano(plan.brokerage->dividend_yield));
+    if (plan.brokerage) {
+      r.brokerage_price = from_nano(investment - to_nano(plan.brokerage->dividend_yield));
+    } else if (!plan.brokerage_buckets.empty()) {
+      Decimal yield;
+      for (const auto& b : plan.brokerage_buckets) {
+        if (b.tax_treatment == BucketTaxTreatment::TaxableEquity) {
+          yield = b.dividend_yield;
+          break;
+        }
+      }
+      r.brokerage_price = from_nano(investment - to_nano(yield));
+    }
     out.emplace(plan.start_year + static_cast<int>(i), r);
   }
   return out;

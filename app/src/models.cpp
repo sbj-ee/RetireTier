@@ -74,7 +74,7 @@ void YearTableModel::set_plan(const Plan& plan, const PlanResult& result) {
     money("Cash end", "", [](const PlanYear& y) { return y.cash_end; });
     money("Unfunded", "Spending and tax the accounts could not pay", [](const PlanYear& y) { return y.unfunded; });
   }
-  if (plan.brokerage) {
+  if (plan.has_brokerage()) {
     money("Dividends", "", [](const PlanYear& y) { return y.dividends; });
     money("Sold", "Brokerage sale", [](const PlanYear& y) { return y.brokerage_sale; });
     money("Gain/loss", "Realized gain or loss", [](const PlanYear& y) { return y.realized_gain; });

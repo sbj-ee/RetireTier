@@ -6,6 +6,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-19
+
+### Added
+
+- Plans: multiple named cash buckets (`cash_buckets`) and brokerage buckets (`brokerage_buckets`) with per-bucket `tax_treatment` and `withdrawal_priority`, as backward-compatible alternatives to the single-bucket `cash_balance`/`cash_return` and `brokerage` fields (mutually exclusive with their single-bucket counterparts).
+  - Supported `tax_treatment` values: `ordinary` (federal and state taxable interest), `treasury` (U.S. Treasury / Treasury MMF: federal ordinary taxable, included in AGI/MAGI/NIIT/Social Security provisional income, and exempt from state tax via the U.S. government interest subtraction), `municipal` (tax-exempt municipal bond funds: exempt from federal income tax and NIIT, included in Social Security provisional income and IRMAA MAGI, and exempt from state tax only when `state_tax_exempt: true`), and `taxable_equity` (for `brokerage_buckets`: ordinary/qualified dividends, price return, and average-cost realized long-term capital gains/losses on sales).
+  - Buckets draw in ascending `withdrawal_priority` order (ties broken by array order); year-end cash surpluses deposit into the first cash bucket.
+  - Per-bucket year-by-year breakdowns are tracked in `PlanYear::cash_buckets` and `PlanYear::brokerage_buckets`, deflated by `--real`, included in HTML report data, and summarized by `retiretier-cli plan`, while aggregate cash and brokerage totals keep CLI tables, charts, and the Qt desktop app working seamlessly. See [docs/plan-format.md](docs/plan-format.md#multiple-cash-and-brokerage-buckets).
+
 ## [0.4.1] - 2026-12-19
 
 ### Added
