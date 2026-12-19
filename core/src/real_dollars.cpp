@@ -42,7 +42,8 @@ PlanResult to_start_year_dollars(const Plan& plan, const PlanResult& result, con
     for (auto& p : y.people) {
       for (Money* m : {&p.rmd, &p.qcd, &p.withdrawal, &p.spending_withdrawal, &p.conversion, &p.roth_withdrawal,
                        &p.social_security, &p.social_security_monthly, &p.marketplace_premium,
-                       &p.marketplace_benchmark, &p.traditional_start, &p.roth_start}) {
+                       &p.marketplace_benchmark, &p.wages, &p.traditional_contribution, &p.roth_contribution,
+                       &p.employer_match, &p.traditional_start, &p.roth_start}) {
         f(*m);  // a start-of-year balance is a flow at the start of the year
       }
       e(p.traditional_end);

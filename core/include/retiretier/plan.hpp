@@ -23,6 +23,20 @@
 
 namespace retiretier {
 
+// An amount for each plan year: the start-year amount (constant, or grown
+// each later year by a rate where the owning section has growth); or amounts
+// by year (no growth; a year not listed is 0).
+struct YearlyAmount {
+  Money start;
+  std::optional<std::map<int, Money>> by_year;
+
+  Money for_year(int year) const {
+    if (!by_year) return start;
+    const auto it = by_year->find(year);
+    return it == by_year->end() ? Money{} : it->second;
+  }
+};
+
 // One person in the plan.
 struct PlanPerson {
   std::string name;
@@ -84,6 +98,18 @@ struct PlanPerson {
   // coverage) while on Medicare: the Part D IRMAA add-on applies. Most
   // people are, since enrolling late carries a lasting penalty.
   bool medicare_part_d = true;
+  // Working -> retired transition. When set, scalar wages and pre-retirement
+  // workplace contributions are prorated by working months in the retirement
+  // year (retiring on the 1st of a month means retired before that month
+  // starts, so month - 1 working months; any later day works through that
+  // month) and drop to 0 in later years. Explicit by-year amounts are used
+  // as given in any year with at least one working month, and 0 once fully
+  // retired or after death.
+  std::optional<Date> retirement_date;
+  YearlyAmount wages;                     // gross annual wages (before pre-tax deferral)
+  YearlyAmount traditional_contribution;  // employee pre-tax 401(k) / traditional deferral
+  YearlyAmount roth_contribution;         // employee Roth 401(k) / Roth contribution
+  YearlyAmount employer_match;            // employer traditional 401(k) match / contribution
 };
 
 struct ConversionStrategy {
@@ -170,13 +196,6 @@ struct YearReturns {
   Decimal brokerage_price;  // the brokerage account's price return (dividends aside)
 };
 
-// An amount for each plan year: the start-year amount, grown each later
-// year by a rate; or amounts by year (no growth; a year not listed is 0).
-struct YearlyAmount {
-  Money start;
-  std::optional<std::map<int, Money>> by_year;
-};
-
 // Deductible expenses (DeductibleExpenses): federal Schedule A, the
 // non-itemizer charitable deduction, and Wisconsin's credits (property tax
 // for the school property tax credit; medical, interest and gifts for the
@@ -210,6 +229,24 @@ struct WisconsinCreditPlan {
   std::optional<Decimal> growth;
 };
 
+// Household income outside the plan's own accounts and Social Security.
+// Each field is either a constant nominal amount every year (start) or
+// explicit amounts by year (by_year; a year not listed is 0).
+struct RecurringIncomePlan {
+  YearlyAmount wages;
+  YearlyAmount taxable_interest;
+  YearlyAmount us_government_interest;
+  YearlyAmount tax_exempt_interest;
+  YearlyAmount tax_exempt_interest_wi_exempt;
+  YearlyAmount pensions_annuities;
+  YearlyAmount other_ordinary_income;
+  YearlyAmount adjustments;
+  YearlyAmount ordinary_dividends;
+  YearlyAmount qualified_dividends;
+  YearlyAmount long_term_capital_gains;
+  YearlyAmount short_term_capital_gains;
+};
+
 struct Plan {
   int start_year = 0;
   int end_year = 0;  // inclusive
@@ -218,11 +255,10 @@ struct Plan {
   // death, and only with a dependent child; then single).
   FilingStatus survivor_filing_status = FilingStatus::Single;
   std::vector<PlanPerson> people;  // one, or two for married filing jointly
-  // Income received every year, unchanged (nominal): interest, pensions,
-  // wages, other. Fields owned by the plan (ira_distributions,
-  // qualified_charitable_distributions, roth_conversions,
-  // social_security_benefits) must be zero here.
-  HouseholdIncome recurring;
+  // Household income outside the plan's own accounts and Social Security
+  // (nominal; each field is either a constant amount every year or explicit
+  // amounts by year).
+  RecurringIncomePlan recurring;
   std::optional<std::string> state;  // "us-wi" or none
   WisconsinOptions wisconsin;
   std::optional<DeductionPlan> deductions;
@@ -299,6 +335,12 @@ struct PlanPersonYear {
   int marketplace_months = 0;
   Money marketplace_premium;
   Money marketplace_benchmark;
+  // Working-year wages and workplace retirement contributions (zero once
+  // retired or after the year of death).
+  Money wages;
+  Money traditional_contribution;
+  Money roth_contribution;
+  Money employer_match;
 };
 
 struct PlanYear {
