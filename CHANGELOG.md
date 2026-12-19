@@ -8,6 +8,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Plans: `ssa44_override_years`, plan years in which a Form SSA-44 life-changing event (work stoppage or reduction, death of a spouse) lets IRMAA use that year's own MAGI instead of the MAGI from two years back. The year's IRMAA follows its own conversions and withdrawals, including those that fund the surcharge, and is settled by figuring the year again until they agree. IRMAA ceilings (`max_irmaa_tier`) protect the listed year itself, and do not apply two years before a listed year. The year's notes say when Form SSA-44 applied.
 - Plans: `recurring_income` fields now accept year-by-year maps (`{"2026": "90000", "2027": "45000"}`) in addition to constant string amounts, with unlisted years treated as 0.
 - Plans: per-person `retirement_date`, `wages`, `traditional_contribution`, `roth_contribution`, and `employer_match` for working-to-retired transitions and staggered spouse retirements in a single plan. Pre-tax traditional contributions reduce taxable wages (W-2 Box 1) and add to the traditional balance; Roth contributions stay in taxable wages and add to the Roth balance; employer match adds to the traditional balance.
 
