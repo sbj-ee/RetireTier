@@ -6,6 +6,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-19
+
+### Added
+
+- Desktop app: the **Edit plan** panel edits the per-person work and Medicare fields: `retirement_date`, `wages`, `traditional_contribution`, `roth_contribution`, `employer_match`, `defer_medicare_until_retirement`, `medicare_start_year`, and `medicare_start_month` (**People**), and the plan's `ssa44_override_years` (a **Form SSA-44 override years** list on **Plan** with Add year and Remove year). A **By year...** button beside each amount that can be given by year (recurring income, deductions, Wisconsin rent, the per-person wages and contributions, and a variant's pension override) opens an editor that switches between one amount every year and a year-by-year list, with add, edit, and remove. Amounts by year stay as they are unless changed there. See [docs/desktop.md](docs/desktop.md#editing).
+
 ## [0.4.0] - 2026-12-19
 
 ### Added

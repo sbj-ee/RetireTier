@@ -115,11 +115,14 @@ results covering the plan's inputs without hand-editing JSON:
   spending, cash, withdrawal order, ending tax rates, Roth conversion
   strategy and caps, withdrawal limits, deductions (federal Schedule A and
   Wisconsin credits), Wisconsin rent (school property tax and homestead credits), projected rules growth, capital
-  loss carryovers, and MAGI history (IRMAA two-year lookback).
+  loss carryovers, MAGI history (IRMAA two-year lookback), and Form SSA-44
+  override years.
 - **People**: each person's name, birth date, blindness flag, traditional
   and Roth balances, Social Security (PIA and claiming/survivor ages, or
   annual benefit and start year), RMD applicable age, annual QCD, Part D
-  coverage, Marketplace premiums, and death date.
+  coverage, Marketplace premiums, death date, retirement date, wages,
+  traditional and Roth 401(k) contributions, employer match, and Medicare
+  deferral (defer until retirement, or a Medicare start year and month).
 - **Income**: recurring annual pensions and annuities, wages, other ordinary
   income, adjustments, interest (taxable, U.S. government, tax-exempt, and
   Wisconsin-exempt), dividends, and capital gains.
@@ -130,9 +133,23 @@ results covering the plan's inputs without hand-editing JSON:
   common overrides directly, or edit the variant's full RFC 7386 JSON merge
   patch with live validation.
 
-Amounts given by year show as "by year (in the file)" and are edited in the
-file, as are planned withdrawals, fixed conversion amounts by year, and a
-charitable carryover from before the plan (`deductions.charitable_carryover`).
+**Form SSA-44 override years** (on **Plan**) lists the plan years in which a
+life-changing event lets IRMAA use that year's own MAGI. Type a year and
+choose **Add year**; select a year and choose **Remove year**. Removing the
+last year removes `ssa44_override_years` from the file. Each year must be a
+plan year.
+
+Amounts given by year show as "by year (in the file)". A **By year...**
+button beside each such amount (recurring income, deductions, Wisconsin
+rent, each person's wages and workplace contributions, and a variant's
+pension override) opens an editor that switches between **Same amount every
+year** and **Amounts by year**. In the list, **Add year** and **Remove
+year** add and remove rows, and the rows are saved sorted by year; a year
+not listed is 0. Leaving the amount empty, or the list with no rows,
+removes the field. Values you don't change keep their text as written in
+the file. Planned withdrawals, fixed conversion amounts by year, and a
+charitable carryover from before the plan
+(`deductions.charitable_carryover`) are still edited in the file.
 A file written before `deductions` keeps those amounts in `wisconsin_credits`;
 the panel edits them there.
 
