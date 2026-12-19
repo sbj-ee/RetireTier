@@ -1,8 +1,16 @@
 // Desktop app tests (Qt Test, offscreen): what the app shows must be what the
 // engine computes, and saving the plan file must run it again.
 #include <QCheckBox>
+#include <QApplication>
 #include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QListWidget>
 #include <QProgressBar>
+#include <QPushButton>
+#include <QRadioButton>
+#include <QTableWidget>
+#include <QTimer>
 #include <QSpinBox>
 #include <QMenu>
 #include <QMenuBar>
@@ -54,6 +62,59 @@ void write_by_rename(const QString& path, const nlohmann::json& doc) {
   QFile::remove(path);
   QVERIFY(QFile::rename(tmp, path));
 }
+
+  // Drives the modal by-year dialog opened by a "By year..." button.
+struct YearlyDialogScript {
+  bool by_year = false;
+  QString flat;
+  std::vector<std::pair<QString, QString>> rows;  // replaces the table's rows
+  bool set_rows = false;
+  bool cancel = false;
+  bool seen = false;
+  QStringList loaded_rows;
+  QString loaded_flat;
+  bool loaded_by_year = false;
+};
+
+static void run_yearly_dialog(YearlyDialogScript& script) {
+  QTimer::singleShot(0, [&script] {
+    auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+    if (!dlg) return;
+    script.seen = true;
+    auto* table = dlg->findChild<QTableWidget*>(QStringLiteral("yearly_table"));
+    auto* flat = dlg->findChild<QLineEdit*>(QStringLiteral("yearly_flat_amount"));
+    auto* by_year = dlg->findChild<QRadioButton*>(QStringLiteral("yearly_by_year"));
+    auto* flat_choice = dlg->findChild<QRadioButton*>(QStringLiteral("yearly_flat"));
+    script.loaded_by_year = by_year->isChecked();
+    script.loaded_flat = flat->text();
+    for (int r = 0; r < table->rowCount(); ++r) {
+      script.loaded_rows << table->item(r, 0)->text() + QLatin1Char('=') + table->item(r, 1)->text();
+    }
+    if (script.by_year) {
+      by_year->setChecked(true);
+    } else {
+      flat_choice->setChecked(true);
+      flat->setText(script.flat);
+    }
+    if (script.set_rows) {
+      table->setRowCount(0);
+      for (const auto& [y, a] : script.rows) {
+        const int r = table->rowCount();
+        table->insertRow(r);
+        table->setItem(r, 0, new QTableWidgetItem(y));
+        table->setItem(r, 1, new QTableWidgetItem(a));
+      }
+    }
+    auto* buttons = dlg->findChild<QDialogButtonBox*>(QStringLiteral("yearly_buttons"));
+    if (script.cancel) {
+      buttons->button(QDialogButtonBox::Cancel)->click();
+    } else {
+      buttons->button(QDialogButtonBox::Ok)->click();
+      if (dlg->isVisible()) buttons->button(QDialogButtonBox::Cancel)->click();  // refused: close it
+    }
+  });
+}
+
 
 }  // namespace
 
@@ -1369,6 +1430,339 @@ class AppTest : public QObject {
   void settings_stay_in_the_test_folder() {
     QSettings s;
     QVERIFY(s.fileName().startsWith(settings_.path()));
+  }
+
+  void editor_edits_people_work_and_medicare_fields() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("plan.json"));
+    write(path, nlohmann::json::parse(R"({
+      "name": "base",
+      "start_year": 2026,
+      "end_year": 2031,
+      "filing_status": "mfj",
+      "people": [
+        {"name": "Alex", "birth_date": "1961-03-10", "traditional_balance": "500000",
+         "social_security_annual": "24000", "social_security_start_year": 2028},
+        {"name": "Jordan", "birth_date": "1962-07-20", "traditional_balance": "300000",
+         "social_security_annual": "18000", "social_security_start_year": 2029}
+      ],
+      "magi_history": {"2024": {"magi": "150000", "filing_status": "mfj"},
+                        "2025": {"magi": "150000", "filing_status": "mfj"}},
+      "investment_return": "0.04",
+      "spending": "60000"
+    })"));
+    const auto file = [&] { return read(path); };
+    const nlohmann::json original = file();
+
+    MainWindow w(kRules);
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    w.open(path);
+    QVERIFY(done.wait(20000));
+    PlanEditor* e = w.editor();
+    for (const char* key : {"retirement_date", "wages", "traditional_contribution", "roth_contribution",
+                            "employer_match", "defer_medicare_until_retirement", "medicare_start_year",
+                            "medicare_start_month"}) {
+      QVERIFY2(e->has_field(QStringLiteral("people/0/") + QLatin1String(key)), key);
+      QVERIFY(e->field_text(QStringLiteral("people/1/") + QLatin1String(key)).isEmpty());
+    }
+    // Loading a plan without these fields and saving nothing leaves it as it was.
+    QVERIFY(e->commit_pending());
+    QCOMPARE(file(), original);
+
+    const Money tax_before = w.result()->nominal[0].total_federal;
+    QVERIFY(e->edit(QStringLiteral("people/0/wages"), QStringLiteral("90000")));
+    QVERIFY(done.wait(20000));
+    QCOMPARE(w.result()->plans[0].plan.people[0].wages.start, Money::dollars(90000));
+    QVERIFY(w.result()->nominal[0].total_federal != tax_before);
+    QVERIFY(e->edit(QStringLiteral("people/0/traditional_contribution"), QStringLiteral("10000")));
+    QVERIFY(e->edit(QStringLiteral("people/0/roth_contribution"), QStringLiteral("3000")));
+    QVERIFY(e->edit(QStringLiteral("people/0/employer_match"), QStringLiteral("4500")));
+    QVERIFY(e->edit(QStringLiteral("people/0/retirement_date"), QStringLiteral("2028-06-01")));
+    QVERIFY(done.wait(20000));
+    const auto& p0 = w.result()->plans[0].plan.people[0];
+    QCOMPARE(p0.traditional_contribution.start, Money::dollars(10000));
+    QCOMPARE(p0.roth_contribution.start, Money::dollars(3000));
+    QCOMPARE(p0.employer_match.start, Money::dollars(4500));
+    QVERIFY(p0.retirement_date.has_value());
+    QCOMPARE(p0.retirement_date->year, 2028);
+    // Wages stop after retirement.
+    const auto& years = w.result()->nominal[0].years;
+    QCOMPARE(years[0].people[0].wages, Money::dollars(90000));
+    QCOMPARE(years.back().people[0].wages, Money{});
+
+    QVERIFY(e->edit(QStringLiteral("people/0/defer_medicare_until_retirement"), QStringLiteral("true")));
+    QVERIFY(done.wait(20000));
+    QVERIFY(w.result()->plans[0].plan.people[0].defer_medicare_until_retirement);
+    QCOMPARE(e->field_text(QStringLiteral("people/0/defer_medicare_until_retirement")), QStringLiteral("true"));
+
+    // A bad retirement date is refused and the file stays.
+    const nlohmann::json saved = file();
+    QVERIFY(!e->edit(QStringLiteral("people/0/retirement_date"), QStringLiteral("June 2028")));
+    QCOMPARE(file(), saved);
+
+    // Revert discards uncommitted typing.
+    auto* wages = e->findChild<QLineEdit*>(QStringLiteral("people/0/wages"));
+    QVERIFY(wages != nullptr);
+    wages->setText(QStringLiteral("12345"));
+    QMetaObject::invokeMethod(wages, "textEdited", Q_ARG(QString, QStringLiteral("12345")));
+    QVERIFY(e->is_dirty());
+    e->revert_pending();
+    QVERIFY(!e->is_dirty());
+    QCOMPARE(wages->text(), QStringLiteral("90000"));
+    QCOMPARE(file(), saved);
+
+    // The second person: a Medicare start year and month instead.
+    QVERIFY(!e->edit(QStringLiteral("people/1/medicare_start_month"), QStringLiteral("6")));
+    // A month without a start year is refused.
+    QVERIFY(!file()["people"][1].contains("medicare_start_month"));
+    QVERIFY(e->edit(QStringLiteral("people/1/medicare_start_year"), QStringLiteral("2029")));
+    QVERIFY(e->edit(QStringLiteral("people/1/medicare_start_month"), QStringLiteral("6")));
+    QVERIFY(e->edit(QStringLiteral("people/1/wages"), QStringLiteral("50000")));
+    QVERIFY(done.wait(20000));
+    QCOMPARE(w.result()->plans[0].plan.people[1].medicare_start_year.value_or(0), 2029);
+    QCOMPARE(w.result()->plans[0].plan.people[1].medicare_start_month.value_or(0), 6);
+
+    // Save/Reload round-trip.
+    const nlohmann::json written = file();
+    QCOMPARE(written["people"][0]["retirement_date"], nlohmann::json("2028-06-01"));
+    QCOMPARE(written["people"][0]["defer_medicare_until_retirement"], nlohmann::json(true));
+    QCOMPARE(written["people"][0]["employer_match"], nlohmann::json("4500"));
+    QVERIFY(!written["people"][1].contains("retirement_date"));
+    QVERIFY(!written["people"][1].contains("defer_medicare_until_retirement"));
+    QVERIFY(run_plan_file(path, kRules));
+    PlanEditor again;
+    again.load(path);
+    QCOMPARE(again.field_text(QStringLiteral("people/0/retirement_date")), QStringLiteral("2028-06-01"));
+    QCOMPARE(again.field_text(QStringLiteral("people/0/wages")), QStringLiteral("90000"));
+    QCOMPARE(again.field_text(QStringLiteral("people/0/traditional_contribution")), QStringLiteral("10000"));
+    QCOMPARE(again.field_text(QStringLiteral("people/0/roth_contribution")), QStringLiteral("3000"));
+    QCOMPARE(again.field_text(QStringLiteral("people/0/employer_match")), QStringLiteral("4500"));
+    QCOMPARE(again.field_text(QStringLiteral("people/0/defer_medicare_until_retirement")), QStringLiteral("true"));
+    QCOMPARE(again.field_text(QStringLiteral("people/1/medicare_start_year")), QStringLiteral("2029"));
+    QCOMPARE(again.field_text(QStringLiteral("people/1/medicare_start_month")), QStringLiteral("6"));
+    QCOMPARE(again.field_text(QStringLiteral("people/1/wages")), QStringLiteral("50000"));
+
+    // Clearing optional fields removes them.
+    QVERIFY(e->edit(QStringLiteral("people/1/medicare_start_month"), QString()));
+    QVERIFY(e->edit(QStringLiteral("people/1/medicare_start_year"), QString()));
+    QVERIFY(e->edit(QStringLiteral("people/1/wages"), QString()));
+    QVERIFY(!file()["people"][1].contains("medicare_start_year"));
+    QVERIFY(!file()["people"][1].contains("wages"));
+  }
+
+  void editor_edits_ssa44_override_years() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("magi-ssa44.json"));
+    write(path, nlohmann::json::parse(R"({
+      "name": "base",
+      "start_year": 2026,
+      "end_year": 2030,
+      "filing_status": "mfj",
+      "people": [
+        {"name": "Alex", "birth_date": "1959-04-10", "traditional_balance": "800000", "roth_balance": "100000",
+         "social_security_annual": "30000", "social_security_start_year": 2026, "rmd_applicable_age": 73},
+        {"name": "Jordan", "birth_date": "1960-07-20", "traditional_balance": "400000", "roth_balance": "80000",
+         "social_security_annual": "24000", "social_security_start_year": 2027}
+      ],
+      "recurring_income": {
+        "wages": {"2026": "220000", "2027": "40000", "2028": "0", "2029": "0", "2030": "0"},
+        "taxable_interest": "4000"
+      },
+      "magi_history": {
+        "2024": {"magi": "290000", "filing_status": "mfj"},
+        "2025": {"magi": "295000", "filing_status": "mfj"}
+      },
+      "investment_return": "0.05",
+      "ss_cola": "0.025",
+      "inflation": "0.025",
+      "rules_growth": {"cpi_u": "0.025", "chained_cpi_u": "0.023", "part_b_premium": "0.05", "awi": "0.035",
+                        "part_d_premium": "0.06"}
+    })"));
+    const auto file = [&] { return read(path); };
+    const nlohmann::json original = file();
+
+    MainWindow w(kRules);
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    w.open(path);
+    QVERIFY(done.wait(20000));
+    PlanEditor* e = w.editor();
+    auto* list = e->findChild<QListWidget*>(QStringLiteral("ssa44_list"));
+    auto* year = e->findChild<QLineEdit*>(QStringLiteral("ssa44_year"));
+    auto* add = e->findChild<QPushButton*>(QStringLiteral("ssa44_add"));
+    auto* remove = e->findChild<QPushButton*>(QStringLiteral("ssa44_remove"));
+    QVERIFY(list && year && add && remove);
+    QCOMPARE(list->count(), 0);
+    QVERIFY(e->ssa44_override_years().empty());
+    QVERIFY(!w.result()->nominal[0].years[2].ssa44_override);
+    const int tier_before = w.magi_irmaa_chart()->rows()[2].active_tier;
+    QVERIFY(tier_before >= 1);
+
+    // Add through the year box and button; the plan runs again.
+    year->setText(QStringLiteral("2028"));
+    add->click();
+    QVERIFY(done.wait(20000));
+    QCOMPARE(file()["ssa44_override_years"], nlohmann::json::array({2028}));
+    QCOMPARE(list->count(), 1);
+    QCOMPARE(year->text(), QString());
+    QVERIFY(w.result()->nominal[0].years[2].ssa44_override);
+    QVERIFY(w.magi_irmaa_chart()->rows()[2].ssa44_override);
+    QCOMPARE(w.magi_irmaa_chart()->rows()[2].active_tier, 0);
+
+    // A second year is kept sorted; bad and repeated years are refused.
+    QVERIFY(e->add_ssa44_override_year(2027));
+    QCOMPARE(file()["ssa44_override_years"], nlohmann::json::array({2027, 2028}));
+    QVERIFY(!e->add_ssa44_override_year(2028));
+    year->setText(QStringLiteral("20x8"));
+    add->click();
+    year->setText(QStringLiteral("2031"));  // not a plan year
+    add->click();
+    QCOMPARE(file()["ssa44_override_years"], nlohmann::json::array({2027, 2028}));
+
+    // Remove the selected year.
+    list->setCurrentRow(0);
+    remove->click();
+    QVERIFY(done.wait(20000));
+    QCOMPARE(file()["ssa44_override_years"], nlohmann::json::array({2028}));
+
+    // Save/Reload round-trip.
+    PlanEditor again;
+    again.load(path);
+    QCOMPARE(again.ssa44_override_years(), std::vector<int>{2028});
+    QCOMPARE(again.findChild<QListWidget*>(QStringLiteral("ssa44_list"))->count(), 1);
+
+    // Removing the last year removes the key, and IRMAA goes back to the lookback.
+    QVERIFY(e->remove_ssa44_override_year(2028));
+    QVERIFY(done.wait(20000));
+    QVERIFY(!file().contains("ssa44_override_years"));
+    QVERIFY(!w.result()->nominal[0].years[2].ssa44_override);
+    QCOMPARE(w.magi_irmaa_chart()->rows()[2].active_tier, tier_before);
+    QCOMPARE(file(), original);
+
+    // Undo brings the override back.
+    e->undo();
+    QCOMPARE(file()["ssa44_override_years"], nlohmann::json::array({2028}));
+  }
+
+  void editor_by_year_map_editor() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("plan.json"));
+    QVERIFY(QFile::copy(kSource + QStringLiteral("/docs/example-compare.json"), path));
+    QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner);
+    const auto file = [&] { return read(path); };
+    const auto file_text = [&] {
+      QFile f(path);
+      const bool opened = f.open(QIODevice::ReadOnly);
+      Q_UNUSED(opened);
+      return QString::fromUtf8(f.readAll());
+    };
+    const QString original = file_text();
+
+    MainWindow w(kRules);
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    w.open(path);
+    QVERIFY(done.wait(20000));
+    PlanEditor* e = w.editor();
+    const QString key = QStringLiteral("recurring_income/pensions_annuities");
+    auto* button = e->findChild<QPushButton*>(QStringLiteral("by_year/") + key);
+    QVERIFY(button != nullptr);
+    QVERIFY(e->findChild<QPushButton*>(QStringLiteral("by_year/people/0/wages")) != nullptr);
+    QVERIFY(e->findChild<QPushButton*>(QStringLiteral("by_year/deductions/mortgage_interest")) != nullptr ||
+            e->findChild<QPushButton*>(QStringLiteral("by_year/wisconsin_credits/mortgage_interest")) != nullptr);
+
+    // Flat -> by year, with rows entered out of order.
+    QVERIFY(e->edit(key, QStringLiteral("18000")));
+    QVERIFY(done.wait(20000));
+    const Money tax_flat = w.result()->nominal[0].total_federal;
+    YearlyDialogScript to_map;
+    to_map.by_year = true;
+    to_map.set_rows = true;
+    to_map.rows = {{QStringLiteral("2028"), QStringLiteral("12000")}, {QStringLiteral("2026"), QStringLiteral("$30,000")}};
+    run_yearly_dialog(to_map);
+    button->click();
+    QVERIFY(to_map.seen);
+    QVERIFY(!to_map.loaded_by_year);
+    QCOMPARE(to_map.loaded_flat, QStringLiteral("18000"));
+    QVERIFY(done.wait(20000));
+    const nlohmann::json map1 = {{"2026", "30000"}, {"2028", "12000"}};
+    QCOMPARE(file()["recurring_income"]["pensions_annuities"], map1);
+    QCOMPARE(e->field_text(key), QStringLiteral("by year (in the file)"));
+    QVERIFY(w.result()->plans[0].plan.recurring.pensions_annuities.by_year.has_value());
+    QVERIFY(w.result()->nominal[0].total_federal != tax_flat);
+
+    // Opening again shows the rows sorted by year; edit one, add one, remove one.
+    YearlyDialogScript edit_rows;
+    edit_rows.by_year = true;
+    edit_rows.set_rows = true;
+    edit_rows.rows = {{QStringLiteral("2026"), QStringLiteral("30000.00")},
+                      {QStringLiteral("2027"), QStringLiteral("20000")},
+                      {QStringLiteral("2029"), QStringLiteral("9000")}};
+    run_yearly_dialog(edit_rows);
+    button->click();
+    QCOMPARE(edit_rows.loaded_rows, QStringList({QStringLiteral("2026=30000"), QStringLiteral("2028=12000")}));
+    QVERIFY(edit_rows.loaded_by_year);
+    QVERIFY(done.wait(20000));
+    // 2026 keeps its own text: "30000.00" is the same amount as "30000".
+    const nlohmann::json map2 = {{"2026", "30000"}, {"2027", "20000"}, {"2029", "9000"}};
+    QCOMPARE(file()["recurring_income"]["pensions_annuities"], map2);
+
+    // OK without changes keeps the file byte for byte; Cancel changes nothing.
+    const QString unchanged = file_text();
+    YearlyDialogScript noop;
+    noop.by_year = true;
+    run_yearly_dialog(noop);
+    button->click();
+    QCOMPARE(file_text(), unchanged);
+    YearlyDialogScript cancel;
+    cancel.cancel = true;
+    cancel.by_year = false;
+    cancel.flat = QStringLiteral("1");
+    run_yearly_dialog(cancel);
+    button->click();
+    QCOMPARE(file_text(), unchanged);
+
+    // A repeated year or a bad amount is refused.
+    YearlyDialogScript bad;
+    bad.by_year = true;
+    bad.set_rows = true;
+    bad.rows = {{QStringLiteral("2026"), QStringLiteral("1")}, {QStringLiteral("2026"), QStringLiteral("2")}};
+    run_yearly_dialog(bad);
+    button->click();
+    QCOMPARE(file_text(), unchanged);
+
+    // Save/Reload round-trip.
+    PlanEditor again;
+    again.load(path);
+    QCOMPARE(again.yearly_amount(key), map2);
+    QCOMPARE(again.field_text(key), QStringLiteral("by year (in the file)"));
+
+    // Uncommitted typing elsewhere, then Revert, leaves the map alone.
+    auto* interest = e->findChild<QLineEdit*>(QStringLiteral("recurring_income/taxable_interest"));
+    interest->setText(QStringLiteral("99"));
+    QMetaObject::invokeMethod(interest, "textEdited", Q_ARG(QString, QStringLiteral("99")));
+    QVERIFY(e->is_dirty());
+    e->revert_pending();
+    QVERIFY(!e->is_dirty());
+    QCOMPARE(file_text(), unchanged);
+
+    // Back to flat.
+    YearlyDialogScript to_flat;
+    to_flat.by_year = false;
+    to_flat.flat = QStringLiteral("15000");
+    run_yearly_dialog(to_flat);
+    button->click();
+    QVERIFY(done.wait(20000));
+    QCOMPARE(file()["recurring_income"]["pensions_annuities"], nlohmann::json("15000"));
+    QCOMPARE(e->field_text(key), QStringLiteral("15000"));
+    QVERIFY(!w.result()->plans[0].plan.recurring.pensions_annuities.by_year.has_value());
+
+    // Emptying the list removes the field, and the emptied recurring_income stays valid.
+    QVERIFY(e->set_yearly_amount(key, nlohmann::json::object({{"2027", "5000"}})));
+    QVERIFY(e->set_yearly_amount(key, nlohmann::json()));
+    QVERIFY(!file()["recurring_income"].contains("pensions_annuities"));
+
+    // Undo all the way restores the original file byte for byte.
+    while (e->can_undo()) e->undo();
+    QCOMPARE(file_text(), original);
   }
 
  private:
