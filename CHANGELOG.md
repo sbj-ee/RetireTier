@@ -6,6 +6,19 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-19
+
+### Added
+
+- CLI: `retiretier-cli plan` prints the peak IRMAA tier (with the first year it was reached) and a **MAGI and IRMAA by year** block: each year's IRMAA MAGI, the IRMAA tier charged that year, the tax year whose MAGI set it, and the IRMAA surcharge. `retiretier-cli compare` prints each plan's peak IRMAA tier. The year-by-year table is unchanged.
+- CLI: `--json` and `--csv` on `plan` and `compare` write the results for other programs. JSON reuses the report data (money in whole cents) and adds `real`, `base_year`, `inflation` and each plan's peak IRMAA tier; CSV (RFC 4180) has a header and one row per year (`plan`) or per plan (`compare`), with MAGI and IRMAA columns, and one row per person per year with `plan --per-person`. `--json` with `--csv` is an error. The report data for each year now also has `magi` and `irmaa_tier`.
+- CLI and library: `--real-base-year YYYY` on `plan` and `compare` shows real dollars of any chosen year (it turns `--real` on). `compare --real` uses one base year for every plan, the earliest start year unless `--real-base-year` is given, so plans with different start years compare in the same dollars; the heading and JSON name the base year. New `to_base_year_dollars()` and a `Deflator` base-year constructor; `to_start_year_dollars()` is unchanged.
+
+### Documentation
+
+- `docs/plan-format.md`: new "Supported subset and current limitations" section, plus sections on JSON and CSV output, MAGI and IRMAA in the CLI, and dollars of another base year.
+- `docs/desktop.md`: fixed a truncated sentence ("amounts may be typed with `$` and commas.") and removed the stale copy of the document that followed it.
+
 ## [0.7.0] - 2026-12-19
 
 ### Added
