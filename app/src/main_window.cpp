@@ -17,6 +17,7 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QProgressBar>
+#include <QPushButton>
 #include <QSettings>
 #include <QSortFilterProxyModel>
 #include <QSpinBox>
@@ -160,12 +161,84 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   // Charts.
   charts_page_ = new QWidget(tabs_);
   auto* charts_layout = new QVBoxLayout(charts_page_);
-  balances_chart_ = new StackedBarChart(charts_page_);
-  tax_chart_ = new StackedBarChart(charts_page_);
-  charts_note_ = make_label(charts_page_);
-  charts_layout->addWidget(balances_chart_, 3);
-  charts_layout->addWidget(tax_chart_, 2);
-  charts_layout->addWidget(charts_note_);
+  charts_layout->setContentsMargins(0, 0, 0, 0);
+  charts_tabs_ = new QTabWidget(charts_page_);
+  charts_layout->addWidget(charts_tabs_, 1);
+
+  // Sub-tab 1: Balances & Tax (default, keeps existing charts visible first).
+  auto* bal_tax_page = new QWidget(charts_tabs_);
+  auto* bal_tax_layout = new QVBoxLayout(bal_tax_page);
+  balances_chart_ = new StackedBarChart(bal_tax_page);
+  tax_chart_ = new StackedBarChart(bal_tax_page);
+  charts_note_ = make_label(bal_tax_page);
+  bal_tax_layout->addWidget(balances_chart_, 3);
+  bal_tax_layout->addWidget(tax_chart_, 2);
+  bal_tax_layout->addWidget(charts_note_);
+  charts_tabs_->addTab(bal_tax_page, tr("Balances & Tax"));
+
+  // Sub-tab 2: MAGI vs. IRMAA Brackets.
+  auto* magi_page = new QWidget(charts_tabs_);
+  auto* magi_layout = new QVBoxLayout(magi_page);
+  auto* magi_bar = new QHBoxLayout();
+  magi_bar->addStretch(1);
+  auto* magi_export = new QPushButton(tr("Export PNG…"), magi_page);
+  connect(magi_export, &QPushButton::clicked, this, [this] {
+    export_chart_png(QStringLiteral("magi-irmaa.png"),
+                     [this](const QString& path) { return magi_irmaa_chart_->export_png(path); });
+  });
+  magi_bar->addWidget(magi_export);
+  magi_layout->addLayout(magi_bar);
+  magi_irmaa_chart_ = new MagiIrmaaChart(magi_page);
+  magi_irmaa_note_ = make_label(magi_page);
+  magi_layout->addWidget(magi_irmaa_chart_, 1);
+  magi_layout->addWidget(magi_irmaa_note_);
+  charts_tabs_->addTab(magi_page, tr("MAGI & IRMAA"));
+
+  // Sub-tab 3: Scenario Comparison (variant overlays & milestone annotations).
+  auto* sc_page = new QWidget(charts_tabs_);
+  auto* sc_layout = new QVBoxLayout(sc_page);
+  auto* sc_bar = new QHBoxLayout();
+  sc_bar->addWidget(new QLabel(tr("Metric:"), sc_page));
+  compare_metric_picker_ = new QComboBox(sc_page);
+  compare_metric_picker_->addItem(comparison_metric_label(ComparisonMetric::EndingWealth),
+                                  static_cast<int>(ComparisonMetric::EndingWealth));
+  compare_metric_picker_->addItem(comparison_metric_label(ComparisonMetric::CumulativeTax),
+                                  static_cast<int>(ComparisonMetric::CumulativeTax));
+  compare_metric_picker_->addItem(comparison_metric_label(ComparisonMetric::AnnualMagi),
+                                  static_cast<int>(ComparisonMetric::AnnualMagi));
+  compare_metric_picker_->addItem(comparison_metric_label(ComparisonMetric::SpendingCashFlow),
+                                  static_cast<int>(ComparisonMetric::SpendingCashFlow));
+  connect(compare_metric_picker_, qOverload<int>(&QComboBox::currentIndexChanged), this,
+          [this] { fill_scenario_compare(); });
+  sc_bar->addWidget(compare_metric_picker_);
+
+  compare_annotations_toggle_ = new QCheckBox(tr("Show annotations"), sc_page);
+  compare_annotations_toggle_->setChecked(true);
+  connect(compare_annotations_toggle_, &QCheckBox::toggled, this,
+          [this](bool on) { scenario_compare_chart_->set_show_annotations(on); });
+  sc_bar->addWidget(compare_annotations_toggle_);
+  sc_bar->addStretch(1);
+
+  auto* sc_export = new QPushButton(tr("Export PNG…"), sc_page);
+  connect(sc_export, &QPushButton::clicked, this, [this] {
+    export_chart_png(QStringLiteral("scenario-comparison.png"),
+                     [this](const QString& path) { return scenario_compare_chart_->export_png(path); });
+  });
+  sc_bar->addWidget(sc_export);
+  sc_layout->addLayout(sc_bar);
+
+  variant_toggles_bar_ = new QWidget(sc_page);
+  variant_toggles_layout_ = new QHBoxLayout(variant_toggles_bar_);
+  variant_toggles_layout_->setContentsMargins(0, 0, 0, 0);
+  variant_toggles_layout_->setSpacing(10);
+  sc_layout->addWidget(variant_toggles_bar_);
+
+  scenario_compare_chart_ = new ScenarioCompareChart(sc_page);
+  scenario_compare_note_ = make_label(sc_page);
+  sc_layout->addWidget(scenario_compare_chart_, 1);
+  sc_layout->addWidget(scenario_compare_note_);
+  charts_tabs_->addTab(sc_page, tr("Scenario Comparison"));
+
   tabs_->addTab(charts_page_, tr("Charts"));
 
   // Year by year.
@@ -568,6 +641,101 @@ void MainWindow::fill_charts(const Plan& plan, const PlanResult& r) {
   charts_note_->setText(r.irmaa_unknown ? tr("IRMAA is unknown in some years (no MAGI on record) and shows as $0 "
                                              "there. Hover a year for its figures; the year-by-year tab has them all.")
                                         : tr("Hover a year for its figures; the year-by-year tab has them all."));
+
+  // MAGI vs. IRMAA Brackets chart.
+  const int plan_idx = std::max(0, plan_picker_->currentIndex());
+  const PlanResult& nom = result_->nominal.at(static_cast<std::size_t>(plan_idx));
+  const std::optional<Decimal> real_inf = showing_real() ? result_->inflation : std::nullopt;
+  auto magi_rows = build_magi_irmaa_data(plan, nom, r, session_.rules_dir(), real_inf);
+  magi_irmaa_chart_->set_data(tr("Annual MAGI vs. IRMAA brackets") + units, std::move(magi_rows));
+  QString magi_note = tr("Dashed lines show IRMAA cliff thresholds for each year's filing status. "
+                         "Hover any year for MAGI, lookback or Form SSA-44 tier, headroom, and annual surcharge.");
+  if (r.irmaa_unknown) {
+    magi_note += tr(" Years with missing lookback MAGI are marked with a dashed ring.");
+  }
+  magi_irmaa_note_->setText(magi_note);
+
+  // Scenario Comparison chart.
+  rebuild_variant_toggles();
+  fill_scenario_compare();
+}
+
+void MainWindow::rebuild_variant_toggles() {
+  if (!result_) return;
+  // Preserve prior check states by plan name.
+  std::map<QString, bool> prior;
+  for (const QCheckBox* cb : variant_toggles_) {
+    prior[cb->text()] = cb->isChecked();
+  }
+  while (QLayoutItem* item = variant_toggles_layout_->takeAt(0)) {
+    delete item->widget();
+    delete item;
+  }
+  variant_toggles_.clear();
+
+  const bool multi = result_->plans.size() > 1;
+  variant_toggles_bar_->setVisible(multi);
+  if (!multi) return;
+
+  variant_toggles_layout_->addWidget(new QLabel(tr("Scenarios:"), variant_toggles_bar_));
+  for (std::size_t i = 0; i < result_->plans.size(); ++i) {
+    const QString name = QString::fromStdString(result_->plans[i].name);
+    auto* cb = new QCheckBox(name, variant_toggles_bar_);
+    const auto it = prior.find(name);
+    cb->setChecked(it == prior.end() ? true : it->second);
+    const int idx = static_cast<int>(i);
+    connect(cb, &QCheckBox::toggled, this,
+            [this, idx](bool checked) { scenario_compare_chart_->set_series_visible(idx, checked); });
+    variant_toggles_layout_->addWidget(cb);
+    variant_toggles_.push_back(cb);
+  }
+  variant_toggles_layout_->addStretch(1);
+}
+
+void MainWindow::fill_scenario_compare() {
+  if (!result_ || result_->plans.empty()) return;
+  const auto& results = shown_results();
+  const auto metric = static_cast<ComparisonMetric>(compare_metric_picker_->currentData().toInt());
+  const Plan& base_plan = result_->plans.front().plan;
+  const PlanResult& base_res = results.front();
+
+  std::vector<int> years;
+  years.reserve(base_res.years.size());
+  for (const auto& y : base_res.years) years.push_back(y.year);
+
+  auto series = build_scenario_series(result_->plans, results, metric);
+  for (std::size_t i = 0; i < series.size() && i < variant_toggles_.size(); ++i) {
+    series[i].visible = variant_toggles_[i]->isChecked();
+  }
+  // Annotate milestones from the currently selected plan (or base plan).
+  const int sel_idx = std::clamp(plan_picker_->currentIndex(), 0, static_cast<int>(result_->plans.size()) - 1);
+  auto milestones = extract_plan_milestones(result_->plans[static_cast<std::size_t>(sel_idx)].plan,
+                                            results[static_cast<std::size_t>(sel_idx)]);
+
+  const QString units = showing_real() ? tr(" (%1 dollars)").arg(base_plan.start_year) : QString();
+  scenario_compare_chart_->set_data(comparison_metric_label(metric) + units, std::move(years), std::move(series),
+                                    std::move(milestones));
+  scenario_compare_chart_->set_show_annotations(compare_annotations_toggle_->isChecked());
+  scenario_compare_note_->setText(
+      result_->plans.size() > 1
+          ? tr("Comparing base plan and %1 scenario variant(s). Milestone pills show events from the selected plan; "
+               "hover any year for values and deltas vs. base.")
+                .arg(result_->plans.size() - 1)
+          : tr("Showing base plan trajectory with life and tax milestone annotations. Add variants in Edit plan to "
+               "overlay scenarios side by side."));
+}
+
+void MainWindow::export_chart_png(const QString& suggested_name, const std::function<bool(const QString&)>& saver) {
+  const QString dir = session_.path().isEmpty() ? QDir::homePath() : QFileInfo(session_.path()).absolutePath();
+  const QString dest = QFileDialog::getSaveFileName(this, tr("Export chart as PNG"),
+                                                    QDir(dir).filePath(suggested_name),
+                                                    tr("PNG images (*.png)"));
+  if (dest.isEmpty()) return;
+  if (saver(dest)) {
+    statusBar()->showMessage(tr("Exported chart to %1").arg(QFileInfo(dest).fileName()), 5000);
+  } else {
+    QMessageBox::warning(this, tr("Export failed"), tr("Could not write %1.").arg(dest));
+  }
 }
 
 void MainWindow::fill_search() {

@@ -48,10 +48,26 @@ The status bar shows the folder in use.
   federal, state and IRMAA tax, whether spending was fully funded (and if not,
   by how much and from when), ending balances, and notes such as projected
   rules or an unknown IRMAA.
-- **Charts**: balances at the end of each year by account (traditional,
-  Roth, brokerage, cash) and tax each year (federal, state, IRMAA), as
-  stacked bars in the report's colors (dark ones with a dark desktop theme).
-  Hover a year for its figures.
+- **Charts**: three sub-tabs, all following the **Dollars** toggle (nominal
+  or start-year dollars) and light/dark desktop theme:
+  - **Balances & Tax**: balances at the end of each year by account
+    (traditional, Roth, brokerage, cash) and tax each year (federal, state,
+    IRMAA), as stacked bars in the report's colors. Hover a year for its
+    figures.
+  - **MAGI & IRMAA**: annual MAGI plotted against stepped IRMAA bracket
+    threshold bands for each year's filing status (including filing-status
+    shifts after a spouse's death). Highlights IRMAA cliff crossings and
+    Form SSA-44 override years with non-overlapping callout pills, shows
+    exact year, MAGI, lookback or SSA-44 MAGI, active tier, cliff headroom,
+    and annual surcharge on hover, and supports high-DPI **Export PNG…**.
+  - **Scenario Comparison**: overlays the base plan and its scenario
+    variants on one line chart with a **Metric** selector (*Portfolio /
+    Ending Wealth*, *Cumulative Taxes*, *Annual MAGI*, *Funded Spending /
+    Cash Flow*), per-scenario visibility checkboxes, a **Show annotations**
+    toggle, non-overlapping milestone callout pills (per-person retirement,
+    Medicare start / deferral end, Social Security claim, RMD start, IRMAA
+    cliff, Form SSA-44 override, and survivor transition), hover readouts
+    with deltas vs. base, and high-DPI **Export PNG…**.
 - **Year by year**: every year with the CLI `plan` columns (RMDs, QCDs,
   withdrawals, conversions, Social Security, AGI, federal, state, IRMAA, total
   tax; the premium tax credit, cash flow and brokerage columns when the plan
