@@ -285,8 +285,6 @@ json report_data(const std::vector<NamedPlan>& plans, const std::vector<PlanResu
   return j;
 }
 
-}  // namespace
-
 nlohmann::json plan_result_json(const NamedPlan& plan, const PlanResult& result) { return plan_json(plan, result); }
 
 std::string report_html(const json& data) {
