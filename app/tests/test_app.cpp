@@ -8,6 +8,7 @@
 #include <QMenuBar>
 #include <QFile>
 #include <QLabel>
+#include <QLineEdit>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QTabWidget>
@@ -771,6 +772,256 @@ class AppTest : public QObject {
     write(path, single);
     QVERIFY(done.wait(20000));
     QCOMPARE(w.editor()->has_field(QStringLiteral("people/1/name")), single["people"].size() > 1);
+  }
+
+
+  void editor_edits_income_and_pensions() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("plan.json"));
+    QVERIFY(QFile::copy(kSource + QStringLiteral("/docs/example-compare.json"), path));
+    QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner);
+    const auto file_text = [&] {
+      QFile f(path);
+      f.open(QIODevice::ReadOnly);
+      return QString::fromUtf8(f.readAll());
+    };
+    const QString original = file_text();
+
+    MainWindow w(kRules);
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    w.open(path);
+    QVERIFY(done.wait(20000));
+    PlanEditor* e = w.editor();
+    QCOMPARE(e->tabs()->count(), 5);
+    QCOMPARE(e->field_text(QStringLiteral("recurring_income/taxable_interest")), QStringLiteral("3000"));
+    QCOMPARE(e->field_text(QStringLiteral("recurring_income/pensions_annuities")), QString());
+
+    const Money tax_before = w.result()->nominal[0].total_federal;
+    QVERIFY(e->edit(QStringLiteral("recurring_income/pensions_annuities"), QStringLiteral("$24,000")));
+    QVERIFY(done.wait(20000));
+    QCOMPARE(read(path)["recurring_income"]["pensions_annuities"], nlohmann::json("24000"));
+    QCOMPARE(w.result()->plans[0].plan.recurring.pensions_annuities, Money::dollars(24000));
+    QVERIFY(w.result()->nominal[0].total_federal != tax_before);
+
+    QVERIFY(e->edit(QStringLiteral("recurring_income/wages"), QStringLiteral("12000")));
+    QVERIFY(e->edit(QStringLiteral("recurring_income/us_government_interest"), QStringLiteral("1500")));
+    QVERIFY(done.wait(20000));
+    QCOMPARE(w.result()->plans[0].plan.recurring.wages, Money::dollars(12000));
+    QCOMPARE(w.result()->plans[0].plan.recurring.us_government_interest, Money::dollars(1500));
+
+    // Clearing every recurring_income field prunes the empty object cleanly.
+    QVERIFY(e->edit(QStringLiteral("recurring_income/taxable_interest"), QString()));
+    QVERIFY(e->edit(QStringLiteral("recurring_income/pensions_annuities"), QString()));
+    QVERIFY(e->edit(QStringLiteral("recurring_income/wages"), QString()));
+    QVERIFY(e->edit(QStringLiteral("recurring_income/us_government_interest"), QString()));
+    QVERIFY(!read(path).contains("recurring_income"));
+
+    // Undo restores the original file byte for byte.
+    while (e->can_undo()) e->undo();
+    QCOMPARE(file_text(), original);
+  }
+
+  void editor_edits_brokerage_account() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("plan.json"));
+    QVERIFY(QFile::copy(kSource + QStringLiteral("/docs/example-brokerage.json"), path));
+    QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner);
+
+    MainWindow w(kRules);
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    w.open(path);
+    QVERIFY(done.wait(20000));
+    PlanEditor* e = w.editor();
+
+    QCOMPARE(e->field_text(QStringLiteral("brokerage/balance")), QStringLiteral("500000"));
+    QCOMPARE(e->field_text(QStringLiteral("brokerage/basis")), QStringLiteral("250000"));
+    QCOMPARE(e->field_text(QStringLiteral("brokerage/dividend_yield")), QStringLiteral("1.8"));
+    QCOMPARE(e->field_text(QStringLiteral("brokerage/qualified_share")), QStringLiteral("95"));
+    QCOMPARE(e->field_text(QStringLiteral("brokerage/price_return")), QStringLiteral("5"));
+    QCOMPARE(e->field_text(QStringLiteral("brokerage/step_up_at_death")), QStringLiteral("full"));
+
+    QVERIFY(e->edit(QStringLiteral("brokerage/balance"), QStringLiteral("$600,000")));
+    QVERIFY(e->edit(QStringLiteral("brokerage/basis"), QStringLiteral("$300,000")));
+    QVERIFY(e->edit(QStringLiteral("brokerage/step_up_at_death"), QStringLiteral("half")));
+    QVERIFY(done.wait(20000));
+    QVERIFY(w.result()->plans[0].plan.brokerage.has_value());
+    QCOMPARE(w.result()->plans[0].plan.brokerage->balance, Money::dollars(600000));
+    QCOMPARE(w.result()->plans[0].plan.brokerage->basis, Money::dollars(300000));
+    QCOMPARE(w.result()->plans[0].plan.brokerage->step_up_at_death, Brokerage::StepUp::Half);
+
+    // Invalid brokerage value is refused and leaves the file unchanged.
+    QVERIFY(!e->edit(QStringLiteral("brokerage/balance"), QStringLiteral("-500")));
+    QVERIFY(e->message()->text().startsWith(QStringLiteral("Not saved")));
+    QCOMPARE(read(path)["brokerage"]["balance"], nlohmann::json("600000"));
+
+    // Removing brokerage clears the section and updates the engine result.
+    QVERIFY(e->remove_brokerage());
+    QVERIFY(!read(path).contains("brokerage"));
+    QVERIFY(done.wait(20000));
+    QVERIFY(!w.result()->plans[0].plan.brokerage.has_value());
+    QCOMPARE(w.result()->nominal[0].ending_brokerage, Money{});
+
+    // Undo restores brokerage.
+    e->undo();
+    QVERIFY(read(path).contains("brokerage"));
+    QCOMPARE(e->field_text(QStringLiteral("brokerage/balance")), QStringLiteral("600000"));
+
+    // Adding brokerage to a plan without spending is refused by validation.
+    const QString no_spend = dir.filePath(QStringLiteral("no-spend.json"));
+    QVERIFY(QFile::copy(kSource + QStringLiteral("/docs/example-plan.json"), no_spend));
+    QFile::setPermissions(no_spend, QFile::ReadOwner | QFile::WriteOwner);
+    PlanEditor ed2;
+    ed2.load(no_spend);
+    QVERIFY(!ed2.edit(QStringLiteral("brokerage/balance"), QStringLiteral("100000")));
+    QVERIFY(ed2.message()->text().contains(QStringLiteral("spending")));
+  }
+
+  void editor_edits_plan_fields_and_magi_history() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("plan.json"));
+    QVERIFY(QFile::copy(kSource + QStringLiteral("/docs/example-compare.json"), path));
+    QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner);
+
+    PlanEditor ed;
+    ed.load(path);
+    QCOMPARE(ed.magi_history_count(), 2);
+
+    QVERIFY(ed.edit(QStringLiteral("ss_cola"), QStringLiteral("3")));
+    QVERIFY(ed.edit(QStringLiteral("ending_capital_gains_tax_rate"), QStringLiteral("15")));
+    QVERIFY(ed.edit(QStringLiteral("withdrawal_limits/max_bracket_rate"), QStringLiteral("22")));
+    QVERIFY(ed.edit(QStringLiteral("withdrawal_limits/max_irmaa_tier"), QStringLiteral("0")));
+    QVERIFY(ed.edit(QStringLiteral("rules_growth/cpi_u"), QStringLiteral("2.8")));
+    QVERIFY(ed.edit(QStringLiteral("capital_loss_carryover/long_term"), QStringLiteral("15000")));
+    QVERIFY(ed.edit(QStringLiteral("people/0/blind"), QStringLiteral("true")));
+    QVERIFY(ed.edit(QStringLiteral("people/0/qcd_annual"), QStringLiteral("5000")));
+
+    const auto r = run_plan_file(path, kRules);
+    const Plan& p = r->plans[0].plan;
+    QCOMPARE(p.ss_cola, Decimal::parse("0.03"));
+    QCOMPARE(p.ending_capital_gains_tax_rate, Decimal::parse("0.15"));
+    QCOMPARE(p.withdrawal_limits.max_bracket_rate, std::optional<Decimal>(Decimal::parse("0.22")));
+    QCOMPARE(p.withdrawal_limits.max_irmaa_tier, std::optional<int>(0));
+    QCOMPARE(p.rules_growth.cpi_u, Decimal::parse("0.028"));
+    QCOMPARE(p.capital_loss_carryover.long_term, Money::dollars(15000));
+    QVERIFY(p.people[0].blind);
+    QCOMPARE(p.people[0].qcd_annual, Money::dollars(5000));
+
+    // MAGI history add/update/remove.
+    QVERIFY(ed.set_magi_history(2024, QStringLiteral("$165,000"), QStringLiteral("mfj")));
+    QCOMPARE(read(path)["magi_history"]["2024"]["magi"], nlohmann::json("165000"));
+    QVERIFY(ed.set_magi_history(2023, QStringLiteral("130000"), QStringLiteral("mfj")));
+    QCOMPARE(ed.magi_history_count(), 3);
+    QVERIFY(ed.remove_magi_history(2023));
+    QCOMPARE(ed.magi_history_count(), 2);
+    QVERIFY(!read(path)["magi_history"].contains("2023"));
+  }
+
+  void editor_edits_variants() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("plan.json"));
+    QVERIFY(QFile::copy(kSource + QStringLiteral("/docs/example-compare.json"), path));
+    QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner);
+
+    MainWindow w(kRules);
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    w.open(path);
+    QVERIFY(done.wait(20000));
+    PlanEditor* e = w.editor();
+
+    QCOMPARE(e->variant_count(), 3);
+    QCOMPARE(e->variant_field_text(0, QStringLiteral("conversions/fill_rate")), QStringLiteral("12"));
+    QCOMPARE(e->variant_field_text(1, QStringLiteral("conversions/max_irmaa_tier")), QStringLiteral("0"));
+
+    // Add a new variant and verify MainWindow updates immediately.
+    QVERIFY(e->add_variant(QStringLiteral("higher spending"), nlohmann::json{{"spending", "115000"}}));
+    QCOMPARE(e->variant_count(), 4);
+    QCOMPARE(e->selected_variant(), 3);
+    QVERIFY(done.wait(20000));
+    QCOMPARE(w.plan_picker()->count(), 5);
+    QCOMPARE(w.compare_model().rowCount(), 5);
+
+    // Edit structured variant fields.
+    QVERIFY(e->edit_variant_field(3, QStringLiteral("recurring_income/pensions_annuities"), QStringLiteral("18000")));
+    QCOMPARE(e->variant_field_text(3, QStringLiteral("recurring_income/pensions_annuities")), QStringLiteral("18000"));
+    QCOMPARE(read(path)["variants"][3]["patch"]["recurring_income"]["pensions_annuities"], nlohmann::json("18000"));
+
+    // Clearing a nested variant field prunes the empty sub-object inside patch.
+    QVERIFY(e->edit_variant_field(3, QStringLiteral("recurring_income/pensions_annuities"), QString()));
+    QVERIFY(!read(path)["variants"][3]["patch"].contains("recurring_income"));
+
+    // Duplicate, rename, and set_variant_patch.
+    QVERIFY(e->duplicate_variant(3));
+    QCOMPARE(e->variant_count(), 5);
+    QVERIFY(e->rename_variant(4, QStringLiteral("custom patch")));
+    QCOMPARE(read(path)["variants"][4]["name"], nlohmann::json("custom patch"));
+    QVERIFY(e->set_variant_patch(4, nlohmann::json{{"investment_return", "0.06"}}));
+    QCOMPARE(e->variant_field_text(4, QStringLiteral("investment_return")), QStringLiteral("6"));
+
+    // Invalid variant patch is refused.
+    QVERIFY(!e->set_variant_patch(4, nlohmann::json{{"end_year", 2020}}));
+    QVERIFY(e->message()->text().startsWith(QStringLiteral("Not saved")));
+
+    // Removing all variants removes the "variants" key and disables compare tab.
+    while (e->variant_count() > 0) QVERIFY(e->remove_variant(e->variant_count() - 1));
+    QVERIFY(!read(path).contains("variants"));
+    QVERIFY(done.wait(20000));
+    QCOMPARE(w.plan_picker()->count(), 1);
+    QVERIFY(!w.tabs()->isTabEnabled(w.tabs()->indexOf(w.compare_page())));
+  }
+
+  void editor_dirty_state_save_revert_and_save_as() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("plan.json"));
+    QVERIFY(QFile::copy(kSource + QStringLiteral("/docs/example-aca.json"), path));
+    QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner);
+
+    MainWindow w(kRules);
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    w.open(path);
+    QVERIFY(done.wait(20000));
+    PlanEditor* e = w.editor();
+
+    QVERIFY(!e->is_dirty());
+    QVERIFY(!w.windowTitle().contains(QLatin1Char('*')));
+
+    // Simulate uncommitted typing in the spending QLineEdit.
+    auto* spending_edit = e->findChild<QLineEdit*>(QStringLiteral("spending"));
+    QVERIFY(spending_edit != nullptr);
+    QSignalSpy dirty_spy(e, &PlanEditor::dirty_changed);
+    spending_edit->setText(QStringLiteral("82000"));
+    QMetaObject::invokeMethod(spending_edit, "textEdited", Q_ARG(QString, QStringLiteral("82000")));
+    QVERIFY(e->is_dirty());
+    QVERIFY(dirty_spy.count() >= 1);
+    QVERIFY(w.windowTitle().contains(QLatin1Char('*')));
+
+    // Revert restores the saved value and clears dirty state.
+    e->revert_pending();
+    QVERIFY(!e->is_dirty());
+    QCOMPARE(spending_edit->text(), QStringLiteral("70000"));
+    QVERIFY(!w.windowTitle().contains(QLatin1Char('*')));
+
+    // Uncommitted edit committed via commit_pending (File > Save) saves and recalculates.
+    spending_edit->setText(QStringLiteral("82000"));
+    QMetaObject::invokeMethod(spending_edit, "textEdited", Q_ARG(QString, QStringLiteral("82000")));
+    QVERIFY(e->is_dirty());
+    QVERIFY(e->commit_pending());
+    QVERIFY(!e->is_dirty());
+    QVERIFY(done.wait(20000));
+    QCOMPARE(w.result()->nominal[0].years[0].spending, Money::dollars(82000));
+
+    // Save As writes a copy byte-for-byte.
+    const QString copy_path = dir.filePath(QStringLiteral("plan-copy.json"));
+    QVERIFY(e->save_as(copy_path));
+    QVERIFY(QFileInfo::exists(copy_path));
+    QCOMPARE(read(copy_path), read(path));
+
+    // File menu exposes Save and Save As shortcuts.
+    QStringList shortcuts;
+    for (QAction* menu : w.menuBar()->actions()) {
+      for (QAction* a : menu->menu()->actions()) shortcuts << a->shortcut().toString();
+    }
+    QVERIFY(shortcuts.contains(QKeySequence(QKeySequence::Save).toString()));
+    QVERIFY(shortcuts.contains(QKeySequence(QKeySequence::SaveAs).toString()));
   }
 
   void finds_the_rules() {

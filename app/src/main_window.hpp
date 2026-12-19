@@ -9,6 +9,7 @@
 #include "plan_session.hpp"
 
 class QCheckBox;
+class QCloseEvent;
 class QComboBox;
 class QDockWidget;
 class QProgressBar;
@@ -66,8 +67,13 @@ class MainWindow : public QMainWindow {
   const SessionResult* result() const { return result_.get(); }
   bool showing_real() const;
 
+ protected:
+  void closeEvent(QCloseEvent* event) override;
+
  private:
   void choose_file();
+  void save_as();
+  void update_window_title();
   void choose_rules();
   void finished(std::shared_ptr<const SessionResult> result);
   void failed(const QString& message);
