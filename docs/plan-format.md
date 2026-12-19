@@ -24,6 +24,7 @@ coverage before Medicare and the premium tax credit).
 | `wisconsin_credits` | Rent, for Wisconsin's school property tax and homestead credits (below). Needs `state` `"us-wi"`. |
 | `conversions` | Roth conversion strategy (below). |
 | `magi_history` | `{"2024": {"magi": "...", "filing_status": "mfj"}, ...}`: MAGI already on record. IRMAA looks back two years, so the first two plan years need it; without it IRMAA is reported unknown, never $0. |
+| `ssa44_override_years` | `[2028, 2029]`: plan years in which a life-changing event (Form SSA-44: work stoppage or reduction, death of a spouse, and others) lets IRMAA use that year's own MAGI instead of the MAGI from two years back. Each year must be a plan year, listed once. Omitted or empty: every year uses the two-year lookback. |
 | `investment_return` | Annual return on both accounts. |
 | `ss_cola` | Assumed Social Security COLA for years with no published `ss.cola` rule. |
 | `rules_growth` | `cpi_u`, `chained_cpi_u`, `part_b_premium`, `awi`, `part_d_premium`: growth used to project rules for years with no published file. Omitted = constant dollars. `part_d_premium` moves the Part D IRMAA add-ons, which follow the Part D base beneficiary premium (its growth is capped at 6% a year through 2029). |
@@ -341,7 +342,7 @@ bill, payable the next).
 
 - The year of death: the joint return is still filed; the deceased's RMD and QCD are taken; their IRMAA runs through the month of death.
 - From the next year: the survivor files as `survivor_filing_status` (Wisconsin has no qualifying surviving spouse status, so the state return is single), holds both accounts as their own (spousal rollover: RMDs follow the survivor's age), and receives the larger of the two Social Security benefits. With `social_security_pia`, the survivor benefit is worked out from the deceased's record and the survivor's age, from the month of death (see [social-security.md](social-security.md)); with `social_security_annual`, it is the larger annual amount from the next year.
-- IRMAA for the next two years still comes from the joint returns. SSA can redetermine it after a death (a life-changing event, Form SSA-44); that appeal is not modeled.
+- IRMAA for the next two years still comes from the joint returns, unless those years are listed in `ssa44_override_years`. SSA can redetermine it after a death (a life-changing event, Form SSA-44); list the years to model that.
 - Capital loss carryovers: the brokerage account is joint, so the survivor keeps half of what is left after the year of death (federal and Wisconsin). A decedent's loss is deductible only on the final return, and a joint-return carryover only by the spouse who had the loss (IRS Pub. 550, "Decedent's capital loss" and "Joint and separate returns"; Wisconsin Schedule WD instructions).
 - Not modeled: the deceased's own planned withdrawals after death; with `social_security_annual`, the survivor benefit reduction for claiming before full retirement age.
 
@@ -353,3 +354,27 @@ spending, ending traditional, Roth, cash and brokerage, and the after-tax ending
 unrealized gain x `ending_capital_gains_tax_rate`). Compare
 with `spending` set, so the taxes each strategy pays come out of its own
 accounts. No discounting: a dollar of tax in the last year counts the same as
+## Form SSA-44 (IRMAA after a life-changing event)
+
+Normally a year's IRMAA (Part B and Part D add-ons) follows the household
+MAGI from two years back. After a life-changing event, such as work
+stopping or a spouse dying, SSA can use a more recent year's MAGI instead
+(Form SSA-44). List those premium years in `ssa44_override_years`, and
+IRMAA for each listed year is figured from that year's own MAGI and filing
+status.
+
+- That year's MAGI includes its own conversions, withdrawals and
+  brokerage sales. With `spending`, the withdrawals that fund the IRMAA
+  surcharge count too, and the surcharge is a medical expense, so the year
+  is figured again until the IRMAA it charges matches the MAGI it ends
+  with. If more than one IRMAA amount would be consistent (around a
+  tier threshold), the lowest is used.
+- With `conversions.max_irmaa_tier` or `withdrawal_limits.max_irmaa_tier`,
+  the ceiling in a listed year keeps that year's own IRMAA within the
+  tier. In a year whose premium year two years on is listed, this year's
+  MAGI does not set that later IRMAA, so the IRMAA ceiling does not apply
+  that year.
+- Other years are unchanged: a year two years after a listed year still
+  uses the listed year's MAGI, unless it is listed itself.
+- The year's notes say when Form SSA-44 applied, with the MAGI used and
+  the tier.

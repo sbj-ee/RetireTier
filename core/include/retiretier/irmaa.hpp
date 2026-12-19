@@ -1,6 +1,7 @@
 #pragma once
 
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -75,7 +76,8 @@ struct IrmaaResult {
 
  private:
   friend IrmaaResult irmaa_for_person(Rules, const Person&, int,
-                                      const std::map<int, MagiRecord>&, bool);
+                                      const std::map<int, MagiRecord>&, bool,
+                                      std::optional<int>);
   IrmaaYear year_;
 };
 
@@ -83,9 +85,12 @@ struct IrmaaResult {
 // own Medicare start; the household MAGI from (premium_year - lookback)
 // picks the tier. The result says whether the person is not on Medicare
 // that year, is on Medicare but has no usable MAGI record, or has a computed
-// tier (see IrmaaStatus).
+// tier (see IrmaaStatus). With magi_tax_year (Form SSA-44: a life-changing
+// event lets SSA use a more recent year, here the premium year itself), the
+// tier comes from that year's MAGI in the map instead, with no fallback.
 IrmaaResult irmaa_for_person(Rules rules, const Person& person, int premium_year,
                              const std::map<int, MagiRecord>& magi_by_tax_year,
-                             bool allow_fallback = true);
+                             bool allow_fallback = true,
+                             std::optional<int> magi_tax_year = std::nullopt);
 
 }  // namespace retiretier

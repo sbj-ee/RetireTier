@@ -1535,3 +1535,245 @@ TEST_CASE("plan: Medicare deferral validation errors", "[plan][medicare]") {
   doc["people"][0]["medicare_start_year"] = "2029";
   CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("medicare_start_year: a whole number"));
 }
+
+TEST_CASE("plan: Form SSA-44 uses the current year's MAGI after work stops", "[plan][ssa44]") {
+  auto doc = single_doc();
+  doc["end_year"] = 2029;
+  doc["magi_history"] = {{"2024", {{"magi", "190000"}, {"filing_status", "single"}}},
+                         {"2025", {{"magi", "190000"}, {"filing_status", "single"}}}};
+  const auto base = run(doc);
+  const auto& b26 = base.years[0];
+  REQUIRE(b26.people[0].irmaa.computed());
+  CHECK(b26.people[0].irmaa.year().tier > 0);
+  CHECK(b26.irmaa_surcharge > Money{});
+  CHECK_FALSE(b26.ssa44_override);
+  CHECK(b26.federal.irmaa_magi < Money::dollars(109000));
+
+  doc["ssa44_override_years"] = {2026};
+  const auto r = run(doc);
+  const auto& y26 = r.years[0];
+  CHECK(y26.ssa44_override);
+  REQUIRE(y26.people[0].irmaa.computed());
+  CHECK(y26.people[0].irmaa.year().lookback_tax_year == 2026);
+  CHECK(y26.people[0].irmaa.year().tier == 0);
+  CHECK(y26.irmaa_surcharge == Money{});
+  CHECK(has_note(y26, "Form SSA-44: IRMAA uses this year's MAGI"));
+  CHECK(has_note(y26, "instead of the MAGI from 2024"));
+  // Other years keep the lookback.
+  CHECK_FALSE(r.years[1].ssa44_override);
+  CHECK(r.years[1].people[0].irmaa.year().lookback_tax_year == 2025);
+  CHECK(r.years[1].irmaa_surcharge == base.years[1].irmaa_surcharge);
+  // 2028 is set by 2026's MAGI as usual.
+  CHECK(r.years[2].people[0].irmaa.year().lookback_tax_year == 2026);
+  CHECK(r.total_irmaa < base.total_irmaa);
+}
+
+TEST_CASE("plan: Form SSA-44 for the survivor after a death", "[plan][ssa44][survivor]") {
+  auto doc = couple_doc();  // Ash dies April 2026
+  // A pension only in 2026 makes that joint year's MAGI high, so 2028's lookback is high.
+  doc["recurring_income"] = {{"pensions_annuities", {{"2026", "300000"}}}};
+  const auto base = run(doc);
+  CHECK(base.years[2].irmaa_surcharge > Money{});
+  doc["ssa44_override_years"] = {2027, 2028};
+  const auto r = run(doc);
+  for (std::size_t i : {std::size_t{1}, std::size_t{2}}) {
+    const auto& y = r.years[i];
+    CHECK(y.filing.status == FilingStatus::Single);
+    CHECK(y.ssa44_override);
+    REQUIRE(y.people[1].irmaa.computed());
+    CHECK(y.people[1].irmaa.year().lookback_tax_year == y.year);
+    CHECK(y.people[1].irmaa.year().tier <= base.years[i].people[1].irmaa.year().tier);
+    CHECK(y.irmaa_surcharge <= base.years[i].irmaa_surcharge);
+  }
+  CHECK(r.years[2].irmaa_surcharge < base.years[2].irmaa_surcharge);
+  CHECK(r.years[2].irmaa_surcharge == Money{});
+  CHECK(has_note(r.years[2], "instead of the MAGI from 2026, tier 0"));
+  CHECK_FALSE(r.years[3].ssa44_override);
+  // 2029 and 2030 follow 2027 and 2028 MAGI as usual.
+  CHECK(r.years[3].people[1].irmaa.year().lookback_tax_year == 2027);
+}
+
+TEST_CASE("plan: SSA-44 years, conversions, the IRMAA ceiling and spending", "[plan][ssa44]") {
+  auto doc = single_doc();
+  doc["end_year"] = 2028;
+  doc["conversions"] = {{"strategy", "fill_bracket"}, {"fill_rate", "0.22"}, {"max_irmaa_tier", 0}};
+  const auto base = run(doc);
+  REQUIRE(base.years[0].irmaa_cap_premium_year);
+  CHECK(*base.years[0].irmaa_cap_premium_year == 2028);
+
+  // 2026 is an SSA-44 year: its ceiling protects 2026 itself.
+  doc["ssa44_override_years"] = {2026};
+  auto r = run(doc);
+  REQUIRE(r.years[0].irmaa_cap_premium_year);
+  CHECK(*r.years[0].irmaa_cap_premium_year == 2026);
+  CHECK(r.years[0].federal.irmaa_magi <= *r.years[0].irmaa_magi_cap);
+
+  // 2028 is an SSA-44 year: 2026's MAGI does not set 2028's IRMAA, so no IRMAA ceiling in 2026.
+  doc["ssa44_override_years"] = {2028};
+  r = run(doc);
+  CHECK_FALSE(r.years[0].irmaa_magi_cap);
+  CHECK(r.years[0].conversion_stopped_by == "bracket");
+  CHECK(r.years[0].people[0].conversion > base.years[0].people[0].conversion);
+  const auto& y28 = r.years[2];
+  CHECK(y28.ssa44_override);
+  REQUIRE(y28.people[0].irmaa.computed());
+  CHECK(y28.people[0].irmaa.year().lookback_tax_year == 2028);
+
+  // Two consecutive SSA-44 years, with spending.
+  doc["ssa44_override_years"] = {2027, 2028};
+  doc["spending"] = "60000";
+  doc["cash_balance"] = "10000";
+  r = run(doc);
+  CHECK(r.years[1].ssa44_override);
+  CHECK(r.years[2].ssa44_override);
+  for (std::size_t i : {std::size_t{1}, std::size_t{2}}) {
+    const auto& y = r.years[i];
+    REQUIRE(y.people[0].irmaa.computed());
+    CHECK(y.people[0].irmaa.year().lookback_tax_year == y.year);
+    CHECK_FALSE(y.irmaa_unknown);
+  }
+  CHECK(r.total_unfunded == Money{});
+}
+
+TEST_CASE("plan: ssa44_override_years is checked; omitted means unchanged", "[plan][ssa44]") {
+  auto doc = single_doc();
+  doc["ssa44_override_years"] = "2026";
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("expected an array"));
+  doc["ssa44_override_years"] = {"2026"};
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("years are integers"));
+  doc["ssa44_override_years"] = {2026.5};
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("years are integers"));
+  doc["ssa44_override_years"] = {2026, 2026};
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("listed twice"));
+  doc["ssa44_override_years"] = {2025};
+  CHECK_THROWS_WITH(run(doc), ContainsSubstring("is not a plan year"));
+  doc["ssa44_override_years"] = {2028};
+  CHECK_THROWS_WITH(run(doc), ContainsSubstring("is not a plan year"));
+
+  doc["ssa44_override_years"] = nlohmann::json::array();
+  const auto empty = run(doc);
+  doc.erase("ssa44_override_years");
+  const auto omitted = run(doc);
+  CHECK(empty.total == omitted.total);
+  CHECK(empty.total_irmaa == omitted.total_irmaa);
+  for (const auto& y : omitted.years) CHECK_FALSE(y.ssa44_override);
+}
+
+TEST_CASE("plan: SSA-44 IRMAA follows the withdrawals that fund spending and the surcharge", "[plan][ssa44][spending]") {
+  auto doc = single_doc();
+  doc["end_year"] = 2026;
+  doc["people"][0]["traditional_balance"] = "900000";
+  doc["investment_return"] = "0";
+  doc["spending"] = "95000";
+  doc["cash_balance"] = "0";
+  doc["ssa44_override_years"] = {2026};
+  auto r = run(doc);
+  REQUIRE(r.years[0].people[0].irmaa.computed());
+  CHECK(r.years[0].people[0].irmaa.year().lookback_tax_year == 2026);
+  CHECK(r.years[0].people[0].irmaa.year().tier == 0);
+  CHECK(r.years[0].irmaa_surcharge == Money{});
+
+  // More spending: the withdrawals that fund it, and the surcharge, lift MAGI into tier 1.
+  doc["spending"] = "100000";
+  r = run(doc);
+  const auto& y = r.years[0];
+  REQUIRE(y.people[0].irmaa.computed());
+  CHECK(y.federal.irmaa_magi > Money::dollars(109000));
+  CHECK(y.people[0].irmaa.year().tier == 1);
+  CHECK(y.irmaa_surcharge > Money{});
+  CHECK(y.unfunded == Money{});
+  CHECK(has_note(y, "tier 1"));
+}
+
+TEST_CASE("plan: Form SSA-44 in a year with Medicare deferred past 65", "[plan][ssa44][medicare]") {
+  // Synthetic couple, mfj. Alex (65 in 2026-02) is on Medicare as usual.
+  // Sam (65 in 2026-09) works until 2029-06-30 and defers Medicare to 2029-07.
+  // High MAGI on record for 2024-2025, so the lookback gives a surcharge.
+  auto doc = nlohmann::json::parse(R"({
+    "start_year": 2026, "end_year": 2031, "filing_status": "mfj",
+    "people": [
+      {"name": "Alex", "birth_date": "1961-02-10", "traditional_balance": "300000",
+       "retirement_date": "2026-02-01"},
+      {"name": "Sam", "birth_date": "1961-09-20", "traditional_balance": "200000",
+       "retirement_date": "2029-06-30", "wages": "240000", "defer_medicare_until_retirement": true}
+    ],
+    "magi_history": {"2024": {"magi": "300000", "filing_status": "mfj"},
+                     "2025": {"magi": "300000", "filing_status": "mfj"}},
+    "investment_return": "0.04", "ss_cola": "0.02",
+    "conversions": {"strategy": "fixed", "amounts": {"2029": "150000"}}
+  })");
+  const auto deferred = run(doc);
+  doc["ssa44_override_years"] = {2027, 2029};
+  const auto r = run(doc);
+
+  // Sam not on Medicare at all (start pushed past the plan): Alex alone.
+  auto alex_only = doc;
+  alex_only["people"][1].erase("defer_medicare_until_retirement");
+  alex_only["people"][1]["medicare_start_year"] = 2032;
+  const auto ra = run(alex_only);
+  // Sam on Medicare from the usual month.
+  auto both = doc;
+  both["people"][1].erase("defer_medicare_until_retirement");
+  const auto rb = run(both);
+
+  // 2027: SSA-44 year, Sam deferred all year. Only Alex pays IRMAA, from 2027's own MAGI.
+  const auto& y27 = r.years[1];
+  CHECK(y27.ssa44_override);
+  CHECK(medicare_months(r, 1, 1) == 0);
+  CHECK_FALSE(y27.people[1].irmaa.on_medicare());
+  CHECK_FALSE(y27.irmaa_unknown);
+  REQUIRE(y27.people[0].irmaa.computed());
+  CHECK(y27.people[0].irmaa.year().lookback_tax_year == 2027);
+  CHECK(y27.people[0].irmaa.year().tier > 0);
+  CHECK(y27.irmaa_surcharge > Money{});
+  CHECK(y27.irmaa_surcharge == ra.years[1].irmaa_surcharge);
+  CHECK(y27.medical_premiums == ra.years[1].medical_premiums);
+  CHECK(y27.irmaa_surcharge < deferred.years[1].irmaa_surcharge);
+  CHECK(has_note(y27, "Sam: Medicare deferred past 65 (starts 2029-07)"));
+  CHECK(has_note(y27, "Form SSA-44: IRMAA uses this year's MAGI"));
+
+  // 2029: SSA-44 year, Sam's Medicare starts 2029-07: 6 months, prorated.
+  const auto& y29 = r.years[3];
+  CHECK(y29.ssa44_override);
+  CHECK(medicare_months(r, 3, 1) == 6);
+  REQUIRE(y29.people[1].irmaa.computed());
+  CHECK(y29.people[1].irmaa.year().lookback_tax_year == 2029);
+  CHECK(y29.people[1].irmaa.year().tier > 0);
+  CHECK(medicare_months(rb, 3, 1) == 12);
+  CHECK(y29.irmaa_surcharge > ra.years[3].irmaa_surcharge);
+  CHECK(y29.irmaa_surcharge < rb.years[3].irmaa_surcharge);
+  const Money sam_half = Money::from_cents((rb.years[3].irmaa_surcharge.cents() - ra.years[3].irmaa_surcharge.cents()) / 2);
+  CHECK(y29.irmaa_surcharge == ra.years[3].irmaa_surcharge + sam_half);
+  CHECK(has_note(y29, "Sam: Medicare starts 2029-07 (deferred past 65), 6 months this year"));
+
+  // With spending, the withdrawals that fund the surcharge feed back into
+  // the SSA-44 MAGI, so the year is figured again until they agree. Sam's
+  // deferred months must count in that check too: the settled surcharge is
+  // still Alex's alone in 2027 and Alex's plus Sam's 6 months in 2029.
+  auto spend = doc;
+  spend["spending"] = "150000";
+  spend["cash_balance"] = "20000";
+  const auto rs = run(spend);
+  auto spend_alex = alex_only;
+  spend_alex["spending"] = "150000";
+  spend_alex["cash_balance"] = "20000";
+  const auto rsa = run(spend_alex);
+  auto spend_both = both;
+  spend_both["spending"] = "150000";
+  spend_both["cash_balance"] = "20000";
+  const auto rsb = run(spend_both);
+  CHECK(rs.years[1].ssa44_override);
+  CHECK(medicare_months(rs, 1, 1) == 0);
+  CHECK(rs.years[1].irmaa_surcharge > Money{});
+  CHECK(rs.years[1].irmaa_surcharge == rsa.years[1].irmaa_surcharge);
+  CHECK(rs.years[3].ssa44_override);
+  CHECK(medicare_months(rs, 3, 1) == 6);
+  CHECK(rs.years[3].irmaa_surcharge > rsa.years[3].irmaa_surcharge);
+  CHECK(rs.years[3].irmaa_surcharge < rsb.years[3].irmaa_surcharge);
+  for (const auto& y : rs.years) CHECK_FALSE(y.irmaa_unknown);
+
+  // Years without SSA-44 keep the lookback and the deferral.
+  CHECK_FALSE(r.years[2].ssa44_override);
+  CHECK(medicare_months(r, 2, 1) == 0);
+  CHECK(r.years[2].irmaa_surcharge == deferred.years[2].irmaa_surcharge);
+}

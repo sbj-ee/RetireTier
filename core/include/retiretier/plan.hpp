@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -280,6 +281,10 @@ struct Plan {
   // MAGI already on record for years before start_year (IRMAA looks back
   // two years). Missing years make that IRMAA unknown, never zero.
   std::map<int, MagiRecord> magi_history;
+  // Plan years (premium years) in which a Form SSA-44 life-changing event
+  // (work stoppage or reduction, death of a spouse, ...) lets IRMAA use that
+  // year's own MAGI instead of the MAGI from two years back.
+  std::set<int> ssa44_override_years;
   Decimal investment_return;  // annual, both accounts
   Decimal ss_cola;            // assumed COLA where none is published
   ProjectionAssumptions rules_growth;  // for years with no published rules
@@ -365,6 +370,9 @@ struct PlanYear {
   bool ss_cola_published = false;  // this year's COLA came from the rules
   std::optional<Decimal> conversion_limit_rate;  // FillBracket: the rate filled to
   std::optional<Money> irmaa_magi_cap;           // FillBracket with max_irmaa_tier
+  // The premium year whose IRMAA tier that ceiling protects: year + 2, or
+  // the year itself when it is in ssa44_override_years.
+  std::optional<int> irmaa_cap_premium_year;
   std::optional<Money> aca_income_cap;           // FillBracket with max_aca_income_percent, in a covered year
   // FillBracket: what stopped the conversion: "bracket", "irmaa", "aca" or
   // "balance" (nothing left to convert).
@@ -411,6 +419,7 @@ struct PlanYear {
   std::vector<CharitableCarryover> charitable_carryover_next;
   Money brokerage_end;
   Money brokerage_basis_end;
+  bool ssa44_override = false;  // IRMAA this year used this year's own MAGI (Form SSA-44)
   std::vector<std::string> notes;
 };
 
@@ -451,14 +460,15 @@ struct PlanResult {
 //      ordinary taxable income to the bracket top; qualified dividends and
 //      long-term gains stack above it, so a conversion can push them from
 //      the 0% rate into 15%.
-//   6. federal tax, state tax, IRMAA (MAGI from two years back; a deceased
+//   6. federal tax, state tax, IRMAA (MAGI from two years back, or this
+//      year's own MAGI in a year listed in ssa44_override_years; a deceased
 //      spouse pays through the month of death)
 //   7. balances: (start - withdrawals - conversion) x (1 + return) and
 //      (Roth start + conversion - Roth withdrawal) x (1 + return): flows at
 //      the start of the year. After the year of death the survivor holds
 //      both accounts.
 // Not modeled: short-term gains and losses in the brokerage account,
-// IRMAA appeals (life-changing events), Part D IRMAA; with
+// Part D IRMAA; with
 // social_security_annual, the survivor benefit reduction for claiming
 // before full retirement age.
 PlanResult run_plan(const Plan& plan, const std::filesystem::path& rules_dir, Trace* trace = nullptr);
