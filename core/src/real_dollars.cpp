@@ -1,5 +1,6 @@
 #include "retiretier/real_dollars.hpp"
 
+#include <algorithm>
 #include <stdexcept>
 
 namespace retiretier {
@@ -9,29 +10,48 @@ constexpr detail::i128 kScale = static_cast<detail::i128>(1000000000) * 10000000
 }
 
 Deflator::Deflator(const Decimal& inflation, int start_year, int end_year)
-    : inflation_(inflation), start_year_(start_year) {
+    : Deflator(inflation, start_year, end_year, start_year) {}
+
+Deflator::Deflator(const Decimal& inflation, int start_year, int end_year, int base_year)
+    : inflation_(inflation), base_year_(base_year) {
+  if (end_year < start_year) throw std::invalid_argument("Deflator: end_year before start_year");
+  build(start_year, end_year);
+}
+
+void Deflator::build(int first_year, int last_year) {
+  const Decimal& inflation = inflation_;
   const detail::i128 den = inflation.denominator();
   const detail::i128 one_plus = den + inflation.units();
   if (one_plus <= 0) throw std::invalid_argument("inflation must be above -1");
-  if (end_year < start_year) throw std::invalid_argument("Deflator: end_year before start_year");
-  // Factors for k = 0 .. (end_year - start_year + 1).
-  factors_.push_back(kScale);
-  for (int k = 1; k <= end_year - start_year + 1; ++k) {
-    factors_.push_back(detail::round_div(factors_.back() * den, one_plus));
-  }
+  // Exponents used: k = year - base_year for flows, one more for end-of-year
+  // balances. When base_year is the start year, k runs from 0 as before.
+  const int lo = std::min(0, first_year - base_year_);
+  const int hi = std::max(0, last_year - base_year_ + 1);
+  first_k_ = lo;
+  factors_.assign(static_cast<std::size_t>(hi - lo + 1), kScale);
+  const auto at = [&](int k) -> detail::i128& { return factors_[static_cast<std::size_t>(k - lo)]; };
+  for (int k = 1; k <= hi; ++k) at(k) = detail::round_div(at(k - 1) * den, one_plus);
+  // Negative k: multiply by (1 + inflation) each step back.
+  for (int k = -1; k >= lo; --k) at(k) = detail::round_div(at(k + 1) * one_plus, den);
 }
 
 Money Deflator::apply(Money m, int k) const {
-  if (k < 0 || static_cast<std::size_t>(k) >= factors_.size()) {
+  const long long idx = static_cast<long long>(k) - first_k_;
+  if (idx < 0 || static_cast<std::size_t>(idx) >= factors_.size()) {
     throw std::out_of_range("Deflator: year outside the plan");
   }
-  return Money::from_cents(detail::to_i64(detail::round_div(static_cast<detail::i128>(m.cents()) * factors_[static_cast<std::size_t>(k)], kScale)));
+  return Money::from_cents(detail::to_i64(
+      detail::round_div(static_cast<detail::i128>(m.cents()) * factors_[static_cast<std::size_t>(idx)], kScale)));
 }
 
 Decimal plan_inflation(const Plan& plan) { return plan.inflation.value_or(plan.rules_growth.cpi_u); }
 
 PlanResult to_start_year_dollars(const Plan& plan, const PlanResult& result, const Decimal& inflation) {
-  const Deflator d(inflation, plan.start_year, plan.end_year);
+  return to_base_year_dollars(plan, result, inflation, plan.start_year);
+}
+
+PlanResult to_base_year_dollars(const Plan& plan, const PlanResult& result, const Decimal& inflation, int base_year) {
+  const Deflator d(inflation, plan.start_year, plan.end_year, base_year);
   PlanResult r = result;
   r.total_federal = r.total_state = r.total_irmaa = r.total_payroll = r.total = r.total_unfunded = Money{};
   r.total_health_premiums = r.total_premium_tax_credit = Money{};
