@@ -1291,6 +1291,250 @@ TEST_CASE("plan: per-person retirement and contribution validation errors", "[pl
   }
 }
 
+namespace {
+
+// A synthetic single person born 1961-06-15 (Medicare eligibility 2026-06),
+// plan 2026-2031, with MAGI on record for every lookback year.
+nlohmann::json defer_doc() {
+  auto doc = nlohmann::json::parse(R"({
+    "start_year": 2026, "end_year": 2031, "filing_status": "single",
+    "people": [{"name": "Robin", "birth_date": "1961-06-15", "traditional_balance": "300000",
+                "retirement_date": "2029-03-31", "wages": "90000"}],
+    "magi_history": {"2024": {"magi": "60000", "filing_status": "single"},
+                     "2025": {"magi": "60000", "filing_status": "single"}},
+    "investment_return": "0.04", "ss_cola": "0.02"
+  })");
+  for (int y = 2026; y <= 2031; ++y) {
+    doc["magi_history"][std::to_string(y)] = {{"magi", "60000"}, {"filing_status", "single"}};
+  }
+  return doc;
+}
+
+int medicare_months(const PlanResult& r, std::size_t year_index, std::size_t person = 0) {
+  return r.years[year_index].people[person].irmaa.months_on_medicare;
+}
+
+}  // namespace
+
+TEST_CASE("plan: Medicare deferred until retirement past 65", "[plan][medicare]") {
+  auto doc = defer_doc();
+  const auto base = run(doc);
+  // Without deferral: 7 months in 2026 (June-December), then 12.
+  CHECK(medicare_months(base, 0) == 7);
+  CHECK(medicare_months(base, 1) == 12);
+
+  doc["people"][0]["defer_medicare_until_retirement"] = true;
+  const auto r = run(doc);
+  REQUIRE(r.years.size() == 6);
+  // Works through 2029-03-31, so Medicare starts 2029-04: 0 months in 2026-2028.
+  for (std::size_t i = 0; i < 3; ++i) {
+    CHECK(medicare_months(r, i) == 0);
+    CHECK_FALSE(r.years[i].people[0].irmaa.on_medicare());
+    CHECK(r.years[i].medical_premiums == Money{});
+    CHECK(r.years[i].irmaa_surcharge == Money{});
+    CHECK_FALSE(r.years[i].irmaa_unknown);
+    CHECK(has_note(r.years[i], "Robin: Medicare deferred past 65 (starts 2029-04)"));
+  }
+  // 2029: April-December = 9 months, prorated Part B premium and IRMAA.
+  CHECK(medicare_months(r, 3) == 9);
+  REQUIRE(r.years[3].people[0].irmaa.computed());
+  CHECK(r.years[3].people[0].irmaa.year().months_on_medicare == 9);
+  CHECK(r.years[3].medical_premiums == Money::from_cents(base.years[3].medical_premiums.cents() * 9 / 12));
+  CHECK(r.years[3].irmaa_part_d == Money::from_cents(base.years[3].irmaa_part_d.cents() * 9 / 12));
+  CHECK(has_note(r.years[3], "Robin: Medicare starts 2029-04 (deferred past 65), 9 months this year"));
+  // Afterward: full years, same as without deferral.
+  for (std::size_t i = 4; i < 6; ++i) {
+    CHECK(medicare_months(r, i) == 12);
+    CHECK(r.years[i].medical_premiums == base.years[i].medical_premiums);
+    CHECK_FALSE(has_note(r.years[i], "Medicare"));
+  }
+
+  // Retiring on the 1st: retired before that month starts, so Medicare starts that month.
+  doc["people"][0]["retirement_date"] = "2029-04-01";
+  CHECK(medicare_months(run(doc), 3) == 9);
+  // Retiring on December 31: Medicare starts the next January.
+  doc["people"][0]["retirement_date"] = "2028-12-31";
+  const auto r_dec = run(doc);
+  CHECK(medicare_months(r_dec, 2) == 0);
+  CHECK(medicare_months(r_dec, 3) == 12);
+}
+
+TEST_CASE("plan: explicit medicare_start_year and medicare_start_month", "[plan][medicare]") {
+  auto doc = defer_doc();
+  doc["people"][0]["medicare_start_year"] = 2029;
+  // Month defaults to 1: all 12 months of 2029.
+  auto r = run(doc);
+  CHECK(medicare_months(r, 0) == 0);
+  CHECK(medicare_months(r, 2) == 0);
+  CHECK(medicare_months(r, 3) == 12);
+  CHECK(medicare_months(r, 4) == 12);
+
+  doc["people"][0]["medicare_start_month"] = 10;
+  r = run(doc);
+  CHECK(medicare_months(r, 2) == 0);
+  CHECK(medicare_months(r, 3) == 3);
+  CHECK(medicare_months(r, 4) == 12);
+  CHECK(has_note(r.years[3], "Robin: Medicare starts 2029-10 (deferred past 65), 3 months this year"));
+
+  // The usual month itself changes nothing.
+  doc["people"][0]["medicare_start_year"] = 2026;
+  doc["people"][0]["medicare_start_month"] = 6;
+  CHECK(medicare_months(run(doc), 0) == 7);
+}
+
+TEST_CASE("plan: early retirement with defer_medicare_until_retirement starts Medicare at 65", "[plan][medicare]") {
+  auto doc = defer_doc();
+  doc["people"][0]["retirement_date"] = "2023-06-30";  // retired at 62
+  const auto base = run(doc);
+  doc["people"][0]["defer_medicare_until_retirement"] = true;
+  const auto r = run(doc);
+  for (std::size_t i = 0; i < r.years.size(); ++i) {
+    CHECK(medicare_months(r, i) == medicare_months(base, i));
+    CHECK(r.years[i].medical_premiums == base.years[i].medical_premiums);
+    CHECK_FALSE(has_note(r.years[i], "Medicare"));
+  }
+}
+
+TEST_CASE("plan: staggered spouses, one deferring Medicare while working past 65", "[plan][medicare]") {
+  auto doc = nlohmann::json::parse(R"({
+    "start_year": 2026, "end_year": 2031, "filing_status": "mfj",
+    "people": [
+      {"name": "Alex", "birth_date": "1961-02-10", "traditional_balance": "300000",
+       "retirement_date": "2026-02-01"},
+      {"name": "Sam", "birth_date": "1961-09-20", "traditional_balance": "200000",
+       "retirement_date": "2029-06-30", "wages": "80000", "defer_medicare_until_retirement": true}
+    ],
+    "magi_history": {},
+    "investment_return": "0.04", "ss_cola": "0.02"
+  })");
+  for (int y = 2024; y <= 2031; ++y) {
+    doc["magi_history"][std::to_string(y)] = {{"magi", "60000"}, {"filing_status", "mfj"}};
+  }
+  const auto r = run(doc);
+  auto alex_only = doc;
+  alex_only["people"][1]["medicare_part_d"] = true;
+  // Alex: born on no special day, 65 in 2026-02, retired 2026-02-01: usual Medicare.
+  // Sam: eligibility 2026-09, deferred to 2029-07.
+  for (std::size_t i = 0; i < 3; ++i) {
+    CHECK(medicare_months(r, i, 0) > 0);
+    CHECK(medicare_months(r, i, 1) == 0);
+    CHECK(has_note(r.years[i], "Sam: Medicare deferred past 65 (starts 2029-07)"));
+    CHECK_FALSE(has_note(r.years[i], "Alex: Medicare"));
+  }
+  CHECK(medicare_months(r, 3, 1) == 6);
+  CHECK(medicare_months(r, 4, 1) == 12);
+
+  // Compare with Sam never on Medicare in 2027 (deferral) against Alex alone:
+  // the household pays one person's premiums and IRMAA.
+  auto single = doc;
+  single["people"][1].erase("defer_medicare_until_retirement");
+  single["people"][1]["medicare_start_year"] = 2032;
+  const auto r_alex = run(single);
+  CHECK(r.years[1].medical_premiums == r_alex.years[1].medical_premiums);
+  CHECK(r.years[1].irmaa_surcharge == r_alex.years[1].irmaa_surcharge);
+  auto neither = doc;
+  neither["people"][0]["medicare_start_year"] = 2032;
+  neither["people"][1].erase("defer_medicare_until_retirement");
+  neither["people"][1]["medicare_start_year"] = 2032;
+  CHECK(run(neither).years[1].medical_premiums == Money{});
+  CHECK(r.years[1].medical_premiums > Money{});
+}
+
+TEST_CASE("plan: Medicare deferral and Marketplace coverage, death, and missing MAGI", "[plan][medicare]") {
+  auto doc = defer_doc();
+  doc["people"][0]["defer_medicare_until_retirement"] = true;
+  doc["health_premium_growth"] = "0.05";
+  doc["people"][0]["marketplace_benchmark_premium"] = "700";
+  const auto r = run(doc);
+  // Marketplace coverage still ends the month before usual Medicare (2026-06):
+  // deferral for employer coverage does not extend it.
+  CHECK(r.years[0].people[0].marketplace_months == 5);
+  for (std::size_t i = 1; i < r.years.size(); ++i) CHECK(r.years[i].people[0].marketplace_months == 0);
+
+  // Without Marketplace configured, deferral adds none.
+  CHECK(run(defer_doc()).years[1].people[0].marketplace_months == 0);
+
+  // Death before the deferred start: no Medicare months in the year of death.
+  auto joint = nlohmann::json::parse(R"({
+    "start_year": 2026, "end_year": 2030, "filing_status": "mfj",
+    "people": [
+      {"name": "Alex", "birth_date": "1961-06-15", "traditional_balance": "300000",
+       "retirement_date": "2029-03-31", "defer_medicare_until_retirement": true,
+       "death_date": "2028-05-10"},
+      {"name": "Sam", "birth_date": "1962-03-03", "traditional_balance": "200000"}
+    ],
+    "magi_history": {},
+    "investment_return": "0.04", "ss_cola": "0.02"
+  })");
+  for (int y = 2024; y <= 2030; ++y) {
+    joint["magi_history"][std::to_string(y)] = {{"magi", "60000"}, {"filing_status", "mfj"}};
+  }
+  const auto rd = run(joint);
+  CHECK(medicare_months(rd, 2, 0) == 0);
+  auto joint_usual = joint;
+  joint_usual["people"][0].erase("defer_medicare_until_retirement");
+  const auto ru = run(joint_usual);
+  CHECK(medicare_months(ru, 2, 0) > 0);
+  CHECK(rd.years[2].medical_premiums < ru.years[2].medical_premiums);
+
+  // Deferral asked for, but retired before 65: nothing is deferred, and a
+  // death while on Medicare gives no deferral note.
+  auto early = joint;
+  early["people"][0]["retirement_date"] = "2023-06-30";
+  early["people"][0]["death_date"] = "2028-05-10";
+  const auto re = run(early);
+  auto early_usual = early;
+  early_usual["people"][0].erase("defer_medicare_until_retirement");
+  const auto reu = run(early_usual);
+  CHECK(medicare_months(re, 2, 0) == medicare_months(reu, 2, 0));
+  CHECK(medicare_months(re, 2, 0) > 0);
+  for (const auto& y : re.years) CHECK_FALSE(has_note(y, "Alex: Medicare"));
+
+  // Deferred with no MAGI on record: not "unknown", since nobody deferred is on Medicare.
+  auto nomagi = defer_doc();
+  nomagi["people"][0]["defer_medicare_until_retirement"] = true;
+  nomagi["magi_history"] = nlohmann::json::object();
+  const auto rn = run(nomagi);
+  CHECK_FALSE(rn.years[1].irmaa_unknown);
+}
+
+TEST_CASE("plan: Medicare deferral validation errors", "[plan][medicare]") {
+  auto doc = defer_doc();
+  doc["people"][0].erase("retirement_date");
+  doc["people"][0]["defer_medicare_until_retirement"] = true;
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("defer_medicare_until_retirement: needs retirement_date"));
+
+  doc = defer_doc();
+  doc["people"][0]["medicare_start_month"] = 3;
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("medicare_start_month: needs medicare_start_year"));
+
+  for (int m : {0, 13}) {
+    doc = defer_doc();
+    doc["people"][0]["medicare_start_year"] = 2029;
+    doc["people"][0]["medicare_start_month"] = m;
+    CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("medicare_start_month: 1 to 12"));
+  }
+
+  doc = defer_doc();
+  doc["people"][0]["medicare_start_year"] = 2029;
+  doc["people"][0]["defer_medicare_until_retirement"] = true;
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("not both"));
+
+  doc = defer_doc();
+  doc["people"][0]["medicare_start_year"] = 2026;
+  doc["people"][0]["medicare_start_month"] = 5;  // usual start is 2026-06
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("before Medicare eligibility at 65 (2026-06)"));
+  doc["people"][0]["medicare_start_year"] = 2025;
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("before Medicare eligibility"));
+
+  doc = defer_doc();
+  doc["people"][0]["defer_medicare_until_retirement"] = "yes";
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("defer_medicare_until_retirement: true or false"));
+
+  doc = defer_doc();
+  doc["people"][0]["medicare_start_year"] = "2029";
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("medicare_start_year: a whole number"));
+}
 
 TEST_CASE("plan: Form SSA-44 uses the current year's MAGI after work stops", "[plan][ssa44]") {
   auto doc = single_doc();
@@ -1439,4 +1683,97 @@ TEST_CASE("plan: SSA-44 IRMAA follows the withdrawals that fund spending and the
   CHECK(y.irmaa_surcharge > Money{});
   CHECK(y.unfunded == Money{});
   CHECK(has_note(y, "tier 1"));
+}
+
+TEST_CASE("plan: Form SSA-44 in a year with Medicare deferred past 65", "[plan][ssa44][medicare]") {
+  // Synthetic couple, mfj. Alex (65 in 2026-02) is on Medicare as usual.
+  // Sam (65 in 2026-09) works until 2029-06-30 and defers Medicare to 2029-07.
+  // High MAGI on record for 2024-2025, so the lookback gives a surcharge.
+  auto doc = nlohmann::json::parse(R"({
+    "start_year": 2026, "end_year": 2031, "filing_status": "mfj",
+    "people": [
+      {"name": "Alex", "birth_date": "1961-02-10", "traditional_balance": "300000",
+       "retirement_date": "2026-02-01"},
+      {"name": "Sam", "birth_date": "1961-09-20", "traditional_balance": "200000",
+       "retirement_date": "2029-06-30", "wages": "240000", "defer_medicare_until_retirement": true}
+    ],
+    "magi_history": {"2024": {"magi": "300000", "filing_status": "mfj"},
+                     "2025": {"magi": "300000", "filing_status": "mfj"}},
+    "investment_return": "0.04", "ss_cola": "0.02",
+    "conversions": {"strategy": "fixed", "amounts": {"2029": "150000"}}
+  })");
+  const auto deferred = run(doc);
+  doc["ssa44_override_years"] = {2027, 2029};
+  const auto r = run(doc);
+
+  // Sam not on Medicare at all (start pushed past the plan): Alex alone.
+  auto alex_only = doc;
+  alex_only["people"][1].erase("defer_medicare_until_retirement");
+  alex_only["people"][1]["medicare_start_year"] = 2032;
+  const auto ra = run(alex_only);
+  // Sam on Medicare from the usual month.
+  auto both = doc;
+  both["people"][1].erase("defer_medicare_until_retirement");
+  const auto rb = run(both);
+
+  // 2027: SSA-44 year, Sam deferred all year. Only Alex pays IRMAA, from 2027's own MAGI.
+  const auto& y27 = r.years[1];
+  CHECK(y27.ssa44_override);
+  CHECK(medicare_months(r, 1, 1) == 0);
+  CHECK_FALSE(y27.people[1].irmaa.on_medicare());
+  CHECK_FALSE(y27.irmaa_unknown);
+  REQUIRE(y27.people[0].irmaa.computed());
+  CHECK(y27.people[0].irmaa.year().lookback_tax_year == 2027);
+  CHECK(y27.people[0].irmaa.year().tier > 0);
+  CHECK(y27.irmaa_surcharge > Money{});
+  CHECK(y27.irmaa_surcharge == ra.years[1].irmaa_surcharge);
+  CHECK(y27.medical_premiums == ra.years[1].medical_premiums);
+  CHECK(y27.irmaa_surcharge < deferred.years[1].irmaa_surcharge);
+  CHECK(has_note(y27, "Sam: Medicare deferred past 65 (starts 2029-07)"));
+  CHECK(has_note(y27, "Form SSA-44: IRMAA uses this year's MAGI"));
+
+  // 2029: SSA-44 year, Sam's Medicare starts 2029-07: 6 months, prorated.
+  const auto& y29 = r.years[3];
+  CHECK(y29.ssa44_override);
+  CHECK(medicare_months(r, 3, 1) == 6);
+  REQUIRE(y29.people[1].irmaa.computed());
+  CHECK(y29.people[1].irmaa.year().lookback_tax_year == 2029);
+  CHECK(y29.people[1].irmaa.year().tier > 0);
+  CHECK(medicare_months(rb, 3, 1) == 12);
+  CHECK(y29.irmaa_surcharge > ra.years[3].irmaa_surcharge);
+  CHECK(y29.irmaa_surcharge < rb.years[3].irmaa_surcharge);
+  const Money sam_half = Money::from_cents((rb.years[3].irmaa_surcharge.cents() - ra.years[3].irmaa_surcharge.cents()) / 2);
+  CHECK(y29.irmaa_surcharge == ra.years[3].irmaa_surcharge + sam_half);
+  CHECK(has_note(y29, "Sam: Medicare starts 2029-07 (deferred past 65), 6 months this year"));
+
+  // With spending, the withdrawals that fund the surcharge feed back into
+  // the SSA-44 MAGI, so the year is figured again until they agree. Sam's
+  // deferred months must count in that check too: the settled surcharge is
+  // still Alex's alone in 2027 and Alex's plus Sam's 6 months in 2029.
+  auto spend = doc;
+  spend["spending"] = "150000";
+  spend["cash_balance"] = "20000";
+  const auto rs = run(spend);
+  auto spend_alex = alex_only;
+  spend_alex["spending"] = "150000";
+  spend_alex["cash_balance"] = "20000";
+  const auto rsa = run(spend_alex);
+  auto spend_both = both;
+  spend_both["spending"] = "150000";
+  spend_both["cash_balance"] = "20000";
+  const auto rsb = run(spend_both);
+  CHECK(rs.years[1].ssa44_override);
+  CHECK(medicare_months(rs, 1, 1) == 0);
+  CHECK(rs.years[1].irmaa_surcharge > Money{});
+  CHECK(rs.years[1].irmaa_surcharge == rsa.years[1].irmaa_surcharge);
+  CHECK(rs.years[3].ssa44_override);
+  CHECK(medicare_months(rs, 3, 1) == 6);
+  CHECK(rs.years[3].irmaa_surcharge > rsa.years[3].irmaa_surcharge);
+  CHECK(rs.years[3].irmaa_surcharge < rsb.years[3].irmaa_surcharge);
+  for (const auto& y : rs.years) CHECK_FALSE(y.irmaa_unknown);
+
+  // Years without SSA-44 keep the lookback and the deferral.
+  CHECK_FALSE(r.years[2].ssa44_override);
+  CHECK(medicare_months(r, 2, 1) == 0);
+  CHECK(r.years[2].irmaa_surcharge == deferred.years[2].irmaa_surcharge);
 }
