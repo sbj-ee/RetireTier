@@ -50,6 +50,7 @@ json year_json(const PlanYear& y) {
          {"health_premiums", cents(y.health_premiums)},
          {"premium_tax_credit", y.premium_tax_credit ? cents(y.premium_tax_credit->credit) : json(0)},
          {"dividends", cents(y.dividends)},
+         {"brokerage_interest", cents(y.brokerage_interest)},
          {"brokerage_sale", cents(y.brokerage_sale)},
          {"realized_gain", cents(y.realized_gain)},
          {"capital_loss_carryover",
@@ -60,6 +61,36 @@ json year_json(const PlanYear& y) {
          {"federal_rules", y.federal_rules},
          {"state_rules", y.state_rules},
          {"notes", y.notes}};
+  if (!y.cash_buckets.empty()) {
+    json arr = json::array();
+    for (const auto& cb : y.cash_buckets) {
+      arr.push_back({{"name", cb.name},
+                     {"tax_treatment", tax_treatment_key(cb.tax_treatment)},
+                     {"state_tax_exempt", cb.state_tax_exempt},
+                     {"start", cents(cb.start)},
+                     {"interest", cents(cb.interest)},
+                     {"withdrawal", cents(cb.withdrawal)},
+                     {"deposit", cents(cb.deposit)},
+                     {"end", cents(cb.end)}});
+    }
+    j["cash_buckets"] = std::move(arr);
+  }
+  if (!y.brokerage_buckets.empty()) {
+    json arr = json::array();
+    for (const auto& bb : y.brokerage_buckets) {
+      arr.push_back({{"name", bb.name},
+                     {"tax_treatment", tax_treatment_key(bb.tax_treatment)},
+                     {"state_tax_exempt", bb.state_tax_exempt},
+                     {"start", cents(bb.start)},
+                     {"interest", cents(bb.interest)},
+                     {"dividends", cents(bb.dividends)},
+                     {"sale", cents(bb.sale)},
+                     {"realized_gain", cents(bb.realized_gain)},
+                     {"end", cents(bb.end)},
+                     {"basis_end", cents(bb.basis_end)}});
+    }
+    j["brokerage_buckets"] = std::move(arr);
+  }
   return j;
 }
 
@@ -83,7 +114,7 @@ json plan_json(const NamedPlan& np, const PlanResult& r) {
          {"state", p.state ? json(*p.state) : json(nullptr)},
          {"people", people},
          {"has_spending", p.spending.has_value()},
-         {"has_brokerage", p.brokerage.has_value()},
+         {"has_brokerage", p.has_brokerage()},
          {"has_marketplace", has_marketplace},
          {"totals",
           {{"federal", cents(r.total_federal)},

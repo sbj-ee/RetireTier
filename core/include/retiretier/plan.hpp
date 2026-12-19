@@ -172,6 +172,47 @@ struct Brokerage {
   std::optional<StepUp> step_up_at_death;
 };
 
+// Tax treatment of a cash or brokerage bucket's annual income (interest or
+// dividends) and sales.
+enum class BucketTaxTreatment {
+  Ordinary,       // ordinary taxable interest (federal + state)
+  Treasury,       // U.S. Treasury interest: federal ordinary taxable (incl. NIIT/MAGI/SS), state tax-exempt
+  Municipal,      // municipal bond interest: federal tax-exempt (excl. from fed tax & NIIT; included in SS provisional income & IRMAA MAGI); state tax-exempt iff state_tax_exempt
+  TaxableEquity,  // taxable equities: ordinary/qualified dividends, price growth, realized LTCG on sales
+};
+
+std::string tax_treatment_key(BucketTaxTreatment t);
+BucketTaxTreatment parse_tax_treatment(const std::string& s);
+
+// One named cash bucket (bank savings, Treasury MMF, municipal MMF, etc.).
+// Drawn before brokerage/traditional in withdrawal_priority order (lower
+// first, ties broken by array order). Surplus cash at year-end deposits
+// into the first cash bucket.
+struct CashBucket {
+  std::string name;
+  Money balance;  // December 31 before start_year
+  Decimal interest_rate;
+  BucketTaxTreatment tax_treatment = BucketTaxTreatment::Ordinary;
+  bool state_tax_exempt = false;  // Municipal only: true for in-state muni funds
+  int withdrawal_priority = 0;    // lower drawn first; ties broken by array order
+};
+
+// One named taxable brokerage bucket (equities, Treasury MMF, municipal bond
+// fund, ordinary fixed income, etc.). Drawn during the brokerage phase in
+// withdrawal_priority order (lower first, ties broken by array order).
+struct BrokerageBucket {
+  std::string name;
+  Money balance;  // market value, December 31 before start_year
+  Money basis;    // total cost basis, same date (defaults to balance if omitted in JSON)
+  BucketTaxTreatment tax_treatment = BucketTaxTreatment::TaxableEquity;
+  bool state_tax_exempt = false;  // Municipal only: true for in-state muni funds
+  Decimal dividend_yield;         // annual yield / distribution rate, paid out in cash
+  Decimal qualified_share = Decimal::parse("1");  // TaxableEquity only: share of dividends that are qualified
+  Decimal price_return;           // annual growth of remaining holdings, yield aside
+  int withdrawal_priority = 0;    // lower drawn first; ties broken by array order
+  std::optional<Brokerage::StepUp> step_up_at_death;
+};
+
 // Capital loss carryovers, as positive amounts: federal (Schedule D) and
 // Wisconsin (Schedule WD) are kept separately.
 struct CapitalLossCarryovers {
@@ -302,6 +343,11 @@ struct Plan {
   Money cash_balance;             // cash / taxable account, December 31 before start_year
   Decimal cash_return;            // its interest is taxable interest each year
   std::optional<Brokerage> brokerage;  // needs spending
+  // Optional multi-bucket alternatives to cash_balance/cash_return and brokerage
+  // (mutually exclusive with their legacy single-bucket counterparts).
+  std::vector<CashBucket> cash_buckets;
+  std::vector<BrokerageBucket> brokerage_buckets;
+  bool has_brokerage() const { return brokerage.has_value() || !brokerage_buckets.empty(); }
   WithdrawalOrder withdrawal_order = WithdrawalOrder::BrokerageFirst;
   WithdrawalLimits withdrawal_limits;
   // For comparisons: the tax rate assumed on traditional money left at the
@@ -409,6 +455,7 @@ struct PlanYear {
   // Brokerage account (all zero without one).
   Money brokerage_start;
   Money dividends;
+  Money brokerage_interest;  // interest from non-equity brokerage buckets (ordinary/treasury/municipal)
   Money brokerage_sale;
   Money realized_gain;  // long-term; negative for a loss
   // Capital loss carryovers left after this year, into the next (halved
@@ -419,6 +466,31 @@ struct PlanYear {
   std::vector<CharitableCarryover> charitable_carryover_next;
   Money brokerage_end;
   Money brokerage_basis_end;
+  // Per-bucket breakdowns when Plan::cash_buckets / Plan::brokerage_buckets are used.
+  struct CashBucketYear {
+    std::string name;
+    BucketTaxTreatment tax_treatment = BucketTaxTreatment::Ordinary;
+    bool state_tax_exempt = false;
+    Money start;
+    Money interest;
+    Money withdrawal;
+    Money deposit;
+    Money end;
+  };
+  struct BrokerageBucketYear {
+    std::string name;
+    BucketTaxTreatment tax_treatment = BucketTaxTreatment::TaxableEquity;
+    bool state_tax_exempt = false;
+    Money start;
+    Money interest;
+    Money dividends;
+    Money sale;
+    Money realized_gain;
+    Money end;
+    Money basis_end;
+  };
+  std::vector<CashBucketYear> cash_buckets;
+  std::vector<BrokerageBucketYear> brokerage_buckets;
   bool ssa44_override = false;  // IRMAA this year used this year's own MAGI (Form SSA-44)
   std::vector<std::string> notes;
 };

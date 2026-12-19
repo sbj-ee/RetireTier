@@ -6,6 +6,7 @@
 
 #include "../test_support.hpp"
 #include "retiretier/plan.hpp"
+#include "retiretier/real_dollars.hpp"
 
 using namespace retiretier;
 using Catch::Matchers::ContainsSubstring;
@@ -1776,4 +1777,460 @@ TEST_CASE("plan: Form SSA-44 in a year with Medicare deferred past 65", "[plan][
   CHECK_FALSE(r.years[2].ssa44_override);
   CHECK(medicare_months(r, 2, 1) == 0);
   CHECK(r.years[2].irmaa_surcharge == deferred.years[2].irmaa_surcharge);
+}
+
+TEST_CASE("multi-bucket: single cash_buckets and brokerage_buckets match legacy bit-for-bit", "[plan][buckets]") {
+  const nlohmann::json base_doc = nlohmann::json::parse(R"({
+    "start_year": 2026,
+    "end_year": 2028,
+    "filing_status": "mfj",
+    "state": "us-wi",
+    "people": [
+      {"name": "Alex", "birth_date": "1959-06-15", "traditional_balance": "400000", "roth_balance": "100000",
+       "rmd_applicable_age": 73, "social_security_annual": "28000", "social_security_start_year": 2026},
+      {"name": "Jordan", "birth_date": "1960-04-10", "traditional_balance": "200000", "roth_balance": "50000",
+       "social_security_annual": "20000", "social_security_start_year": 2026}
+    ],
+    "magi_history": {
+      "2024": {"magi": "120000", "filing_status": "mfj"},
+      "2025": {"magi": "120000", "filing_status": "mfj"}
+    },
+    "conversions": {"strategy": "fill_bracket", "fill_rate": "0.12"},
+    "investment_return": "0.06",
+    "ss_cola": "0.02",
+    "spending": "95000",
+    "spending_growth": "0.02",
+    "ending_traditional_tax_rate": "0.22",
+    "ending_capital_gains_tax_rate": "0.15"
+  })");
+
+  nlohmann::json legacy = base_doc;
+  legacy["cash_balance"] = "40000";
+  legacy["cash_return"] = "0.04";
+  legacy["brokerage"] = {
+      {"balance", "250000"},
+      {"basis", "150000"},
+      {"dividend_yield", "0.02"},
+      {"qualified_share", "0.85"},
+      {"price_return", "0.05"},
+  };
+
+  nlohmann::json multi = base_doc;
+  multi["cash_buckets"] = nlohmann::json::array({
+      {{"name", "Bank Cash"}, {"balance", "40000"}, {"interest_rate", "0.04"}, {"tax_treatment", "ordinary"}},
+  });
+  multi["brokerage_buckets"] = nlohmann::json::array({
+      {{"name", "Core Equity"},
+       {"balance", "250000"},
+       {"basis", "150000"},
+       {"tax_treatment", "taxable_equity"},
+       {"dividend_yield", "0.02"},
+       {"qualified_share", "0.85"},
+       {"price_return", "0.05"}},
+  });
+
+  const Plan p_leg = plan_from_json(legacy);
+  const Plan p_mul = plan_from_json(multi);
+  const PlanResult r_leg = run_plan(p_leg, retiretier::test::rules_dir());
+  const PlanResult r_mul = run_plan(p_mul, retiretier::test::rules_dir());
+
+  REQUIRE(r_leg.years.size() == r_mul.years.size());
+  for (std::size_t i = 0; i < r_leg.years.size(); ++i) {
+    const auto& yl = r_leg.years[i];
+    const auto& ym = r_mul.years[i];
+    CHECK(ym.cash_start == yl.cash_start);
+    CHECK(ym.cash_interest == yl.cash_interest);
+    CHECK(ym.cash_end == yl.cash_end);
+    CHECK(ym.brokerage_start == yl.brokerage_start);
+    CHECK(ym.dividends == yl.dividends);
+    CHECK(ym.brokerage_interest == Money{});
+    CHECK(ym.brokerage_sale == yl.brokerage_sale);
+    CHECK(ym.realized_gain == yl.realized_gain);
+    CHECK(ym.brokerage_end == yl.brokerage_end);
+    CHECK(ym.brokerage_basis_end == yl.brokerage_basis_end);
+    CHECK(ym.federal.total_federal_tax() == yl.federal.total_federal_tax());
+    REQUIRE(ym.state.has_value());
+    REQUIRE(yl.state.has_value());
+    CHECK(ym.state->tax == yl.state->tax);
+    CHECK(ym.irmaa_surcharge == yl.irmaa_surcharge);
+    CHECK(ym.total_tax == yl.total_tax);
+    REQUIRE(ym.cash_buckets.size() == 1u);
+    CHECK(ym.cash_buckets[0].end == ym.cash_end);
+    REQUIRE(ym.brokerage_buckets.size() == 1u);
+    CHECK(ym.brokerage_buckets[0].end == ym.brokerage_end);
+    CHECK(ym.brokerage_buckets[0].basis_end == ym.brokerage_basis_end);
+  }
+  CHECK(r_mul.ending_cash == r_leg.ending_cash);
+  CHECK(r_mul.ending_brokerage == r_leg.ending_brokerage);
+  CHECK(r_mul.ending_brokerage_basis == r_leg.ending_brokerage_basis);
+  CHECK(r_mul.ending_after_tax == r_leg.ending_after_tax);
+}
+
+TEST_CASE("multi-bucket: treasury cash/brokerage exempt from Wisconsin state tax, identical federal tax", "[plan][buckets]") {
+  const nlohmann::json base_doc = nlohmann::json::parse(R"({
+    "start_year": 2026,
+    "end_year": 2026,
+    "filing_status": "single",
+    "state": "us-wi",
+    "people": [
+      {"name": "Pat", "birth_date": "1964-05-01", "traditional_balance": "100000", "roth_balance": "0"}
+    ],
+    "recurring_income": {"pensions_annuities": "60000"},
+    "investment_return": "0.05",
+    "ss_cola": "0.02",
+    "spending": "50000",
+    "spending_growth": "0"
+  })");
+
+  nlohmann::json ord_doc = base_doc;
+  ord_doc["cash_buckets"] = nlohmann::json::array({
+      {{"name", "Bank Savings"}, {"balance", "200000"}, {"interest_rate", "0.05"}, {"tax_treatment", "ordinary"}},
+  });
+
+  nlohmann::json trs_doc = base_doc;
+  trs_doc["cash_buckets"] = nlohmann::json::array({
+      {{"name", "Treasury MMF"}, {"balance", "200000"}, {"interest_rate", "0.05"}, {"tax_treatment", "treasury"}},
+  });
+
+  const PlanResult r_ord = run_plan(plan_from_json(ord_doc), retiretier::test::rules_dir());
+  const PlanResult r_trs = run_plan(plan_from_json(trs_doc), retiretier::test::rules_dir());
+  const auto& yo = r_ord.years[0];
+  const auto& yt = r_trs.years[0];
+
+  CHECK(yo.cash_interest == Money::dollars(10000));
+  CHECK(yt.cash_interest == Money::dollars(10000));
+  CHECK(yo.household.income.taxable_interest == Money::dollars(10000));
+  CHECK(yo.household.income.us_government_interest == Money{});
+  CHECK(yt.household.income.taxable_interest == Money::dollars(10000));
+  CHECK(yt.household.income.us_government_interest == Money::dollars(10000));
+  // Federal tax and MAGI are identical.
+  CHECK(yt.federal.total_federal_tax() == yo.federal.total_federal_tax());
+  CHECK(yt.federal.irmaa_magi == yo.federal.irmaa_magi);
+  // Wisconsin subtracts the $10,000 Treasury interest, lowering state tax.
+  REQUIRE(yo.state.has_value());
+  REQUIRE(yt.state.has_value());
+  CHECK(yt.state->subtraction_us_government_interest == Money::dollars(10000));
+  CHECK(yo.state->subtraction_us_government_interest == Money{});
+  CHECK(yt.state->tax < yo.state->tax);
+
+  // Same behavior when held as a treasury brokerage_bucket.
+  nlohmann::json brok_trs = base_doc;
+  brok_trs["brokerage_buckets"] = nlohmann::json::array({
+      {{"name", "Brokerage Treasury MMF"}, {"balance", "200000"}, {"interest_rate", "0.05"}, {"tax_treatment", "treasury"}},
+  });
+  const PlanResult r_bt = run_plan(plan_from_json(brok_trs), retiretier::test::rules_dir());
+  const auto& ybt = r_bt.years[0];
+  CHECK(ybt.brokerage_interest == Money::dollars(10000));
+  CHECK(ybt.dividends == Money{});
+  CHECK(ybt.federal.total_federal_tax() == yo.federal.total_federal_tax());
+  REQUIRE(ybt.state.has_value());
+  CHECK(ybt.state->subtraction_us_government_interest == Money::dollars(10000));
+  CHECK(ybt.state->tax == yt.state->tax);
+}
+
+TEST_CASE("multi-bucket: municipal bond fund federal tax-exempt, state_tax_exempt flag, counts in SS provisional & IRMAA MAGI",
+          "[plan][buckets]") {
+  // Single filer on Medicare with Social Security + pension near IRMAA tier 1 cliff.
+  // Adding $20,000 of municipal bond interest is federal tax-exempt (and excluded from NIIT),
+  // taxed by Wisconsin only when state_tax_exempt is false, AND counts toward both
+  // Social Security provisional income and IRMAA MAGI!
+  const nlohmann::json base_doc = nlohmann::json::parse(R"({
+    "start_year": 2026,
+    "end_year": 2026,
+    "filing_status": "single",
+    "state": "us-wi",
+    "people": [
+      {"name": "Casey", "birth_date": "1959-03-15", "traditional_balance": "0", "roth_balance": "0",
+       "rmd_applicable_age": 73, "social_security_annual": "30000", "social_security_start_year": 2026}
+    ],
+    "recurring_income": {"pensions_annuities": "80000"},
+    "ssa44_override_years": [2026],
+    "investment_return": "0.05",
+    "ss_cola": "0.02",
+    "spending": "60000",
+    "spending_growth": "0"
+  })");
+
+  nlohmann::json no_muni = base_doc;
+  no_muni["brokerage_buckets"] = nlohmann::json::array({
+      {{"name", "Zero Yield"}, {"balance", "400000"}, {"interest_rate", "0"}, {"tax_treatment", "ordinary"}},
+  });
+
+  nlohmann::json ord_doc = base_doc;
+  ord_doc["brokerage_buckets"] = nlohmann::json::array({
+      {{"name", "Corp Bond"}, {"balance", "400000"}, {"interest_rate", "0.05"}, {"tax_treatment", "ordinary"}},
+  });
+
+  nlohmann::json muni_nat = base_doc;
+  muni_nat["brokerage_buckets"] = nlohmann::json::array({
+      {{"name", "National Muni"},
+       {"balance", "400000"},
+       {"interest_rate", "0.05"},
+       {"tax_treatment", "municipal"},
+       {"state_tax_exempt", false}},
+  });
+
+  nlohmann::json muni_wi = base_doc;
+  muni_wi["brokerage_buckets"] = nlohmann::json::array({
+      {{"name", "In-State Muni"},
+       {"balance", "400000"},
+       {"interest_rate", "0.05"},
+       {"tax_treatment", "municipal"},
+       {"state_tax_exempt", true}},
+  });
+
+  const PlanResult r0 = run_plan(plan_from_json(no_muni), retiretier::test::rules_dir());
+  const PlanResult ro = run_plan(plan_from_json(ord_doc), retiretier::test::rules_dir());
+  const PlanResult rn = run_plan(plan_from_json(muni_nat), retiretier::test::rules_dir());
+  const PlanResult rw = run_plan(plan_from_json(muni_wi), retiretier::test::rules_dir());
+
+  const auto& y0 = r0.years[0];
+  const auto& yo = ro.years[0];
+  const auto& yn = rn.years[0];
+  const auto& yw = rw.years[0];
+
+  // Municipal interest is federal tax-exempt (same fed tax for national vs in-state, strictly below ordinary).
+  CHECK(yn.federal.total_federal_tax() == yw.federal.total_federal_tax());
+  CHECK(yn.federal.total_federal_tax() < yo.federal.total_federal_tax());
+  CHECK(yn.household.income.tax_exempt_interest == Money::dollars(20000));
+  CHECK(yn.household.income.tax_exempt_interest_wi_exempt == Money{});
+  CHECK(yw.household.income.tax_exempt_interest == Money::dollars(20000));
+  CHECK(yw.household.income.tax_exempt_interest_wi_exempt == Money::dollars(20000));
+
+  // State tax: national muni adds $20k back for WI; in-state muni does not.
+  REQUIRE(yn.state.has_value());
+  REQUIRE(yw.state.has_value());
+  CHECK(yn.state->addition_state_municipal_interest == Money::dollars(20000));
+  CHECK(yw.state->addition_state_municipal_interest == Money{});
+  CHECK(yw.state->tax < yn.state->tax);
+
+  // Critical US tax law: municipal interest DOES increase SS provisional income and IRMAA MAGI!
+  CHECK(yn.federal.provisional_income == y0.federal.provisional_income + Money::dollars(20000));
+  CHECK(yw.federal.provisional_income == yn.federal.provisional_income);
+  CHECK(yn.federal.irmaa_magi == y0.federal.irmaa_magi + Money::dollars(20000));
+  CHECK(yw.federal.irmaa_magi == yn.federal.irmaa_magi);
+  CHECK(yn.federal.irmaa_magi == yo.federal.irmaa_magi);
+  // And crossing an IRMAA cliff raises the IRMAA surcharge even though the interest is federal tax-exempt!
+  CHECK(yn.irmaa_surcharge > y0.irmaa_surcharge);
+  CHECK(yw.irmaa_surcharge == yn.irmaa_surcharge);
+}
+
+TEST_CASE("multi-bucket: brokerage withdrawal_priority, proportional basis, realized LTCG, and dividend mix",
+          "[plan][buckets]") {
+  const nlohmann::json doc = nlohmann::json::parse(R"({
+    "start_year": 2026,
+    "end_year": 2027,
+    "filing_status": "single",
+    "people": [
+      {"name": "Taylor", "birth_date": "1964-08-01", "traditional_balance": "100000", "roth_balance": "50000"}
+    ],
+    "investment_return": "0.05",
+    "ss_cola": "0.02",
+    "spending": "60000",
+    "spending_growth": "0",
+    "cash_buckets": [
+      {"name": "Checking", "balance": "0", "interest_rate": "0", "tax_treatment": "ordinary"}
+    ],
+    "brokerage_buckets": [
+      {"name": "Low-Basis Equity", "balance": "100000", "basis": "20000", "tax_treatment": "taxable_equity",
+       "dividend_yield": "0.02", "qualified_share": "0.80", "price_return": "0.06", "withdrawal_priority": 20},
+      {"name": "Treasury MMF", "balance": "30000", "tax_treatment": "treasury",
+       "interest_rate": "0.04", "withdrawal_priority": 1},
+      {"name": "High-Basis Equity", "balance": "60000", "basis": "54000", "tax_treatment": "taxable_equity",
+       "dividend_yield": "0.03", "qualified_share": "1.0", "price_return": "0.05", "withdrawal_priority": 10}
+    ]
+  })");
+
+  const PlanResult r = run_plan(plan_from_json(doc), retiretier::test::rules_dir());
+  const auto& y1 = r.years[0];
+  REQUIRE(y1.brokerage_buckets.size() == 3u);
+
+  // Payouts in year 1:
+  // Low-Basis Equity: $2,000 dividends ($1,600 qualified)
+  // Treasury MMF: $1,200 treasury interest
+  // High-Basis Equity: $1,800 dividends ($1,800 qualified)
+  CHECK(y1.dividends == Money::dollars(3800));
+  CHECK(y1.brokerage_interest == Money::dollars(1200));
+  CHECK(y1.household.income.ordinary_dividends == Money::dollars(3800));
+  CHECK(y1.household.income.qualified_dividends == Money::dollars(3400));
+  CHECK(y1.household.income.us_government_interest == Money::dollars(1200));
+
+  // Need ~$55,000 from brokerage: priority 1 (Treasury MMF, $30,000) drawn completely first,
+  // then priority 10 (High-Basis Equity, $60,000) covers the rest, priority 20 untouched!
+  const auto& low_b = y1.brokerage_buckets[0];
+  const auto& trs_b = y1.brokerage_buckets[1];
+  const auto& high_b = y1.brokerage_buckets[2];
+  CHECK(trs_b.sale == Money::dollars(30000));
+  CHECK(trs_b.realized_gain == Money{});
+  CHECK(trs_b.end == Money{});
+  CHECK(high_b.sale > Money::dollars(20000));
+  CHECK(high_b.sale < Money::dollars(60000));
+  // High-Basis Equity has 90% basis, so realized gain is exactly 10% of its sale.
+  CHECK(high_b.realized_gain == multiply(high_b.sale, Decimal::parse("0.10")));
+  CHECK(low_b.sale == Money{});
+  CHECK(low_b.realized_gain == Money{});
+  CHECK(low_b.end == Money::dollars(106000));  // $100,000 * 1.06
+
+  // Aggregate totals equal exact sums across buckets.
+  CHECK(y1.brokerage_sale == low_b.sale + trs_b.sale + high_b.sale);
+  CHECK(y1.realized_gain == low_b.realized_gain + trs_b.realized_gain + high_b.realized_gain);
+  CHECK(y1.brokerage_end == low_b.end + trs_b.end + high_b.end);
+  CHECK(y1.brokerage_basis_end == low_b.basis_end + trs_b.basis_end + high_b.basis_end);
+}
+
+TEST_CASE("multi-bucket: cash_buckets withdrawal_priority, surplus deposit, and real-dollar deflation",
+          "[plan][buckets]") {
+  const nlohmann::json doc = nlohmann::json::parse(R"({
+    "start_year": 2026,
+    "end_year": 2027,
+    "filing_status": "single",
+    "people": [
+      {"name": "Morgan", "birth_date": "1964-01-15", "traditional_balance": "50000", "roth_balance": "0"}
+    ],
+    "recurring_income": {
+      "pensions_annuities": {"2026": "10000", "2027": "90000"}
+    },
+    "investment_return": "0.05",
+    "ss_cola": "0.02",
+    "inflation": "0.03",
+    "spending": "30000",
+    "spending_growth": "0",
+    "cash_buckets": [
+      {"name": "Checking", "balance": "20000", "interest_rate": "0.01", "tax_treatment": "ordinary", "withdrawal_priority": 2},
+      {"name": "Reserve MMF", "balance": "15000", "interest_rate": "0.04", "tax_treatment": "treasury", "withdrawal_priority": 1}
+    ]
+  })");
+
+  const Plan p = plan_from_json(doc);
+  const PlanResult r = run_plan(p, retiretier::test::rules_dir());
+
+  // Year 1 (2026): deficit ~ $20k -> Reserve MMF (priority 1) drained first ($15,000), then Checking (priority 2).
+  const auto& y1 = r.years[0];
+  REQUIRE(y1.cash_buckets.size() == 2u);
+  CHECK(y1.cash_buckets[1].withdrawal == Money::dollars(15000));
+  CHECK(y1.cash_buckets[1].end == Money{});
+  CHECK(y1.cash_buckets[0].withdrawal > Money{});
+  CHECK(y1.cash_buckets[0].deposit == Money{});
+  CHECK(y1.cash_end == y1.cash_buckets[0].end + y1.cash_buckets[1].end);
+
+  // Year 2 (2027): big pension surplus -> deposited into first cash bucket ("Checking").
+  const auto& y2 = r.years[1];
+  CHECK(y2.cash_buckets[0].deposit > Money::dollars(30000));
+  CHECK(y2.cash_buckets[0].withdrawal == Money{});
+  CHECK(y2.cash_buckets[1].deposit == Money{});
+  CHECK(y2.cash_end == y2.cash_buckets[0].end + y2.cash_buckets[1].end);
+
+  // Real-dollar deflation keeps bucket sums consistent.
+  const PlanResult real = to_start_year_dollars(p, r, plan_inflation(p));
+  CHECK(real.years[1].cash_buckets[0].end < r.years[1].cash_buckets[0].end);
+}
+
+TEST_CASE("multi-bucket: validation rejects ambiguous, duplicate, negative, and invalid configs", "[plan][buckets]") {
+  const nlohmann::json base = nlohmann::json::parse(R"({
+    "start_year": 2026,
+    "end_year": 2026,
+    "filing_status": "single",
+    "people": [{"name": "Sam", "birth_date": "1964-01-01", "traditional_balance": "100000", "roth_balance": "0"}],
+    "investment_return": "0.05",
+    "ss_cola": "0.02",
+    "spending": "40000",
+    "spending_growth": "0"
+  })");
+
+  // Ambiguous legacy + multi-bucket cash.
+  {
+    auto d = base;
+    d["cash_balance"] = "10000";
+    d["cash_buckets"] = nlohmann::json::array({{{"name", "A"}, {"balance", "10000"}}});
+    CHECK_THROWS_AS(plan_from_json(d), std::invalid_argument);
+  }
+  {
+    auto d = base;
+    d["cash_return"] = "0.03";
+    d["cash_buckets"] = nlohmann::json::array({{{"name", "A"}, {"balance", "10000"}}});
+    CHECK_THROWS_AS(plan_from_json(d), std::invalid_argument);
+  }
+  // Ambiguous legacy + multi-bucket brokerage.
+  {
+    auto d = base;
+    d["brokerage"] = {{"balance", "10000"}, {"basis", "10000"}, {"dividend_yield", "0"}, {"price_return", "0"}};
+    d["brokerage_buckets"] = nlohmann::json::array({{{"name", "A"}, {"balance", "10000"}}});
+    CHECK_THROWS_AS(plan_from_json(d), std::invalid_argument);
+  }
+  // Missing spending.
+  {
+    auto d = base;
+    d.erase("spending");
+    d["cash_buckets"] = nlohmann::json::array({{{"name", "A"}, {"balance", "10000"}}});
+    CHECK_THROWS_AS(plan_from_json(d), std::invalid_argument);
+  }
+  {
+    auto d = base;
+    d.erase("spending");
+    d["brokerage_buckets"] = nlohmann::json::array({{{"name", "A"}, {"balance", "10000"}}});
+    CHECK_THROWS_AS(plan_from_json(d), std::invalid_argument);
+  }
+  // Duplicate names.
+  {
+    auto d = base;
+    d["cash_buckets"] = nlohmann::json::array({{{"name", "Same"}, {"balance", "1000"}}, {{"name", "Same"}, {"balance", "2000"}}});
+    CHECK_THROWS_AS(plan_from_json(d), std::invalid_argument);
+  }
+  {
+    auto d = base;
+    d["brokerage_buckets"] = nlohmann::json::array({{{"name", "Dup"}, {"balance", "1000"}}, {{"name", "Dup"}, {"balance", "2000"}}});
+    CHECK_THROWS_AS(plan_from_json(d), std::invalid_argument);
+  }
+  // Empty name.
+  {
+    auto d = base;
+    d["cash_buckets"] = nlohmann::json::array({{{"name", ""}, {"balance", "1000"}}});
+    CHECK_THROWS_AS(plan_from_json(d), std::invalid_argument);
+  }
+  // Negative balance / basis.
+  {
+    auto d = base;
+    d["cash_buckets"] = nlohmann::json::array({{{"name", "Neg"}, {"balance", "-100"}}});
+    CHECK_THROWS_AS(plan_from_json(d), std::invalid_argument);
+  }
+  {
+    auto d = base;
+    d["brokerage_buckets"] = nlohmann::json::array({{{"name", "NegBasis"}, {"balance", "1000"}, {"basis", "-1"}}});
+    CHECK_THROWS_AS(plan_from_json(d), std::invalid_argument);
+  }
+  // Invalid tax_treatment.
+  {
+    auto d = base;
+    d["cash_buckets"] = nlohmann::json::array({{{"name", "Bad"}, {"balance", "1000"}, {"tax_treatment", "unknown"}}});
+    CHECK_THROWS_AS(plan_from_json(d), std::invalid_argument);
+  }
+  // taxable_equity not allowed in cash_buckets.
+  {
+    auto d = base;
+    d["cash_buckets"] = nlohmann::json::array({{{"name", "Eq"}, {"balance", "1000"}, {"tax_treatment", "taxable_equity"}}});
+    CHECK_THROWS_AS(plan_from_json(d), std::invalid_argument);
+  }
+  // state_tax_exempt only on municipal.
+  {
+    auto d = base;
+    d["cash_buckets"] = nlohmann::json::array({{{"name", "Ord"}, {"balance", "1000"}, {"tax_treatment", "ordinary"}, {"state_tax_exempt", true}}});
+    CHECK_THROWS_AS(plan_from_json(d), std::invalid_argument);
+  }
+  {
+    auto d = base;
+    d["brokerage_buckets"] = nlohmann::json::array({{{"name", "Trs"}, {"balance", "1000"}, {"tax_treatment", "treasury"}, {"state_tax_exempt", true}}});
+    CHECK_THROWS_AS(plan_from_json(d), std::invalid_argument);
+  }
+  // Both dividend_yield and interest_rate.
+  {
+    auto d = base;
+    d["brokerage_buckets"] = nlohmann::json::array({{{"name", "Both"}, {"balance", "1000"}, {"dividend_yield", "0.02"}, {"interest_rate", "0.03"}}});
+    CHECK_THROWS_AS(plan_from_json(d), std::invalid_argument);
+  }
+  // qualified_share on non-equity brokerage bucket.
+  {
+    auto d = base;
+    d["brokerage_buckets"] = nlohmann::json::array({{{"name", "Muni"}, {"balance", "1000"}, {"tax_treatment", "municipal"}, {"qualified_share", "0.5"}}});
+    CHECK_THROWS_AS(plan_from_json(d), std::invalid_argument);
+  }
 }

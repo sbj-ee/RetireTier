@@ -223,7 +223,7 @@ SearchResult search_strategies(const Plan& plan, const SearchSpec& spec, RulesCa
   auto orders = spec.withdrawal_orders;
   if (orders.empty()) {
     orders = {plan.withdrawal_order};
-    if (plan.brokerage) {
+    if (plan.has_brokerage()) {
       orders = {WithdrawalOrder::BrokerageFirst, WithdrawalOrder::TraditionalFirst};
     }
   }

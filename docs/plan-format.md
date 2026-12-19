@@ -31,7 +31,9 @@ coverage before Medicare and the premium tax credit).
 | `spending` | After-tax spending in `start_year` dollars. Turns on the cash-flow model (below); `"0"` pays taxes only. Without it, taxes are only reported. |
 | `spending_growth` | Annual growth of spending. |
 | `cash_balance`, `cash_return` | A cash / taxable account and its interest rate; the interest is taxable each year. |
+| `cash_buckets` | Optional array of named cash buckets with per-bucket `tax_treatment` and `withdrawal_priority` (below); mutually exclusive with `cash_balance`/`cash_return`, needs `spending`. |
 | `brokerage` | A taxable brokerage account (below); needs `spending`. |
+| `brokerage_buckets` | Optional array of named brokerage buckets with per-bucket `tax_treatment` and `withdrawal_priority` (below); mutually exclusive with `brokerage`, needs `spending`. |
 | `health_premium_growth` | Annual growth of Marketplace premiums, apart from age. Required with Marketplace coverage. See [aca.md](aca.md). |
 | `inflation` | Annual inflation that `--real` and the report take out to show start-year dollars (below). Default: `rules_growth.cpi_u`. Changes nothing else. |
 | `withdrawal_order` | `brokerage_first` (default) or `traditional_first`: which funds spending first after income and the cash account. Roth is always last, unless `withdrawal_limits` bring it forward. |
@@ -88,6 +90,48 @@ and losses are netted with the carryovers in, as on Schedule D:
   gains and losses. Wisconsin keeps its own carryovers.
 
 Each year reports the gain or loss and the carryovers left for the next year.
+
+## Multiple cash and brokerage buckets
+
+Instead of a single `cash_balance`/`cash_return` or single `brokerage` object, a
+plan with `spending` may specify `cash_buckets` and/or `brokerage_buckets`
+arrays (mutually exclusive with their single-bucket counterparts). Existing
+single-bucket plans remain fully supported and simulate identically.
+
+Each entry in `cash_buckets` (drawn before brokerage/traditional; year-end
+cash surpluses deposit into the first cash bucket):
+
+| Field | Meaning |
+|---|---|
+| `name` | Required non-empty string, unique within `cash_buckets`. |
+| `balance` | Starting balance on December 31 before `start_year` (default `"0"`, non-negative). |
+| `interest_rate` | Annual interest rate (default `"0"`, above `"-1"`). |
+| `tax_treatment` | `ordinary` (default), `treasury`, or `municipal` (below). |
+| `state_tax_exempt` | `true` or `false` (default): for `municipal` buckets only (`true` for in-state municipal funds exempt from state tax; `false` for national municipal funds). |
+| `withdrawal_priority` | Integer (default `0`): lower values are drawn first when covering shortfalls; ties break by array order. |
+
+Each entry in `brokerage_buckets` (drawn during the brokerage phase according to
+`withdrawal_order` and `withdrawal_limits`):
+
+| Field | Meaning |
+|---|---|
+| `name` | Required non-empty string, unique within `brokerage_buckets`. |
+| `balance` | Market value on December 31 before `start_year` (default `"0"`, non-negative). |
+| `basis` | Total cost basis on the same date (defaults to `balance` if omitted; non-negative). |
+| `tax_treatment` | `taxable_equity` (default), `ordinary`, `treasury`, or `municipal` (below). |
+| `state_tax_exempt` | `true` or `false` (default): for `municipal` buckets only. |
+| `dividend_yield` / `interest_rate` | Annual cash payout rate as a share of start-of-year balance (give one or the other, not both; default `"0"`, non-negative). |
+| `qualified_share` | For `taxable_equity` only: share of dividends that are qualified (default `"1"`). |
+| `price_return` | Annual growth of remaining holdings after sales, payout aside (default `"0"`, above `"-1"`). |
+| `withdrawal_priority` | Integer (default `0`): lower values are drawn first; ties break by array order. |
+| `step_up_at_death` | Required with a `death_date` when `balance > 0`: `half`, `full`, or `none`. |
+
+Per-bucket `tax_treatment` rules:
+
+- `ordinary`: ordinary taxable interest (federal ordinary income, NIIT, IRMAA MAGI, Social Security provisional income, and state taxable income).
+- `treasury`: U.S. Treasury / Treasury money-market interest — federal ordinary taxable (included in AGI, NIIT, Social Security provisional income, and IRMAA MAGI), **exempt from state income tax** (subtracted as U.S. government interest on Wisconsin returns).
+- `municipal`: tax-exempt municipal bond interest — **exempt from federal income tax and NIIT**, **included in Social Security provisional income and IRMAA MAGI**, and exempt from state income tax only when `state_tax_exempt: true` (national funds with `state_tax_exempt: false` are added back on Wisconsin returns).
+- `taxable_equity` (`brokerage_buckets` only): ordinary and qualified dividends, price growth, and average-cost realized long-term capital gains/losses on sales.
 
 Conversion strategies:
 

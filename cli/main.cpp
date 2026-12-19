@@ -491,7 +491,7 @@ void print_plan(const retiretier::Plan& plan, const retiretier::PlanResult& r,
   for (const auto& p : plan.people) marketplace = marketplace || p.marketplace_benchmark_premium.has_value();
   if (marketplace) std::cout << "        PTC     health";
   if (cash_flow) std::cout << "   spending   cash end   unfunded";
-  const bool brokerage = plan.brokerage.has_value();
+  const bool brokerage = plan.has_brokerage();
   if (brokerage) std::cout << "  dividends       sold  gain/loss  brok. end  loss c/o";
   std::cout << "  trad. end   Roth end  rules\n";
   for (const auto& y : r.years) {
@@ -551,6 +551,24 @@ void print_plan(const retiretier::Plan& plan, const retiretier::PlanResult& r,
               << ")";
   }
   std::cout << '\n';
+  if (!r.years.empty() && !r.years.back().cash_buckets.empty()) {
+    std::cout << "  cash buckets (ending): ";
+    const auto& cbs = r.years.back().cash_buckets;
+    for (std::size_t i = 0; i < cbs.size(); ++i) {
+      if (i > 0) std::cout << ", ";
+      std::cout << cbs[i].name << ' ' << cbs[i].end.to_string();
+    }
+    std::cout << '\n';
+  }
+  if (!r.years.empty() && !r.years.back().brokerage_buckets.empty()) {
+    std::cout << "  brokerage buckets (ending): ";
+    const auto& bbs = r.years.back().brokerage_buckets;
+    for (std::size_t i = 0; i < bbs.size(); ++i) {
+      if (i > 0) std::cout << ", ";
+      std::cout << bbs[i].name << ' ' << bbs[i].end.to_string() << " (basis " << bbs[i].basis_end.to_string() << ")";
+    }
+    std::cout << '\n';
+  }
   if (r.ending_after_tax) std::cout << "  ending value after tax: " << r.ending_after_tax->to_string() << '\n';
   if (cash_flow && r.total_unfunded > retiretier::Money{}) {
     std::cout << "  WARNING: " << r.total_unfunded.to_string() << " of spending and tax could not be funded\n";
