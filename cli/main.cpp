@@ -334,6 +334,7 @@ void print_claiming(const retiretier::Plan& plan, const retiretier::ClaimingSpec
     std::cout << "  " << p.name << ": born " << p.birth.to_string() << ", PIA " << p.social_security_pia->to_string()
               << " a month, full retirement age " << retiretier::full_retirement_age(rules, p.birth).to_string()
               << "; the plan claims at " << p.social_security_claim_age->to_string();
+    if (p.retirement_date) std::cout << "; retires " << p.retirement_date->to_string();
     if (p.death_date) std::cout << "; dies " << p.death_date->to_string();
     std::cout << '\n';
   }

@@ -8,6 +8,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Plans: `recurring_income` fields now accept year-by-year maps (`{"2026": "90000", "2027": "45000"}`) in addition to constant string amounts, with unlisted years treated as 0.
+- Plans: per-person `retirement_date`, `wages`, `traditional_contribution`, `roth_contribution`, and `employer_match` for working-to-retired transitions and staggered spouse retirements in a single plan. Pre-tax traditional contributions reduce taxable wages (W-2 Box 1) and add to the traditional balance; Roth contributions stay in taxable wages and add to the Roth balance; employer match adds to the traditional balance.
+
 - Wisconsin's homestead credit (ss. 71.51-71.55, 2026 Schedule H), refundable: for a household with someone 62 or older, or with wages, and household income under $24,680; property taxes and rent counted as property taxes (20% with heat, 25% without) up to $1,460, reduced for household income over $8,060, 80% of the rest, at least $10. Figured as DOR's Tables A and B do; a new real-world fixture checks all 295 rows of both, and found that Table A uses 1,460 / 16,620 unrounded where the statute says 8.785%. Household income adds to Wisconsin income all Social Security, QCDs, Roth withdrawals, nontaxable interest and capital gains with no losses against them (Pub. 127). It bars the 67+ subtraction like the other credits, so each year is figured both ways. In a plan, Roth withdrawals are household income too, so they are sized again with the credit they lower until they settle. `retiretier-cli household` shows Schedule H's lines and reads `income.roth_distributions`; the year's notes show the credit. New 2026 rules cite the statutes, the Schedule H form and instructions, and Pub. 127 (SHA-256 recorded).
 
 ### Changed

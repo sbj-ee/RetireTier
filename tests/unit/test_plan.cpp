@@ -254,8 +254,8 @@ TEST_CASE("plan: invalid plans are rejected with the field", "[plan]") {
   CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("only us-wi"));
 
   Plan p = plan_from_json(single_doc());
-  p.recurring.roth_conversions = Money::dollars(1);
-  CHECK_THROWS_WITH(validate_plan(p), ContainsSubstring("the plan computes those"));
+  p.recurring.wages.start = Money::dollars(-1);
+  CHECK_THROWS_WITH(validate_plan(p), ContainsSubstring("recurring_income.wages"));
 }
 
 namespace {
@@ -1070,4 +1070,223 @@ TEST_CASE("plan: deductions are checked, and older files still load", "[plan][sc
   const Plan legacy = plan_from_json(doc);
   REQUIRE(legacy.deductions);
   CHECK(legacy.deductions->charitable_gifts.start == Money::dollars(2500));
+}
+
+TEST_CASE("plan: year-by-year recurring_income maps alongside scalars", "[plan][recurring]") {
+  auto doc = single_doc();
+  doc["end_year"] = 2028;
+  doc["recurring_income"] = {
+      {"wages", {{"2026", "90000"}, {"2027", "45000"}}},
+      {"pensions_annuities", {{"2027", "12000"}, {"2028", "12000"}}},
+      {"taxable_interest", "2000"},
+      {"us_government_interest", {{"2026", "500"}, {"2028", "1000"}}},
+      {"ordinary_dividends", {{"2026", "4000"}, {"2027", "3000"}}},
+      {"qualified_dividends", {{"2026", "3000"}, {"2027", "2000"}}},
+      {"long_term_capital_gains", {{"2028", "5000"}}},
+      {"adjustments", {{"2026", "3000"}}},
+  };
+  doc["spending"] = "50000";
+  doc["cash_balance"] = "10000";
+  doc["cash_return"] = "0";
+  const auto r = run(doc);
+  REQUIRE(r.years.size() == 3);
+
+  // 2026: wages 90k, pension 0, interest 2k (500 US gov), divs 4k (3k qual), adjustments 3k
+  CHECK(r.years[0].household.income.wages == Money::dollars(90000));
+  CHECK(r.years[0].household.income.pensions_annuities == Money{});
+  CHECK(r.years[0].household.income.taxable_interest == Money::dollars(2000));
+  CHECK(r.years[0].household.income.us_government_interest == Money::dollars(500));
+  CHECK(r.years[0].household.income.ordinary_dividends == Money::dollars(4000));
+  CHECK(r.years[0].household.income.qualified_dividends == Money::dollars(3000));
+  CHECK(r.years[0].household.income.long_term_capital_gains == Money{});
+  CHECK(r.years[0].household.income.adjustments == Money::dollars(3000));
+
+  // 2027: wages 45k, pension 12k, interest 2k (0 US gov), divs 3k (2k qual), adjustments 0
+  CHECK(r.years[1].household.income.wages == Money::dollars(45000));
+  CHECK(r.years[1].household.income.pensions_annuities == Money::dollars(12000));
+  CHECK(r.years[1].household.income.taxable_interest == Money::dollars(2000));
+  CHECK(r.years[1].household.income.us_government_interest == Money{});
+  CHECK(r.years[1].household.income.ordinary_dividends == Money::dollars(3000));
+  CHECK(r.years[1].household.income.qualified_dividends == Money::dollars(2000));
+  CHECK(r.years[1].household.income.adjustments == Money{});
+
+  // 2028: wages 0 (unlisted), pension 12k, interest 2k (1000 US gov), divs 0, LTCG 5k
+  CHECK(r.years[2].household.income.wages == Money{});
+  CHECK(r.years[2].household.income.pensions_annuities == Money::dollars(12000));
+  CHECK(r.years[2].household.income.us_government_interest == Money::dollars(1000));
+  CHECK(r.years[2].household.income.ordinary_dividends == Money{});
+  CHECK(r.years[2].household.income.long_term_capital_gains == Money::dollars(5000));
+
+  // Validation errors on by-year recurring_income maps
+  auto bad = single_doc();
+  bad["recurring_income"] = {{"wages", {{"2026", "-100"}}}};
+  CHECK_THROWS_WITH(plan_from_json(bad), ContainsSubstring("recurring_income.wages"));
+
+  bad = single_doc();
+  bad["recurring_income"] = {{"taxable_interest", {{"2026", "500"}}}, {"us_government_interest", {{"2026", "600"}}}};
+  CHECK_THROWS_WITH(plan_from_json(bad), ContainsSubstring("us_government_interest exceeds taxable_interest"));
+
+  bad = single_doc();
+  bad["recurring_income"] = {{"ordinary_dividends", {{"2026", "1000"}}}, {"qualified_dividends", {{"2026", "1500"}}}};
+  CHECK_THROWS_WITH(plan_from_json(bad), ContainsSubstring("qualified_dividends exceeds ordinary_dividends"));
+}
+
+TEST_CASE("plan: single-person working to retired transition with 401(k) contributions", "[plan][retirement]") {
+  // Retires 2027-06-30 (6 working months in 2027), starts with $100k trad / $20k Roth, 10% return.
+  // Scalar annual wages $120k, pre-tax trad 401(k) $24k, Roth 401(k) $6k, employer match $6k.
+  const auto doc = nlohmann::json::parse(R"({
+    "start_year": 2026, "end_year": 2028, "filing_status": "single",
+    "people": [{
+      "name": "Morgan", "birth_date": "1964-03-15",
+      "traditional_balance": "100000", "roth_balance": "20000",
+      "retirement_date": "2027-06-30",
+      "wages": "120000",
+      "traditional_contribution": "24000",
+      "roth_contribution": "6000",
+      "employer_match": "6000"
+    }],
+    "spending": "40000", "cash_balance": "10000", "cash_return": "0",
+    "investment_return": "0.10", "ss_cola": "0.02"
+  })");
+  const auto r = run(doc);
+  REQUIRE(r.years.size() == 3);
+
+  // 2026 (full working year):
+  // Gross wages 120k, trad contrib 24k -> taxable wages 96k (Form 1040 line 1a).
+  // Roth contrib 6k stays in taxable wages; employer match 6k is not taxable.
+  // Take-home cash_in = 120k - 24k - 6k = 90k.
+  const auto& y26 = r.years[0];
+  CHECK(y26.people[0].wages == Money::dollars(120000));
+  CHECK(y26.people[0].traditional_contribution == Money::dollars(24000));
+  CHECK(y26.people[0].roth_contribution == Money::dollars(6000));
+  CHECK(y26.people[0].employer_match == Money::dollars(6000));
+  CHECK(y26.household.income.wages == Money::dollars(96000));
+  // Balances: start grows 10%, then contributions added at year end.
+  // Traditional: 100k * 1.10 + 24k + 6k = 140k.
+  // Roth: 20k * 1.10 + 6k = 28k.
+  CHECK(y26.people[0].traditional_end == Money::dollars(140000));
+  CHECK(y26.people[0].roth_end == Money::dollars(28000));
+  // Cash: 10k start + 90k take-home - 40k spending - federal tax.
+  CHECK(y26.cash_end == Money::dollars(10000) + Money::dollars(90000) - Money::dollars(40000) - y26.total_tax);
+  CHECK_FALSE(has_note(y26, "retires"));
+
+  // 2027 (retires 2027-06-30 -> 6 working months, prorated 6/12):
+  const auto& y27 = r.years[1];
+  CHECK(y27.people[0].wages == Money::dollars(60000));
+  CHECK(y27.people[0].traditional_contribution == Money::dollars(12000));
+  CHECK(y27.people[0].roth_contribution == Money::dollars(3000));
+  CHECK(y27.people[0].employer_match == Money::dollars(3000));
+  CHECK(y27.household.income.wages == Money::dollars(48000));
+  // Traditional: 140k * 1.10 + 12k + 3k = 169k.
+  // Roth: 28k * 1.10 + 3k = 33.8k.
+  CHECK(y27.people[0].traditional_end == Money::dollars(169000));
+  CHECK(y27.people[0].roth_end == Money::dollars(33800));
+  CHECK(has_note(y27, "Morgan retires 2027-06-30"));
+
+  // 2028 (fully retired -> 0 wages and 0 contributions):
+  const auto& y28 = r.years[2];
+  CHECK(y28.people[0].wages == Money{});
+  CHECK(y28.people[0].traditional_contribution == Money{});
+  CHECK(y28.people[0].roth_contribution == Money{});
+  CHECK(y28.people[0].employer_match == Money{});
+  CHECK(y28.household.income.wages == Money{});
+
+  // Retiring on the 1st of a month means retired before that month starts:
+  // 2027-07-01 gives 6 working months (same as 2027-06-30); 2027-01-01 gives 0.
+  auto doc_first = doc;
+  doc_first["people"][0]["retirement_date"] = "2027-07-01";
+  CHECK(run(doc_first).years[1].people[0].wages == Money::dollars(60000));
+  doc_first["people"][0]["retirement_date"] = "2027-01-01";
+  CHECK(run(doc_first).years[1].people[0].wages == Money{});
+
+  // Explicit by-year amounts are not double-prorated in the retirement year (supports front-loading),
+  // but still drop to 0 in fully retired years.
+  auto doc_front = doc;
+  doc_front["people"][0]["wages"] = {{"2026", "120000"}, {"2027", "70000"}, {"2028", "50000"}};
+  doc_front["people"][0]["traditional_contribution"] = {{"2026", "23500"}, {"2027", "23500"}};
+  doc_front["people"][0].erase("roth_contribution");
+  doc_front["people"][0].erase("employer_match");
+  const auto r_front = run(doc_front);
+  CHECK(r_front.years[1].people[0].wages == Money::dollars(70000));
+  CHECK(r_front.years[1].people[0].traditional_contribution == Money::dollars(23500));
+  CHECK(r_front.years[1].household.income.wages == Money::dollars(46500));
+  CHECK(r_front.years[2].people[0].wages == Money{});
+}
+
+TEST_CASE("plan: staggered spouse retirements and death_date interaction in a single MFJ plan", "[plan][retirement]") {
+  // Primary (Alex) retires 2027-06-30; Spouse (Sam) retires 2029-01-01 (works all of 2026-2028).
+  const auto doc = nlohmann::json::parse(R"({
+    "start_year": 2026, "end_year": 2029, "filing_status": "mfj",
+    "people": [
+      {"name": "Alex", "birth_date": "1963-04-01", "traditional_balance": "200000",
+       "retirement_date": "2027-06-30", "wages": "100000", "traditional_contribution": "20000"},
+      {"name": "Sam", "birth_date": "1965-08-01", "traditional_balance": "150000",
+       "retirement_date": "2029-01-01", "wages": "80000", "traditional_contribution": "10000",
+       "employer_match": "4000"}
+    ],
+    "investment_return": "0.05", "ss_cola": "0.02"
+  })");
+  const auto r = run(doc);
+  REQUIRE(r.years.size() == 4);
+
+  // 2026: both work full year -> taxable wages (100k - 20k) + (80k - 10k) = 150k
+  CHECK(r.years[0].household.income.wages == Money::dollars(150000));
+  // 2027: Alex works 6 months (50k - 10k = 40k), Sam works full year (70k) -> 110k
+  CHECK(r.years[1].people[0].wages == Money::dollars(50000));
+  CHECK(r.years[1].people[1].wages == Money::dollars(80000));
+  CHECK(r.years[1].household.income.wages == Money::dollars(110000));
+  CHECK(has_note(r.years[1], "Alex retires 2027-06-30"));
+  // 2028: Alex retired (0), Sam still working full year (70k) -> 70k
+  CHECK(r.years[2].people[0].wages == Money{});
+  CHECK(r.years[2].people[1].wages == Money::dollars(80000));
+  CHECK(r.years[2].household.income.wages == Money::dollars(70000));
+  // 2029: both retired -> 0
+  CHECK(r.years[3].household.income.wages == Money{});
+  CHECK(has_note(r.years[3], "Sam retires 2029-01-01"));
+
+  // Death before retirement_date cuts off wages/contributions at the month of death.
+  auto doc_death = doc;
+  doc_death["people"][1]["death_date"] = "2027-03-15";
+  const auto r_death = run(doc_death);
+  // Sam works 3 months in 2027: wages 80k * 3/12 = 20k, trad contrib 10k * 3/12 = 2500, match 4k * 3/12 = 1000.
+  CHECK(r_death.years[1].people[1].wages == Money::dollars(20000));
+  CHECK(r_death.years[1].people[1].traditional_contribution == Money::dollars(2500));
+  CHECK(r_death.years[1].people[1].employer_match == Money::dollars(1000));
+  // 2028: Sam is deceased, 0 wages.
+  CHECK(r_death.years[2].people[1].wages == Money{});
+}
+
+TEST_CASE("plan: per-person retirement and contribution validation errors", "[plan][retirement]") {
+  auto doc = single_doc();
+  doc["people"][0]["retirement_date"] = "1950-01-01";  // before birth_date 1955-06-01
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("retirement_date: before birth_date"));
+
+  doc = single_doc();
+  doc["people"][0]["wages"] = "-100";
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("wages"));
+
+  doc = single_doc();
+  doc["people"][0]["wages"] = "20000";
+  doc["people"][0]["traditional_contribution"] = "15000";
+  doc["people"][0]["roth_contribution"] = "10000";
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("traditional_contribution + roth_contribution exceeds wages"));
+
+  doc = single_doc();
+  doc["people"][0]["employer_match"] = {{"2026", "-1"}};
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("employer_match"));
+
+  // Social Security earnings test note does not fire if wages stop before claiming SS.
+  auto ss_doc = nlohmann::json::parse(R"({
+    "start_year": 2026, "end_year": 2028, "filing_status": "single",
+    "people": [{
+      "name": "Casey", "birth_date": "1964-06-15", "traditional_balance": "100000",
+      "retirement_date": "2026-12-31", "wages": "80000",
+      "social_security_pia": "2500", "social_security_claim_age": "64"
+    }],
+    "investment_return": "0.05", "ss_cola": "0.02"
+  })");
+  const auto r_ss = run(ss_doc);
+  for (const auto& y : r_ss.years) {
+    CHECK_FALSE(has_note(y, "earnings test"));
+  }
 }

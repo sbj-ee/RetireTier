@@ -17,7 +17,7 @@ coverage before Medicare and the premium tax credit).
 | `filing_status` | `single`, `mfj`, `mfs`, `hoh` or `qss`; the same every year until a death. `lived_with_spouse` for `mfs`. |
 | `survivor_filing_status` | After a death: `single` (default) or `qss` (only with a dependent child; used for the two years after the year of death, then `single`). |
 | `people` | One person, or two for `mfj` (primary first). |
-| `recurring_income` | The same every year (not grown): `wages`, `taxable_interest`, `us_government_interest`, `tax_exempt_interest`, `tax_exempt_interest_wi_exempt`, `pensions_annuities`, `other_ordinary_income`, `adjustments`, `ordinary_dividends`, `qualified_dividends` (part of `ordinary_dividends`), `long_term_capital_gains`, `short_term_capital_gains` (net gains received in cash, non-negative). |
+| `recurring_income` | Household income outside the plan's accounts and Social Security (nominal, not grown): `wages`, `taxable_interest`, `us_government_interest`, `tax_exempt_interest`, `tax_exempt_interest_wi_exempt`, `pensions_annuities`, `other_ordinary_income`, `adjustments`, `ordinary_dividends`, `qualified_dividends` (part of `ordinary_dividends`), `long_term_capital_gains`, `short_term_capital_gains` (net gains received in cash, non-negative). Each field may be a constant string amount (the same every year) or a year-by-year map `{"2026": "90000", "2027": "45000"}` (unlisted years are 0). |
 | `capital_loss_carryover` | Capital loss carryovers into `start_year`, as positive amounts: `short_term`, `long_term` (federal, Schedule D lines 6 and 14) and `wi_short_term`, `wi_long_term` (Wisconsin keeps its own, Schedule WD lines 7 and 16). Default 0. |
 | `state` | `"us-wi"` or omitted. `wisconsin_exclude_conversions: true` takes the conservative reading of the 67+ subtraction. |
 | `deductions` | Expenses that can be itemized: federal Schedule A, and Wisconsin's itemized deduction, school property tax and homestead credits (below). |
@@ -53,6 +53,9 @@ Each person:
 | `death_date` | Joint plans, one person at most. |
 | `marketplace_benchmark_premium`, `marketplace_premium`, `marketplace_from` | Marketplace health insurance before Medicare: the monthly benchmark (second-lowest-cost silver) premium and the premium of the plan bought, for this person in the start year, and the first month of coverage. The premium tax credit is worked out each year as on Form 8962. See [aca.md](aca.md). |
 | `medicare_part_d` | `true` (default) or `false`: whether the person has Part D drug coverage (a drug plan, or Medicare Advantage with drug coverage) while on Medicare. With it, the Part D IRMAA add-on is paid along with Part B's. |
+| `retirement_date` | Optional `"YYYY-MM-DD"` when this person stops working. Scalar `wages` and workplace contributions below are prorated by working months in that year (retiring on the 1st of a month means retired before that month starts, so `month - 1` working months; any later day works through that month) and drop to 0 in later years. Explicit by-year maps are used as given in any working year and drop to 0 once fully retired or after `death_date`. |
+| `wages` | Optional gross annual wages for this person (before pre-tax 401(k) deferral), as a constant string or `{"2026": "120000"}` by year. Summed into household wages (less `traditional_contribution`) and cash flow (less `traditional_contribution` and `roth_contribution`). Payroll / FICA taxes are not modeled. |
+| `traditional_contribution`, `roth_contribution`, `employer_match` | Optional pre-retirement workplace plan contributions (constant string or by-year map). `traditional_contribution` lowers taxable wages and cash flow and adds to `traditional_balance` at year end; `roth_contribution` stays in taxable wages, lowers cash flow, and adds to `roth_balance` at year end; `employer_match` adds to `traditional_balance` at year end with no tax or cash-flow effect. Employee contributions cannot exceed `wages`. |
 
 The brokerage account (held jointly in a joint plan):
 
@@ -348,11 +351,3 @@ spending, ending traditional, Roth, cash and brokerage, and the after-tax ending
 unrealized gain x `ending_capital_gains_tax_rate`). Compare
 with `spending` set, so the taxes each strategy pays come out of its own
 accounts. No discounting: a dollar of tax in the last year counts the same as
-one in the first.
-
-`stress` runs the same plans on historical return sequences instead of the
-fixed returns; see [stress-test.md](stress-test.md).
-
-Not modeled yet: short-term gains and losses in the brokerage account,
-specific-lot sales (such as harvesting losses on purpose), wash sales,
-IRMAA appeals, and the Part D plan's own premium (only its IRMAA add-on is counted).

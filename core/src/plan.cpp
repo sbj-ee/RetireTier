@@ -151,6 +151,46 @@ int rating_age(const Date& birth, int year) {
   return year - birth.year - ((birth.month == 1 && birth.day == 1) ? 0 : 1);
 }
 
+// Working months (0..12) for a person in `year`, stopping at retirement_date
+// and death_date. Retiring on the 1st of a month means retired before that
+// month starts (month - 1 working months); any later day works through that
+// month.
+int working_months(const PlanPerson& person, int year) {
+  int months = 12;
+  if (person.retirement_date) {
+    const Date& rd = *person.retirement_date;
+    if (year > rd.year) return 0;
+    if (year == rd.year) months = std::min(months, rd.day == 1 ? rd.month - 1 : rd.month);
+  }
+  if (person.death_date) {
+    const Date& dd = *person.death_date;
+    if (year > dd.year) return 0;
+    if (year == dd.year) months = std::min(months, dd.month);
+  }
+  return std::max(0, months);
+}
+
+// Amount for a working-year field: 0 when not working at all (months == 0).
+// Explicit by-year amounts are used as given in any working year; a scalar
+// annual amount is prorated by months / 12.
+Money working_amount(const YearlyAmount& a, int year, int months) {
+  if (months <= 0) return Money{};
+  if (a.by_year) {
+    const auto it = a.by_year->find(year);
+    return it == a.by_year->end() ? Money{} : it->second;
+  }
+  if (months == 12 || a.start == Money{}) return a.start;
+  const detail::i128 n = static_cast<detail::i128>(a.start.cents()) * months;
+  return Money::from_cents(detail::to_i64(detail::round_div(n, 12)));
+}
+
+void check_yearly_amount(const std::string& key, const YearlyAmount& a) {
+  require_non_negative(key, a.start);
+  if (a.by_year) {
+    for (const auto& [y, m] : *a.by_year) require_non_negative(key, m);
+  }
+}
+
 }  // namespace
 
 void validate_plan(const Plan& p) {
@@ -205,6 +245,23 @@ void validate_plan(const Plan& p) {
         throw std::invalid_argument(person.name + ".death_date: before start_year (start the plan as the survivor)");
       }
     }
+    if (person.retirement_date && *person.retirement_date < person.birth) {
+      throw std::invalid_argument(person.name + ".retirement_date: before birth_date");
+    }
+    check_yearly_amount(person.name + ".wages", person.wages);
+    check_yearly_amount(person.name + ".traditional_contribution", person.traditional_contribution);
+    check_yearly_amount(person.name + ".roth_contribution", person.roth_contribution);
+    check_yearly_amount(person.name + ".employer_match", person.employer_match);
+    for (int year = p.start_year; year <= p.end_year; ++year) {
+      const int months = working_months(person, year);
+      const Money w = working_amount(person.wages, year, months);
+      const Money ct = working_amount(person.traditional_contribution, year, months);
+      const Money cr = working_amount(person.roth_contribution, year, months);
+      if (ct + cr > w) {
+        throw std::invalid_argument(person.name + ": traditional_contribution + roth_contribution exceeds wages in " +
+                                    std::to_string(year));
+      }
+    }
   }
   if (deaths > 1) throw std::invalid_argument("death_date: at most one person (end the plan with end_year)");
   if (joint && p.people[0].social_security_pia.has_value() != p.people[1].social_security_pia.has_value()) {
@@ -216,18 +273,32 @@ void validate_plan(const Plan& p) {
     throw std::invalid_argument("survivor_filing_status: single or qss");
   }
   const auto& r = p.recurring;
-  if (r.ira_distributions != Money{} || r.qualified_charitable_distributions != Money{} ||
-      r.roth_conversions != Money{} || r.social_security_benefits != Money{}) {
-    throw std::invalid_argument(
-        "recurring income must not include IRA distributions, QCDs, Roth conversions or Social Security: the plan "
-        "computes those");
-  }
+  check_yearly_amount("recurring_income.wages", r.wages);
+  check_yearly_amount("recurring_income.taxable_interest", r.taxable_interest);
+  check_yearly_amount("recurring_income.us_government_interest", r.us_government_interest);
+  check_yearly_amount("recurring_income.tax_exempt_interest", r.tax_exempt_interest);
+  check_yearly_amount("recurring_income.tax_exempt_interest_wi_exempt", r.tax_exempt_interest_wi_exempt);
+  check_yearly_amount("recurring_income.pensions_annuities", r.pensions_annuities);
+  check_yearly_amount("recurring_income.other_ordinary_income", r.other_ordinary_income);
+  check_yearly_amount("recurring_income.adjustments", r.adjustments);
+  check_yearly_amount("recurring_income.ordinary_dividends", r.ordinary_dividends);
+  check_yearly_amount("recurring_income.qualified_dividends", r.qualified_dividends);
   // Recurring gains arrive as cash each year, so they cannot be losses.
-  require_non_negative("recurring_income.long_term_capital_gains", r.long_term_capital_gains);
-  require_non_negative("recurring_income.short_term_capital_gains", r.short_term_capital_gains);
-  if (r.capital_loss_carryover_short != Money{} || r.capital_loss_carryover_long != Money{} ||
-      r.wi_capital_loss_carryover_short != Money{} || r.wi_capital_loss_carryover_long != Money{}) {
-    throw std::invalid_argument("recurring income must not include capital loss carryovers: use capital_loss_carryover");
+  check_yearly_amount("recurring_income.long_term_capital_gains", r.long_term_capital_gains);
+  check_yearly_amount("recurring_income.short_term_capital_gains", r.short_term_capital_gains);
+  for (int year = p.start_year; year <= p.end_year; ++year) {
+    if (r.us_government_interest.for_year(year) > r.taxable_interest.for_year(year)) {
+      throw std::invalid_argument("recurring_income.us_government_interest exceeds taxable_interest in " +
+                                  std::to_string(year));
+    }
+    if (r.tax_exempt_interest_wi_exempt.for_year(year) > r.tax_exempt_interest.for_year(year)) {
+      throw std::invalid_argument("recurring_income.tax_exempt_interest_wi_exempt exceeds tax_exempt_interest in " +
+                                  std::to_string(year));
+    }
+    if (r.qualified_dividends.for_year(year) > r.ordinary_dividends.for_year(year)) {
+      throw std::invalid_argument("recurring_income.qualified_dividends exceeds ordinary_dividends in " +
+                                  std::to_string(year));
+    }
   }
   const auto& lc = p.capital_loss_carryover;
   require_non_negative("capital_loss_carryover.short_term", lc.short_term);
@@ -251,19 +322,13 @@ void validate_plan(const Plan& p) {
   if (c.max_aca_income_percent && *c.max_aca_income_percent < 100) {
     throw std::invalid_argument("conversions.max_aca_income_percent: at least 100 (no credit below 100%)");
   }
-  const auto check_amount = [](const std::string& key, const YearlyAmount& a) {
-    require_non_negative(key, a.start);
-    if (a.by_year) {
-      for (const auto& [y, m] : *a.by_year) require_non_negative(key, m);
-    }
-  };
   if (p.deductions) {
     const auto& d = *p.deductions;
-    check_amount("deductions.medical_expenses", d.medical_expenses);
-    check_amount("deductions.medical_insurance_premiums", d.medical_insurance_premiums);
-    check_amount("deductions.property_tax", d.property_tax);
-    check_amount("deductions.mortgage_interest", d.mortgage_interest);
-    check_amount("deductions.charitable_gifts", d.charitable_gifts);
+    check_yearly_amount("deductions.medical_expenses", d.medical_expenses);
+    check_yearly_amount("deductions.medical_insurance_premiums", d.medical_insurance_premiums);
+    check_yearly_amount("deductions.property_tax", d.property_tax);
+    check_yearly_amount("deductions.mortgage_interest", d.mortgage_interest);
+    check_yearly_amount("deductions.charitable_gifts", d.charitable_gifts);
     for (const auto& gift : d.charitable_carryover) {
       require_non_negative("deductions.charitable_carryover", gift.amount);
       if (gift.year >= p.start_year || gift.year < p.start_year - 5) {
@@ -280,7 +345,7 @@ void validate_plan(const Plan& p) {
       throw std::invalid_argument("wisconsin_credits need state \"us-wi\"");
     }
     const auto& wc = *p.wisconsin_credits;
-    check_amount("wisconsin_credits.rent", wc.rent);
+    check_yearly_amount("wisconsin_credits.rent", wc.rent);
     if (wc.growth && !(Decimal::parse("-1") < *wc.growth)) {
       throw std::invalid_argument("wisconsin_credits.growth must be above -1");
     }
@@ -333,6 +398,7 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
   std::vector<Money> pia(n);
   std::vector<YearMonth> entitlement(n);
   std::vector<YearMonth> survivor_start(n);
+  bool earnings_test_noted = false;
   YearMonth death_month{};
   for (std::size_t i = 0; i < n; ++i) pia[i] = plan.people[i].social_security_pia.value_or(Money{});
   for (std::size_t i = 0; i < n; ++i) {
@@ -446,7 +512,19 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
     if (filing.status == FilingStatus::MarriedJoint) {
       h0.spouse = Filer{plan.people[order[1]].birth, plan.people[order[1]].blind};
     }
-    h0.income = plan.recurring;
+    const auto& recurring = plan.recurring;
+    h0.income.wages = recurring.wages.for_year(year);
+    h0.income.taxable_interest = recurring.taxable_interest.for_year(year);
+    h0.income.us_government_interest = recurring.us_government_interest.for_year(year);
+    h0.income.tax_exempt_interest = recurring.tax_exempt_interest.for_year(year);
+    h0.income.tax_exempt_interest_wi_exempt = recurring.tax_exempt_interest_wi_exempt.for_year(year);
+    h0.income.pensions_annuities = recurring.pensions_annuities.for_year(year);
+    h0.income.other_ordinary_income = recurring.other_ordinary_income.for_year(year);
+    h0.income.adjustments = recurring.adjustments.for_year(year);
+    h0.income.ordinary_dividends = recurring.ordinary_dividends.for_year(year);
+    h0.income.qualified_dividends = recurring.qualified_dividends.for_year(year);
+    h0.income.long_term_capital_gains = recurring.long_term_capital_gains.for_year(year);
+    h0.income.short_term_capital_gains = recurring.short_term_capital_gains.for_year(year);
     h0.income.capital_loss_carryover_short = carry.short_term;
     h0.income.capital_loss_carryover_long = carry.long_term;
     h0.income.wi_capital_loss_carryover_short = carry.wi_short_term;
@@ -508,15 +586,6 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
           }
         }
       }
-      if (plan.recurring.wages > Money{}) {
-        for (std::size_t i = 0; i < n; ++i) {
-          const PlanPerson& person = plan.people[i];
-          if (entitlement[i] < month_reaching(person.birth, full_retirement_age(fed, person.birth))) {
-            out.notes.push_back("wages with Social Security before full retirement age: the earnings test is not modeled");
-            break;
-          }
-        }
-      }
     }
     // One person's Social Security for one month, from the PIAs (benefits
     // for a month are paid the next month: a year receives December of the
@@ -538,12 +607,12 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
                        spouse_benefit_excess(fed, person.birth, pia[i], entitlement[i], pia[j], entitlement[j], m));
     };
 
-    // Per person: RMD, QCD, withdrawal, Social Security.
+    // Per person: wages/contributions, RMD, QCD, withdrawal, Social Security.
     const Money qcd_limit = fed.has("qcd.annual_limit") ? fed.money("qcd.annual_limit") : Money{};
-    Money cash_in = out.cash_interest + out.dividends + plan.recurring.wages + plan.recurring.taxable_interest +
-                    plan.recurring.tax_exempt_interest + plan.recurring.pensions_annuities +
-                    plan.recurring.other_ordinary_income + plan.recurring.ordinary_dividends +
-                    plan.recurring.long_term_capital_gains + plan.recurring.short_term_capital_gains;
+    Money cash_in = out.cash_interest + out.dividends + h0.income.wages + recurring.taxable_interest.for_year(year) +
+                    recurring.tax_exempt_interest.for_year(year) + recurring.pensions_annuities.for_year(year) +
+                    recurring.other_ordinary_income.for_year(year) + recurring.ordinary_dividends.for_year(year) +
+                    recurring.long_term_capital_gains.for_year(year) + recurring.short_term_capital_gains.for_year(year);
     std::vector<Money> room(n);  // traditional left after this year's base withdrawals
     for (std::size_t i = 0; i < n; ++i) {
       const PlanPerson& person = plan.people[i];
@@ -557,6 +626,18 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
         out.people.push_back(py);
         continue;
       }
+      if (person.retirement_date && year == person.retirement_date->year) {
+        out.notes.push_back(person.name + " retires " + person.retirement_date->to_string());
+      }
+      const int work_months = working_months(person, year);
+      py.wages = working_amount(person.wages, year, work_months);
+      py.traditional_contribution = working_amount(person.traditional_contribution, year, work_months);
+      py.roth_contribution = working_amount(person.roth_contribution, year, work_months);
+      py.employer_match = working_amount(person.employer_match, year, work_months);
+      // Pre-tax traditional deferrals are excluded from W-2 Box 1 wages; both
+      // employee traditional and Roth deferrals leave paychecks before cash.
+      h0.income.wages += py.wages - py.traditional_contribution;
+      cash_in += py.wages - py.traditional_contribution - py.roth_contribution;
       std::optional<ApplicableAge> applicable = rmd_applicable_age(fed, person.birth);
       if (!applicable) applicable = person.rmd_applicable_age;
       if (!applicable) {
@@ -627,6 +708,19 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
       h0.income.social_security_benefits += py.social_security;
       cash_in += py.withdrawal - py.qcd + py.social_security;
       out.people.push_back(py);
+    }
+
+    if (by_pia && !earnings_test_noted && h0.income.wages > Money{}) {
+      for (std::size_t i = 0; i < n; ++i) {
+        const PlanPerson& person = plan.people[i];
+        if (!out.people[i].alive || out.people[i].social_security == Money{}) continue;
+        if (entitlement[i] < month_reaching(person.birth, full_retirement_age(fed, person.birth)) &&
+            YearMonth{year, 1} < month_reaching(person.birth, full_retirement_age(fed, person.birth))) {
+          out.notes.push_back("wages with Social Security before full retirement age: the earnings test is not modeled");
+          earnings_test_noted = true;
+          break;
+        }
+      }
     }
 
     // IRMAA for this premium year (depends only on MAGI already on record).
@@ -1130,10 +1224,13 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
     }
 
     // Balances; after the year of death the survivor holds both accounts.
+    // Contributions arrive through the year from paychecks, so they are added
+    // after growth on the start-of-year balance.
     for (std::size_t i = 0; i < n; ++i) {
       auto& py = out.people[i];
-      traditional[i] = grow(traditional[i] - py.withdrawal - py.conversion, rates.investment);
-      roth[i] = grow(roth[i] + py.conversion - py.roth_withdrawal, rates.investment);
+      traditional[i] = grow(traditional[i] - py.withdrawal - py.conversion, rates.investment) +
+                       py.traditional_contribution + py.employer_match;
+      roth[i] = grow(roth[i] + py.conversion - py.roth_withdrawal, rates.investment) + py.roth_contribution;
     }
     if (deceased && year == death_year) {
       const std::size_t s = *deceased == 0 ? 1 : 0;
@@ -1253,13 +1350,25 @@ Plan plan_from_json(const json& doc) {
   p.end_year = doc.at("end_year").get<int>();
   p.filing = Filing{parse_filing_status(doc.at("filing_status").get<std::string>()),
                     doc.value("lived_with_spouse", false)};
+  // A constant / start-year amount, or amounts by year.
+  const auto yearly = [](const json& c, const char* key, const std::string& w) {
+    YearlyAmount a;
+    if (!c.contains(key)) return a;
+    if (c.at(key).is_object()) {
+      a.by_year = by_year(c, key, w);
+    } else {
+      a.start = money_field(c, key, w);
+    }
+    return a;
+  };
   for (const auto& j : doc.at("people")) {
     check_keys(j,
                {"name", "birth_date", "blind", "traditional_balance", "roth_balance", "social_security_annual",
                 "social_security_start_year", "social_security_pia", "social_security_claim_age",
                 "survivor_benefit_age", "planned_withdrawals", "rmd_applicable_age", "qcd_annual", "qcds",
                 "death_date", "marketplace_benchmark_premium", "marketplace_premium", "marketplace_from",
-                "medicare_part_d"},
+                "medicare_part_d", "retirement_date", "wages", "traditional_contribution", "roth_contribution",
+                "employer_match"},
                "people[]");
     PlanPerson person;
     person.name = j.value("name", p.people.empty() ? std::string("primary") : std::string("spouse"));
@@ -1299,6 +1408,11 @@ Plan plan_from_json(const json& doc) {
       const Date d = Date::parse(v + "-01");
       person.marketplace_from = YearMonth{d.year, d.month};
     }
+    if (j.contains("retirement_date")) person.retirement_date = Date::parse(j.at("retirement_date").get<std::string>());
+    person.wages = yearly(j, "wages", where);
+    person.traditional_contribution = yearly(j, "traditional_contribution", where);
+    person.roth_contribution = yearly(j, "roth_contribution", where);
+    person.employer_match = yearly(j, "employer_match", where);
     p.people.push_back(person);
   }
   if (doc.contains("recurring_income")) {
@@ -1309,32 +1423,21 @@ Plan plan_from_json(const json& doc) {
                 "ordinary_dividends", "qualified_dividends", "long_term_capital_gains", "short_term_capital_gains"},
                "recurring_income");
     const std::string w = "recurring_income.";
-    p.recurring.wages = money_field(r, "wages", w);
-    p.recurring.taxable_interest = money_field(r, "taxable_interest", w);
-    p.recurring.us_government_interest = money_field(r, "us_government_interest", w);
-    p.recurring.tax_exempt_interest = money_field(r, "tax_exempt_interest", w);
-    p.recurring.tax_exempt_interest_wi_exempt = money_field(r, "tax_exempt_interest_wi_exempt", w);
-    p.recurring.pensions_annuities = money_field(r, "pensions_annuities", w);
-    p.recurring.other_ordinary_income = money_field(r, "other_ordinary_income", w);
-    p.recurring.adjustments = money_field(r, "adjustments", w);
-    p.recurring.ordinary_dividends = money_field(r, "ordinary_dividends", w);
-    p.recurring.qualified_dividends = money_field(r, "qualified_dividends", w);
-    p.recurring.long_term_capital_gains = money_field(r, "long_term_capital_gains", w);
-    p.recurring.short_term_capital_gains = money_field(r, "short_term_capital_gains", w);
+    p.recurring.wages = yearly(r, "wages", w);
+    p.recurring.taxable_interest = yearly(r, "taxable_interest", w);
+    p.recurring.us_government_interest = yearly(r, "us_government_interest", w);
+    p.recurring.tax_exempt_interest = yearly(r, "tax_exempt_interest", w);
+    p.recurring.tax_exempt_interest_wi_exempt = yearly(r, "tax_exempt_interest_wi_exempt", w);
+    p.recurring.pensions_annuities = yearly(r, "pensions_annuities", w);
+    p.recurring.other_ordinary_income = yearly(r, "other_ordinary_income", w);
+    p.recurring.adjustments = yearly(r, "adjustments", w);
+    p.recurring.ordinary_dividends = yearly(r, "ordinary_dividends", w);
+    p.recurring.qualified_dividends = yearly(r, "qualified_dividends", w);
+    p.recurring.long_term_capital_gains = yearly(r, "long_term_capital_gains", w);
+    p.recurring.short_term_capital_gains = yearly(r, "short_term_capital_gains", w);
   }
   if (doc.contains("state") && !doc.at("state").is_null()) p.state = doc.at("state").get<std::string>();
   p.wisconsin.roth_conversions_qualify_for_retirement_subtraction = !doc.value("wisconsin_exclude_conversions", false);
-  // A start-year amount, or amounts by year.
-  const auto yearly = [](const json& c, const char* key, const std::string& w) {
-    YearlyAmount a;
-    if (!c.contains(key)) return a;
-    if (c.at(key).is_object()) {
-      a.by_year = by_year(c, key, w);
-    } else {
-      a.start = money_field(c, key, w);
-    }
-    return a;
-  };
   // An empty object is none (an editor may leave one behind).
   const auto present = [&](const char* key) {
     return doc.contains(key) && !(doc.at(key).is_object() && doc.at(key).empty());
