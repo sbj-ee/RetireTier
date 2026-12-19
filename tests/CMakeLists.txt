@@ -102,6 +102,10 @@ if(RETIRETIER_BUILD_CLI)
     ${PROJECT_SOURCE_DIR}/tests/data/household-wi-homestead.json)
   set_tests_properties(cli:household-wi-homestead PROPERTIES PASS_REGULAR_EXPRESSION
     "household income \\(line 12c\\) +20500.00.*- homestead credit \\(refundable\\) +292.00.*Wisconsin tax less refund +-292.00.*67\\+ subtraction \\(6000.00\\) is not claimed")
+  add_test(NAME cli:household-gift-carryover COMMAND retiretier-cli household ${PROJECT_SOURCE_DIR}/rules
+    ${PROJECT_SOURCE_DIR}/tests/data/household-gift-carryover.json)
+  set_tests_properties(cli:household-gift-carryover PROPERTIES PASS_REGULAR_EXPRESSION
+    "- over 60% of AGI +10000.00.*carryover available +7000.00.*carryover used \\(line 14\\) +0.00.*gifts \\(line 15\\) +59500.00.*carryover expired +4000.00.*carried to next year from 2023 +3000.00.*carried to next year from 2026 +10500.00")
   add_test(NAME cli:plan COMMAND retiretier-cli plan ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/docs/example-plan.json)
   set_tests_properties(cli:plan PROPERTIES PASS_REGULAR_EXPRESSION "all 40881.96")

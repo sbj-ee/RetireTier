@@ -189,6 +189,14 @@ retiretier::HouseholdYear read_household(const std::string& path) {
       {"charitable_gifts", &Expenses::charitable_gifts}};
   const json deductions = j.value("deductions", json::object());
   for (const auto& [k, v] : deductions.items()) {
+    // Gifts carried over from earlier years: amounts by contribution year.
+    if (k == "charitable_carryover") {
+      if (!v.is_object()) throw std::invalid_argument("deductions.charitable_carryover: amounts by contribution year");
+      std::map<int, retiretier::Money> years;
+      for (const auto& [y, amount] : v.items()) years[std::stoi(y)] = money(amount);
+      for (const auto& [y, amount] : years) h.expenses.charitable_carryover.push_back({y, amount});
+      continue;
+    }
     // Medical care insurance premiums, as in a plan: medical expenses too.
     if (k == "medical_insurance_premiums") {
       h.expenses.medical_insurance = money(v);
@@ -671,11 +679,19 @@ int main(int argc, char** argv) {
           line("  taxes (line 5e)", sa->taxes_deducted);
         }
         line("  mortgage interest (line 10)", sa->interest);
-        if (sa->gifts > zero) {
+        if (sa->gifts > zero || sa->gifts_carryover_in > zero) {
           line("  gifts (line 11)", sa->gifts);
           if (sa->gifts_over_limit > zero) line("  - over 60% of AGI", sa->gifts_over_limit);
+          if (sa->gifts_carryover_in > zero) {
+            line("  carryover available", sa->gifts_carryover_in);
+            line("  carryover used (line 14)", sa->gifts_carryover_used);
+          }
           line("  - 0.5% of AGI floor", sa->gifts_floor);
           line("  gifts (line 15)", sa->gifts_deducted);
+          if (sa->gifts_carryover_expired > zero) line("  carryover expired", sa->gifts_carryover_expired);
+          for (const auto& c : sa->gifts_carryover_next) {
+            line(("  carried to next year from " + std::to_string(c.year)).c_str(), c.amount);
+          }
         }
         if (sa->overall_limitation > zero) line("  - overall limitation (IRC 68)", sa->overall_limitation);
         line("  total (line 18)", sa->total);

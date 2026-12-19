@@ -194,6 +194,9 @@ struct DeductionPlan {
   YearlyAmount property_tax;  // real estate taxes (Wisconsin's credit: on the principal dwelling)
   YearlyAmount mortgage_interest;
   YearlyAmount charitable_gifts;  // cash to public charities; not QCDs
+  // Cash gifts from before start_year not yet deducted, by contribution year
+  // (each in the 5 years before start_year), oldest first.
+  std::vector<CharitableCarryover> charitable_carryover;
   // Growth of start-year amounts; default: spending_growth.
   std::optional<Decimal> growth;
 };
@@ -348,6 +351,9 @@ struct PlanYear {
   // Capital loss carryovers left after this year, into the next (halved
   // at the end of the year of death).
   CapitalLossCarryovers capital_loss_carryover_next;
+  // Cash gifts carried to next year, by contribution year (after a death,
+  // the survivor's half).
+  std::vector<CharitableCarryover> charitable_carryover_next;
   Money brokerage_end;
   Money brokerage_basis_end;
   std::vector<std::string> notes;

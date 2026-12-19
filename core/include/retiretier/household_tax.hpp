@@ -1,6 +1,7 @@
 #pragma once
 
 #include <optional>
+#include <vector>
 
 #include "retiretier/date.hpp"
 #include "retiretier/filing.hpp"
@@ -55,6 +56,15 @@ struct HouseholdIncome {
 // return; all non-negative. Wisconsin's credits use them too: the school
 // property tax credit (property_tax) and the itemized deduction credit
 // (Schedule 1: medical_expenses, mortgage_interest, charitable_gifts).
+// Cash gifts to public charities over the 60%-of-AGI limit in their
+// contribution year (with what the 0.5% floor disallowed that year),
+// treated as paid in each of the next 5 years, oldest first, until used
+// (IRC 170(b)(1)(G)(ii), (d)(1)).
+struct CharitableCarryover {
+  int year = 0;  // the contribution year
+  Money amount;  // what is left of it
+};
+
 struct DeductibleExpenses {
   // Schedule A line 1: medical and dental expenses before the 7.5% AGI
   // floor, health insurance premiums included (Medicare Part B and D,
@@ -80,9 +90,17 @@ struct DeductibleExpenses {
   // non-itemizer deduction excludes). QCDs are not gifts here: they are
   // excluded from income instead.
   Money charitable_gifts;
+  // Line 14: carryovers from earlier years, by contribution year (each in
+  // the last 5 years before this one).
+  std::vector<CharitableCarryover> charitable_carryover;
+  Money charitable_carryover_total() const {
+    Money total;
+    for (const auto& c : charitable_carryover) total += c.amount;
+    return total;
+  }
   bool any() const {
     return medical_expenses > Money{} || state_income_tax > Money{} || property_tax > Money{} ||
-           mortgage_interest > Money{} || charitable_gifts > Money{};
+           mortgage_interest > Money{} || charitable_gifts > Money{} || charitable_carryover_total() > Money{};
   }
 };
 
@@ -123,13 +141,23 @@ struct ScheduleA {
   Money taxes_limit;
   Money taxes_deducted;  // line 5e (and 7)
   Money interest;        // line 10
-  // Gifts (line 11) within 60% of AGI, less the 0.5% floor (Charitable
+  // Gifts (line 11) within 60% of AGI, then carryovers from earlier years
+  // within what is left of it (line 14), less the 0.5% floor (Charitable
   // Contribution Limitation Worksheet): line 15. Gifts over 60% of AGI
-  // would carry over five years; that carryover is not kept.
-  Money gifts;              // line 11
-  Money gifts_over_limit;   // the part over 60% of AGI, not deducted
+  // carry over five years. The carryover is figured the same whether or not
+  // the household itemizes: in a standard deduction year it is still used
+  // up as if it had (Reg. 1.170A-10(b)(2)).
+  Money gifts;              // line 11 before the limit: the year's cash gifts
+  Money gifts_over_limit;   // the part over 60% of AGI, not deducted this year
+  Money gifts_carryover_in;    // carryovers available from earlier years
+  Money gifts_carryover_used;  // line 14: treated as paid this year
+  Money gifts_carryover_expired;  // left of the oldest year's, which cannot go further
   Money gifts_floor;        // worksheet line 6: 0.5% of AGI
+  // Disallowed by the floor and carried over with the excess (only in a year
+  // whose gifts are over the limit, IRC 170(d)(1)(C)).
+  Money gifts_floor_carried;
   Money gifts_deducted;     // line 15
+  std::vector<CharitableCarryover> gifts_carryover_next;  // to next year, oldest first
   Money total_before_limit;  // Itemized Deduction Worksheet line 1
   // IRC 68 (Itemized Deduction Worksheet lines 2-8): 5.4% of the smaller of
   // the total and AGI less the senior deduction over where the 37% bracket

@@ -264,6 +264,13 @@ void validate_plan(const Plan& p) {
     check_amount("deductions.property_tax", d.property_tax);
     check_amount("deductions.mortgage_interest", d.mortgage_interest);
     check_amount("deductions.charitable_gifts", d.charitable_gifts);
+    for (const auto& gift : d.charitable_carryover) {
+      require_non_negative("deductions.charitable_carryover", gift.amount);
+      if (gift.year >= p.start_year || gift.year < p.start_year - 5) {
+        throw std::invalid_argument("deductions.charitable_carryover: " + std::to_string(gift.year) +
+                                    " is not one of the 5 years before start_year");
+      }
+    }
     if (d.growth && !(Decimal::parse("-1") < *d.growth)) {
       throw std::invalid_argument("deductions.growth must be above -1");
     }
@@ -344,6 +351,8 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
   Money brokerage = plan.brokerage ? plan.brokerage->balance : Money{};
   Money basis = plan.brokerage ? plan.brokerage->basis : Money{};
   CapitalLossCarryovers carry = plan.capital_loss_carryover;
+  std::vector<CharitableCarryover> gift_carry;
+  if (plan.deductions) gift_carry = plan.deductions->charitable_carryover;
   // Deductible expenses and Wisconsin rent given as start-year amounts,
   // grown each year.
   struct ExpenseAmounts {
@@ -456,6 +465,7 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
       ex.mortgage_interest = this_year(d.mortgage_interest, expense_amounts.mortgage_interest);
       ex.charitable_gifts = this_year(d.charitable_gifts, expense_amounts.charitable_gifts);
     }
+    h0.expenses.charitable_carryover = gift_carry;
     if (plan.wisconsin_credits) {
       const auto& wc = *plan.wisconsin_credits;
       WisconsinCreditInputs& ci = h0.wi_credit_inputs;
@@ -1008,6 +1018,42 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
     }
     out.capital_loss_carryover_next = carry;
 
+    // Gifts carried over: figured on Schedule A whether or not the year
+    // itemizes (a standard deduction year uses them up too). After a death
+    // the deceased's share of what is left lapses (Reg. 1.170A-10(d)(4)(iii));
+    // the plan takes it as half, the gifts being the household's.
+    gift_carry.clear();
+    if (const auto& a = out.federal.schedule_a) {
+      gift_carry = a->gifts_carryover_next;
+      if (a->gifts_carryover_used > Money{} || a->gifts_carryover_expired > Money{} || !gift_carry.empty()) {
+        Money next;
+        for (const auto& gift : gift_carry) next += gift.amount;
+        std::string what = "gifts carried over: " + a->gifts_carryover_used.to_string() + " of " +
+                           a->gifts_carryover_in.to_string() + " used";
+        if (!out.federal.itemized && a->gifts_carryover_used > Money{}) what += " (used up without itemizing)";
+        if (a->gifts_carryover_expired > Money{}) what += ", " + a->gifts_carryover_expired.to_string() + " expired";
+        what += ", " + next.to_string() + " to next year";
+        if (a->gifts_over_limit > Money{}) {
+          what += " (" + a->gifts_over_limit.to_string() + " over 60% of AGI this year";
+          if (a->gifts_floor_carried > Money{}) what += ", and " + a->gifts_floor_carried.to_string() + " the 0.5% floor took";
+          what += ")";
+        }
+        out.notes.push_back(what);
+      }
+    }
+    if (deceased && year == death_year && !gift_carry.empty()) {
+      const Decimal half = Decimal::parse("0.5");
+      Money before, kept;
+      for (auto& gift : gift_carry) {
+        before += gift.amount;
+        gift.amount = multiply(gift.amount, half);
+        kept += gift.amount;
+      }
+      out.notes.push_back("the survivor keeps half the gifts carried over (" + kept.to_string() + " of " +
+                          before.to_string() + ")");
+    }
+    out.charitable_carryover_next = gift_carry;
+
     // Who the extra withdrawal, the conversion and any Roth withdrawal come from.
     const std::vector<Money> extra_from = take_in_order(extra, room, order);
     for (std::size_t i = 0; i < n; ++i) {
@@ -1299,7 +1345,7 @@ Plan plan_from_json(const json& doc) {
     const auto& c = doc.at("deductions");
     check_keys(c,
                {"medical_expenses", "medical_insurance_premiums", "property_tax", "mortgage_interest",
-                "charitable_gifts", "growth"},
+                "charitable_gifts", "charitable_carryover", "growth"},
                "deductions");
     const std::string w = "deductions.";
     DeductionPlan d;
@@ -1308,6 +1354,13 @@ Plan plan_from_json(const json& doc) {
     d.property_tax = yearly(c, "property_tax", w);
     d.mortgage_interest = yearly(c, "mortgage_interest", w);
     d.charitable_gifts = yearly(c, "charitable_gifts", w);
+    if (c.contains("charitable_carryover")) {
+      if (!c.at("charitable_carryover").is_object()) {
+        throw std::invalid_argument("deductions.charitable_carryover: amounts by contribution year");
+      }
+      // Ordered by year: oldest first.
+      for (const auto& [y, m] : by_year(c, "charitable_carryover", w)) d.charitable_carryover.push_back({y, m});
+    }
     if (c.contains("growth")) d.growth = rate_field(c, "growth", w);
     p.deductions = d;
   }
