@@ -6,6 +6,20 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-19
+
+### Added
+
+- Plans: cash bucket ring-fencing via `exclude_from_withdrawals: true` on `cash_buckets[]` entries (default `false`). Ring-fenced buckets keep earning interest inside the bucket (taxed per their `tax_treatment`) and count toward ending cash / net worth, but are excluded from automatic withdrawals for spending shortfalls and conversion taxes so draws come from non-excluded cash buckets and brokerage instead. Year-end cash surpluses deposit into the first non-excluded, non-I-bond cash bucket.
+- Plans: Series I savings bond federal interest deferral via `tax_treatment: "i_bond"` and optional `accrued_interest` (default `"0"`, `<= balance`) on `cash_buckets[]`. Interest compounds inside the bucket without triggering annual federal tax while remaining state tax-exempt; on partial or full redemption, federal ordinary interest is recognized pro-rata (`withdrawn * deferred_interest / balance`, exact full deferred interest on full redemption) with self-consistent federal tax feedback and Wisconsin U.S. government interest subtraction.
+- Plans: pre-rollover crediting rate on `people[].pension_lump_sum` via optional `crediting_rate` (annual rate, default `"0"`) and `as_of_year` (valuation year, default `start_year`, `<= year`). Compounds `amount` annually for `year - as_of_year` years before rolling over tax-free into the person's traditional IRA; plain `{"year", "amount"}` entries remain unchanged.
+- CLI: `retiretier-cli compare` text output now includes a `payroll` column between `IRMAA` and `total tax` whenever any compared plan has non-zero employee FICA payroll tax (matching `retiretier-cli plan`'s convention), so visible tax columns sum to `total tax`.
+- Desktop app: **Cash buckets** editor group on the **Edit plan → Plan** tab to add, update, and remove named cash buckets, including `tax_treatment` (`ordinary`, `treasury`, `municipal`, `i_bond`), `accrued_interest`, `withdrawal_priority`, and the `exclude_from_withdrawals` ring-fence checkbox.
+
+### Documentation
+
+- Updated `docs/plan-format.md`, `docs/desktop.md`, and `README.md` for cash bucket ring-fencing, Series I savings bond deferral, `pension_lump_sum` pre-rollover crediting, and the `compare` `payroll` column.
+
 ## [0.8.0] - 2026-12-19
 
 ### Added

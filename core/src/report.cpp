@@ -91,14 +91,20 @@ json year_json(const PlanYear& y) {
   if (!y.cash_buckets.empty()) {
     json arr = json::array();
     for (const auto& cb : y.cash_buckets) {
-      arr.push_back({{"name", cb.name},
-                     {"tax_treatment", tax_treatment_key(cb.tax_treatment)},
-                     {"state_tax_exempt", cb.state_tax_exempt},
-                     {"start", cents(cb.start)},
-                     {"interest", cents(cb.interest)},
-                     {"withdrawal", cents(cb.withdrawal)},
-                     {"deposit", cents(cb.deposit)},
-                     {"end", cents(cb.end)}});
+      json obj{{"name", cb.name},
+               {"tax_treatment", tax_treatment_key(cb.tax_treatment)},
+               {"state_tax_exempt", cb.state_tax_exempt},
+               {"exclude_from_withdrawals", cb.exclude_from_withdrawals},
+               {"start", cents(cb.start)},
+               {"interest", cents(cb.interest)},
+               {"withdrawal", cents(cb.withdrawal)},
+               {"deposit", cents(cb.deposit)},
+               {"end", cents(cb.end)}};
+      if (cb.tax_treatment == BucketTaxTreatment::IBond) {
+        obj["redeemed_interest"] = cents(cb.redeemed_interest);
+        obj["deferred_interest_end"] = cents(cb.deferred_interest_end);
+      }
+      arr.push_back(std::move(obj));
     }
     j["cash_buckets"] = std::move(arr);
   }

@@ -132,6 +132,12 @@ struct PlanPerson {
   struct PensionLumpSum {
     int year = 0;
     Money amount;
+    // Optional annual pre-rollover crediting rate (default 0: fixed amount)
+    // and valuation year (default Plan::start_year). When crediting_rate > 0,
+    // amount compounds annually for (year - as_of_year) years before rolling
+    // over into this person's traditional IRA in `year`.
+    Decimal crediting_rate;
+    std::optional<int> as_of_year;
   };
   std::optional<PensionLumpSum> pension_lump_sum;
   // Optional per-account annual expected return overrides; when unset,
@@ -197,6 +203,7 @@ enum class BucketTaxTreatment {
   Ordinary,       // ordinary taxable interest (federal + state)
   Treasury,       // U.S. Treasury interest: federal ordinary taxable (incl. NIIT/MAGI/SS), state tax-exempt
   Municipal,      // municipal bond interest: federal tax-exempt (excl. from fed tax & NIIT; included in SS provisional income & IRMAA MAGI); state tax-exempt iff state_tax_exempt
+  IBond,          // Series I savings bonds (cash_buckets only): state tax-exempt, federal ordinary interest deferred until redemption
   TaxableEquity,  // taxable equities: ordinary/qualified dividends, price growth, realized LTCG on sales
 };
 
@@ -214,6 +221,8 @@ struct CashBucket {
   BucketTaxTreatment tax_treatment = BucketTaxTreatment::Ordinary;
   bool state_tax_exempt = false;  // Municipal only: true for in-state muni funds
   int withdrawal_priority = 0;    // lower drawn first; ties broken by array order
+  bool exclude_from_withdrawals = false;  // ring-fence: excluded from automatic spending/tax withdrawals
+  Money accrued_interest;  // IBond only: unrealized deferred interest already embedded in balance (<= balance)
 };
 
 // One named taxable brokerage bucket (equities, Treasury MMF, municipal bond
@@ -493,10 +502,13 @@ struct PlanYear {
     std::string name;
     BucketTaxTreatment tax_treatment = BucketTaxTreatment::Ordinary;
     bool state_tax_exempt = false;
+    bool exclude_from_withdrawals = false;
     Money start;
     Money interest;
     Money withdrawal;
     Money deposit;
+    Money redeemed_interest;      // IBond only: federal taxable interest recognized on redemption this year
+    Money deferred_interest_end;  // IBond only: remaining unrecognized deferred interest at year-end
     Money end;
   };
   struct BrokerageBucketYear {

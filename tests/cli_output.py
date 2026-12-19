@@ -149,6 +149,50 @@ with tempfile.TemporaryDirectory() as tmp:
     # The variant alone in its own start-year dollars would differ; in the
     # comparison it is in 2026 dollars, the same as compare --json reports.
 
+    # 8.15: compare text output includes payroll column when any plan has payroll tax,
+    # and omits it when no plan has payroll tax.
+    check("    payroll" not in cout, "compare: no payroll column when payroll is zero")
+    payroll_plan = {
+        "name": "work 2026",
+        "start_year": 2026,
+        "end_year": 2027,
+        "filing_status": "single",
+        "state": "us-wi",
+        "people": [
+            {"name": "Pat", "birth_date": "1968-05-01", "traditional_balance": "100000", "roth_balance": "0",
+             "retirement_date": "2027-01-01", "wages": "120000", "traditional_contribution": "10000"}
+        ],
+        "spending": "60000",
+        "cash_balance": "40000",
+        "cash_return": "0.02",
+        "investment_return": "0.05",
+        "ss_cola": "0.02",
+        "variants": [
+            {"name": "retired 2026", "patch": {
+                "people": [
+                    {"name": "Pat", "birth_date": "1968-05-01", "traditional_balance": "100000", "roth_balance": "0",
+                     "retirement_date": "2026-01-01", "wages": "120000", "traditional_contribution": "10000"}
+                ]
+            }}
+        ]
+    }
+    pp_path = os.path.join(tmp, "payroll-compare.json")
+    json.dump(payroll_plan, open(pp_path, "w"))
+    pout = run("compare", RULES, pp_path).stdout
+    plines = pout.splitlines()
+    header = [l for l in plines if "federal" in l and "total tax" in l][0]
+    check("IRMAA    payroll  total tax" in header, f"compare: payroll column header present: {header}")
+    row_work = [l for l in plines if l.strip().startswith("work 2026")][0]
+    nums = row_work.split()[2:]  # federal, state, IRMAA, payroll, total_tax, ...
+    fed, state, irmaa, payroll, total_tax = (int(nums[i]) for i in range(5))
+    check(payroll > 0, f"compare: work 2026 payroll > 0 ({payroll})")
+    check(abs((fed + state + irmaa + payroll) - total_tax) <= 2,
+          f"compare: visible tax columns sum to total tax ({fed}+{state}+{irmaa}+{payroll} vs {total_tax})")
+    pcsv = list(csv.DictReader(io.StringIO(run("compare", RULES, pp_path, "--csv").stdout)))
+    check(Decimal(pcsv[0]["federal_tax"]) + Decimal(pcsv[0]["state_tax"]) + Decimal(pcsv[0]["irmaa"])
+          + Decimal(pcsv[0]["payroll_tax"]) == Decimal(pcsv[0]["total_tax"]),
+          "compare csv: tax columns sum exactly to total_tax")
+
 if failures:
     print(f"{len(failures)} failure(s)")
     sys.exit(1)

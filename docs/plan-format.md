@@ -63,7 +63,7 @@ Each person:
 | `defer_medicare_until_retirement` | `true` or `false` (default): Medicare starts the first month this person is retired, by `retirement_date`'s convention: the retirement month when retiring on the 1st, otherwise the month after. Never before the usual month at 65, so retiring before 65 changes nothing. Needs `retirement_date`, and cannot be combined with `medicare_start_year`. In a year Medicare is deferred, the notes say so and when it starts. Marketplace coverage is not extended: it still ends the month before the usual Medicare month at 65. |
 | `wages` | Optional gross annual wages for this person (before pre-tax 401(k) deferral), as a constant string or `{"2026": "120000"}` by year. Summed into household wages (less `traditional_contribution`) and cash flow (less `traditional_contribution` and `roth_contribution`). Subject to employee FICA payroll taxes on gross wages (pre-tax 401(k) deferrals do not reduce FICA wages): 6.2% OASDI per person up to `ss.max_taxable_earnings` ($184,500 in 2026, $192,300 in 2027, indexed by AWI rounded to nearest $300 thereafter), uncapped 1.45% Medicare, and 0.9% Additional Medicare Tax (Form 8959) on combined household wages over $250,000 MFJ / $125,000 MFS / $200,000 Single, HoH, or QSS. |
 | `traditional_contribution`, `roth_contribution`, `employer_match` | Optional pre-retirement workplace plan contributions (constant string or by-year map). `traditional_contribution` lowers taxable wages and cash flow and adds to `traditional_balance` at year end; `roth_contribution` stays in taxable wages, lowers cash flow, and adds to `roth_balance` at year end; `employer_match` adds to `traditional_balance` at year end with no tax or cash-flow effect. Employee contributions cannot exceed `wages`. |
-| `pension_lump_sum` | Optional tax-free direct rollover of a lump-sum pension into this person's traditional IRA: `{"year": 2027, "amount": "250000"}` (or `null` to clear in a variant). Adds `amount` directly to this person's traditional balance at the end of `year` with zero ordinary income, AGI, MAGI, IRMAA, or NIIT impact, raising subsequent year-end balances and future RMDs. `year` must fall within `start_year`..`end_year` and not after `death_date`. |
+| `pension_lump_sum` | Optional tax-free direct rollover of a lump-sum pension into this person's traditional IRA: `{"year": 2027, "amount": "250000"}`, with optional `"crediting_rate": "0.04"` (annual pre-rollover growth rate, default `"0"`, non-negative) and `"as_of_year": 2026` (valuation year, default `start_year`, must be `<= year` and within 100 years of `year`), or `null` to clear in a variant. When `crediting_rate > 0`, `amount` compounds annually for `year - as_of_year` years before rolling over directly into this person's traditional balance at the end of `year` with zero ordinary income, AGI, MAGI, IRMAA, or NIIT impact, raising subsequent year-end balances and future RMDs. `year` must fall within `start_year`..`end_year` and not after `death_date`. |
 | `traditional_return`, `roth_return` | Optional per-account annual expected return overrides for this person's traditional and Roth balances (e.g. `"0.05"` and `"0.08"`, or `null` to inherit). When omitted, both accounts use the plan's `investment_return`. During stress tests (`returns_by_year`), the historical sequence return overrides per-account rates for that year. |
 
 The brokerage account (held jointly in a joint plan):
@@ -103,16 +103,19 @@ arrays (mutually exclusive with their single-bucket counterparts). Existing
 single-bucket plans remain fully supported and simulate identically.
 
 Each entry in `cash_buckets` (drawn before brokerage/traditional; year-end
-cash surpluses deposit into the first cash bucket):
+cash surpluses deposit into the first non-excluded, non-I-bond cash bucket,
+falling back to the first non-excluded bucket or bucket 0):
 
 | Field | Meaning |
 |---|---|
 | `name` | Required non-empty string, unique within `cash_buckets`. |
 | `balance` | Starting balance on December 31 before `start_year` (default `"0"`, non-negative). |
 | `interest_rate` | Annual interest rate (default `"0"`, above `"-1"`). |
-| `tax_treatment` | `ordinary` (default), `treasury`, or `municipal` (below). |
+| `tax_treatment` | `ordinary` (default), `treasury`, `municipal`, or `i_bond` (below). |
 | `state_tax_exempt` | `true` or `false` (default): for `municipal` buckets only (`true` for in-state municipal funds exempt from state tax; `false` for national municipal funds). |
 | `withdrawal_priority` | Integer (default `0`): lower values are drawn first when covering shortfalls; ties break by array order. |
+| `exclude_from_withdrawals` | `true` or `false` (default): when `true`, ring-fences the bucket from automatic spending and conversion-tax withdrawals (e.g., an earmarked reserve). Its interest compounds inside the bucket (still taxed per `tax_treatment`) and counts toward ending cash and net worth. |
+| `accrued_interest` | Optional money amount (default `"0"`, `i_bond` only, non-negative and `<= balance`): unrealized federal-deferred interest already embedded in the starting `balance`. |
 
 Each entry in `brokerage_buckets` (drawn during the brokerage phase according to
 `withdrawal_order` and `withdrawal_limits`):
@@ -135,6 +138,7 @@ Per-bucket `tax_treatment` rules:
 - `ordinary`: ordinary taxable interest (federal ordinary income, NIIT, IRMAA MAGI, Social Security provisional income, and state taxable income).
 - `treasury`: U.S. Treasury / Treasury money-market interest — federal ordinary taxable (included in AGI, NIIT, Social Security provisional income, and IRMAA MAGI), **exempt from state income tax** (subtracted as U.S. government interest on Wisconsin returns).
 - `municipal`: tax-exempt municipal bond interest — **exempt from federal income tax and NIIT**, **included in Social Security provisional income and IRMAA MAGI**, and exempt from state income tax only when `state_tax_exempt: true` (national funds with `state_tax_exempt: false` are added back on Wisconsin returns).
+- `i_bond` (`cash_buckets` only): Series I savings bonds — **always exempt from state income tax** (subtracted as U.S. government interest on Wisconsin returns) and **federal ordinary interest is deferred until redemption**. Annual interest compounds inside the bucket into deferred interest with zero annual federal tax or MAGI impact while held; on partial or full withdrawal, federal ordinary interest is recognized pro-rata (`withdrawn × deferred_interest / balance`, or exact remaining deferred interest on full redemption) and included in federal taxable interest, AGI, NIIT, Social Security provisional income, and IRMAA MAGI.
 - `taxable_equity` (`brokerage_buckets` only): ordinary and qualified dividends, price growth, and average-cost realized long-term capital gains/losses on sales.
 
 Conversion strategies:
@@ -596,7 +600,7 @@ be written with those limits in mind. Each linked section has the details.
 
 ## Comparing strategies
 
-`compare` prints each plan's totals: federal, state, IRMAA, unfunded
+`compare` prints each plan's totals: federal, state, IRMAA, payroll (when any compared plan has non-zero employee FICA payroll tax, matching `plan`), total tax, unfunded
 spending, ending traditional, Roth, cash and brokerage, and the after-tax ending value
 (cash + Roth + traditional x (1 - `ending_traditional_tax_rate`) + brokerage -
 unrealized gain x `ending_capital_gains_tax_rate`). Compare

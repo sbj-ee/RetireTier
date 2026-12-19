@@ -2424,3 +2424,357 @@ TEST_CASE("plan: working-year FICA payroll taxes and Wisconsin married-couple cr
   CHECK(real.years[1].payroll_tax < y27.payroll_tax);
   CHECK(real.total_payroll == real.years[0].payroll_tax + real.years[1].payroll_tax);
 }
+
+TEST_CASE("plan: WBS 8.14 cash bucket ring-fence (exclude_from_withdrawals)", "[plan][buckets]") {
+  // Synthetic single filer: $100,000 earmarked House Fund (ring-fenced, 4% treasury),
+  // $20,000 Checking (ordinary, 1%), $200,000 Brokerage (all basis), $60,000 spending,
+  // $30,000 Roth conversion (so taxes + spending exceed Checking and must draw from Brokerage,
+  // never touching House Fund).
+  const nlohmann::json base_doc = nlohmann::json::parse(R"({
+    "name": "ring-fenced",
+    "start_year": 2026,
+    "end_year": 2027,
+    "filing_status": "single",
+    "state": "us-wi",
+    "people": [
+      {"name": "Pat", "birth_date": "1964-06-01", "traditional_balance": "200000", "roth_balance": "50000"}
+    ],
+    "conversions": {"strategy": "fixed", "amounts": {"2026": "30000", "2027": "30000"}},
+    "investment_return": "0.05",
+    "ss_cola": "0.02",
+    "spending": "60000",
+    "spending_growth": "0",
+    "cash_buckets": [
+      {"name": "House Fund", "balance": "100000", "interest_rate": "0.04", "tax_treatment": "treasury",
+       "withdrawal_priority": 1, "exclude_from_withdrawals": true},
+      {"name": "Checking", "balance": "20000", "interest_rate": "0.01", "tax_treatment": "ordinary",
+       "withdrawal_priority": 2}
+    ],
+    "brokerage": {"balance": "200000", "basis": "200000", "dividend_yield": "0", "price_return": "0"},
+    "variants": [
+      {
+        "name": "unrestricted",
+        "patch": {
+          "cash_buckets": [
+            {"name": "House Fund", "balance": "100000", "interest_rate": "0.04", "tax_treatment": "treasury",
+             "withdrawal_priority": 1, "exclude_from_withdrawals": false},
+            {"name": "Checking", "balance": "20000", "interest_rate": "0.01", "tax_treatment": "ordinary",
+             "withdrawal_priority": 2}
+          ]
+        }
+      }
+    ]
+  })");
+
+  const auto plans = plans_from_json(base_doc);
+  REQUIRE(plans.size() == 2u);
+  const PlanResult rf = run_plan(plans[0].plan, retiretier::test::rules_dir());
+  const PlanResult un = run_plan(plans[1].plan, retiretier::test::rules_dir());
+
+  // Year 1 (2026): House Fund earns $4,000 interest (taxed federally, WI-exempt), compounds to $104,000,
+  // zero withdrawal; Checking ($20,000) is drained; Brokerage covers the rest.
+  const auto& y1 = rf.years[0];
+  REQUIRE(y1.cash_buckets.size() == 2u);
+  CHECK(y1.cash_buckets[0].exclude_from_withdrawals == true);
+  CHECK(y1.cash_buckets[0].start == Money::dollars(100000));
+  CHECK(y1.cash_buckets[0].interest == Money::dollars(4000));
+  CHECK(y1.cash_buckets[0].withdrawal == Money{});
+  CHECK(y1.cash_buckets[0].end == Money::dollars(104000));
+  // Brokerage sales are sized to whole dollars, so Checking is drained to < $1.
+  CHECK(y1.cash_buckets[1].withdrawal > Money::dollars(19999));
+  CHECK(y1.cash_buckets[1].end < Money::dollars(1));
+  CHECK(y1.cash_end == y1.cash_buckets[0].end + y1.cash_buckets[1].end);
+  CHECK(y1.brokerage_sale > Money::dollars(40000));
+  // House Fund interest IS still taxed federally and subtracted as US gov interest on WI.
+  CHECK(y1.household.income.us_government_interest == Money::dollars(4000));
+  CHECK(y1.household.income.taxable_interest == Money::dollars(4200));
+
+  // Year 2 (2027): House Fund compounds again ($104,000 * 1.04 = $108,160), still untouched.
+  const auto& y2 = rf.years[1];
+  CHECK(y2.cash_buckets[0].start == Money::dollars(104000));
+  CHECK(y2.cash_buckets[0].interest == Money::dollars(4160));
+  CHECK(y2.cash_buckets[0].withdrawal == Money{});
+  CHECK(y2.cash_buckets[0].end == Money::dollars(108160));
+  CHECK(rf.ending_cash == y2.cash_buckets[0].end + y2.cash_buckets[1].end);
+  CHECK(y2.cash_buckets[1].end < Money::dollars(1));
+
+  // Unrestricted variant drains House Fund first (priority 1) and sells much less brokerage.
+  CHECK(un.years[0].cash_buckets[0].exclude_from_withdrawals == false);
+  CHECK(un.years[0].cash_buckets[0].withdrawal > Money::dollars(50000));
+  CHECK(un.years[0].brokerage_sale == Money{});
+
+  // Surplus cash deposits into first non-excluded bucket (Checking), not ring-fenced House Fund.
+  nlohmann::json surplus_doc = base_doc;
+  surplus_doc.erase("variants");
+  surplus_doc["spending"] = "10000";
+  surplus_doc["recurring_income"] = {{"pensions_annuities", "50000"}};
+  const PlanResult sr = run_plan(plan_from_json(surplus_doc), retiretier::test::rules_dir());
+  CHECK(sr.years[0].cash_buckets[0].deposit == Money{});
+  CHECK(sr.years[0].cash_buckets[0].end == Money::dollars(104000));
+  CHECK(sr.years[0].cash_buckets[1].deposit > Money{});
+
+  // All cash buckets excluded: spending draws directly from brokerage, preserving all cash.
+  nlohmann::json all_excl = base_doc;
+  all_excl.erase("variants");
+  all_excl["cash_buckets"][1]["exclude_from_withdrawals"] = true;
+  const PlanResult ae = run_plan(plan_from_json(all_excl), retiretier::test::rules_dir());
+  CHECK(ae.years[0].cash_buckets[0].withdrawal == Money{});
+  CHECK(ae.years[0].cash_buckets[1].withdrawal == Money{});
+  // Whole-dollar brokerage sale may leave < $1 rounding surplus deposited into bucket 0.
+  CHECK(ae.years[0].cash_buckets[0].end == Money::dollars(104000) + ae.years[0].cash_buckets[0].deposit);
+  CHECK(ae.years[0].cash_buckets[0].deposit < Money::dollars(1));
+  CHECK(ae.years[0].cash_buckets[1].end == Money::dollars(20200));
+
+  // Validation rejects non-boolean exclude_from_withdrawals.
+  nlohmann::json bad = base_doc;
+  bad.erase("variants");
+  bad["cash_buckets"][0]["exclude_from_withdrawals"] = "yes";
+  CHECK_THROWS_AS(plan_from_json(bad), std::invalid_argument);
+}
+
+TEST_CASE("plan: WBS 8.16 pension_lump_sum pre-rollover crediting_rate and as_of_year", "[plan][pension]") {
+  const nlohmann::json base_doc = nlohmann::json::parse(R"({
+    "name": "fixed",
+    "start_year": 2026,
+    "end_year": 2030,
+    "filing_status": "single",
+    "people": [
+      {
+        "name": "Riley",
+        "birth_date": "1964-04-15",
+        "traditional_balance": "100000",
+        "roth_balance": "0",
+        "pension_lump_sum": {"year": 2029, "amount": "200000"}
+      }
+    ],
+    "investment_return": "0.05",
+    "ss_cola": "0.02",
+    "variants": [
+      {
+        "name": "credited_from_start",
+        "patch": {
+          "people": [
+            {
+              "name": "Riley",
+              "birth_date": "1964-04-15",
+              "traditional_balance": "100000",
+              "roth_balance": "0",
+              "pension_lump_sum": {"year": 2029, "amount": "200000", "crediting_rate": "0.04"}
+            }
+          ]
+        }
+      },
+      {
+        "name": "credited_from_2025",
+        "patch": {
+          "people": [
+            {
+              "name": "Riley",
+              "birth_date": "1964-04-15",
+              "traditional_balance": "100000",
+              "roth_balance": "0",
+              "pension_lump_sum": {"year": 2029, "amount": "200000", "crediting_rate": "0.04", "as_of_year": 2025}
+            }
+          ]
+        }
+      },
+      {
+        "name": "as_of_rollover_year",
+        "patch": {
+          "people": [
+            {
+              "name": "Riley",
+              "birth_date": "1964-04-15",
+              "traditional_balance": "100000",
+              "roth_balance": "0",
+              "pension_lump_sum": {"year": 2029, "amount": "200000", "crediting_rate": "0.04", "as_of_year": 2029}
+            }
+          ]
+        }
+      }
+    ]
+  })");
+
+  const auto plans = plans_from_json(base_doc);
+  REQUIRE(plans.size() == 4u);
+
+  const PlanResult r_fixed = run_plan(plans[0].plan, retiretier::test::rules_dir());
+  const PlanResult r_start = run_plan(plans[1].plan, retiretier::test::rules_dir());
+  const PlanResult r_2025 = run_plan(plans[2].plan, retiretier::test::rules_dir());
+  const PlanResult r_same = run_plan(plans[3].plan, retiretier::test::rules_dir());
+
+  // 2029 is index 3 (2026=0, 2027=1, 2028=2, 2029=3).
+  // Plain {"year", "amount"}: exact $200,000.00.
+  CHECK(r_fixed.years[3].people[0].pension_lump_sum == Money::dollars(200000));
+  // Default as_of_year = start_year (2026): 3 years at 4% -> $200,000 * 1.04^3 = $224,972.80.
+  CHECK(r_start.years[3].people[0].pension_lump_sum == Money::from_cents(22497280));
+  // Explicit as_of_year = 2025: 4 years at 4% -> $224,972.80 * 1.04 = $233,971.71.
+  CHECK(r_2025.years[3].people[0].pension_lump_sum == Money::from_cents(23397171));
+  // as_of_year == year (0 years): exact $200,000.00.
+  CHECK(r_same.years[3].people[0].pension_lump_sum == Money::dollars(200000));
+
+  // Direct rollover stays 100% tax-free (zero federal tax / AGI / MAGI impact).
+  CHECK(r_start.years[3].federal.total_federal_tax() == r_fixed.years[3].federal.total_federal_tax());
+  CHECK(r_start.years[3].federal.agi == r_fixed.years[3].federal.agi);
+  CHECK(r_start.years[3].people[0].traditional_end - r_fixed.years[3].people[0].traditional_end ==
+        Money::from_cents(2497280));
+
+  // Validation checks.
+  nlohmann::json bad = base_doc;
+  bad.erase("variants");
+  bad["people"][0]["pension_lump_sum"]["crediting_rate"] = "-0.01";
+  CHECK_THROWS_AS(plan_from_json(bad), std::invalid_argument);
+
+  bad["people"][0]["pension_lump_sum"]["crediting_rate"] = "0.04";
+  bad["people"][0]["pension_lump_sum"]["as_of_year"] = 2030;  // after rollover year 2029
+  CHECK_THROWS_AS(plan_from_json(bad), std::invalid_argument);
+
+  bad["people"][0]["pension_lump_sum"]["as_of_year"] = 1900;  // > 100 years before rollover year
+  CHECK_THROWS_AS(plan_from_json(bad), std::invalid_argument);
+
+  bad["people"][0]["pension_lump_sum"]["as_of_year"] = "2026";  // not integer
+  CHECK_THROWS_AS(plan_from_json(bad), std::invalid_argument);
+}
+
+TEST_CASE("plan: WBS 8.17 I-bond federal interest deferral until redemption (pro-rata, full, ring-fenced)",
+          "[plan][buckets][ibond]") {
+  // 1. Unredeemed I-bond: 2 years with sufficient pension income so no cash is drawn.
+  //    Federal taxable interest = $0, WI tax unaffected, interest compounds into deferred_interest_end.
+  const nlohmann::json hold_doc = nlohmann::json::parse(R"({
+    "start_year": 2026,
+    "end_year": 2027,
+    "filing_status": "single",
+    "state": "us-wi",
+    "people": [
+      {"name": "Morgan", "birth_date": "1964-05-01", "traditional_balance": "0", "roth_balance": "0"}
+    ],
+    "recurring_income": {"pensions_annuities": "80000"},
+    "investment_return": "0.05",
+    "ss_cola": "0.02",
+    "spending": "50000",
+    "spending_growth": "0",
+    "cash_buckets": [
+      {"name": "Checking", "balance": "10000", "interest_rate": "0", "tax_treatment": "ordinary",
+       "withdrawal_priority": 1},
+      {"name": "Series I Bonds", "balance": "50000", "accrued_interest": "5000", "interest_rate": "0.04",
+       "tax_treatment": "i_bond", "withdrawal_priority": 2}
+    ]
+  })");
+
+  const PlanResult rh = run_plan(plan_from_json(hold_doc), retiretier::test::rules_dir());
+  REQUIRE(rh.years.size() == 2u);
+  // 2026: $50,000 * 4% = $2,000 interest -> balance $52,000, deferred $5,000 + $2,000 = $7,000; $0 federal interest!
+  CHECK(rh.years[0].cash_buckets[1].interest == Money::dollars(2000));
+  CHECK(rh.years[0].cash_buckets[1].withdrawal == Money{});
+  CHECK(rh.years[0].cash_buckets[1].redeemed_interest == Money{});
+  CHECK(rh.years[0].cash_buckets[1].deferred_interest_end == Money::dollars(7000));
+  CHECK(rh.years[0].cash_buckets[1].end == Money::dollars(52000));
+  CHECK(rh.years[0].household.income.taxable_interest == Money{});
+  CHECK(rh.years[0].household.income.us_government_interest == Money{});
+  // 2027: $52,000 * 4% = $2,080 -> balance $54,080, deferred $9,080; still $0 federal interest!
+  CHECK(rh.years[1].cash_buckets[1].interest == Money::dollars(2080));
+  CHECK(rh.years[1].cash_buckets[1].redeemed_interest == Money{});
+  CHECK(rh.years[1].cash_buckets[1].deferred_interest_end == Money::dollars(9080));
+  CHECK(rh.years[1].cash_buckets[1].end == Money::dollars(54080));
+  CHECK(rh.years[1].household.income.taxable_interest == Money{});
+
+  // 2. Full redemption in a single year: I-bond ($20,000 balance, $5,000 accrued_interest, 0% rate)
+  //    with $100,000 Roth (drawn to exact cents after cash). Spending = $65,000 with $40,000 pension ->
+  //    drains exact $20,000 I-bond, recognizing exact $5,000 federal taxable interest AND $5,000 US gov interest (WI-exempt).
+  const nlohmann::json full_doc = nlohmann::json::parse(R"({
+    "start_year": 2026,
+    "end_year": 2026,
+    "filing_status": "single",
+    "state": "us-wi",
+    "people": [
+      {"name": "Morgan", "birth_date": "1964-05-01", "traditional_balance": "0", "roth_balance": "100000"}
+    ],
+    "recurring_income": {"pensions_annuities": "40000"},
+    "investment_return": "0.05",
+    "ss_cola": "0.02",
+    "spending": "65000",
+    "spending_growth": "0",
+    "cash_buckets": [
+      {"name": "Series I Bonds", "balance": "20000", "accrued_interest": "5000", "interest_rate": "0",
+       "tax_treatment": "i_bond", "withdrawal_priority": 1}
+    ]
+  })");
+  const PlanResult rf = run_plan(plan_from_json(full_doc), retiretier::test::rules_dir());
+  const auto& yf = rf.years[0];
+  CHECK(yf.cash_buckets[0].withdrawal == Money::dollars(20000));
+  CHECK(yf.cash_buckets[0].redeemed_interest == Money::dollars(5000));
+  CHECK(yf.cash_buckets[0].deferred_interest_end == Money{});
+  CHECK(yf.cash_buckets[0].end == Money{});
+  CHECK(yf.household.income.taxable_interest == Money::dollars(5000));
+  CHECK(yf.household.income.us_government_interest == Money::dollars(5000));
+  REQUIRE(yf.state.has_value());
+  CHECK(yf.state->subtraction_us_government_interest == Money::dollars(5000));
+  CHECK(yf.unfunded == Money{});
+
+  // 3. Partial redemption: $100,000 I-bond with $25,000 accrued_interest (25% interest share), 0% rate,
+  //    $60,000 pension, $90,000 spending -> withdraws shortfall (> $30k because of federal tax on redeemed interest),
+  //    and redeemed_interest == round(withdrawal * 25000 / 100000), self-consistent with federal tax!
+  const nlohmann::json part_doc = nlohmann::json::parse(R"({
+    "start_year": 2026,
+    "end_year": 2026,
+    "filing_status": "single",
+    "state": "us-wi",
+    "people": [
+      {"name": "Morgan", "birth_date": "1964-05-01", "traditional_balance": "0", "roth_balance": "0"}
+    ],
+    "recurring_income": {"pensions_annuities": "60000"},
+    "investment_return": "0.05",
+    "ss_cola": "0.02",
+    "spending": "90000",
+    "spending_growth": "0",
+    "cash_buckets": [
+      {"name": "Series I Bonds", "balance": "100000", "accrued_interest": "25000", "interest_rate": "0",
+       "tax_treatment": "i_bond", "withdrawal_priority": 1}
+    ]
+  })");
+  const PlanResult rp = run_plan(plan_from_json(part_doc), retiretier::test::rules_dir());
+  const auto& yp = rp.years[0];
+  CHECK(yp.unfunded == Money{});
+  CHECK(yp.cash_buckets[0].withdrawal > Money::dollars(30000));
+  CHECK(yp.cash_buckets[0].withdrawal < Money::dollars(100000));
+  // Pro-rata share is 25% of withdrawal (within 1 cent rounding).
+  const Money expected_ri = Money::from_cents((yp.cash_buckets[0].withdrawal.cents() + 2) / 4);
+  CHECK(yp.cash_buckets[0].redeemed_interest == expected_ri);
+  CHECK(yp.household.income.taxable_interest == yp.cash_buckets[0].redeemed_interest);
+  CHECK(yp.household.income.us_government_interest == yp.cash_buckets[0].redeemed_interest);
+  CHECK(yp.cash_buckets[0].deferred_interest_end == Money::dollars(25000) - yp.cash_buckets[0].redeemed_interest);
+  CHECK(yp.cash_buckets[0].end == Money::dollars(100000) - yp.cash_buckets[0].withdrawal);
+
+  // 4. Combined ring-fence + I-bond: excluded from withdrawals, compounds tax-deferred untouched.
+  nlohmann::json rf_ibond = full_doc;
+  rf_ibond["cash_buckets"][0]["exclude_from_withdrawals"] = true;
+  rf_ibond["cash_buckets"][0]["interest_rate"] = "0.05";
+  const PlanResult rfi = run_plan(plan_from_json(rf_ibond), retiretier::test::rules_dir());
+  CHECK(rfi.years[0].cash_buckets[0].withdrawal == Money{});
+  CHECK(rfi.years[0].cash_buckets[0].redeemed_interest == Money{});
+  CHECK(rfi.years[0].cash_buckets[0].deferred_interest_end == Money::dollars(6000));
+  CHECK(rfi.years[0].cash_buckets[0].end == Money::dollars(21000));
+  CHECK(rfi.years[0].household.income.taxable_interest == Money{});
+
+  // 5. Validation checks.
+  nlohmann::json bad = hold_doc;
+  bad["cash_buckets"][1]["accrued_interest"] = "60000";  // > balance
+  CHECK_THROWS_AS(plan_from_json(bad), std::invalid_argument);
+
+  bad["cash_buckets"][1]["accrued_interest"] = "-100";
+  CHECK_THROWS_AS(plan_from_json(bad), std::invalid_argument);
+
+  bad["cash_buckets"][1]["accrued_interest"] = "1000";
+  bad["cash_buckets"][1]["state_tax_exempt"] = true;  // invalid on i_bond
+  CHECK_THROWS_AS(plan_from_json(bad), std::invalid_argument);
+
+  nlohmann::json bad_ord = hold_doc;
+  bad_ord["cash_buckets"][0]["accrued_interest"] = "100";  // invalid on ordinary
+  CHECK_THROWS_AS(plan_from_json(bad_ord), std::invalid_argument);
+
+  nlohmann::json bad_brok = hold_doc;
+  bad_brok["brokerage_buckets"] = nlohmann::json::array({
+      {{"name", "Bad IBond"}, {"balance", "10000"}, {"interest_rate", "0.04"}, {"tax_treatment", "i_bond"}},
+  });
+  CHECK_THROWS_AS(plan_from_json(bad_brok), std::invalid_argument);
+}
