@@ -20,8 +20,8 @@ coverage before Medicare and the premium tax credit).
 | `recurring_income` | The same every year (not grown): `wages`, `taxable_interest`, `us_government_interest`, `tax_exempt_interest`, `tax_exempt_interest_wi_exempt`, `pensions_annuities`, `other_ordinary_income`, `adjustments`, `ordinary_dividends`, `qualified_dividends` (part of `ordinary_dividends`), `long_term_capital_gains`, `short_term_capital_gains` (net gains received in cash, non-negative). |
 | `capital_loss_carryover` | Capital loss carryovers into `start_year`, as positive amounts: `short_term`, `long_term` (federal, Schedule D lines 6 and 14) and `wi_short_term`, `wi_long_term` (Wisconsin keeps its own, Schedule WD lines 7 and 16). Default 0. |
 | `state` | `"us-wi"` or omitted. `wisconsin_exclude_conversions: true` takes the conservative reading of the 67+ subtraction. |
-| `deductions` | Expenses that can be itemized: federal Schedule A, and Wisconsin's itemized deduction and school property tax credits (below). |
-| `wisconsin_credits` | Rent, for Wisconsin's school property tax credit (below). Needs `state` `"us-wi"`. |
+| `deductions` | Expenses that can be itemized: federal Schedule A, and Wisconsin's itemized deduction, school property tax and homestead credits (below). |
+| `wisconsin_credits` | Rent, for Wisconsin's school property tax and homestead credits (below). Needs `state` `"us-wi"`. |
 | `conversions` | Roth conversion strategy (below). |
 | `magi_history` | `{"2024": {"magi": "...", "filing_status": "mfj"}, ...}`: MAGI already on record. IRMAA looks back two years, so the first two plan years need it; without it IRMAA is reported unknown, never $0. |
 | `investment_return` | Annual return on both accounts. |
@@ -168,7 +168,7 @@ modeled, nor is the five-year rule.
 |---|---|
 | `medical_expenses` | Medical and dental expenses as on Schedule A line 1, before the 7.5%-of-AGI floor (the plan applies it): out-of-pocket costs, other than the insurance premiums below. |
 | `medical_insurance_premiums` | Medical care insurance premiums paid with after-tax money and not figured by the plan: Part D plans, Medigap, Medicare Advantage, dental and vision coverage. Not long-term care insurance, and not premiums an employer pays or that are paid before tax. They are medical expenses federally, and Wisconsin subtracts them (below). |
-| `property_tax` | Real estate taxes on the home (Schedule A line 5b), less special assessments and service charges. Wisconsin's school property tax credit uses it too. |
+| `property_tax` | Real estate taxes on the home (Schedule A line 5b), less special assessments and service charges. Wisconsin's school property tax and homestead credits use it too. |
 | `mortgage_interest` | Deductible home mortgage interest (Schedule A line 8; enter what Form 1098 and the debt limits allow). |
 | `charitable_gifts` | Gifts to charity paid in cash. QCDs are excluded from income instead and do not belong here. |
 | `charitable_carryover` | Cash gifts from before `start_year` still to be deducted (your last return's carryover), by the year they were made: each year one of the 5 before `start_year`. Not grown. |
@@ -259,6 +259,28 @@ Each year Wisconsin's tax before credits is reduced, not below zero, by:
   those subtracted as medical care insurance), less the Wisconsin standard
   deduction.
 
+And then, refundable (it can take the year's Wisconsin tax below zero, a
+refund the plan counts in the year):
+
+- **Homestead credit** (ss. 71.51-71.55, Schedule H, Form 1 line 34): for a
+  household with someone 62 or older by December 31 (a January 1 birthday
+  counts the year before), or with wages, and household income under
+  $24,680. Property taxes plus 20% of rent with heat or 25% without, up to
+  $1,460, less an amount for household income over $8,060 (Table A); the
+  credit is 80% of what is left (Table B), at least $10. Figured as DOR's
+  tables do, at each step's midpoint: Table A in $115 steps of household
+  income, Table B in $10 steps. Table A matches the statute's 8.785% only
+  unrounded, as 1,460 / 16,620, which brings the credit to zero exactly at
+  $24,680; the tests check every row of both 2026 tables. Household income
+  is Wisconsin income plus what it leaves out: Social Security (all of it),
+  QCDs, Roth withdrawals, Treasury and Wisconsin-exempt bond interest, and
+  capital gains in full with no losses or carryovers against them (Pub.
+  127; each holding period's net for the year is taken as one sale). Roth
+  withdrawals are sized after the year's taxes, so when there is a credit
+  the plan figures them again with the credit they lower until they settle.
+  Schedule A deducts the Wisconsin tax before this refund. The amounts are
+  set by statute and not indexed.
+
 **Medical care insurance subtraction** (s. 71.05(6)(b)35., 38. and 42.;
 2026 Schedule SB line 6). Wisconsin subtracts all the medical care
 insurance paid in the year: `medical_insurance_premiums` and the premiums the
@@ -273,21 +295,29 @@ still working should leave out premiums of a plan an employer pays for in
 full (subdivisions 35. and 42. treat those differently).
 
 Claiming the 67+ retirement subtraction gives up every Wisconsin credit for
-that year (s. 71.05(6)(b)54m.d.). The subtraction is optional, so each year
+that year (s. 71.05(6)(b)54m.d.), the homestead credit too (Schedule H
+instructions, Step 2h). The subtraction is optional, so each year
 the plan figures the return both ways and keeps the one with less tax (a tie
 keeps the subtraction); the year's notes say which and by how much. The
 subtraction usually wins, but not with a small subtraction against a full
-property tax credit.
+property tax credit, or for a household with a homestead credit and
+little tax.
 
 Not modeled: on Schedule A, general sales taxes (instead of income tax),
 personal property taxes, the mortgage interest limits (enter the deductible
 amount), investment interest, gifts of property and their 30% and 50% limits,
-casualty losses and other itemized deductions; in Wisconsin, the homestead
-credit, the married couple credit (it needs earned income) and other
-credits, the long-term care insurance subtraction, and the AGI limits and
-carryovers of gifts on Schedule 1 (the itemized deduction credit counts the
-year's cash gifts as entered; Wisconsin follows the IRC as of December 31,
-2022).
+casualty losses and other itemized deductions; in Wisconsin, the married
+couple credit (it needs earned income) and other credits, the long-term
+care insurance subtraction, and the AGI limits and carryovers of gifts on
+Schedule 1 (the itemized deduction credit counts the year's cash gifts as
+entered; Wisconsin follows the IRC as of December 31, 2022). For the
+homestead credit: a claimant under 62 who is disabled (only wages qualify
+one under 62), dependents ($500 each), married filing separately, a year of
+marriage, separation or a death (the plan uses the year's return as it is),
+income Schedule H counts that a plan does not have (nontaxable pensions,
+support, public assistance, and so on), and the property tax bill's timing
+(the plan uses the year's `property_tax`, where Schedule H uses that year's
+bill, payable the next).
 
 ## How a year runs
 

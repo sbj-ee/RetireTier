@@ -25,6 +25,7 @@ void validate_household(const HouseholdYear& h) {
   require_non_negative("ira_distributions", in.ira_distributions);
   require_non_negative("qualified_charitable_distributions", in.qualified_charitable_distributions);
   require_non_negative("roth_conversions", in.roth_conversions);
+  require_non_negative("roth_distributions", in.roth_distributions);
   require_non_negative("other_ordinary_income", in.other_ordinary_income);
   require_non_negative("social_security_benefits", in.social_security_benefits);
   require_non_negative("adjustments", in.adjustments);

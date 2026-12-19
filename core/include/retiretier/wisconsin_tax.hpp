@@ -59,8 +59,14 @@ struct WisconsinTax {
   Money itemized_total;
   Money itemized_deduction_credit;
   Money school_property_tax_credit;  // line 17: renter's and homeowner's
-  Money credits;  // line 22: the credits, not more than the tax
-  Money tax;      // line 23: net tax, after credits
+  Money credits;     // line 22: the credits, not more than the tax
+  Money net_tax;     // line 23: net tax, after those credits (deducted federally as state income tax)
+  // Homestead credit (Schedule H, Form 1 line 34): refundable, so it can
+  // take the year below zero.
+  Money homestead_household_income;  // Schedule H line 12c, when figured
+  Money homestead_property_taxes;    // line 15: property taxes and rent constituting them
+  Money homestead_credit;            // line 19
+  Money tax;  // net tax less refundable credits: what the household pays (negative: a refund)
   // Claiming the 67+ subtraction bars every Wisconsin credit that year
   // (s. 71.05(6)(b)54m. d.). It is optional: the household claims it, or
   // the credits, whichever leaves less tax (ties: the subtraction).
@@ -110,11 +116,23 @@ struct WisconsinTax {
 //   separately) in all. Figured as DOR's tables do: each amount falls in a
 //   $25 (property taxes) or $100 (rent) step, and the credit is that of
 //   the step's midpoint, rounded to the dollar.
+// - Homestead credit (ss. 71.51-71.55, Schedule H), refundable: for a
+//   household with someone 62 or older by year end (age attained the day
+//   before the birthday) or with wages, and household income under
+//   $24,680. Household income is Wisconsin income plus Social Security,
+//   QCDs and Roth distributions, nontaxable interest, and the year's
+//   capital gains with no losses or carryovers against them (Pub. 127: per
+//   transaction, each holding period's net taken as one). Property taxes
+//   plus 20% (heat included) or 25% of rent, up to $1,460, less Table A's
+//   amount for the household income, and 80% of that by Table B (at least
+//   $10). Figured as DOR's tables do.
 // Claiming the 67+ subtraction gives up the credits; both ways are
 // figured and the lower net tax is taken.
 //
-// Not modeled: other credits (homestead, married couple, earned income and
-// so on), the $5,000 subtraction for 65+ under $15,000/$30,000 AGI, the 60%
+// Not modeled: for the homestead credit, disability (under 62 without
+// wages), dependents, married filing separately, and the other income
+// Schedule H counts (nontaxable pensions, support, public assistance);
+// other credits (married couple, earned income and so on), the $5,000 subtraction for 65+ under $15,000/$30,000 AGI, the 60%
 // exclusion for farm assets, federal/Wisconsin basis differences,
 // dependents, part-year residency, other modifications. A married person
 // filing as head of household (married, not filing jointly: $1,500 loss
@@ -129,5 +147,13 @@ Money wisconsin_standard_deduction(Rules wi_rules, FilingStatus status, Money wi
 // The school property tax credit for a year's property taxes and rent, by
 // DOR's tables, before the limit of the tax.
 Money school_property_tax_credit(Rules wi_rules, FilingStatus status, Money property_tax, const WisconsinCreditInputs& rent);
+
+// Homestead credit Table A: the amount for a household income (Schedule H
+// line 17). Table B: the credit for line 18 (property taxes counted, up to
+// $1,460, less line 17). homestead_credit: line 19 for a household income
+// and property taxes plus rent constituting property taxes (line 15).
+Money homestead_table_a(Rules wi_rules, Money household_income);
+Money homestead_table_b(Rules wi_rules, Money line18);
+Money homestead_credit(Rules wi_rules, Money household_income, Money property_taxes);
 
 }  // namespace retiretier

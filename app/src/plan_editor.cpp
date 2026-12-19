@@ -218,7 +218,7 @@ void PlanEditor::build() {
   }
   add(ded, tr("Property tax"), ded_at + QStringLiteral("property_tax"), Kind::Money, true,
       tr("Real estate taxes, deducted with the state income tax up to the SALT limit; Wisconsin's school "
-         "property tax credit counts them on the home (at most $300). ") +
+         "property tax and homestead credits count them on the home. ") +
           each_year);
   add(ded, tr("Mortgage interest"), ded_at + QStringLiteral("mortgage_interest"), Kind::Money, true, each_year);
   add(ded, tr("Gifts to charity"), ded_at + QStringLiteral("charitable_gifts"), Kind::Money, true,
@@ -229,10 +229,10 @@ void PlanEditor::build() {
 
   QFormLayout* wi = section(tr("Wisconsin credits"));
   add(wi, tr("Rent includes heat"), QStringLiteral("wisconsin_credits/rent_includes_heat"), Kind::Flag, true,
-      tr("Needed with rent: the credit counts 20% of rent with heat, 25% without"),
+      tr("Needed with rent: the credits count 20% of rent with heat, 25% without"),
       {QString(), QStringLiteral("true"), QStringLiteral("false")});
   add(wi, tr("Rent"), QStringLiteral("wisconsin_credits/rent"), Kind::Money, true,
-      tr("For the school property tax credit. ") + each_year);
+      tr("For the school property tax and homestead credits. ") + each_year);
   if (!legacy_deductions_) {
     add(wi, tr("Growth %"), QStringLiteral("wisconsin_credits/growth"), Kind::Rate, true,
         tr("Of rent. Empty: the spending growth"));

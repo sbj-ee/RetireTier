@@ -1,0 +1,15 @@
+{
+  "tax_year": 2026,
+  "filing_status": "single",
+  "primary": {
+    "birth_date": "1956-03-20"
+  },
+  "income": {
+    "social_security_benefits": "14000",
+    "ira_distributions": "6000",
+    "taxable_interest": "500"
+  },
+  "deductions": {
+    "property_tax": "2000"
+  }
+}

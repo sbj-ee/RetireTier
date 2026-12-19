@@ -31,6 +31,8 @@ struct HouseholdIncome {
   Money ira_distributions;       // gross traditional IRA / 401(k) withdrawals, incl. QCDs
   Money qualified_charitable_distributions;  // part of ira_distributions paid to charity
   Money roth_conversions;        // fully taxable (no after-tax basis assumed)
+  Money roth_distributions;      // Roth IRA withdrawals: not taxed, but household income for
+                                 // Wisconsin's homestead credit
   Money other_ordinary_income;   // anything else taxed at ordinary rates
   Money ordinary_dividends;      // Form 1040 line 3b, all dividends
   Money qualified_dividends;     // line 3a, the part of ordinary_dividends taxed at capital gain rates

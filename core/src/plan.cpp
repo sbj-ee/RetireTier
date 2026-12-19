@@ -769,11 +769,15 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
       return returns(h, false).taxes.federal;
     };
 
+    // Roth withdrawals are not taxed, but they are household income for
+    // Wisconsin's homestead credit; set once the year's Roth need is known.
+    Money roth_income;
     // Taxes, given an extra (spending) traditional withdrawal and brokerage
     // sale; the conversion is recomputed for them.
     const auto evaluate = [&](Money extra, Money sale, bool traced) {
       Evaluation e;
       e.household = h0;
+      e.household.income.roth_distributions = roth_income;
       e.household.income.ira_distributions += extra;
       e.household.income.long_term_capital_gains += gain_of(sale);
       const Money available = room_total - extra;
@@ -906,7 +910,25 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
         }
       }
     }
-    const Evaluation e = evaluate(extra, sale, true);
+    Evaluation e = evaluate(extra, sale, true);
+    // Spending the cash and accounts do not cover comes from Roth (below).
+    // With a homestead credit, that Roth withdrawal is household income and
+    // lowers the credit, which takes more Roth: from none, each pass uses
+    // the last pass's need. The need only grows, and the credit only falls,
+    // so it settles.
+    if (plan.spending && e.state && e.state->homestead_credit > Money{}) {
+      Money roth_available = e.conversion;
+      for (std::size_t i = 0; i < n; ++i) {
+        if (out.people[i].alive) roth_available += roth[i];
+      }
+      for (int pass = 0; pass < 100; ++pass) {
+        const Money need = min(max(-(net(extra, sale, e) + cash), Money{}), roth_available);
+        if (need <= roth_income) break;
+        roth_income = need;
+        e = evaluate(extra, sale, true);
+        if (e.state->homestead_credit == Money{}) break;
+      }
+    }
     out.conversion_stopped_by = e.stopped_by;
     out.household = e.household;
     out.federal = e.federal;
@@ -947,6 +969,11 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
         what += ")";
         if (st->credits < st->itemized_deduction_credit + st->school_property_tax_credit) what += ", limited to the tax";
         out.notes.push_back(what);
+      }
+      if (st->homestead_credit > Money{}) {
+        out.notes.push_back("Wisconsin homestead credit " + st->homestead_credit.to_string() + " (refundable; household income " +
+                            st->homestead_household_income.to_string() + ", property taxes and rent " +
+                            st->homestead_property_taxes.to_string() + ")");
       }
       if (st->retirement_subtraction_declined > Money{}) {
         out.notes.push_back("Wisconsin 67+ retirement subtraction (" + st->retirement_subtraction_declined.to_string() +
