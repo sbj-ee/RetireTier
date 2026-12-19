@@ -1,7 +1,10 @@
 #include "plan_editor.hpp"
 
 #include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QFile>
+#include <QHeaderView>
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QGroupBox>
@@ -11,12 +14,17 @@
 #include <QListWidget>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QRadioButton>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QScrollArea>
+#include <QTableWidget>
 #include <QTabWidget>
 #include <QVBoxLayout>
 #include <algorithm>
+#include <cstdlib>
+#include <set>
+#include <utility>
 #include <exception>
 #include <string>
 
@@ -120,6 +128,223 @@ QString summarize_patch(const json& patch) {
 }
 
 }  // namespace
+
+// Editor for a YearlyAmount: one constant amount, or an amount for each
+// year (years not listed are 0). Opened by the "By year..." button beside
+// such a field. On OK, result() is the value to write: a string, an object
+// keyed by year, or null to remove the field.
+class YearlyAmountDialog : public QDialog {
+ public:
+  YearlyAmountDialog(const QString& field_label, const json* current, QWidget* parent)
+      : QDialog(parent), original_(current ? *current : json()) {
+    setObjectName(QStringLiteral("yearly_amount_dialog"));
+    setWindowTitle(tr("%1: amounts by year").arg(field_label));
+    auto* v = new QVBoxLayout(this);
+    auto* intro = new QLabel(
+        tr("Use one amount for every year, or list an amount for each year. In a list, a year that is not "
+           "listed is 0, and the amounts are not grown."),
+        this);
+    intro->setWordWrap(true);
+    v->addWidget(intro);
+
+    flat_ = new QRadioButton(tr("Same amount every year"), this);
+    flat_->setObjectName(QStringLiteral("yearly_flat"));
+    by_year_ = new QRadioButton(tr("Amounts by year"), this);
+    by_year_->setObjectName(QStringLiteral("yearly_by_year"));
+    v->addWidget(flat_);
+    flat_amount_ = new QLineEdit(this);
+    flat_amount_->setObjectName(QStringLiteral("yearly_flat_amount"));
+    flat_amount_->setPlaceholderText(tr("not set"));
+    auto* flat_row = new QHBoxLayout();
+    flat_row->addSpacing(24);
+    flat_row->addWidget(flat_amount_);
+    v->addLayout(flat_row);
+    v->addWidget(by_year_);
+
+    table_ = new QTableWidget(0, 2, this);
+    table_->setObjectName(QStringLiteral("yearly_table"));
+    table_->setHorizontalHeaderLabels({tr("Year"), tr("Amount")});
+    table_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    table_->verticalHeader()->setVisible(false);
+    table_->setMinimumHeight(160);
+    auto* table_row = new QHBoxLayout();
+    table_row->addSpacing(24);
+    table_row->addWidget(table_);
+    v->addLayout(table_row);
+    auto* row_btns = new QHBoxLayout();
+    row_btns->addSpacing(24);
+    add_row_ = new QPushButton(tr("Add year"), this);
+    add_row_->setObjectName(QStringLiteral("yearly_add"));
+    remove_row_ = new QPushButton(tr("Remove year"), this);
+    remove_row_->setObjectName(QStringLiteral("yearly_remove"));
+    row_btns->addWidget(add_row_);
+    row_btns->addWidget(remove_row_);
+    row_btns->addStretch(1);
+    v->addLayout(row_btns);
+
+    error_ = new QLabel(this);
+    error_->setObjectName(QStringLiteral("yearly_error"));
+    error_->setWordWrap(true);
+    error_->setStyleSheet(QStringLiteral("QLabel { color: #dc3c3d; }"));
+    v->addWidget(error_);
+
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
+    buttons->setObjectName(QStringLiteral("yearly_buttons"));
+    v->addWidget(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, this, [this] {
+      if (collect()) accept();
+    });
+    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    connect(add_row_, &QPushButton::clicked, this, [this] {
+      by_year_->setChecked(true);
+      const int row = table_->rowCount();
+      table_->insertRow(row);
+      table_->setItem(row, 0, new QTableWidgetItem(next_year()));
+      table_->setItem(row, 1, new QTableWidgetItem(QString()));
+      table_->setCurrentCell(row, 0);
+      table_->editItem(table_->item(row, 0));
+    });
+    connect(remove_row_, &QPushButton::clicked, this, [this] {
+      const int row = table_->currentRow();
+      if (row >= 0) table_->removeRow(row);
+    });
+    connect(flat_, &QRadioButton::toggled, this, [this] { update_enabled(); });
+
+    // Start from the value in the file.
+    if (original_.is_object()) {
+      by_year_->setChecked(true);
+      std::vector<std::pair<int, std::pair<QString, QString>>> rows;
+      for (const auto& [k, val] : original_.items()) {
+        const QString text = val.is_string() ? QString::fromStdString(val.get<std::string>())
+                                             : QString::fromStdString(val.dump());
+        rows.emplace_back(std::atoi(k.c_str()), std::make_pair(QString::fromStdString(k), text));
+      }
+      std::stable_sort(rows.begin(), rows.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+      for (const auto& row_data : rows) {
+        const int row = table_->rowCount();
+        table_->insertRow(row);
+        table_->setItem(row, 0, new QTableWidgetItem(row_data.second.first));
+        table_->setItem(row, 1, new QTableWidgetItem(row_data.second.second));
+      }
+    } else {
+      flat_->setChecked(true);
+      if (original_.is_string()) flat_amount_->setText(QString::fromStdString(original_.get<std::string>()));
+    }
+    update_enabled();
+    resize(420, 420);
+  }
+
+  const json& result() const { return result_; }
+
+  // Checks the entries and builds result(). Shows the reason and returns
+  // false when an entry is not valid.
+  bool collect() {
+    error_->clear();
+    if (flat_->isChecked()) {
+      QString typed = flat_amount_->text();
+      typed.remove(QLatin1Char('$'));
+      typed.remove(QLatin1Char(','));
+      typed = typed.trimmed();
+      if (typed.isEmpty()) {
+        result_ = json();
+        return true;
+      }
+      try {
+        const Money m = Money::parse(typed.toStdString());
+        result_ = m.cents() % 100 == 0 ? std::to_string(m.cents() / 100) : m.to_string();
+      } catch (const std::exception&) {
+        return fail(tr("Amount: an amount in dollars, like 70000 or 70000.50."));
+      }
+      // Unchanged: keep the file's own text.
+      if (original_.is_string() && same_money(original_.get<std::string>(), result_.get<std::string>())) {
+        result_ = original_;
+      }
+      return true;
+    }
+    json out = json::object();
+    std::set<int> seen;
+    for (int row = 0; row < table_->rowCount(); ++row) {
+      const QTableWidgetItem* yi = table_->item(row, 0);
+      const QTableWidgetItem* ai = table_->item(row, 1);
+      const QString yt = yi ? yi->text().trimmed() : QString();
+      QString at = ai ? ai->text() : QString();
+      at.remove(QLatin1Char('$'));
+      at.remove(QLatin1Char(','));
+      at = at.trimmed();
+      if (yt.isEmpty() && at.isEmpty()) continue;  // an empty row is ignored
+      bool ok = false;
+      const int y = yt.toInt(&ok);
+      static const QRegularExpression year_re(QStringLiteral("^\\d{4}$"));
+      if (!ok || !year_re.match(yt).hasMatch() || y < 1900 || y > 2200) {
+        return fail(tr("Row %1: a four-digit year like 2026.").arg(row + 1));
+      }
+      if (!seen.insert(y).second) return fail(tr("%1 is listed twice.").arg(y));
+      if (at.isEmpty()) return fail(tr("%1: an amount is required (use 0 for none).").arg(y));
+      std::string amount;
+      try {
+        const Money m = Money::parse(at.toStdString());
+        amount = m.cents() % 100 == 0 ? std::to_string(m.cents() / 100) : m.to_string();
+      } catch (const std::exception&) {
+        return fail(tr("%1: an amount in dollars, like 70000 or 70000.50.").arg(y));
+      }
+      // Keep the file's own key and text for a year whose amount did not change.
+      std::string key = std::to_string(y);
+      if (original_.is_object()) {
+        for (const auto& [k, v] : original_.items()) {
+          if (std::atoi(k.c_str()) != y) continue;
+          key = k;
+          if (v.is_string() && same_money(v.get<std::string>(), amount)) amount = v.get<std::string>();
+          break;
+        }
+      }
+      out[key] = amount;
+    }
+    result_ = out.empty() ? json() : out;
+    return true;
+  }
+
+ private:
+  static bool same_money(const std::string& a, const std::string& b) {
+    try {
+      return Money::parse(a) == Money::parse(b);
+    } catch (const std::exception&) {
+      return false;
+    }
+  }
+
+  bool fail(const QString& why) {
+    error_->setText(why);
+    return false;
+  }
+
+  QString next_year() const {
+    int best = 0;
+    for (int row = 0; row < table_->rowCount(); ++row) {
+      const QTableWidgetItem* yi = table_->item(row, 0);
+      bool ok = false;
+      const int y = yi ? yi->text().trimmed().toInt(&ok) : 0;
+      if (ok && y > best) best = y;
+    }
+    return best > 0 ? QString::number(best + 1) : QString();
+  }
+
+  void update_enabled() {
+    const bool flat = flat_->isChecked();
+    flat_amount_->setEnabled(flat);
+    table_->setEnabled(!flat);
+    remove_row_->setEnabled(!flat);
+  }
+
+  json original_;
+  json result_;
+  QRadioButton* flat_ = nullptr;
+  QRadioButton* by_year_ = nullptr;
+  QLineEdit* flat_amount_ = nullptr;
+  QTableWidget* table_ = nullptr;
+  QPushButton* add_row_ = nullptr;
+  QPushButton* remove_row_ = nullptr;
+  QLabel* error_ = nullptr;
+};
 
 PlanEditor::PlanEditor(QWidget* parent) : QWidget(parent) {
   auto* outer = new QVBoxLayout(this);
@@ -245,6 +470,10 @@ void PlanEditor::build() {
   magi_filing_ = nullptr;
   magi_lived_ = nullptr;
   magi_remove_ = nullptr;
+  ssa44_list_ = nullptr;
+  ssa44_year_ = nullptr;
+  ssa44_add_ = nullptr;
+  ssa44_remove_ = nullptr;
   brokerage_remove_ = nullptr;
   variant_list_ = nullptr;
   variant_add_ = nullptr;
@@ -364,28 +593,28 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
   // Deductions: federal Schedule A (itemizing when it beats the standard
   // deduction) and Wisconsin's credits. A file from before `deductions`
   // keeps them in wisconsin_credits, and they are edited there.
-  const QString each_year = tr("In the first year, grown each year; amounts by year are edited in the file");
+  const QString each_year = tr("In the first year, grown each year; amounts by year are set with \"By year...\"");
   const QString ded_at = legacy_deductions_ ? QStringLiteral("wisconsin_credits/") : QStringLiteral("deductions/");
   QFormLayout* ded = add_section(layout, parent, tr("Deductions"));
   add(ded, parent, tr("Medical expenses"), ded_at + QStringLiteral("medical_expenses"), Kind::Money, true,
       tr("Before the 7.5%-of-AGI floor: out-of-pocket costs. Medicare Part B premiums, IRMAA and Marketplace "
          "premiums are added by the plan. ") +
-          each_year);
+          each_year, {}, true);
   if (!legacy_deductions_) {
     add(ded, parent, tr("Insurance premiums"), QStringLiteral("deductions/medical_insurance_premiums"), Kind::Money,
         true,
         tr("Part D, Medigap, dental and vision premiums you pay (not long-term care): medical expenses "
            "federally, and Wisconsin subtracts them. ") +
-            each_year);
+            each_year, {}, true);
   }
   add(ded, parent, tr("Property tax"), ded_at + QStringLiteral("property_tax"), Kind::Money, true,
       tr("Real estate taxes, deducted with the state income tax up to the SALT limit; Wisconsin's school "
          "property tax and homestead credits count them on the home. ") +
-          each_year);
-  add(ded, parent, tr("Mortgage interest"), ded_at + QStringLiteral("mortgage_interest"), Kind::Money, true, each_year);
+          each_year, {}, true);
+  add(ded, parent, tr("Mortgage interest"), ded_at + QStringLiteral("mortgage_interest"), Kind::Money, true, each_year, {}, true);
   add(ded, parent, tr("Gifts to charity"), ded_at + QStringLiteral("charitable_gifts"), Kind::Money, true,
       tr("Cash to public charities; not QCDs. Without itemizing, up to $1,000 ($2,000 joint) is deducted. ") +
-          each_year);
+          each_year, {}, true);
   add(ded, parent, tr("Growth %"), ded_at + QStringLiteral("growth"), Kind::Rate, true,
       legacy_deductions_ ? tr("Empty: the spending growth. Also grows rent") : tr("Empty: the spending growth"));
 
@@ -394,7 +623,7 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
       tr("Needed with rent: the credits count 20% of rent with heat, 25% without"),
       {QString(), QStringLiteral("true"), QStringLiteral("false")});
   add(wi, parent, tr("Rent"), QStringLiteral("wisconsin_credits/rent"), Kind::Money, true,
-      tr("For the school property tax and homestead credits. ") + each_year);
+      tr("For the school property tax and homestead credits. ") + each_year, {}, true);
   if (!legacy_deductions_) {
     add(wi, parent, tr("Growth %"), QStringLiteral("wisconsin_credits/growth"), Kind::Rate, true,
         tr("Of rent. Empty: the spending growth"));
@@ -502,6 +731,58 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
     remove_magi_history(y);
   });
 
+  // Form SSA-44 override years.
+  auto* ssa_box = new QGroupBox(tr("Form SSA-44 override years"), parent);
+  auto* ssa_v = new QVBoxLayout(ssa_box);
+  auto* ssa_intro = new QLabel(
+      tr("Plan years in which a life-changing event (work stoppage or reduction, death of a spouse, and others) lets "
+         "IRMAA use that year's own MAGI instead of the MAGI from two years back."),
+      ssa_box);
+  ssa_intro->setWordWrap(true);
+  ssa_intro->setEnabled(false);
+  ssa_v->addWidget(ssa_intro);
+  ssa44_list_ = new QListWidget(ssa_box);
+  ssa44_list_->setObjectName(QStringLiteral("ssa44_list"));
+  ssa44_list_->setMaximumHeight(70);
+  ssa_v->addWidget(ssa44_list_);
+  auto* ssa_row = new QHBoxLayout();
+  ssa44_year_ = new QLineEdit(ssa_box);
+  ssa44_year_->setObjectName(QStringLiteral("ssa44_year"));
+  ssa44_year_->setPlaceholderText(tr("year, e.g. 2028"));
+  ssa44_add_ = new QPushButton(tr("Add year"), ssa_box);
+  ssa44_add_->setObjectName(QStringLiteral("ssa44_add"));
+  ssa44_remove_ = new QPushButton(tr("Remove year"), ssa_box);
+  ssa44_remove_->setObjectName(QStringLiteral("ssa44_remove"));
+  ssa_row->addWidget(ssa44_year_, 1);
+  ssa_row->addWidget(ssa44_add_);
+  ssa_row->addWidget(ssa44_remove_);
+  ssa_v->addLayout(ssa_row);
+  layout->addWidget(ssa_box);
+
+  const auto add_ssa_year = [this] {
+    const QString t = ssa44_year_->text().trimmed();
+    static const QRegularExpression year_re(QStringLiteral("^\\d{4}$"));
+    bool ok = false;
+    const int y = t.toInt(&ok);
+    if (!ok || !year_re.match(t).hasMatch() || y < 1900 || y > 2200) {
+      show_message(tr("Form SSA-44 override year: a four-digit year like 2028."), true);
+      return;
+    }
+    if (add_ssa44_override_year(y)) ssa44_year_->clear();
+  };
+  connect(ssa44_add_, &QPushButton::clicked, this, add_ssa_year);
+  connect(ssa44_year_, &QLineEdit::returnPressed, this, add_ssa_year);
+  connect(ssa44_remove_, &QPushButton::clicked, this, [this] {
+    QListWidgetItem* item = ssa44_list_->currentItem();
+    if (item) {
+      remove_ssa44_override_year(item->data(Qt::UserRole).toInt());
+      return;
+    }
+    bool ok = false;
+    const int y = ssa44_year_->text().trimmed().toInt(&ok);
+    if (ok && remove_ssa44_override_year(y)) ssa44_year_->clear();
+  });
+
   auto* note = new QLabel(
       tr("Changes are saved to the plan file when you leave a field or press Enter (or Ctrl+S), after the whole "
          "plan checks out; only the changed value is rewritten in the file. Leave an optional field empty to remove "
@@ -551,6 +832,26 @@ void PlanEditor::build_people_tab(QVBoxLayout* layout) {
         tr("YYYY-MM (empty: January of first year)"));
     add(p, parent, tr("Death date"), at + QStringLiteral("death_date"), Kind::Date, true,
         tr("Joint plans, one person at most"));
+    add(p, parent, tr("Retirement date"), at + QStringLiteral("retirement_date"), Kind::Date, true,
+        tr("YYYY-MM-DD when this person stops working. Scalar wages and workplace contributions are prorated by "
+           "working months in that year and drop to 0 afterwards"));
+    add(p, parent, tr("Wages"), at + QStringLiteral("wages"), Kind::Money, true,
+        tr("Gross annual wages before pre-tax 401(k) deferral: a constant amount, or amounts by year"), {}, true);
+    add(p, parent, tr("Traditional 401(k) contribution"), at + QStringLiteral("traditional_contribution"), Kind::Money,
+        true, tr("Employee pre-tax deferral: lowers taxable wages and adds to the traditional balance"), {}, true);
+    add(p, parent, tr("Roth 401(k) contribution"), at + QStringLiteral("roth_contribution"), Kind::Money, true,
+        tr("Employee Roth contribution: stays in taxable wages and adds to the Roth balance"), {}, true);
+    add(p, parent, tr("Employer match"), at + QStringLiteral("employer_match"), Kind::Money, true,
+        tr("Employer contribution to the traditional balance"), {}, true);
+    add(p, parent, tr("Defer Medicare until retirement"), at + QStringLiteral("defer_medicare_until_retirement"),
+        Kind::Flag, true,
+        tr("For creditable employer coverage past 65: Medicare starts the first month retired. Needs a retirement "
+           "date; not with a Medicare start year"),
+        {QString(), QStringLiteral("true"), QStringLiteral("false")});
+    add(p, parent, tr("Medicare start year"), at + QStringLiteral("medicare_start_year"), Kind::Year, true,
+        tr("Optional: the year Medicare starts, when deferred past 65. Not before the usual month at 65"));
+    add(p, parent, tr("Medicare start month"), at + QStringLiteral("medicare_start_month"), Kind::Integer, true,
+        tr("1-12, with a Medicare start year (empty: January)"));
   }
   layout->addStretch(1);
 }
@@ -568,36 +869,36 @@ void PlanEditor::build_income_tab(QVBoxLayout* layout) {
 
   QFormLayout* pension = add_section(layout, parent, tr("Pensions and annuities"));
   add(pension, parent, tr("Pensions / annuities"), QStringLiteral("recurring_income/pensions_annuities"), Kind::Money,
-      true, tr("Annual nominal pension or annuity income received every plan year"));
+      true, tr("Annual nominal pension or annuity income received every plan year"), {}, true);
 
   QFormLayout* ordinary = add_section(layout, parent, tr("Wages and other ordinary income"));
   add(ordinary, parent, tr("Wages"), QStringLiteral("recurring_income/wages"), Kind::Money, true,
-      tr("Annual wages or salary"));
+      tr("Annual wages or salary"), {}, true);
   add(ordinary, parent, tr("Other ordinary income"), QStringLiteral("recurring_income/other_ordinary_income"),
-      Kind::Money, true);
+      Kind::Money, true, QString(), {}, true);
   add(ordinary, parent, tr("Adjustments to income"), QStringLiteral("recurring_income/adjustments"), Kind::Money, true,
-      tr("Above-the-line deductions reducing AGI"));
+      tr("Above-the-line deductions reducing AGI"), {}, true);
 
   QFormLayout* interest = add_section(layout, parent, tr("Interest"));
   add(interest, parent, tr("Taxable interest"), QStringLiteral("recurring_income/taxable_interest"), Kind::Money, true,
-      tr("Beyond the cash account's own interest"));
+      tr("Beyond the cash account's own interest"), {}, true);
   add(interest, parent, tr("U.S. government interest"), QStringLiteral("recurring_income/us_government_interest"),
-      Kind::Money, true, tr("Taxable federally, exempt from Wisconsin income tax"));
+      Kind::Money, true, tr("Taxable federally, exempt from Wisconsin income tax"), {}, true);
   add(interest, parent, tr("Tax-exempt interest"), QStringLiteral("recurring_income/tax_exempt_interest"), Kind::Money,
-      true, tr("Federally exempt municipal bond interest (counts in IRMAA MAGI and SS provisional income)"));
+      true, tr("Federally exempt municipal bond interest (counts in IRMAA MAGI and SS provisional income)"), {}, true);
   add(interest, parent, tr("WI-exempt municipal interest"),
       QStringLiteral("recurring_income/tax_exempt_interest_wi_exempt"), Kind::Money, true,
-      tr("Subset of tax-exempt interest also exempt in Wisconsin"));
+      tr("Subset of tax-exempt interest also exempt in Wisconsin"), {}, true);
 
   QFormLayout* inv = add_section(layout, parent, tr("Dividends and capital gains"));
   add(inv, parent, tr("Ordinary dividends"), QStringLiteral("recurring_income/ordinary_dividends"), Kind::Money, true,
-      tr("Total recurring ordinary dividends (beyond the brokerage account)"));
+      tr("Total recurring ordinary dividends (beyond the brokerage account)"), {}, true);
   add(inv, parent, tr("Qualified dividends"), QStringLiteral("recurring_income/qualified_dividends"), Kind::Money, true,
-      tr("Portion of ordinary dividends taxed at capital-gains rates"));
+      tr("Portion of ordinary dividends taxed at capital-gains rates"), {}, true);
   add(inv, parent, tr("Long-term capital gains"), QStringLiteral("recurring_income/long_term_capital_gains"),
-      Kind::Money, true);
+      Kind::Money, true, QString(), {}, true);
   add(inv, parent, tr("Short-term capital gains"), QStringLiteral("recurring_income/short_term_capital_gains"),
-      Kind::Money, true);
+      Kind::Money, true, QString(), {}, true);
 
   layout->addStretch(1);
 }
@@ -707,7 +1008,7 @@ void PlanEditor::build_variants_tab(QVBoxLayout* layout) {
                     QStringLiteral("withdrawal_limits/max_aca_income_percent"), Kind::Integer);
   add_variant_field(form, variant_box_, tr("Pensions / annuities"),
                     QStringLiteral("recurring_income/pensions_annuities"), Kind::Money,
-                    tr("Override annual pension/annuity income"));
+                    tr("Override annual pension/annuity income"), {}, true);
   add_variant_field(form, variant_box_, tr("Tax rate on trad. left %"), QStringLiteral("ending_traditional_tax_rate"),
                     Kind::Rate);
   vbox->addLayout(form);
@@ -773,7 +1074,7 @@ void PlanEditor::build_variants_tab(QVBoxLayout* layout) {
 }
 
 void PlanEditor::add(QFormLayout* form, QWidget* parent, const QString& label, const QString& key, Kind kind,
-                     bool optional, const QString& tip, QStringList choices) {
+                     bool optional, const QString& tip, QStringList choices, bool by_year) {
   Field f;
   f.key = key;
   f.path = parse_key(key);
@@ -800,12 +1101,16 @@ void PlanEditor::add(QFormLayout* form, QWidget* parent, const QString& label, c
   }
   f.widget->setObjectName(key);
   if (!tip.isEmpty()) f.widget->setToolTip(tip);
-  form->addRow(label, f.widget);
+  if (by_year && kind == Kind::Money) {
+    add_by_year_button(form, parent, label, f.widget, key, false);
+  } else {
+    form->addRow(label, f.widget);
+  }
   fields_.push_back(std::move(f));
 }
 
 void PlanEditor::add_variant_field(QFormLayout* form, QWidget* parent, const QString& label, const QString& patch_key,
-                                   Kind kind, const QString& tip, QStringList choices) {
+                                   Kind kind, const QString& tip, QStringList choices, bool by_year) {
   VariantField vf;
   vf.patch_key = patch_key;
   vf.kind = kind;
@@ -843,7 +1148,11 @@ void PlanEditor::add_variant_field(QFormLayout* form, QWidget* parent, const QSt
   }
   vf.widget->setObjectName(QStringLiteral("variant_patch/") + patch_key);
   if (!tip.isEmpty()) vf.widget->setToolTip(tip);
-  form->addRow(label, vf.widget);
+  if (by_year && kind == Kind::Money) {
+    add_by_year_button(form, parent, label, vf.widget, patch_key, true);
+  } else {
+    form->addRow(label, vf.widget);
+  }
   variant_fields_.push_back(std::move(vf));
 }
 
@@ -892,6 +1201,7 @@ void PlanEditor::fill() {
     brokerage_remove_->setEnabled(has_br);
   }
   fill_magi_history();
+  fill_ssa44();
   fill_variants();
   filling_ = false;
   update_dirty();
@@ -1478,6 +1788,180 @@ QString PlanEditor::variant_field_text(int index, const QString& patch_key) cons
   const VariantField* vf = variant_field(patch_key);
   if (!vf) return {};
   return shown_variant_field(index, *vf);
+}
+
+void PlanEditor::add_by_year_button(QFormLayout* form, QWidget* parent, const QString& label, QWidget* line,
+                                    const QString& key, bool variant) {
+  auto* row = new QWidget(parent);
+  auto* h = new QHBoxLayout(row);
+  h->setContentsMargins(0, 0, 0, 0);
+  h->addWidget(line, 1);
+  auto* button = new QPushButton(tr("By year..."), row);
+  button->setObjectName((variant ? QStringLiteral("by_year/variant_patch/") : QStringLiteral("by_year/")) + key);
+  button->setToolTip(tr("Use one amount every year, or an amount for each year"));
+  h->addWidget(button);
+  form->addRow(label, row);
+  connect(button, &QPushButton::clicked, this, [this, key, variant] {
+    if (variant) {
+      const int idx = selected_variant();
+      if (idx >= 0) edit_yearly_amount(key, idx);
+    } else {
+      edit_yearly_amount(key);
+    }
+  });
+}
+
+nlohmann::json PlanEditor::yearly_amount(const QString& key) const {
+  const json* v = text_ ? text_->find(parse_key(key)) : nullptr;
+  return v ? *v : json();
+}
+
+nlohmann::json PlanEditor::variant_yearly_amount(int index, const QString& patch_key) const {
+  if (!text_ || index < 0 || index >= variant_count()) return json();
+  const json* v = text_->find(variant_patch_path(index, patch_key));
+  return v ? *v : json();
+}
+
+bool PlanEditor::write_yearly_amount(const JsonPath& path, const nlohmann::json& value, const QString& what) {
+  if (!text_) return false;
+  if (!value.is_null() && !value.is_string() && !value.is_object()) {
+    show_message(tr("Not saved: %1 is an amount or amounts by year.").arg(what), true);
+    return false;
+  }
+  const json* cur = text_->find(path);
+  const json before_value = cur ? *cur : json();
+  if (before_value == value || (value.is_null() && !cur)) {
+    fill();
+    return true;
+  }
+  JsonText next = *text_;
+  try {
+    if (value.is_null()) {
+      next.remove(path);
+      // Prune containers the removal emptied, as clearing the field by hand does:
+      // a top-level object such as recurring_income, or an object inside a
+      // variant's patch such as variants[i]/patch/recurring_income.
+      if (path.size() >= 2) {
+        JsonPath parent_path(path.begin(), path.end() - 1);
+        const json* parent_val = next.find(parent_path);
+        const bool empty = parent_val && parent_val->is_object() && parent_val->empty();
+        if (empty && parent_path.size() == 1 && std::holds_alternative<std::string>(parent_path[0]) &&
+            should_prune_empty_top_level(std::get<std::string>(parent_path[0]))) {
+          next.remove(parent_path);
+        } else if (empty && parent_path.size() >= 4 && std::holds_alternative<std::string>(parent_path[0]) &&
+                   std::get<std::string>(parent_path[0]) == "variants") {
+          next.remove(parent_path);
+        }
+      }
+    } else {
+      next.set(path, value);
+    }
+  } catch (const std::exception& e) {
+    show_message(tr("Not saved: %1").arg(QString::fromUtf8(e.what())), true);
+    return false;
+  }
+  return commit_doc(std::move(next), tr("Saved %1.").arg(what));
+}
+
+bool PlanEditor::set_yearly_amount(const QString& key, const nlohmann::json& value) {
+  const Field* f = field(key);
+  if (!f || f->kind != Kind::Money) {
+    show_message(tr("Not saved: %1 is not an amount field.").arg(key), true);
+    return false;
+  }
+  return write_yearly_amount(f->path, value, key);
+}
+
+bool PlanEditor::set_variant_yearly_amount(int index, const QString& patch_key, const nlohmann::json& value) {
+  const VariantField* vf = variant_field(patch_key);
+  if (!text_ || index < 0 || index >= variant_count() || !vf || vf->kind != Kind::Money) {
+    show_message(tr("Not saved: no variant amount field %1.").arg(patch_key), true);
+    return false;
+  }
+  return write_yearly_amount(variant_patch_path(index, patch_key), value,
+                             tr("variant %1").arg(patch_key));
+}
+
+bool PlanEditor::edit_yearly_amount(const QString& key, int variant) {
+  if (!text_) return false;
+  if (dirty_ && !commit_pending()) return false;
+  const json current = variant >= 0 ? variant_yearly_amount(variant, key) : yearly_amount(key);
+  if (!current.is_null() && !current.is_string() && !current.is_object()) return false;
+  QString label = key;
+  if (variant >= 0) label = tr("Variant %1").arg(key);
+  YearlyAmountDialog dialog(label, current.is_null() ? nullptr : &current, this);
+  if (dialog.exec() != QDialog::Accepted) return false;
+  const json& result = dialog.result();
+  const json before = current.is_null() ? json() : current;
+  if (result == before) return false;
+  return variant >= 0 ? set_variant_yearly_amount(variant, key, result) : set_yearly_amount(key, result);
+}
+
+std::vector<int> PlanEditor::ssa44_override_years() const {
+  std::vector<int> years;
+  const json* a = text_ ? text_->find({std::string("ssa44_override_years")}) : nullptr;
+  if (a && a->is_array()) {
+    for (const auto& v : *a) {
+      if (v.is_number_integer()) years.push_back(v.get<int>());
+    }
+  }
+  std::sort(years.begin(), years.end());
+  return years;
+}
+
+void PlanEditor::fill_ssa44() {
+  if (!ssa44_list_) return;
+  const bool prev_filling = filling_;
+  filling_ = true;
+  ssa44_list_->clear();
+  for (const int y : ssa44_override_years()) {
+    auto* item = new QListWidgetItem(QString::number(y), ssa44_list_);
+    item->setData(Qt::UserRole, y);
+  }
+  if (ssa44_remove_) ssa44_remove_->setEnabled(ssa44_list_->count() > 0);
+  filling_ = prev_filling;
+}
+
+bool PlanEditor::add_ssa44_override_year(int year) {
+  if (!text_) return false;
+  std::vector<int> years = ssa44_override_years();
+  if (std::find(years.begin(), years.end(), year) != years.end()) {
+    show_message(tr("%1 is already a Form SSA-44 override year.").arg(year), true);
+    return false;
+  }
+  years.push_back(year);
+  std::sort(years.begin(), years.end());
+  JsonText next = *text_;
+  try {
+    next.set({std::string("ssa44_override_years")}, years);
+  } catch (const std::exception& e) {
+    show_message(tr("Not saved: %1").arg(QString::fromUtf8(e.what())), true);
+    return false;
+  }
+  return commit_doc(std::move(next), tr("Added Form SSA-44 override year %1.").arg(year));
+}
+
+bool PlanEditor::remove_ssa44_override_year(int year) {
+  if (!text_) return false;
+  std::vector<int> years = ssa44_override_years();
+  const auto it = std::find(years.begin(), years.end(), year);
+  if (it == years.end()) {
+    show_message(tr("%1 is not a Form SSA-44 override year.").arg(year), true);
+    return false;
+  }
+  years.erase(it);
+  JsonText next = *text_;
+  try {
+    if (years.empty()) {
+      next.remove({std::string("ssa44_override_years")});
+    } else {
+      next.set({std::string("ssa44_override_years")}, years);
+    }
+  } catch (const std::exception& e) {
+    show_message(tr("Not saved: %1").arg(QString::fromUtf8(e.what())), true);
+    return false;
+  }
+  return commit_doc(std::move(next), tr("Removed Form SSA-44 override year %1.").arg(year));
 }
 
 bool PlanEditor::write_to(const QString& target, const std::string& text) {

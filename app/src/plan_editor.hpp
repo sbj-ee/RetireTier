@@ -6,6 +6,7 @@
 #include <memory>
 #include <optional>
 #include <vector>
+#include <vector>
 
 #include <nlohmann/json.hpp>
 
@@ -61,6 +62,26 @@ class PlanEditor : public QWidget {
 
   // Removes the entire "brokerage" object from the plan.
   bool remove_brokerage();
+
+  // Amounts by year (YearlyAmount). The value at key (e.g.
+  // "recurring_income/wages" or "people/0/wages") as stored: a string, an
+  // object keyed by year, or null when not set.
+  nlohmann::json yearly_amount(const QString& key) const;
+  // Writes value (a string, an object keyed by year, or null to remove) at
+  // key after the whole plan checks out. True if saved or unchanged.
+  bool set_yearly_amount(const QString& key, const nlohmann::json& value);
+  // The same for a variant's patch (patch_key e.g.
+  // "recurring_income/pensions_annuities").
+  nlohmann::json variant_yearly_amount(int index, const QString& patch_key) const;
+  bool set_variant_yearly_amount(int index, const QString& patch_key, const nlohmann::json& value);
+  // Opens the by-year editor for key (or, with variant >= 0, for that
+  // variant's patch_key). True if the dialog saved a change.
+  bool edit_yearly_amount(const QString& key, int variant = -1);
+
+  // Form SSA-44 override years (ssa44_override_years), sorted.
+  std::vector<int> ssa44_override_years() const;
+  bool add_ssa44_override_year(int year);
+  bool remove_ssa44_override_year(int year);
 
   // MAGI history (IRMAA two-year lookback) helpers.
   int magi_history_count() const;
@@ -119,12 +140,17 @@ class PlanEditor : public QWidget {
 
   QFormLayout* add_section(QVBoxLayout* layout, QWidget* parent, const QString& title);
   void add(QFormLayout* form, QWidget* parent, const QString& label, const QString& key, Kind kind, bool optional,
-           const QString& tip = {}, QStringList choices = {});
+           const QString& tip = {}, QStringList choices = {}, bool by_year = false);
   void add_variant_field(QFormLayout* form, QWidget* parent, const QString& label, const QString& patch_key,
-                         Kind kind, const QString& tip = {}, QStringList choices = {});
+                         Kind kind, const QString& tip = {}, QStringList choices = {}, bool by_year = false);
 
   void fill();  // fields, MAGI history, and variants from text_
   void fill_magi_history();
+  void fill_ssa44();
+  // Puts the line edit and a "By year..." button side by side in the form row.
+  void add_by_year_button(QFormLayout* form, QWidget* parent, const QString& label, QWidget* line, const QString& key,
+                          bool variant);
+  bool write_yearly_amount(const JsonPath& path, const nlohmann::json& value, const QString& what);
   void fill_variants();
   void fill_selected_variant();
 
@@ -166,6 +192,12 @@ class PlanEditor : public QWidget {
   QComboBox* magi_filing_ = nullptr;
   QComboBox* magi_lived_ = nullptr;
   QPushButton* magi_remove_ = nullptr;
+
+  // Form SSA-44 override years (on the Plan tab).
+  QListWidget* ssa44_list_ = nullptr;
+  QLineEdit* ssa44_year_ = nullptr;
+  QPushButton* ssa44_add_ = nullptr;
+  QPushButton* ssa44_remove_ = nullptr;
 
   // Brokerage controls (on the Brokerage tab).
   QPushButton* brokerage_remove_ = nullptr;
