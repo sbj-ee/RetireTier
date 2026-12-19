@@ -62,4 +62,20 @@ std::string bracket_rule_id(Rules rules, FilingStatus status);
 // negative taxable income and RulesError for an unsupported jurisdiction.
 Money income_tax(Rules rules, FilingStatus status, Money taxable_income);
 
+// Employee FICA payroll taxes on working-year gross wages (pre-tax 401(k)
+// deferrals do not reduce FICA wages, IRC 3121(v)(1)(A)):
+//   - OASDI (Social Security): 6.2% per person up to ss.max_taxable_earnings
+//   - Medicare (HI): 1.45% on all wages (uncapped)
+//   - Additional Medicare Tax (Form 8959): 0.9% on combined household wages
+//     over the statutory filing-status threshold ($250k MFJ, $125k MFS,
+//     $200k Single/HoH/QSS).
+struct PayrollTax {
+  Money oasdi;
+  Money medicare;
+  Money additional_medicare;
+  Money total() const { return oasdi + medicare + additional_medicare; }
+};
+
+PayrollTax payroll_tax(Rules federal_rules, FilingStatus status, const std::vector<Money>& person_wages);
+
 }  // namespace retiretier

@@ -12,6 +12,7 @@
 #include "retiretier/aca.hpp"
 #include "retiretier/date.hpp"
 #include "retiretier/decimal.hpp"
+#include "retiretier/federal_tax.hpp"
 #include "retiretier/filing.hpp"
 #include "retiretier/household_tax.hpp"
 #include "retiretier/irmaa.hpp"
@@ -124,6 +125,19 @@ struct PlanPerson {
   YearlyAmount traditional_contribution;  // employee pre-tax 401(k) / traditional deferral
   YearlyAmount roth_contribution;         // employee Roth 401(k) / Roth contribution
   YearlyAmount employer_match;            // employer traditional 401(k) match / contribution
+  // Optional tax-free direct rollover of a lump-sum pension into this
+  // person's traditional IRA in the given year: adds amount to traditional
+  // balance with zero ordinary income, AGI, MAGI, IRMAA, or NIIT impact;
+  // increases subsequent RMDs.
+  struct PensionLumpSum {
+    int year = 0;
+    Money amount;
+  };
+  std::optional<PensionLumpSum> pension_lump_sum;
+  // Optional per-account annual expected return overrides; when unset,
+  // falls back to Plan::investment_return.
+  std::optional<Decimal> traditional_return;
+  std::optional<Decimal> roth_return;
 };
 
 struct ConversionStrategy {
@@ -410,6 +424,7 @@ struct PlanPersonYear {
   Money traditional_contribution;
   Money roth_contribution;
   Money employer_match;
+  Money pension_lump_sum;  // tax-free direct rollover into traditional IRA this year
 };
 
 struct PlanYear {
@@ -435,7 +450,9 @@ struct PlanYear {
   Money irmaa_surcharge;   // IRMAA add-ons, Parts B and D, people with a computed tier
   Money irmaa_part_d;      // the Part D share of irmaa_surcharge
   bool irmaa_unknown = false;  // someone on Medicare had no MAGI on record
-  Money total_tax;  // federal (income tax + NIIT) + state + IRMAA surcharge
+  PayrollTax payroll;      // working-year employee FICA (OASDI + Medicare + Additional Medicare)
+  Money payroll_tax;       // payroll.total()
+  Money total_tax;  // federal (income tax + NIIT) + state + IRMAA surcharge + payroll
   // Marketplace coverage (in years with any): the household's credit (Form
   // 8962), and premiums less the credit, paid from cash like spending.
   std::optional<PremiumTaxCredit> premium_tax_credit;
@@ -505,6 +522,7 @@ struct PlanResult {
   Money total_federal;  // income tax + NIIT
   Money total_state;
   Money total_irmaa;
+  Money total_payroll;
   Money total;
   Money total_health_premiums;       // Marketplace premiums less the credit
   Money total_premium_tax_credit;

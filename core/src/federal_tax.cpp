@@ -133,4 +133,37 @@ Money income_tax(Rules rules, FilingStatus status, Money taxable_income) {
   return tax_from_schedule(taxable_income, schedule_from_rule(rules, bracket_rule_id(rules, status)));
 }
 
+PayrollTax payroll_tax(Rules federal_rules, FilingStatus status, const std::vector<Money>& person_wages) {
+  if (federal_rules.jurisdiction() != "us-federal") {
+    throw RulesError("payroll_tax needs us-federal rules, not " + federal_rules.jurisdiction());
+  }
+  Money total_wages;
+  for (Money w : person_wages) {
+    if (w < Money{}) {
+      throw std::invalid_argument("wages must not be negative (got " + w.to_string() + ")");
+    }
+    total_wages += w;
+  }
+  PayrollTax out;
+  if (total_wages == Money{}) return out;
+  const Money oasdi_cap = federal_rules.money("ss.max_taxable_earnings");
+  const Decimal oasdi_rate = federal_rules.decimal("fica.oasdi.rate");
+  const Decimal medicare_rate = federal_rules.decimal("fica.medicare.rate");
+  const Decimal add_rate = federal_rules.decimal("fica.additional_medicare.rate");
+  const std::string thresh_id =
+      status == FilingStatus::MarriedJoint     ? "fica.additional_medicare.threshold.joint"
+      : status == FilingStatus::MarriedSeparate ? "fica.additional_medicare.threshold.mfs"
+                                                : "fica.additional_medicare.threshold.other";
+  const Money add_threshold = federal_rules.money(thresh_id);
+  for (Money w : person_wages) {
+    if (w == Money{}) continue;
+    out.oasdi += multiply(min(w, oasdi_cap), oasdi_rate);
+    out.medicare += multiply(w, medicare_rate);
+  }
+  if (total_wages > add_threshold) {
+    out.additional_medicare = multiply(total_wages - add_threshold, add_rate);
+  }
+  return out;
+}
+
 }  // namespace retiretier

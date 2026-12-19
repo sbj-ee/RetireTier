@@ -33,7 +33,7 @@ Decimal plan_inflation(const Plan& plan) { return plan.inflation.value_or(plan.r
 PlanResult to_start_year_dollars(const Plan& plan, const PlanResult& result, const Decimal& inflation) {
   const Deflator d(inflation, plan.start_year, plan.end_year);
   PlanResult r = result;
-  r.total_federal = r.total_state = r.total_irmaa = r.total = r.total_unfunded = Money{};
+  r.total_federal = r.total_state = r.total_irmaa = r.total_payroll = r.total = r.total_unfunded = Money{};
   r.total_health_premiums = r.total_premium_tax_credit = Money{};
   for (auto& y : r.years) {
     const int yr = y.year;
@@ -43,7 +43,7 @@ PlanResult to_start_year_dollars(const Plan& plan, const PlanResult& result, con
       for (Money* m : {&p.rmd, &p.qcd, &p.withdrawal, &p.spending_withdrawal, &p.conversion, &p.roth_withdrawal,
                        &p.social_security, &p.social_security_monthly, &p.marketplace_premium,
                        &p.marketplace_benchmark, &p.wages, &p.traditional_contribution, &p.roth_contribution,
-                       &p.employer_match, &p.traditional_start, &p.roth_start}) {
+                       &p.employer_match, &p.pension_lump_sum, &p.traditional_start, &p.roth_start}) {
         f(*m);  // a start-of-year balance is a flow at the start of the year
       }
       e(p.traditional_end);
@@ -59,8 +59,13 @@ PlanResult to_start_year_dollars(const Plan& plan, const PlanResult& result, con
     }
     e(t.capital_loss_carryover_short_next);
     e(t.capital_loss_carryover_long_next);
-    if (y.state) f(y.state->tax);
-    for (Money* m : {&y.irmaa_surcharge, &y.irmaa_part_d, &y.total_tax, &y.spending, &y.cash_start, &y.cash_interest, &y.unfunded,
+    if (y.state) {
+      f(y.state->tax);
+      f(y.state->married_couple_credit);
+    }
+    for (Money* m : {&y.irmaa_surcharge, &y.irmaa_part_d, &y.payroll.oasdi, &y.payroll.medicare,
+                     &y.payroll.additional_medicare, &y.payroll_tax, &y.total_tax, &y.spending, &y.cash_start,
+                     &y.cash_interest, &y.unfunded,
                      &y.brokerage_start, &y.dividends, &y.brokerage_interest, &y.brokerage_sale, &y.realized_gain,
                      &y.health_premiums, &y.roth_for_limit}) {
       f(*m);
@@ -91,6 +96,7 @@ PlanResult to_start_year_dollars(const Plan& plan, const PlanResult& result, con
     r.total_federal += t.total_federal_tax();
     r.total_state += y.state ? y.state->tax : Money{};
     r.total_irmaa += y.irmaa_surcharge;
+    r.total_payroll += y.payroll_tax;
     r.total += y.total_tax;
     r.total_unfunded += y.unfunded;
     r.total_health_premiums += y.health_premiums;

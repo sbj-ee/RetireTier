@@ -60,7 +60,7 @@ void YearTableModel::set_plan(const Plan& plan, const PlanResult& result) {
         [](const PlanYear& y) { return y.federal.total_federal_tax(); });
   money("State", "", [](const PlanYear& y) { return y.state ? y.state->tax : Money{}; });
   money("IRMAA", "Medicare Part B and D surcharges", [](const PlanYear& y) { return y.irmaa_surcharge; });
-  money("Total tax", "Federal, state and IRMAA", [](const PlanYear& y) { return y.total_tax; });
+  money("Total tax", "Federal, state, IRMAA, and payroll (FICA)", [](const PlanYear& y) { return y.total_tax; });
   bool marketplace = false;
   for (const auto& p : plan.people) marketplace = marketplace || p.marketplace_benchmark_premium.has_value();
   if (marketplace) {

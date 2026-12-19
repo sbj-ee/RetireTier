@@ -6,6 +6,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-19
+
+### Added
+
+- Plans: optional per-person lump-sum pension direct rollover (`people[].pension_lump_sum`, with `year` and `amount`). In the rollover year, adds `amount` directly into that person's traditional IRA balance with zero federal/state ordinary income, AGI, MAGI, IRMAA, or NIIT impact, raising subsequent year-end balances and future RMDs; works cleanly with `variants` patches to compare an annuity pension against a lump-sum rollover.
+- Plans: optional per-person per-account expected return overrides (`people[].traditional_return` and `people[].roth_return`), falling back to `investment_return` when omitted (bit-for-bit identical when unset, and overridden by `returns_by_year` during stress tests).
+- Taxes: working-year employee FICA payroll taxes on gross wages (pre-tax 401(k) deferrals do not reduce FICA wages, IRC 3121(v)(1)(A)): per-person Social Security (OASDI) at 6.2% up to `ss.max_taxable_earnings` ($184,500 in 2026, $192,300 in 2027, projected by AWI rounded to nearest $300 thereafter), uncapped 1.45% Medicare (HI), and 0.9% Additional Medicare Tax (Form 8959) on combined household wages over the statutory filing-status threshold ($250,000 MFJ, $125,000 MFS, $200,000 Single/HoH/QSS). Tracked in `PlanYear::payroll` / `PlanYear::payroll_tax`, included in `total_tax`, cash flow, `--real` deflation, HTML report JSON, and `retiretier-cli plan` output when non-zero; retired-only plans ($0 wages) are unchanged.
+- Taxes (Wisconsin): married-couple credit (Wis. Stat. s. 71.07(6), Form 1 line 18) on joint returns when both spouses have positive qualified earned income (taxable wages after pre-tax 401(k) deferrals): 3% of the lesser-earning spouse's earned income up to $16,000 (max $480), nonrefundable, and weighed automatically against the 67+ retirement subtraction that bars Wisconsin credits.
+- Rules: added `ss.max_taxable_earnings` to `rules/us-federal/2026.json`, statutory FICA rates and Additional Medicare thresholds to `rules/us-federal/2026.json` and `2027.json`, and married-couple credit rules to `rules/us-wi/2026.json`.
+
 ## [0.6.0] - 2026-12-19
 
 ### Added

@@ -420,6 +420,22 @@ void validate_plan(const Plan& p) {
                                     std::to_string(year));
       }
     }
+    if (person.pension_lump_sum) {
+      require_non_negative(person.name + ".pension_lump_sum.amount", person.pension_lump_sum->amount);
+      if (person.pension_lump_sum->year < p.start_year || person.pension_lump_sum->year > p.end_year) {
+        throw std::invalid_argument(person.name + ".pension_lump_sum.year: must be within plan years " +
+                                    std::to_string(p.start_year) + "-" + std::to_string(p.end_year));
+      }
+      if (person.death_date && person.pension_lump_sum->year > person.death_date->year) {
+        throw std::invalid_argument(person.name + ".pension_lump_sum.year: after death_date");
+      }
+    }
+    if (person.traditional_return) {
+      require_rate(person.name + ".traditional_return", *person.traditional_return);
+    }
+    if (person.roth_return) {
+      require_rate(person.name + ".roth_return", *person.roth_return);
+    }
   }
   if (deaths > 1) throw std::invalid_argument("death_date: at most one person (end the plan with end_year)");
   if (joint && p.people[0].social_security_pia.has_value() != p.people[1].social_security_pia.has_value()) {
@@ -995,6 +1011,13 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
       py.traditional_contribution = working_amount(person.traditional_contribution, year, work_months);
       py.roth_contribution = working_amount(person.roth_contribution, year, work_months);
       py.employer_match = working_amount(person.employer_match, year, work_months);
+      if (person.pension_lump_sum && year == person.pension_lump_sum->year) {
+        py.pension_lump_sum = person.pension_lump_sum->amount;
+        if (py.pension_lump_sum > Money{}) {
+          out.notes.push_back(person.name + " pension lump-sum rollover " + py.pension_lump_sum.to_string() +
+                              " into traditional IRA (tax-free)");
+        }
+      }
       // Pre-tax traditional deferrals are excluded from W-2 Box 1 wages; both
       // employee traditional and Roth deferrals leave paychecks before cash.
       h0.income.wages += py.wages - py.traditional_contribution;
@@ -1069,6 +1092,29 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
       h0.income.social_security_benefits += py.social_security;
       cash_in += py.withdrawal - py.qcd + py.social_security;
       out.people.push_back(py);
+    }
+
+    // Working-year employee FICA payroll taxes (OASDI per person up to wage
+    // base, uncapped 1.45% Medicare, and 0.9% Additional Medicare on combined
+    // household wages over the filing-status threshold). Pre-tax 401(k)
+    // deferrals do not reduce FICA wages.
+    {
+      std::vector<Money> fica_wages;
+      fica_wages.reserve(n + 1);
+      for (const auto& py : out.people) {
+        if (py.alive && py.wages > Money{}) fica_wages.push_back(py.wages);
+      }
+      const Money rec_wages = recurring.wages.for_year(year);
+      if (rec_wages > Money{}) fica_wages.push_back(rec_wages);
+      out.payroll = payroll_tax(fed, filing.status, fica_wages);
+      out.payroll_tax = out.payroll.total();
+    }
+
+    // Per-spouse qualified earned income (taxable wages, W-2 Box 1 after
+    // pre-tax 401(k) deferrals) for Wisconsin's married-couple credit.
+    if (filing.status == FilingStatus::MarriedJoint && n == 2 && out.people[0].alive && out.people[1].alive) {
+      h0.wi_credit_inputs.primary_earned_income = out.people[0].wages - out.people[0].traditional_contribution;
+      h0.wi_credit_inputs.spouse_earned_income = out.people[1].wages - out.people[1].traditional_contribution;
     }
 
     if (by_pia && !earnings_test_noted && h0.income.wages > Money{}) {
@@ -1316,7 +1362,7 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
     };
     // Cash left after spending and tax, before the cash account.
     const auto net = [&](Money extra, Money sale, const Evaluation& e) {
-      return cash_in + extra + sale - spending - e.tax - out.irmaa_surcharge - e.health;
+      return cash_in + extra + sale - spending - e.tax - out.irmaa_surcharge - out.payroll_tax - e.health;
     };
 
     // Funding: each source in order, at its maximum until one suffices,
@@ -1461,11 +1507,15 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
       }
       if (st->credits > Money{}) {
         std::string what = "Wisconsin credits " + st->credits.to_string() + " (";
-        if (st->itemized_deduction_credit > Money{}) what += "itemized deduction " + st->itemized_deduction_credit.to_string();
-        if (st->itemized_deduction_credit > Money{} && st->school_property_tax_credit > Money{}) what += ", ";
-        if (st->school_property_tax_credit > Money{}) what += "school property tax " + st->school_property_tax_credit.to_string();
+        std::vector<std::string> parts;
+        if (st->itemized_deduction_credit > Money{}) parts.push_back("itemized deduction " + st->itemized_deduction_credit.to_string());
+        if (st->school_property_tax_credit > Money{}) parts.push_back("school property tax " + st->school_property_tax_credit.to_string());
+        if (st->married_couple_credit > Money{}) parts.push_back("married couple " + st->married_couple_credit.to_string());
+        for (std::size_t k = 0; k < parts.size(); ++k) what += (k ? ", " : "") + parts[k];
         what += ")";
-        if (st->credits < st->itemized_deduction_credit + st->school_property_tax_credit) what += ", limited to the tax";
+        if (st->credits < st->itemized_deduction_credit + st->school_property_tax_credit + st->married_couple_credit) {
+          what += ", limited to the tax";
+        }
         out.notes.push_back(what);
       }
       if (st->homestead_credit > Money{}) {
@@ -1694,9 +1744,13 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
     // after growth on the start-of-year balance.
     for (std::size_t i = 0; i < n; ++i) {
       auto& py = out.people[i];
-      traditional[i] = grow(traditional[i] - py.withdrawal - py.conversion, rates.investment) +
-                       py.traditional_contribution + py.employer_match;
-      roth[i] = grow(roth[i] + py.conversion - py.roth_withdrawal, rates.investment) + py.roth_contribution;
+      const Decimal trad_rate = has_year_returns ? rates.investment
+                                                 : plan.people[i].traditional_return.value_or(rates.investment);
+      const Decimal roth_rate = has_year_returns ? rates.investment
+                                                 : plan.people[i].roth_return.value_or(rates.investment);
+      traditional[i] = grow(traditional[i] - py.withdrawal - py.conversion, trad_rate) +
+                       py.traditional_contribution + py.employer_match + py.pension_lump_sum;
+      roth[i] = grow(roth[i] + py.conversion - py.roth_withdrawal, roth_rate) + py.roth_contribution;
     }
     if (deceased && year == death_year) {
       const std::size_t s = *deceased == 0 ? 1 : 0;
@@ -1788,10 +1842,11 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
     }
 
     const Money state_tax = out.state ? out.state->tax : Money{};
-    out.total_tax = out.federal.total_federal_tax() + state_tax + out.irmaa_surcharge;
+    out.total_tax = out.federal.total_federal_tax() + state_tax + out.irmaa_surcharge + out.payroll_tax;
     result.total_federal += out.federal.total_federal_tax();
     result.total_state += state_tax;
     result.total_irmaa += out.irmaa_surcharge;
+    result.total_payroll += out.payroll_tax;
     result.total_health_premiums += out.health_premiums;
     if (out.premium_tax_credit) result.total_premium_tax_credit += out.premium_tax_credit->credit;
     result.total += out.total_tax;
@@ -1913,7 +1968,7 @@ Plan plan_from_json(const json& doc) {
                 "death_date", "marketplace_benchmark_premium", "marketplace_premium", "marketplace_from",
                 "medicare_part_d", "retirement_date", "medicare_start_year", "medicare_start_month",
                 "defer_medicare_until_retirement", "wages", "traditional_contribution", "roth_contribution",
-                "employer_match"},
+                "employer_match", "pension_lump_sum", "traditional_return", "roth_return"},
                "people[]");
     PlanPerson person;
     person.name = j.value("name", p.people.empty() ? std::string("primary") : std::string("spouse"));
@@ -1970,6 +2025,24 @@ Plan plan_from_json(const json& doc) {
     person.traditional_contribution = yearly(j, "traditional_contribution", where);
     person.roth_contribution = yearly(j, "roth_contribution", where);
     person.employer_match = yearly(j, "employer_match", where);
+    if (j.contains("pension_lump_sum") && !j.at("pension_lump_sum").is_null()) {
+      const auto& pls = j.at("pension_lump_sum");
+      check_keys(pls, {"year", "amount"}, where + "pension_lump_sum");
+      if (!pls.contains("year") || !pls.at("year").is_number_integer()) {
+        throw std::invalid_argument(where + "pension_lump_sum.year: a whole number");
+      }
+      if (!pls.contains("amount")) {
+        throw std::invalid_argument(where + "pension_lump_sum.amount: required");
+      }
+      person.pension_lump_sum = PlanPerson::PensionLumpSum{
+          pls.at("year").get<int>(), money_field(pls, "amount", where + "pension_lump_sum.")};
+    }
+    if (j.contains("traditional_return") && !j.at("traditional_return").is_null()) {
+      person.traditional_return = rate_field(j, "traditional_return", where);
+    }
+    if (j.contains("roth_return") && !j.at("roth_return").is_null()) {
+      person.roth_return = rate_field(j, "roth_return", where);
+    }
     p.people.push_back(person);
   }
   if (doc.contains("recurring_income")) {
