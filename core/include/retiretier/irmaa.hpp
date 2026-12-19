@@ -68,6 +68,11 @@ struct IrmaaResult {
   // missing MAGI cannot be read as a $0 surcharge.
   const IrmaaYear& year() const;
 
+  // For a plan that defers Medicare past 65: this person's Medicare months
+  // in the premium year become months (0 makes the result NotOnMedicare).
+  // The annual amounts are scaled to the new count.
+  void set_months_on_medicare(int months);
+
  private:
   friend IrmaaResult irmaa_for_person(Rules, const Person&, int,
                                       const std::map<int, MagiRecord>&, bool);

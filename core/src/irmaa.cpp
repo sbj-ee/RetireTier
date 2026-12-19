@@ -44,6 +44,25 @@ const IrmaaYear& IrmaaResult::year() const {
   return year_;
 }
 
+void IrmaaResult::set_months_on_medicare(int months) {
+  if (months < 0 || months > 12) throw std::invalid_argument("months on Medicare: 0 to 12");
+  if (status == IrmaaStatus::Computed && year_.months_on_medicare > 0) {
+    // Both annual amounts are a monthly amount times the old month count.
+    const auto scale = [&](Money annual) {
+      return Money::from_cents(annual.cents() / year_.months_on_medicare * months);
+    };
+    year_.annual_part_b_premium = scale(year_.annual_part_b_premium);
+    year_.months_on_medicare = months;
+    year_.annual_addon = year_.monthly_addon * months;
+  }
+  months_on_medicare = status == IrmaaStatus::NotOnMedicare ? 0 : months;
+  if (months == 0) {
+    status = IrmaaStatus::NotOnMedicare;
+    months_on_medicare = 0;
+    missing_tax_years.clear();
+  }
+}
+
 IrmaaResult irmaa_for_person(Rules rules, const Person& person, int premium_year,
                              const std::map<int, MagiRecord>& magi_by_tax_year, bool allow_fallback) {
   IrmaaResult result;

@@ -184,6 +184,41 @@ Money working_amount(const YearlyAmount& a, int year, int months) {
   return Money::from_cents(detail::to_i64(detail::round_div(n, 12)));
 }
 
+YearMonth next_month(YearMonth ym) { return ym.month == 12 ? YearMonth{ym.year + 1, 1} : YearMonth{ym.year, ym.month + 1}; }
+
+bool defers_medicare(const PlanPerson& person) {
+  return person.medicare_start_year.has_value() || person.defer_medicare_until_retirement;
+}
+
+// First month this person is on Medicare: the usual month at 65, or later
+// when the plan defers it (never earlier). With
+// defer_medicare_until_retirement, the first retired month: the retirement
+// month when retiring on the 1st, otherwise the month after (the working
+// months convention of retirement_date). Without a retirement_date (only
+// possible before validation), the usual month.
+YearMonth person_medicare_start(Rules rules, const PlanPerson& person) {
+  const YearMonth usual = medicare_start(rules, person.birth);
+  YearMonth start = usual;
+  if (person.medicare_start_year) {
+    start = YearMonth{*person.medicare_start_year, person.medicare_start_month.value_or(1)};
+  } else if (person.defer_medicare_until_retirement && person.retirement_date) {
+    const Date& rd = *person.retirement_date;
+    start = YearMonth{rd.year, rd.month};
+    if (rd.day != 1) start = next_month(start);
+  }
+  return std::max(start, usual);
+}
+
+// Months of a year from "from" through "through" (inclusive), 0 to 12.
+int months_between(YearMonth from, YearMonth through, int year) {
+  int count = 0;
+  for (int m = 1; m <= 12; ++m) {
+    const YearMonth ym{year, m};
+    if (!(ym < from) && !(through < ym)) ++count;
+  }
+  return count;
+}
+
 void check_yearly_amount(const std::string& key, const YearlyAmount& a) {
   require_non_negative(key, a.start);
   if (a.by_year) {
@@ -247,6 +282,27 @@ void validate_plan(const Plan& p) {
     }
     if (person.retirement_date && *person.retirement_date < person.birth) {
       throw std::invalid_argument(person.name + ".retirement_date: before birth_date");
+    }
+    if (person.medicare_start_month && !person.medicare_start_year) {
+      throw std::invalid_argument(person.name + ".medicare_start_month: needs medicare_start_year");
+    }
+    if (person.medicare_start_month && (*person.medicare_start_month < 1 || *person.medicare_start_month > 12)) {
+      throw std::invalid_argument(person.name + ".medicare_start_month: 1 to 12");
+    }
+    if (person.medicare_start_year && person.defer_medicare_until_retirement) {
+      throw std::invalid_argument(person.name +
+                                  ": give medicare_start_year or defer_medicare_until_retirement, not both");
+    }
+    if (person.defer_medicare_until_retirement && !person.retirement_date) {
+      throw std::invalid_argument(person.name + ".defer_medicare_until_retirement: needs retirement_date");
+    }
+    if (person.medicare_start_year) {
+      const YearMonth usual = medicare_start(person.birth);
+      const YearMonth given{*person.medicare_start_year, person.medicare_start_month.value_or(1)};
+      if (given < usual) {
+        throw std::invalid_argument(person.name + ".medicare_start_year: before Medicare eligibility at 65 (" +
+                                    usual.to_string() + ")");
+      }
     }
     check_yearly_amount(person.name + ".wages", person.wages);
     check_yearly_amount(person.name + ".traditional_contribution", person.traditional_contribution);
@@ -728,6 +784,24 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
       auto& py = out.people[i];
       if (!py.alive) continue;
       py.irmaa = irmaa_for_person(fed, Person{py.name, plan.people[i].birth}, year, magi);
+      const PlanPerson& person = plan.people[i];
+      if (defers_medicare(person) && py.irmaa.on_medicare()) {
+        // Only months from the deferred start, through the month of death.
+        const YearMonth start = person_medicare_start(fed, person);
+        YearMonth through{year, 12};
+        if (deceased && i == *deceased && year == death_year) {
+          through.month = std::min(through.month, person.death_date->month);
+        }
+        const int usual_months = py.irmaa.months_on_medicare;
+        const int months = months_between(start, through, year);
+        if (months < usual_months) py.irmaa.set_months_on_medicare(months);
+        if (months == 0) {
+          out.notes.push_back(person.name + ": Medicare deferred past 65 (starts " + start.to_string() + ")");
+        } else if (months < usual_months) {
+          out.notes.push_back(person.name + ": Medicare starts " + start.to_string() + " (deferred past 65), " +
+                              std::to_string(months) + " months this year");
+        }
+      }
       if (py.irmaa.computed()) {
         int months = py.irmaa.year().months_on_medicare;
         if (deceased && i == *deceased && year == death_year) {
@@ -1367,7 +1441,8 @@ Plan plan_from_json(const json& doc) {
                 "social_security_start_year", "social_security_pia", "social_security_claim_age",
                 "survivor_benefit_age", "planned_withdrawals", "rmd_applicable_age", "qcd_annual", "qcds",
                 "death_date", "marketplace_benchmark_premium", "marketplace_premium", "marketplace_from",
-                "medicare_part_d", "retirement_date", "wages", "traditional_contribution", "roth_contribution",
+                "medicare_part_d", "retirement_date", "medicare_start_year", "medicare_start_month",
+                "defer_medicare_until_retirement", "wages", "traditional_contribution", "roth_contribution",
                 "employer_match"},
                "people[]");
     PlanPerson person;
@@ -1409,6 +1484,18 @@ Plan plan_from_json(const json& doc) {
       person.marketplace_from = YearMonth{d.year, d.month};
     }
     if (j.contains("retirement_date")) person.retirement_date = Date::parse(j.at("retirement_date").get<std::string>());
+    const auto int_field = [&](const char* key) {
+      if (!j.at(key).is_number_integer()) throw std::invalid_argument(where + key + ": a whole number");
+      return j.at(key).get<int>();
+    };
+    if (j.contains("medicare_start_year")) person.medicare_start_year = int_field("medicare_start_year");
+    if (j.contains("medicare_start_month")) person.medicare_start_month = int_field("medicare_start_month");
+    if (j.contains("defer_medicare_until_retirement")) {
+      if (!j.at("defer_medicare_until_retirement").is_boolean()) {
+        throw std::invalid_argument(where + "defer_medicare_until_retirement: true or false");
+      }
+      person.defer_medicare_until_retirement = j.at("defer_medicare_until_retirement").get<bool>();
+    }
     person.wages = yearly(j, "wages", where);
     person.traditional_contribution = yearly(j, "traditional_contribution", where);
     person.roth_contribution = yearly(j, "roth_contribution", where);

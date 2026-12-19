@@ -106,6 +106,19 @@ struct PlanPerson {
   // as given in any year with at least one working month, and 0 once fully
   // retired or after death.
   std::optional<Date> retirement_date;
+  // Medicare deferral past 65, for someone who keeps creditable coverage
+  // from a current employer (their own or a spouse's) past 65. Without
+  // either field, Medicare starts at the usual month (medicare.hpp).
+  // medicare_start_year with medicare_start_month (1-12; default 1): the
+  // first month on Medicare. Or defer_medicare_until_retirement: Medicare
+  // starts the first month retired, by the retirement_date convention above
+  // (the retirement month when retiring on the 1st, otherwise the month
+  // after). Either way Medicare never starts before the usual month, and
+  // before it starts there is no Part B premium and no Part B or Part D
+  // IRMAA. Marketplace coverage still ends the month before the usual month.
+  std::optional<int> medicare_start_year;
+  std::optional<int> medicare_start_month;
+  bool defer_medicare_until_retirement = false;
   YearlyAmount wages;                     // gross annual wages (before pre-tax deferral)
   YearlyAmount traditional_contribution;  // employee pre-tax 401(k) / traditional deferral
   YearlyAmount roth_contribution;         // employee Roth 401(k) / Roth contribution

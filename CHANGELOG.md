@@ -8,6 +8,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Plans: per-person Medicare deferral past 65, for someone who keeps creditable employer health coverage while working past 65. `medicare_start_year` with optional `medicare_start_month` (1-12, default 1), or `defer_medicare_until_retirement: true` tied to that person's `retirement_date` (Medicare starts the first month retired: the retirement month when retiring on the 1st, otherwise the next month). Medicare never starts before the usual month at 65. Before it starts, the person has no Part B premium and no Part B or Part D IRMAA, and a missing MAGI record does not make IRMAA unknown; the start year is prorated by month. The year's notes say when Medicare is deferred and when it starts. Marketplace coverage still ends the month before the usual Medicare month. Invalid combinations are rejected: `defer_medicare_until_retirement` without `retirement_date`, `medicare_start_month` without `medicare_start_year` or outside 1-12, both deferral fields together, and a start before the usual month at 65.
+
 - Plans: `recurring_income` fields now accept year-by-year maps (`{"2026": "90000", "2027": "45000"}`) in addition to constant string amounts, with unlisted years treated as 0.
 - Plans: per-person `retirement_date`, `wages`, `traditional_contribution`, `roth_contribution`, and `employer_match` for working-to-retired transitions and staggered spouse retirements in a single plan. Pre-tax traditional contributions reduce taxable wages (W-2 Box 1) and add to the traditional balance; Roth contributions stay in taxable wages and add to the Roth balance; employer match adds to the traditional balance.
 
