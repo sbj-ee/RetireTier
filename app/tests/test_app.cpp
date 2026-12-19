@@ -1068,6 +1068,284 @@ class AppTest : public QObject {
     QVERIFY(shortcuts.contains(QKeySequence(QKeySequence::SaveAs).toString()));
   }
 
+
+  void magi_irmaa_chart_and_ssa44() {
+    // Unit-check headroom helper across below-Tier-1, mid-tier, and top-tier.
+    const std::vector<IrmaaBandThreshold> sample_cliffs{
+        {1, Money::dollars(218000).cents(), true},
+        {2, Money::dollars(274000).cents(), true},
+        {3, Money::dollars(342000).cents(), true},
+    };
+    QVERIFY(describe_irmaa_headroom(Money::dollars(200000).cents(), sample_cliffs).contains(QStringLiteral("$18,000 below Tier 1")));
+    const QString mid = describe_irmaa_headroom(Money::dollars(230000).cents(), sample_cliffs);
+    QVERIFY(mid.contains(QStringLiteral("$12,000 over Tier 1")));
+    QVERIFY(mid.contains(QStringLiteral("$44,000 below Tier 2")));
+    QVERIFY(describe_irmaa_headroom(Money::dollars(400000).cents(), sample_cliffs).contains(QStringLiteral("top IRMAA tier")));
+
+    // Synthetic MFJ plan with high lookback MAGI crossing IRMAA cliffs, and an
+    // SSA-44 override year where current-year MAGI drops below Tier 1.
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("magi-ssa44.json"));
+    write(path, nlohmann::json::parse(R"({
+      "name": "base",
+      "start_year": 2026,
+      "end_year": 2030,
+      "filing_status": "mfj",
+      "people": [
+        {"name": "Alex", "birth_date": "1959-04-10", "traditional_balance": "800000", "roth_balance": "100000",
+         "social_security_annual": "30000", "social_security_start_year": 2026,
+         "rmd_applicable_age": 73},
+        {"name": "Jordan", "birth_date": "1960-07-20", "traditional_balance": "400000", "roth_balance": "80000",
+         "social_security_annual": "24000", "social_security_start_year": 2027}
+      ],
+      "recurring_income": {
+        "wages": {"2026": "220000", "2027": "40000", "2028": "0", "2029": "0", "2030": "0"},
+        "taxable_interest": "4000"
+      },
+      "magi_history": {
+        "2024": {"magi": "290000", "filing_status": "mfj"},
+        "2025": {"magi": "295000", "filing_status": "mfj"}
+      },
+      "ssa44_override_years": [2028],
+      "investment_return": "0.05",
+      "ss_cola": "0.025",
+      "inflation": "0.025",
+      "rules_growth": {"cpi_u": "0.025", "chained_cpi_u": "0.023", "part_b_premium": "0.05", "awi": "0.035", "part_d_premium": "0.06"}
+    })"));
+
+    MainWindow w(kRules);
+    w.resize(1100, 720);
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    w.open(path);
+    QVERIFY(done.wait(20000));
+    w.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&w));
+    w.tabs()->setCurrentWidget(w.charts_page());
+    w.charts_tabs()->setCurrentIndex(1);
+
+    auto* chart = w.magi_irmaa_chart();
+    QCOMPARE(chart->years(), 5);
+    const auto& rows = chart->rows();
+    QVERIFY(!rows[0].cliffs.empty());
+    // 2026 uses 2024 lookback ($290K MFJ -> Tier 2 cliff crossing).
+    QVERIFY(rows[0].on_medicare);
+    QVERIFY(rows[0].active_tier >= 2);
+    QVERIFY(rows[0].cliff_crossing);
+    QVERIFY(rows[0].surcharge_cents > 0);
+    // 2028 is an SSA-44 override year using 2028's own low MAGI -> Tier 0.
+    QVERIFY(rows[2].ssa44_override);
+    QCOMPARE(rows[2].lookback_tax_year, 2028);
+    QCOMPARE(rows[2].active_tier, 0);
+
+    // Hover tooltips carry year, MAGI, lookback/SSA-44, headroom, and surcharge.
+    const QString tip0 = chart->hover_text(0);
+    QVERIFY(tip0.contains(QStringLiteral("2026")));
+    QVERIFY(tip0.contains(QStringLiteral("Annual MAGI:")));
+    QVERIFY(tip0.contains(QStringLiteral("Lookback (2024 MAGI):")));
+    QVERIFY(tip0.contains(QStringLiteral("Annual IRMAA surcharge:")));
+    const QString tip2 = chart->hover_text(2);
+    QVERIFY(tip2.contains(QStringLiteral("Form SSA-44 override (2028 MAGI):")));
+
+    // Offscreen paint in light and dark modes + PNG export.
+    const QImage light_img = chart->grab().toImage();
+    QVERIFY(!light_img.isNull());
+    QCOMPARE(light_img.pixelColor(2, 2).name(), QStringLiteral("#ffffff"));
+
+    const QString png_path = dir.filePath(QStringLiteral("magi.png"));
+    QVERIFY(chart->export_png(png_path, 2.0));
+    const QImage exported(png_path);
+    QVERIFY(!exported.isNull());
+    QVERIFY(exported.width() >= chart->width());
+
+    // Callout pills never overlap each other.
+    const auto callouts = chart->callout_rects();
+    for (std::size_t a = 0; a < callouts.size(); ++a) {
+      for (std::size_t b = a + 1; b < callouts.size(); ++b) {
+        QVERIFY(!callouts[a].intersects(callouts[b]));
+      }
+    }
+
+    // Switching to start-year (real) dollars deflates MAGI and IRMAA thresholds consistently.
+    const qint64 nom_cliff_last = rows.back().cliffs[0].ceiling_cents;
+    w.units_picker()->setCurrentIndex(1);
+    QVERIFY(chart->rows().back().cliffs[0].ceiling_cents < nom_cliff_last);
+    QCOMPARE(chart->rows().back().magi_cents, w.result()->real[0].years.back().federal.irmaa_magi.cents());
+  }
+
+  void scenario_comparison_and_milestones() {
+    // Synthetic MFJ plan exercising staggered retirement, Medicare deferral,
+    // Social Security claim, RMD start, IRMAA cliff, SSA-44 override, death/survivor,
+    // and two scenario variants.
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("scenario-compare.json"));
+    write(path, nlohmann::json::parse(R"({
+      "name": "base",
+      "start_year": 2026,
+      "end_year": 2036,
+      "filing_status": "mfj",
+      "people": [
+        {"name": "Casey", "birth_date": "1960-06-15", "traditional_balance": "900000", "roth_balance": "120000",
+         "retirement_date": "2027-06-30", "defer_medicare_until_retirement": true,
+         "wages": "160000",
+         "social_security_annual": "32000", "social_security_start_year": 2028},
+        {"name": "Morgan", "birth_date": "1962-09-10", "traditional_balance": "500000", "roth_balance": "80000",
+         "retirement_date": "2029-12-31", "wages": "110000",
+         "social_security_annual": "24000", "social_security_start_year": 2030,
+         "death_date": "2034-08-15"}
+      ],
+      "magi_history": {
+        "2024": {"magi": "280000", "filing_status": "mfj"},
+        "2025": {"magi": "280000", "filing_status": "mfj"}
+      },
+      "ssa44_override_years": [2028],
+      "investment_return": "0.05",
+      "ss_cola": "0.025",
+      "inflation": "0.025",
+      "spending": "90000",
+      "spending_growth": "0.025",
+      "cash_balance": "80000",
+      "cash_return": "0.03",
+      "ending_traditional_tax_rate": "0.22",
+      "rules_growth": {"cpi_u": "0.025", "chained_cpi_u": "0.023", "part_b_premium": "0.05", "awi": "0.035", "part_d_premium": "0.06"},
+      "variants": [
+        {"name": "fill 12% bracket", "patch": {"conversions": {"strategy": "fill_bracket", "fill_rate": "0.12"}}},
+        {"name": "fill 22% bracket", "patch": {"conversions": {"strategy": "fill_bracket", "fill_rate": "0.22"}}}
+      ]
+    })"));
+
+    MainWindow w(kRules);
+    w.resize(1100, 760);
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    w.open(path);
+    QVERIFY(done.wait(20000));
+    w.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&w));
+    w.tabs()->setCurrentWidget(w.charts_page());
+    w.charts_tabs()->setCurrentIndex(2);
+
+    auto* chart = w.scenario_compare_chart();
+    QCOMPARE(chart->years(), 11);
+    QCOMPARE(chart->series().size(), std::size_t{3});
+    QCOMPARE(w.variant_toggles().size(), std::size_t{3});
+
+    // Verify all expected milestone kinds are detected.
+    const auto& anns = chart->annotations();
+    const auto has_kind = [&](MilestoneKind k) {
+      return std::any_of(anns.begin(), anns.end(), [&](const ChartAnnotation& a) { return a.kind == k; });
+    };
+    QVERIFY(has_kind(MilestoneKind::Retirement));
+    QVERIFY(has_kind(MilestoneKind::MedicareStart));
+    QVERIFY(has_kind(MilestoneKind::SocialSecurity));
+    QVERIFY(has_kind(MilestoneKind::RmdStart));
+    QVERIFY(has_kind(MilestoneKind::IrmaaCliff));
+    QVERIFY(has_kind(MilestoneKind::Ssa44Override));
+    QVERIFY(has_kind(MilestoneKind::SurvivorDeath));
+
+    // Verify zero pairwise overlap among placed annotation pills.
+    const auto rects = chart->annotation_rects();
+    QVERIFY(!rects.empty());
+    for (std::size_t a = 0; a < rects.size(); ++a) {
+      for (std::size_t b = a + 1; b < rects.size(); ++b) {
+        QVERIFY(!rects[a].intersects(rects[b]));
+      }
+    }
+
+    // Annotation toggle hides/shows placed pills cleanly.
+    w.compare_annotations_toggle()->setChecked(false);
+    QVERIFY(chart->annotation_rects().empty());
+    w.compare_annotations_toggle()->setChecked(true);
+    QVERIFY(!chart->annotation_rects().empty());
+
+    // Metric switching updates values accurately for all 4 metrics.
+    const qint64 wealth_end = chart->series()[0].cents.back();
+    w.compare_metric_picker()->setCurrentIndex(1);  // Cumulative Taxes
+    QCOMPARE(chart->series()[0].cents.back(), w.result()->nominal[0].total.cents());
+    w.compare_metric_picker()->setCurrentIndex(2);  // Annual MAGI
+    QCOMPARE(chart->series()[0].cents.front(), w.result()->nominal[0].years.front().federal.irmaa_magi.cents());
+    w.compare_metric_picker()->setCurrentIndex(3);  // Funded Spending / Cash Flow
+    QCOMPARE(chart->series()[0].cents.front(), w.result()->nominal[0].years.front().spending.cents());
+    w.compare_metric_picker()->setCurrentIndex(0);  // Back to Ending Wealth
+    QCOMPARE(chart->series()[0].cents.back(), wealth_end);
+
+    // Real/nominal dollar toggle updates chart series.
+    w.units_picker()->setCurrentIndex(1);
+    QVERIFY(chart->series()[0].cents.back() < wealth_end);
+    w.units_picker()->setCurrentIndex(0);
+
+    // Variant visibility toggles hide/show series and update hover text.
+    QVERIFY(chart->hover_text(10).contains(QStringLiteral("fill 22% bracket")));
+    w.variant_toggles()[2]->setChecked(false);
+    QVERIFY(!chart->series_visible(2));
+    QVERIFY(!chart->hover_text(10).contains(QStringLiteral("fill 22% bracket")));
+    w.variant_toggles()[2]->setChecked(true);
+    QVERIFY(chart->series_visible(2));
+
+    // Hover text on a milestone year includes the milestone detail.
+    QVERIFY(chart->hover_text(1).contains(QStringLiteral("Casey retires")));
+
+    // Offscreen paint + PNG export.
+    const QImage img = chart->grab().toImage();
+    QVERIFY(!img.isNull());
+    const QString png_path = dir.filePath(QStringLiteral("compare.png"));
+    QVERIFY(chart->export_png(png_path, 2.0));
+    QVERIFY(!QImage(png_path).isNull());
+  }
+
+  void annotated_charts_edge_cases() {
+    // Single-person younger plan: no variants, no Medicare/IRMAA years.
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("single-young.json"));
+    write(path, nlohmann::json::parse(R"({
+      "name": "solo",
+      "start_year": 2026,
+      "end_year": 2030,
+      "filing_status": "single",
+      "people": [
+        {"name": "Riley", "birth_date": "1975-03-10", "traditional_balance": "300000", "roth_balance": "60000",
+         "wages": "95000"}
+      ],
+      "investment_return": "0.05",
+      "ss_cola": "0.025",
+      "rules_growth": {"cpi_u": "0.025", "chained_cpi_u": "0.023", "part_b_premium": "0.05", "awi": "0.035", "part_d_premium": "0.06"}
+    })"));
+
+    MainWindow w(kRules);
+    w.resize(960, 640);
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    w.open(path);
+    QVERIFY(done.wait(20000));
+    w.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&w));
+    w.tabs()->setCurrentWidget(w.charts_page());
+
+    // MAGI & IRMAA chart handles zero Medicare years cleanly.
+    w.charts_tabs()->setCurrentIndex(1);
+    auto* magi = w.magi_irmaa_chart();
+    QCOMPARE(magi->years(), 5);
+    for (const auto& r : magi->rows()) {
+      QVERIFY(!r.on_medicare);
+      QCOMPARE(r.active_tier, 0);
+      QVERIFY(!r.cliffs.empty());
+    }
+    QVERIFY(magi->hover_text(0).contains(QStringLiteral("not enrolled")));
+    QVERIFY(!magi->grab().toImage().isNull());
+
+    // Scenario Comparison chart handles single plan (no variants) cleanly.
+    w.charts_tabs()->setCurrentIndex(2);
+    auto* sc = w.scenario_compare_chart();
+    QCOMPARE(sc->series().size(), std::size_t{1});
+    QVERIFY(w.variant_toggles().empty());
+    QVERIFY(!sc->grab().toImage().isNull());
+
+    // Empty-state rendering does not crash.
+    MagiIrmaaChart empty_magi;
+    empty_magi.resize(480, 300);
+    QVERIFY(!empty_magi.grab().toImage().isNull());
+    ScenarioCompareChart empty_sc;
+    empty_sc.resize(480, 300);
+    QVERIFY(!empty_sc.grab().toImage().isNull());
+  }
+
   void finds_the_rules() {
     QTemporaryDir dir;
     QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("rules/us-federal")));

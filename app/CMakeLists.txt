@@ -4,6 +4,7 @@ find_package(Qt6 6.2 REQUIRED COMPONENTS Widgets Concurrent)
 set(CMAKE_AUTOMOC ON)
 
 add_library(retiretier-app-lib STATIC
+  src/annotated_charts.cpp
   src/chart.cpp
   src/format.cpp
   src/models.cpp

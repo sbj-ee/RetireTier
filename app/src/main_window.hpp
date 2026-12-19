@@ -1,8 +1,11 @@
 #pragma once
 
 #include <QMainWindow>
+#include <functional>
 #include <memory>
+#include <vector>
 
+#include "annotated_charts.hpp"
 #include "chart.hpp"
 #include "models.hpp"
 #include "plan_editor.hpp"
@@ -12,7 +15,9 @@ class QCheckBox;
 class QCloseEvent;
 class QComboBox;
 class QDockWidget;
+class QHBoxLayout;
 class QProgressBar;
+class QPushButton;
 class QLabel;
 class QSortFilterProxyModel;
 class QSpinBox;
@@ -44,6 +49,12 @@ class MainWindow : public QMainWindow {
   const SearchModel& search_model() const { return search_model_; }
   StackedBarChart* balances_chart() const { return balances_chart_; }
   StackedBarChart* tax_chart() const { return tax_chart_; }
+  QTabWidget* charts_tabs() const { return charts_tabs_; }
+  MagiIrmaaChart* magi_irmaa_chart() const { return magi_irmaa_chart_; }
+  ScenarioCompareChart* scenario_compare_chart() const { return scenario_compare_chart_; }
+  QComboBox* compare_metric_picker() const { return compare_metric_picker_; }
+  QCheckBox* compare_annotations_toggle() const { return compare_annotations_toggle_; }
+  const std::vector<QCheckBox*>& variant_toggles() const { return variant_toggles_; }
   QCheckBox* search_toggle() const { return search_toggle_; }
   QLabel* search_summary() const { return search_summary_; }
   QWidget* compare_page() const { return compare_page_; }
@@ -82,6 +93,9 @@ class MainWindow : public QMainWindow {
   void show_selection();
   void fill_summary(const Plan& plan, const PlanResult& r);
   void fill_charts(const Plan& plan, const PlanResult& r);
+  void fill_scenario_compare();
+  void rebuild_variant_toggles();
+  void export_chart_png(const QString& suggested_name, const std::function<bool(const QString&)>& saver);
   void fill_search();
   void fill_stress();
   void apply_stress();
@@ -103,7 +117,17 @@ class MainWindow : public QMainWindow {
   QWidget* search_page_ = nullptr;
   StackedBarChart* balances_chart_ = nullptr;
   StackedBarChart* tax_chart_ = nullptr;
+  QTabWidget* charts_tabs_ = nullptr;
   QLabel* charts_note_ = nullptr;
+  MagiIrmaaChart* magi_irmaa_chart_ = nullptr;
+  QLabel* magi_irmaa_note_ = nullptr;
+  ScenarioCompareChart* scenario_compare_chart_ = nullptr;
+  QComboBox* compare_metric_picker_ = nullptr;
+  QCheckBox* compare_annotations_toggle_ = nullptr;
+  QWidget* variant_toggles_bar_ = nullptr;
+  QHBoxLayout* variant_toggles_layout_ = nullptr;
+  std::vector<QCheckBox*> variant_toggles_;
+  QLabel* scenario_compare_note_ = nullptr;
   QCheckBox* search_toggle_ = nullptr;
   QLabel* search_summary_ = nullptr;
   QTableView* search_view_ = nullptr;
