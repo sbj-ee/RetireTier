@@ -328,27 +328,31 @@ void MainWindow::save_as() {
 }
 
 void MainWindow::closeEvent(QCloseEvent* event) {
-  if (editor_ && editor_->is_dirty()) {
-    const auto choice = QMessageBox::question(
-        this, tr("Unsaved changes"),
-        tr("You have uncommitted edits in the plan editor. Save them before closing?"),
-        QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Save);
-    if (choice == QMessageBox::Cancel) {
-      event->ignore();
-      return;
-    }
-    if (choice == QMessageBox::Save && !editor_->commit_pending()) {
-      event->ignore();
-      return;
-    }
+  if (!confirm_unsaved()) {
+    event->ignore();
+    return;
   }
   QMainWindow::closeEvent(event);
+}
+
+bool MainWindow::confirm_unsaved() {
+  if (!editor_ || !editor_->is_dirty()) return true;
+  const auto choice = QMessageBox::question(
+      this, tr("Unsaved changes"),
+      tr("You have uncommitted edits in the plan editor. Save them before leaving this plan?"),
+      QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Save);
+  if (choice == QMessageBox::Cancel) return false;
+  if (choice == QMessageBox::Save) return editor_->commit_pending();
+  editor_->revert_pending();
+  return true;
 }
 
 void MainWindow::choose_file() {
   const QString start = QFileInfo(QSettings().value(QStringLiteral("last_plan")).toString()).absolutePath();
   const QString path = QFileDialog::getOpenFileName(this, tr("Open plan"), start, tr("Plan files (*.json)"));
-  if (!path.isEmpty()) open(path);
+  if (path.isEmpty()) return;
+  if (!confirm_unsaved()) return;
+  open(path);
 }
 
 void MainWindow::choose_rules() {

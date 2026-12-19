@@ -73,6 +73,8 @@ class MainWindow : public QMainWindow {
  private:
   void choose_file();
   void save_as();
+  // Asks about uncommitted editor edits (Save / Discard / Cancel); false means stay.
+  bool confirm_unsaved();
   void update_window_title();
   void choose_rules();
   void finished(std::shared_ptr<const SessionResult> result);

@@ -6,6 +6,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Desktop app: **Edit plan** is a tabbed panel (Plan, People, Income, Brokerage, Variants) that edits the plan's fields, recurring income such as pensions, the brokerage account, MAGI history, and scenario variants (add, duplicate, rename, remove, and edit their patches) in the app. **File > Save** (Ctrl+S) commits pending edits, **File > Save As…** saves a copy, and **Edit > Revert unsaved edits** discards them. Uncommitted edits mark the window title with `*` and ask before closing or opening another plan. See [docs/desktop.md](docs/desktop.md#editing).
+
 ## [0.3.0] - 2026-12-16
 
 ### Added

@@ -782,7 +782,8 @@ class AppTest : public QObject {
     QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner);
     const auto file_text = [&] {
       QFile f(path);
-      f.open(QIODevice::ReadOnly);
+      const bool opened = f.open(QIODevice::ReadOnly);
+      Q_UNUSED(opened);
       return QString::fromUtf8(f.readAll());
     };
     const QString original = file_text();
