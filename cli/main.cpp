@@ -92,7 +92,7 @@ int usage() {
                "                       [--part-b R] [--awi R] [--part-d R]\n"
                "  retiretier-cli household <rules-dir> <household.json> [rate flags as for resolve]\n"
                "                         [--wi-exclude-conversions]\n"
-               "  retiretier-cli plan <rules-dir> <plan.json> [--real]\n"
+               "  retiretier-cli plan <rules-dir> <plan.json> [--real] [--per-person]\n"
                "  retiretier-cli compare <rules-dir> <plan.json> [--real]\n"
                "  retiretier-cli stress <rules-dir> <returns.json> <plan.json> --stocks S --inflation R\n"
                "                      [--bootstrap N] [--seed N] [--threads N] [--show RUN]\n"
@@ -477,7 +477,7 @@ void print_search(const retiretier::Plan& plan, const retiretier::SearchSpec& sp
 }
 
 void print_plan(const retiretier::Plan& plan, const retiretier::PlanResult& r,
-                const std::optional<retiretier::Decimal>& inflation = std::nullopt) {
+                const std::optional<retiretier::Decimal>& inflation = std::nullopt, bool per_person = false) {
   const bool cash_flow = plan.spending.has_value();
   std::cout << "plan " << plan.start_year << "-" << plan.end_year << ' ' << retiretier::status_key(plan.filing.status)
             << (plan.state ? " + " + *plan.state : std::string()) << "  (" << units_label(plan.start_year, inflation)
@@ -568,6 +568,33 @@ void print_plan(const retiretier::Plan& plan, const retiretier::PlanResult& r,
       std::cout << bbs[i].name << ' ' << bbs[i].end.to_string() << " (basis " << bbs[i].basis_end.to_string() << ")";
     }
     std::cout << '\n';
+  }
+  if (!r.years.empty() && r.years.back().people.size() > 1) {
+    std::cout << "  per person (ending): ";
+    const auto& ps = r.years.back().people;
+    for (std::size_t i = 0; i < ps.size(); ++i) {
+      if (i > 0) std::cout << "; ";
+      std::cout << ps[i].name << " traditional " << ps[i].traditional_end.to_string() << ", Roth "
+                << ps[i].roth_end.to_string();
+    }
+    std::cout << '\n';
+  }
+  if (per_person) {
+    std::cout << "  per person by year (" << units_label(plan.start_year, inflation) << ")\n";
+    std::cout << "  year person           age  trad. start        RMD  withdrawn  converted  Roth w/d    trad. end"
+                 "   Roth end\n";
+    for (const auto& y : r.years) {
+      for (const auto& q : y.people) {
+        std::cout << "  " << y.year << ' ' << std::left << std::setw(15) << q.name.substr(0, 15) << std::right
+                  << std::setw(4) << q.age << ' ';
+        for (auto m : {q.traditional_start, q.rmd, q.withdrawal, q.conversion, q.roth_withdrawal, q.traditional_end,
+                       q.roth_end}) {
+          std::cout << std::setw(10) << m.to_string() << ' ';
+        }
+        if (!q.alive) std::cout << " (deceased)";
+        std::cout << '\n';
+      }
+    }
   }
   if (r.ending_after_tax) std::cout << "  ending value after tax: " << r.ending_after_tax->to_string() << '\n';
   if (cash_flow && r.total_unfunded > retiretier::Money{}) {
@@ -979,8 +1006,20 @@ int main(int argc, char** argv) {
       std::cout << "); open it in a browser\n";
       return 0;
     }
-    if ((args[0] == "plan" || args[0] == "compare") && (args.size() == 3 || (args.size() == 4 && args[3] == "--real"))) {
-      const bool real = args.size() == 4;
+    bool per_person = false;
+    bool real_flag = false;
+    bool plan_args_ok = args.size() >= 3;
+    for (std::size_t i = 3; i < args.size(); ++i) {
+      if (args[i] == "--real") {
+        real_flag = true;
+      } else if (args[i] == "--per-person" && args[0] == "plan") {
+        per_person = true;
+      } else {
+        plan_args_ok = false;
+      }
+    }
+    if ((args[0] == "plan" || args[0] == "compare") && plan_args_ok) {
+      const bool real = real_flag;
       std::ifstream in(args[2]);
       if (!in) throw std::runtime_error("cannot open " + args[2]);
       const auto doc = nlohmann::json::parse(in);
@@ -1033,7 +1072,7 @@ int main(int argc, char** argv) {
         inflation = real_inflation(plan);
         r = retiretier::to_start_year_dollars(plan, r, *inflation);
       }
-      print_plan(plan, r, inflation);
+      print_plan(plan, r, inflation, per_person);
       return 0;
     }
     if (args[0] == "stress" && args.size() >= 4) {

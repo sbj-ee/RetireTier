@@ -26,7 +26,16 @@ json year_json(const PlanYear& y) {
     ss += p.social_security;
     trad += p.traditional_end;
     roth += p.roth_end;
-    people.push_back({{"name", p.name}, {"age", p.age}, {"alive", p.alive}});
+    people.push_back({{"name", p.name},
+                      {"age", p.age},
+                      {"alive", p.alive},
+                      {"traditional_start", cents(p.traditional_start)},
+                      {"rmd", cents(p.rmd)},
+                      {"withdrawn", cents(p.withdrawal)},
+                      {"converted", cents(p.conversion)},
+                      {"roth_withdrawn", cents(p.roth_withdrawal)},
+                      {"traditional_end", cents(p.traditional_end)},
+                      {"roth_end", cents(p.roth_end)}});
   }
   json j{{"year", y.year},
          {"filing", status_key(y.filing.status)},
