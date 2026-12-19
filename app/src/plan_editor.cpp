@@ -5,13 +5,20 @@
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QGroupBox>
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
+#include <QPlainTextEdit>
+#include <QPushButton>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QScrollArea>
+#include <QTabWidget>
 #include <QVBoxLayout>
+#include <algorithm>
 #include <exception>
+#include <string>
 
 #include "retiretier/decimal.hpp"
 #include "retiretier/money.hpp"
@@ -59,10 +66,57 @@ JsonPath parse_key(const QString& key) {
   return p;
 }
 
+JsonPath variant_patch_path(int index, const QString& patch_key) {
+  JsonPath p;
+  p.emplace_back(std::string("variants"));
+  p.emplace_back(static_cast<std::size_t>(index));
+  p.emplace_back(std::string("patch"));
+  for (const QString& part : patch_key.split(QLatin1Char('/'))) {
+    p.emplace_back(part.toStdString());
+  }
+  return p;
+}
+
 QString read_file(const QString& path, bool* ok) {
   QFile f(path);
   *ok = f.open(QIODevice::ReadOnly);
   return *ok ? QString::fromUtf8(f.readAll()) : QString();
+}
+
+// Optional top-level objects that should be removed when their last member is cleared.
+// Note: wisconsin_credits and deductions are kept if emptied (legacy/test behavior).
+bool should_prune_empty_top_level(const std::string& key) {
+  return key == "brokerage" || key == "recurring_income" || key == "withdrawal_limits" ||
+         key == "capital_loss_carryover" || key == "rules_growth" || key == "magi_history";
+}
+
+QWidget* make_scroll_tab(QWidget* parent, QVBoxLayout** out_layout) {
+  auto* scroll = new QScrollArea(parent);
+  scroll->setWidgetResizable(true);
+  scroll->setFrameShape(QFrame::NoFrame);
+  scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  auto* page = new QWidget(scroll);
+  auto* layout = new QVBoxLayout(page);
+  scroll->setWidget(page);
+  *out_layout = layout;
+  return scroll;
+}
+
+QString summarize_patch(const json& patch) {
+  if (!patch.is_object() || patch.empty()) return QStringLiteral("(same as base)");
+  QStringList parts;
+  for (const auto& [k, v] : patch.items()) {
+    if (v.is_object()) {
+      QStringList sub;
+      for (const auto& [sk, sv] : v.items()) {
+        sub << QString::fromStdString(sk + "=" + sv.dump());
+      }
+      parts << QString::fromStdString(k) + QStringLiteral(": ") + sub.join(QStringLiteral(", "));
+    } else {
+      parts << QString::fromStdString(k + "=" + v.dump());
+    }
+  }
+  return parts.join(QStringLiteral("; "));
 }
 
 }  // namespace
@@ -74,24 +128,13 @@ PlanEditor::PlanEditor(QWidget* parent) : QWidget(parent) {
   message_->setTextInteractionFlags(Qt::TextSelectableByMouse);
   message_->setObjectName(QStringLiteral("editor_message"));
   outer->addWidget(message_);
-  auto* scroll = new QScrollArea(this);
-  scroll->setWidgetResizable(true);
-  scroll->setFrameShape(QFrame::NoFrame);
-  scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-  body_ = new QWidget(scroll);
-  body_layout_ = new QVBoxLayout(body_);
-  scroll->setWidget(body_);
-  outer->addWidget(scroll, 1);
-  setMinimumWidth(340);
-  note_ = new QLabel(tr("Changes are saved to the plan file when you leave a field or press Enter, after the whole "
-                        "plan checks out; only that value changes in the file. Leave an optional field empty to "
-                        "remove it. Rates are percentages. Variants patch the base plan, so a change here reaches "
-                        "them too unless they set the field themselves. Everything else in the file (variants, "
-                        "MAGI history, the brokerage account, income...) stays as it is: edit it in a text editor "
-                        "and save, and the app picks it up."),
-                     body_);
-  note_->setWordWrap(true);
-  note_->setEnabled(false);  // secondary text
+
+  tabs_ = new QTabWidget(this);
+  tabs_->setObjectName(QStringLiteral("editor_tabs"));
+  tabs_->setDocumentMode(true);
+  outer->addWidget(tabs_, 1);
+
+  setMinimumWidth(360);
   show_message(tr("Open a plan file to edit it."), false);
 }
 
@@ -101,6 +144,46 @@ void PlanEditor::show_message(const QString& text, bool error) {
   message_->setStyleSheet(error ? QStringLiteral("QLabel { color: #dc3c3d; font-weight: bold; }") : QString());
 }
 
+void PlanEditor::update_dirty() {
+  bool now_dirty = false;
+  if (text_) {
+    for (const auto& f : fields_) {
+      if (auto* line = qobject_cast<QLineEdit*>(f.widget)) {
+        if (line->isReadOnly()) continue;
+        if (line->text() != shown(f)) {
+          now_dirty = true;
+          break;
+        }
+      }
+    }
+    const int idx = selected_variant();
+    if (!now_dirty && idx >= 0 && idx < variant_count()) {
+      const auto& v = text_->value()["variants"][static_cast<std::size_t>(idx)];
+      const QString saved_name = QString::fromStdString(v.value("name", std::string()));
+      if (variant_name_ && variant_name_->text() != saved_name) {
+        now_dirty = true;
+      }
+      if (!now_dirty && variant_patch_ && variant_patch_->toPlainText() != variant_patch_saved_) {
+        now_dirty = true;
+      }
+      if (!now_dirty) {
+        for (const auto& vf : variant_fields_) {
+          if (auto* line = qobject_cast<QLineEdit*>(vf.widget)) {
+            if (!line->isReadOnly() && line->text() != shown_variant_field(idx, vf)) {
+              now_dirty = true;
+              break;
+            }
+          }
+        }
+      }
+    }
+  }
+  if (now_dirty != dirty_) {
+    dirty_ = now_dirty;
+    emit dirty_changed(dirty_);
+  }
+}
+
 void PlanEditor::load(const QString& path) {
   bool ok = false;
   const QString content = read_file(path, &ok);
@@ -108,8 +191,9 @@ void PlanEditor::load(const QString& path) {
   path_ = path;
   if (!ok) {
     text_.reset();
-    body_->setEnabled(false);
+    tabs_->setEnabled(false);
     show_message(tr("Cannot read %1.").arg(path), true);
+    update_dirty();
     return;
   }
   try {
@@ -118,7 +202,7 @@ void PlanEditor::load(const QString& path) {
     const int people = next->value().contains("people") && next->value()["people"].is_array()
                            ? static_cast<int>(next->value()["people"].size())
                            : 0;
-    const nlohmann::json& doc = next->value();
+    const json& doc = next->value();
     const auto nonempty = [&](const char* key) {
       return doc.contains(key) && doc[key].is_object() && !doc[key].empty();
     };
@@ -134,138 +218,562 @@ void PlanEditor::load(const QString& path) {
       legacy_deductions_ = legacy;
       build();
     }
-    body_->setEnabled(true);
+    tabs_->setEnabled(true);
     fill();
     show_message(tr("Editing %1.").arg(QFileInfo(path).fileName()), false);
   } catch (const std::exception& e) {
     text_.reset();
-    body_->setEnabled(false);
+    tabs_->setEnabled(false);
     show_message(tr("The file is not valid JSON, so the form is off until it is: %1").arg(QString::fromUtf8(e.what())),
                  true);
+    update_dirty();
   }
 }
 
 void PlanEditor::build() {
-  // Clear what was there (the note stays).
-  while (QLayoutItem* item = body_layout_->takeAt(0)) {
-    if (item->widget() != note_) delete item->widget();
-    delete item;
+  const int prev_tab = tabs_->currentIndex();
+  while (tabs_->count() > 0) {
+    QWidget* w = tabs_->widget(0);
+    tabs_->removeTab(0);
+    delete w;
   }
   fields_.clear();
+  variant_fields_.clear();
+  magi_list_ = nullptr;
+  magi_year_ = nullptr;
+  magi_amount_ = nullptr;
+  magi_filing_ = nullptr;
+  magi_lived_ = nullptr;
+  magi_remove_ = nullptr;
+  brokerage_remove_ = nullptr;
+  variant_list_ = nullptr;
+  variant_add_ = nullptr;
+  variant_dup_ = nullptr;
+  variant_remove_ = nullptr;
+  variant_box_ = nullptr;
+  variant_name_ = nullptr;
+  variant_patch_ = nullptr;
+  variant_patch_apply_ = nullptr;
+  variant_patch_revert_ = nullptr;
 
-  const auto section = [this](const QString& title) {
-    auto* box = new QGroupBox(title, body_);
-    auto* form = new QFormLayout(box);
-    form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-    form->setRowWrapPolicy(QFormLayout::WrapLongRows);
-    body_layout_->addWidget(box);
-    return form;
-  };
+  QVBoxLayout* plan_layout = nullptr;
+  QWidget* plan_tab = make_scroll_tab(tabs_, &plan_layout);
+  build_plan_tab(plan_layout);
+  tabs_->addTab(plan_tab, tr("Plan"));
 
-  QFormLayout* plan = section(tr("Plan"));
-  add(plan, tr("Name"), QStringLiteral("name"), Kind::Text, true, tr("Shown when comparing with the variants"));
-  add(plan, tr("First year"), QStringLiteral("start_year"), Kind::Year, false);
-  add(plan, tr("Last year"), QStringLiteral("end_year"), Kind::Year, false);
-  add(plan, tr("Filing status"), QStringLiteral("filing_status"), Kind::Choice, false, {},
+  QVBoxLayout* people_layout = nullptr;
+  QWidget* people_tab = make_scroll_tab(tabs_, &people_layout);
+  build_people_tab(people_layout);
+  tabs_->addTab(people_tab, tr("People"));
+
+  QVBoxLayout* income_layout = nullptr;
+  QWidget* income_tab = make_scroll_tab(tabs_, &income_layout);
+  build_income_tab(income_layout);
+  tabs_->addTab(income_tab, tr("Income"));
+
+  QVBoxLayout* brokerage_layout = nullptr;
+  QWidget* brokerage_tab = make_scroll_tab(tabs_, &brokerage_layout);
+  build_brokerage_tab(brokerage_layout);
+  tabs_->addTab(brokerage_tab, tr("Brokerage"));
+
+  QVBoxLayout* variants_layout = nullptr;
+  QWidget* variants_tab = make_scroll_tab(tabs_, &variants_layout);
+  build_variants_tab(variants_layout);
+  tabs_->addTab(variants_tab, tr("Variants"));
+
+  if (prev_tab >= 0 && prev_tab < tabs_->count()) {
+    tabs_->setCurrentIndex(prev_tab);
+  }
+}
+
+QFormLayout* PlanEditor::add_section(QVBoxLayout* layout, QWidget* parent, const QString& title) {
+  auto* box = new QGroupBox(title, parent);
+  auto* form = new QFormLayout(box);
+  form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+  form->setRowWrapPolicy(QFormLayout::WrapLongRows);
+  layout->addWidget(box);
+  return form;
+}
+
+void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
+  QWidget* parent = layout->parentWidget();
+
+  QFormLayout* plan = add_section(layout, parent, tr("Plan"));
+  add(plan, parent, tr("Name"), QStringLiteral("name"), Kind::Text, true, tr("Shown when comparing with the variants"));
+  add(plan, parent, tr("Description"), QStringLiteral("description"), Kind::Text, true,
+      tr("Optional note about this plan"));
+  add(plan, parent, tr("First year"), QStringLiteral("start_year"), Kind::Year, false);
+  add(plan, parent, tr("Last year"), QStringLiteral("end_year"), Kind::Year, false);
+  add(plan, parent, tr("Filing status"), QStringLiteral("filing_status"), Kind::Choice, false, {},
       {QStringLiteral("single"), QStringLiteral("mfj"), QStringLiteral("mfs"), QStringLiteral("hoh"),
        QStringLiteral("qss")});
-  add(plan, tr("State"), QStringLiteral("state"), Kind::Choice, true, tr("Empty: federal only"),
+  add(plan, parent, tr("Lived with spouse"), QStringLiteral("lived_with_spouse"), Kind::Flag, true,
+      tr("For married filing separately (mfs): affects Social Security taxation and IRMAA"),
+      {QString(), QStringLiteral("true"), QStringLiteral("false")});
+  add(plan, parent, tr("Survivor filing status"), QStringLiteral("survivor_filing_status"), Kind::Choice, true,
+      tr("After a death in a joint plan: single (default) or qss"),
+      {QString(), QStringLiteral("single"), QStringLiteral("qss")});
+  add(plan, parent, tr("State"), QStringLiteral("state"), Kind::Choice, true, tr("Empty: federal only"),
       {QString(), QStringLiteral("us-wi")});
-  add(plan, tr("Investment return %"), QStringLiteral("investment_return"), Kind::Rate, true,
+  add(plan, parent, tr("WI exclude conversions"), QStringLiteral("wisconsin_exclude_conversions"), Kind::Flag, true,
+      tr("If true, Roth conversions do not count toward Wisconsin's retirement income subtraction"),
+      {QString(), QStringLiteral("true"), QStringLiteral("false")});
+  add(plan, parent, tr("Investment return %"), QStringLiteral("investment_return"), Kind::Rate, true,
       tr("Annual return on the retirement accounts"));
-  add(plan, tr("Inflation %"), QStringLiteral("inflation"), Kind::Rate, true,
+  add(plan, parent, tr("Social Security COLA %"), QStringLiteral("ss_cola"), Kind::Rate, true,
+      tr("Assumed annual Social Security COLA for years with no published figure"));
+  add(plan, parent, tr("Health premium growth %"), QStringLiteral("health_premium_growth"), Kind::Rate, true,
+      tr("Annual growth of Marketplace health insurance premiums (required with Marketplace coverage)"));
+  add(plan, parent, tr("Inflation %"), QStringLiteral("inflation"), Kind::Rate, true,
       tr("Taken out for start-year dollars; changes nothing else"));
 
-  QFormLayout* money = section(tr("Spending and cash"));
-  add(money, tr("Spending"), QStringLiteral("spending"), Kind::Money, true,
+  QFormLayout* money = add_section(layout, parent, tr("Spending and cash"));
+  add(money, parent, tr("Spending"), QStringLiteral("spending"), Kind::Money, true,
       tr("After-tax spending in first-year dollars. Empty: taxes are only reported"));
-  add(money, tr("Spending growth %"), QStringLiteral("spending_growth"), Kind::Rate, true);
-  add(money, tr("Cash balance"), QStringLiteral("cash_balance"), Kind::Money, true);
-  add(money, tr("Cash return %"), QStringLiteral("cash_return"), Kind::Rate, true);
-  add(money, tr("Withdrawal order"), QStringLiteral("withdrawal_order"), Kind::Choice, true,
+  add(money, parent, tr("Spending growth %"), QStringLiteral("spending_growth"), Kind::Rate, true);
+  add(money, parent, tr("Cash balance"), QStringLiteral("cash_balance"), Kind::Money, true);
+  add(money, parent, tr("Cash return %"), QStringLiteral("cash_return"), Kind::Rate, true);
+  add(money, parent, tr("Withdrawal order"), QStringLiteral("withdrawal_order"), Kind::Choice, true,
       tr("What pays spending first after income and cash. Empty: brokerage first"),
       {QString(), QStringLiteral("brokerage_first"), QStringLiteral("traditional_first")});
-  add(money, tr("Tax rate on traditional money left %"), QStringLiteral("ending_traditional_tax_rate"), Kind::Rate,
-      true, tr("For the after-tax ending value"));
+  add(money, parent, tr("Tax rate on traditional money left %"), QStringLiteral("ending_traditional_tax_rate"),
+      Kind::Rate, true, tr("For the after-tax ending value"));
+  add(money, parent, tr("Tax rate on brokerage gains left %"), QStringLiteral("ending_capital_gains_tax_rate"),
+      Kind::Rate, true, tr("Assumed tax rate on unrealized brokerage gains at the end (empty: 0%, step-up at death)"));
 
-  QFormLayout* conv = section(tr("Roth conversions"));
-  add(conv, tr("Strategy"), QStringLiteral("conversions/strategy"), Kind::Choice, true,
+  QFormLayout* conv = add_section(layout, parent, tr("Roth conversions"));
+  add(conv, parent, tr("Strategy"), QStringLiteral("conversions/strategy"), Kind::Choice, true,
       tr("fill_bracket fills a tax bracket each year; fixed amounts by year are edited in the file"),
       {QString(), QStringLiteral("none"), QStringLiteral("fill_bracket"), QStringLiteral("fixed")});
-  add(conv, tr("Fill up to bracket %"), QStringLiteral("conversions/fill_rate"), Kind::Rate, true);
-  add(conv, tr("From year"), QStringLiteral("conversions/first_year"), Kind::Year, true);
-  add(conv, tr("Through year"), QStringLiteral("conversions/last_year"), Kind::Year, true);
-  add(conv, tr("Stay within IRMAA tier"), QStringLiteral("conversions/max_irmaa_tier"), Kind::Integer, true,
+  add(conv, parent, tr("Fill up to bracket %"), QStringLiteral("conversions/fill_rate"), Kind::Rate, true);
+  add(conv, parent, tr("From year"), QStringLiteral("conversions/first_year"), Kind::Year, true);
+  add(conv, parent, tr("Through year"), QStringLiteral("conversions/last_year"), Kind::Year, true);
+  add(conv, parent, tr("Stay within IRMAA tier"), QStringLiteral("conversions/max_irmaa_tier"), Kind::Integer, true,
       tr("0 is no surcharge"));
-  add(conv, tr("Keep income under % of poverty line"), QStringLiteral("conversions/max_aca_income_percent"),
+  add(conv, parent, tr("Keep income under % of poverty line"), QStringLiteral("conversions/max_aca_income_percent"),
       Kind::Integer, true, tr("For the premium tax credit, e.g. 400"));
+
+  QFormLayout* wlim = add_section(layout, parent, tr("Withdrawal limits"));
+  add(wlim, parent, tr("Max bracket rate %"), QStringLiteral("withdrawal_limits/max_bracket_rate"), Kind::Rate, true,
+      tr("Hold brokerage sales and traditional withdrawals within this federal bracket; Roth covers the rest"));
+  add(wlim, parent, tr("Max IRMAA tier"), QStringLiteral("withdrawal_limits/max_irmaa_tier"), Kind::Integer, true,
+      tr("0 is no surcharge"));
+  add(wlim, parent, tr("Max ACA % of poverty line"), QStringLiteral("withdrawal_limits/max_aca_income_percent"),
+      Kind::Integer, true, tr("At least 100 (e.g. 400 keeps the premium tax credit)"));
 
   // Deductions: federal Schedule A (itemizing when it beats the standard
   // deduction) and Wisconsin's credits. A file from before `deductions`
   // keeps them in wisconsin_credits, and they are edited there.
   const QString each_year = tr("In the first year, grown each year; amounts by year are edited in the file");
   const QString ded_at = legacy_deductions_ ? QStringLiteral("wisconsin_credits/") : QStringLiteral("deductions/");
-  QFormLayout* ded = section(tr("Deductions"));
-  add(ded, tr("Medical expenses"), ded_at + QStringLiteral("medical_expenses"), Kind::Money, true,
+  QFormLayout* ded = add_section(layout, parent, tr("Deductions"));
+  add(ded, parent, tr("Medical expenses"), ded_at + QStringLiteral("medical_expenses"), Kind::Money, true,
       tr("Before the 7.5%-of-AGI floor: out-of-pocket costs. Medicare Part B premiums, IRMAA and Marketplace "
          "premiums are added by the plan. ") +
           each_year);
   if (!legacy_deductions_) {
-    add(ded, tr("Insurance premiums"), QStringLiteral("deductions/medical_insurance_premiums"), Kind::Money, true,
+    add(ded, parent, tr("Insurance premiums"), QStringLiteral("deductions/medical_insurance_premiums"), Kind::Money,
+        true,
         tr("Part D, Medigap, dental and vision premiums you pay (not long-term care): medical expenses "
            "federally, and Wisconsin subtracts them. ") +
             each_year);
   }
-  add(ded, tr("Property tax"), ded_at + QStringLiteral("property_tax"), Kind::Money, true,
+  add(ded, parent, tr("Property tax"), ded_at + QStringLiteral("property_tax"), Kind::Money, true,
       tr("Real estate taxes, deducted with the state income tax up to the SALT limit; Wisconsin's school "
          "property tax and homestead credits count them on the home. ") +
           each_year);
-  add(ded, tr("Mortgage interest"), ded_at + QStringLiteral("mortgage_interest"), Kind::Money, true, each_year);
-  add(ded, tr("Gifts to charity"), ded_at + QStringLiteral("charitable_gifts"), Kind::Money, true,
+  add(ded, parent, tr("Mortgage interest"), ded_at + QStringLiteral("mortgage_interest"), Kind::Money, true, each_year);
+  add(ded, parent, tr("Gifts to charity"), ded_at + QStringLiteral("charitable_gifts"), Kind::Money, true,
       tr("Cash to public charities; not QCDs. Without itemizing, up to $1,000 ($2,000 joint) is deducted. ") +
           each_year);
-  add(ded, tr("Growth %"), ded_at + QStringLiteral("growth"), Kind::Rate, true,
+  add(ded, parent, tr("Growth %"), ded_at + QStringLiteral("growth"), Kind::Rate, true,
       legacy_deductions_ ? tr("Empty: the spending growth. Also grows rent") : tr("Empty: the spending growth"));
 
-  QFormLayout* wi = section(tr("Wisconsin credits"));
-  add(wi, tr("Rent includes heat"), QStringLiteral("wisconsin_credits/rent_includes_heat"), Kind::Flag, true,
+  QFormLayout* wi = add_section(layout, parent, tr("Wisconsin credits"));
+  add(wi, parent, tr("Rent includes heat"), QStringLiteral("wisconsin_credits/rent_includes_heat"), Kind::Flag, true,
       tr("Needed with rent: the credits count 20% of rent with heat, 25% without"),
       {QString(), QStringLiteral("true"), QStringLiteral("false")});
-  add(wi, tr("Rent"), QStringLiteral("wisconsin_credits/rent"), Kind::Money, true,
+  add(wi, parent, tr("Rent"), QStringLiteral("wisconsin_credits/rent"), Kind::Money, true,
       tr("For the school property tax and homestead credits. ") + each_year);
   if (!legacy_deductions_) {
-    add(wi, tr("Growth %"), QStringLiteral("wisconsin_credits/growth"), Kind::Rate, true,
+    add(wi, parent, tr("Growth %"), QStringLiteral("wisconsin_credits/growth"), Kind::Rate, true,
         tr("Of rent. Empty: the spending growth"));
   }
 
+  QFormLayout* rg = add_section(layout, parent, tr("Projected rules growth"));
+  add(rg, parent, tr("CPI-U %"), QStringLiteral("rules_growth/cpi_u"), Kind::Rate, true,
+      tr("Grows IRMAA brackets and other CPI-U indexed amounts"));
+  add(rg, parent, tr("Chained CPI-U %"), QStringLiteral("rules_growth/chained_cpi_u"), Kind::Rate, true,
+      tr("Grows federal tax brackets and standard deduction"));
+  add(rg, parent, tr("Part B premium %"), QStringLiteral("rules_growth/part_b_premium"), Kind::Rate, true,
+      tr("Annual growth of Medicare Part B standard premium and IRMAA surcharges"));
+  add(rg, parent, tr("AWI %"), QStringLiteral("rules_growth/awi"), Kind::Rate, true,
+      tr("National average wage index growth"));
+  add(rg, parent, tr("Part D premium %"), QStringLiteral("rules_growth/part_d_premium"), Kind::Rate, true,
+      tr("Annual growth of Part D IRMAA surcharges"));
+
+  QFormLayout* clc = add_section(layout, parent, tr("Capital loss carryovers"));
+  add(clc, parent, tr("Federal short-term"), QStringLiteral("capital_loss_carryover/short_term"), Kind::Money, true,
+      tr("Positive amount carried into the first year (Schedule D)"));
+  add(clc, parent, tr("Federal long-term"), QStringLiteral("capital_loss_carryover/long_term"), Kind::Money, true);
+  add(clc, parent, tr("Wisconsin short-term"), QStringLiteral("capital_loss_carryover/wi_short_term"), Kind::Money,
+      true, tr("Schedule WD carryover"));
+  add(clc, parent, tr("Wisconsin long-term"), QStringLiteral("capital_loss_carryover/wi_long_term"), Kind::Money, true);
+
+  // MAGI history (IRMAA two-year lookback).
+  auto* magi_box = new QGroupBox(tr("MAGI history (IRMAA lookback)"), parent);
+  auto* magi_v = new QVBoxLayout(magi_box);
+  magi_list_ = new QListWidget(magi_box);
+  magi_list_->setObjectName(QStringLiteral("magi_history_list"));
+  magi_list_->setMaximumHeight(90);
+  magi_v->addWidget(magi_list_);
+  auto* magi_form = new QFormLayout();
+  magi_form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+  magi_year_ = new QLineEdit(magi_box);
+  magi_year_->setPlaceholderText(tr("e.g. 2024"));
+  magi_amount_ = new QLineEdit(magi_box);
+  magi_amount_->setPlaceholderText(tr("e.g. 140000"));
+  magi_filing_ = new QComboBox(magi_box);
+  for (const QString& c : {QStringLiteral("mfj"), QStringLiteral("single"), QStringLiteral("mfs"),
+                           QStringLiteral("hoh"), QStringLiteral("qss")}) {
+    magi_filing_->addItem(c);
+  }
+  magi_lived_ = new QComboBox(magi_box);
+  magi_lived_->addItem(tr("(not set)"));
+  magi_lived_->addItem(QStringLiteral("true"));
+  magi_lived_->addItem(QStringLiteral("false"));
+  magi_form->addRow(tr("Year"), magi_year_);
+  magi_form->addRow(tr("MAGI"), magi_amount_);
+  magi_form->addRow(tr("Filing status"), magi_filing_);
+  magi_form->addRow(tr("Lived with spouse"), magi_lived_);
+  magi_v->addLayout(magi_form);
+  auto* magi_btns = new QHBoxLayout();
+  auto* magi_save = new QPushButton(tr("Add / Update year"), magi_box);
+  magi_remove_ = new QPushButton(tr("Remove year"), magi_box);
+  magi_btns->addWidget(magi_save);
+  magi_btns->addWidget(magi_remove_);
+  magi_btns->addStretch(1);
+  magi_v->addLayout(magi_btns);
+  layout->addWidget(magi_box);
+
+  connect(magi_list_, &QListWidget::currentRowChanged, this, [this](int row) {
+    if (filling_ || !text_ || row < 0) return;
+    QListWidgetItem* item = magi_list_->item(row);
+    if (!item) return;
+    const int y = item->data(Qt::UserRole).toInt();
+    const json* m = text_->find({std::string("magi_history"), std::to_string(y)});
+    if (!m || !m->is_object()) return;
+    magi_year_->setText(QString::number(y));
+    const std::string magi_str = m->contains("magi") && (*m)["magi"].is_string()
+                                     ? (*m)["magi"].get<std::string>()
+                                     : (m->contains("magi") ? (*m)["magi"].dump() : std::string());
+    magi_amount_->setText(QString::fromStdString(magi_str));
+    const QString fs = QString::fromStdString(m->value("filing_status", std::string("mfj")));
+    const int fi = magi_filing_->findText(fs);
+    if (fi >= 0) magi_filing_->setCurrentIndex(fi);
+    if (m->contains("lived_with_spouse") && (*m)["lived_with_spouse"].is_boolean()) {
+      magi_lived_->setCurrentIndex((*m)["lived_with_spouse"].get<bool>() ? 1 : 2);
+    } else {
+      magi_lived_->setCurrentIndex(0);
+    }
+  });
+  connect(magi_save, &QPushButton::clicked, this, [this] {
+    bool ok = false;
+    const int y = magi_year_->text().trimmed().toInt(&ok);
+    if (!ok || y < 1900 || y > 2200) {
+      show_message(tr("MAGI history year: a four-digit year like 2024."), true);
+      return;
+    }
+    std::optional<bool> lived;
+    if (magi_lived_->currentIndex() == 1) lived = true;
+    if (magi_lived_->currentIndex() == 2) lived = false;
+    set_magi_history(y, magi_amount_->text(), magi_filing_->currentText(), lived);
+  });
+  connect(magi_remove_, &QPushButton::clicked, this, [this] {
+    QListWidgetItem* item = magi_list_->currentItem();
+    int y = 0;
+    if (item) {
+      y = item->data(Qt::UserRole).toInt();
+    } else {
+      bool ok = false;
+      y = magi_year_->text().trimmed().toInt(&ok);
+      if (!ok) return;
+    }
+    remove_magi_history(y);
+  });
+
+  auto* note = new QLabel(
+      tr("Changes are saved to the plan file when you leave a field or press Enter (or Ctrl+S), after the whole "
+         "plan checks out; only the changed value is rewritten in the file. Leave an optional field empty to remove "
+         "it. Rates are percentages. Variants patch the base plan, so base changes reach them unless overridden."),
+      parent);
+  note->setWordWrap(true);
+  note->setEnabled(false);
+  layout->addWidget(note);
+  layout->addStretch(1);
+}
+
+void PlanEditor::build_people_tab(QVBoxLayout* layout) {
+  QWidget* parent = layout->parentWidget();
   for (int i = 0; i < people_; ++i) {
     const QString name = QString::fromStdString(
         text_->value()["people"][static_cast<std::size_t>(i)].value("name", std::string()));
-    QFormLayout* p = section(name.isEmpty() ? tr("Person %1").arg(i + 1) : name);
+    QFormLayout* p = add_section(layout, parent, name.isEmpty() ? tr("Person %1").arg(i + 1) : name);
     const QString at = QStringLiteral("people/%1/").arg(i);
-    add(p, tr("Name"), at + QStringLiteral("name"), Kind::Text, false);
-    add(p, tr("Birth date"), at + QStringLiteral("birth_date"), Kind::Date, false, tr("YYYY-MM-DD"));
-    add(p, tr("Traditional balance"), at + QStringLiteral("traditional_balance"), Kind::Money, true,
+    add(p, parent, tr("Name"), at + QStringLiteral("name"), Kind::Text, false);
+    add(p, parent, tr("Birth date"), at + QStringLiteral("birth_date"), Kind::Date, false, tr("YYYY-MM-DD"));
+    add(p, parent, tr("Blind"), at + QStringLiteral("blind"), Kind::Flag, true,
+        tr("Adds the additional standard deduction for blindness"),
+        {QString(), QStringLiteral("true"), QStringLiteral("false")});
+    add(p, parent, tr("Traditional balance"), at + QStringLiteral("traditional_balance"), Kind::Money, true,
         tr("On December 31 before the first year"));
-    add(p, tr("Roth balance"), at + QStringLiteral("roth_balance"), Kind::Money, true);
-    add(p, tr("Social Security PIA (monthly)"), at + QStringLiteral("social_security_pia"), Kind::Money, true,
+    add(p, parent, tr("Roth balance"), at + QStringLiteral("roth_balance"), Kind::Money, true);
+    add(p, parent, tr("Social Security PIA (monthly)"), at + QStringLiteral("social_security_pia"), Kind::Money, true,
         tr("With a claiming age; or use the annual benefit and start year instead"));
-    add(p, tr("Claiming age"), at + QStringLiteral("social_security_claim_age"), Kind::Text, true,
+    add(p, parent, tr("Claiming age"), at + QStringLiteral("social_security_claim_age"), Kind::Text, true,
         tr("62 to 70, or e.g. 66y6m"));
-    add(p, tr("Social Security a year"), at + QStringLiteral("social_security_annual"), Kind::Money, true,
+    add(p, parent, tr("Survivor benefit age"), at + QStringLiteral("survivor_benefit_age"), Kind::Text, true,
+        tr("Joint plan with PIA: age to start survivor benefits (at least 60, or e.g. 66y6m)"));
+    add(p, parent, tr("Social Security a year"), at + QStringLiteral("social_security_annual"), Kind::Money, true,
         tr("In first-year dollars, instead of a PIA"));
-    add(p, tr("Social Security from year"), at + QStringLiteral("social_security_start_year"), Kind::Year, true);
-    add(p, tr("Part D drug coverage"), at + QStringLiteral("medicare_part_d"), Kind::Flag, true,
+    add(p, parent, tr("Social Security from year"), at + QStringLiteral("social_security_start_year"), Kind::Year, true);
+    add(p, parent, tr("RMD applicable age"), at + QStringLiteral("rmd_applicable_age"), Kind::Integer, true,
+        tr("Required for birth year 1959 (73 or 75)"));
+    add(p, parent, tr("Annual QCD"), at + QStringLiteral("qcd_annual"), Kind::Money, true,
+        tr("Nominal qualified charitable distribution each year from age 70.5"));
+    add(p, parent, tr("Part D drug coverage"), at + QStringLiteral("medicare_part_d"), Kind::Flag, true,
         tr("Empty: yes"), {QString(), QStringLiteral("true"), QStringLiteral("false")});
-    add(p, tr("Death date"), at + QStringLiteral("death_date"), Kind::Date, true,
+    add(p, parent, tr("Marketplace benchmark (monthly)"), at + QStringLiteral("marketplace_benchmark_premium"),
+        Kind::Money, true, tr("Second-lowest-cost silver plan monthly premium in first year"));
+    add(p, parent, tr("Marketplace premium (monthly)"), at + QStringLiteral("marketplace_premium"), Kind::Money, true,
+        tr("Actual Marketplace plan monthly premium (empty: benchmark)"));
+    add(p, parent, tr("Marketplace from"), at + QStringLiteral("marketplace_from"), Kind::Text, true,
+        tr("YYYY-MM (empty: January of first year)"));
+    add(p, parent, tr("Death date"), at + QStringLiteral("death_date"), Kind::Date, true,
         tr("Joint plans, one person at most"));
   }
-  body_layout_->addWidget(note_);
-  body_layout_->addStretch(1);
+  layout->addStretch(1);
 }
 
-void PlanEditor::add(QFormLayout* form, const QString& label, const QString& key, Kind kind, bool optional,
-                     const QString& tip, QStringList choices) {
+void PlanEditor::build_income_tab(QVBoxLayout* layout) {
+  QWidget* parent = layout->parentWidget();
+
+  auto* intro = new QLabel(
+      tr("Recurring annual income received every plan year (nominal dollars). Social Security, IRA withdrawals, "
+         "QCDs, Roth conversions, and brokerage dividends are calculated by the plan automatically."),
+      parent);
+  intro->setWordWrap(true);
+  intro->setEnabled(false);
+  layout->addWidget(intro);
+
+  QFormLayout* pension = add_section(layout, parent, tr("Pensions and annuities"));
+  add(pension, parent, tr("Pensions / annuities"), QStringLiteral("recurring_income/pensions_annuities"), Kind::Money,
+      true, tr("Annual nominal pension or annuity income received every plan year"));
+
+  QFormLayout* ordinary = add_section(layout, parent, tr("Wages and other ordinary income"));
+  add(ordinary, parent, tr("Wages"), QStringLiteral("recurring_income/wages"), Kind::Money, true,
+      tr("Annual wages or salary"));
+  add(ordinary, parent, tr("Other ordinary income"), QStringLiteral("recurring_income/other_ordinary_income"),
+      Kind::Money, true);
+  add(ordinary, parent, tr("Adjustments to income"), QStringLiteral("recurring_income/adjustments"), Kind::Money, true,
+      tr("Above-the-line deductions reducing AGI"));
+
+  QFormLayout* interest = add_section(layout, parent, tr("Interest"));
+  add(interest, parent, tr("Taxable interest"), QStringLiteral("recurring_income/taxable_interest"), Kind::Money, true,
+      tr("Beyond the cash account's own interest"));
+  add(interest, parent, tr("U.S. government interest"), QStringLiteral("recurring_income/us_government_interest"),
+      Kind::Money, true, tr("Taxable federally, exempt from Wisconsin income tax"));
+  add(interest, parent, tr("Tax-exempt interest"), QStringLiteral("recurring_income/tax_exempt_interest"), Kind::Money,
+      true, tr("Federally exempt municipal bond interest (counts in IRMAA MAGI and SS provisional income)"));
+  add(interest, parent, tr("WI-exempt municipal interest"),
+      QStringLiteral("recurring_income/tax_exempt_interest_wi_exempt"), Kind::Money, true,
+      tr("Subset of tax-exempt interest also exempt in Wisconsin"));
+
+  QFormLayout* inv = add_section(layout, parent, tr("Dividends and capital gains"));
+  add(inv, parent, tr("Ordinary dividends"), QStringLiteral("recurring_income/ordinary_dividends"), Kind::Money, true,
+      tr("Total recurring ordinary dividends (beyond the brokerage account)"));
+  add(inv, parent, tr("Qualified dividends"), QStringLiteral("recurring_income/qualified_dividends"), Kind::Money, true,
+      tr("Portion of ordinary dividends taxed at capital-gains rates"));
+  add(inv, parent, tr("Long-term capital gains"), QStringLiteral("recurring_income/long_term_capital_gains"),
+      Kind::Money, true);
+  add(inv, parent, tr("Short-term capital gains"), QStringLiteral("recurring_income/short_term_capital_gains"),
+      Kind::Money, true);
+
+  layout->addStretch(1);
+}
+
+void PlanEditor::build_brokerage_tab(QVBoxLayout* layout) {
+  QWidget* parent = layout->parentWidget();
+
+  auto* intro = new QLabel(
+      tr("Taxable brokerage account held jointly in a joint plan. Requires Spending to be set (use 0 for none). "
+         "Dividends are paid out in cash each year; sales realize long-term gains or losses in proportion to average "
+         "cost basis."),
+      parent);
+  intro->setWordWrap(true);
+  intro->setEnabled(false);
+  layout->addWidget(intro);
+
+  QFormLayout* br = add_section(layout, parent, tr("Brokerage account"));
+  add(br, parent, tr("Market value"), QStringLiteral("brokerage/balance"), Kind::Money, true,
+      tr("Market value on December 31 before the first year"));
+  add(br, parent, tr("Cost basis"), QStringLiteral("brokerage/basis"), Kind::Money, true,
+      tr("Total cost basis on December 31 before the first year"));
+  add(br, parent, tr("Dividend yield %"), QStringLiteral("brokerage/dividend_yield"), Kind::Rate, true,
+      tr("Annual dividend yield paid out in cash"));
+  add(br, parent, tr("Qualified dividend share %"), QStringLiteral("brokerage/qualified_share"), Kind::Rate, true,
+      tr("Share of dividends that are qualified (empty: 100%)"));
+  add(br, parent, tr("Price return %"), QStringLiteral("brokerage/price_return"), Kind::Rate, true,
+      tr("Annual growth of holdings, dividends aside"));
+  add(br, parent, tr("Step-up at death"), QStringLiteral("brokerage/step_up_at_death"), Kind::Choice, true,
+      tr("Required in a joint plan with a death date: half (joint tenancy), full (community/Wisconsin marital "
+         "property), or none"),
+      {QString(), QStringLiteral("half"), QStringLiteral("full"), QStringLiteral("none")});
+
+  auto* btn_row = new QHBoxLayout();
+  brokerage_remove_ = new QPushButton(tr("Remove brokerage account"), parent);
+  brokerage_remove_->setObjectName(QStringLiteral("brokerage_remove"));
+  btn_row->addWidget(brokerage_remove_);
+  btn_row->addStretch(1);
+  layout->addLayout(btn_row);
+  connect(brokerage_remove_, &QPushButton::clicked, this, [this] { remove_brokerage(); });
+
+  layout->addStretch(1);
+}
+
+void PlanEditor::build_variants_tab(QVBoxLayout* layout) {
+  QWidget* parent = layout->parentWidget();
+
+  auto* intro = new QLabel(
+      tr("Each variant patches the base plan (RFC 7386 JSON merge patch) so you can compare strategies side by side."),
+      parent);
+  intro->setWordWrap(true);
+  intro->setEnabled(false);
+  layout->addWidget(intro);
+
+  variant_list_ = new QListWidget(parent);
+  variant_list_->setObjectName(QStringLiteral("variant_list"));
+  variant_list_->setMaximumHeight(120);
+  layout->addWidget(variant_list_);
+
+  auto* btns = new QHBoxLayout();
+  variant_add_ = new QPushButton(tr("Add"), parent);
+  variant_add_->setObjectName(QStringLiteral("variant_add"));
+  variant_dup_ = new QPushButton(tr("Duplicate"), parent);
+  variant_dup_->setObjectName(QStringLiteral("variant_duplicate"));
+  variant_remove_ = new QPushButton(tr("Remove"), parent);
+  variant_remove_->setObjectName(QStringLiteral("variant_remove"));
+  btns->addWidget(variant_add_);
+  btns->addWidget(variant_dup_);
+  btns->addWidget(variant_remove_);
+  btns->addStretch(1);
+  layout->addLayout(btns);
+
+  variant_box_ = new QGroupBox(tr("Selected variant"), parent);
+  auto* vbox = new QVBoxLayout(variant_box_);
+  auto* form = new QFormLayout();
+  form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+  form->setRowWrapPolicy(QFormLayout::WrapLongRows);
+
+  variant_name_ = new QLineEdit(variant_box_);
+  variant_name_->setObjectName(QStringLiteral("variant_name"));
+  form->addRow(tr("Variant name"), variant_name_);
+
+  add_variant_field(form, variant_box_, tr("Spending"), QStringLiteral("spending"), Kind::Money,
+                    tr("Override base spending (empty: inherit from base)"));
+  add_variant_field(form, variant_box_, tr("Investment return %"), QStringLiteral("investment_return"), Kind::Rate,
+                    tr("Override base investment return"));
+  add_variant_field(form, variant_box_, tr("Withdrawal order"), QStringLiteral("withdrawal_order"), Kind::Choice,
+                    tr("Override withdrawal order"),
+                    {QString(), QStringLiteral("brokerage_first"), QStringLiteral("traditional_first")});
+  add_variant_field(form, variant_box_, tr("Conversion strategy"), QStringLiteral("conversions/strategy"), Kind::Choice,
+                    tr("Override Roth conversion strategy"),
+                    {QString(), QStringLiteral("none"), QStringLiteral("fill_bracket"), QStringLiteral("fixed")});
+  add_variant_field(form, variant_box_, tr("Fill up to bracket %"), QStringLiteral("conversions/fill_rate"), Kind::Rate,
+                    tr("Override bracket fill rate"));
+  add_variant_field(form, variant_box_, tr("Stay within IRMAA tier"), QStringLiteral("conversions/max_irmaa_tier"),
+                    Kind::Integer, tr("0 is no surcharge"));
+  add_variant_field(form, variant_box_, tr("Max ACA % of poverty line"),
+                    QStringLiteral("conversions/max_aca_income_percent"), Kind::Integer, tr("e.g. 400"));
+  add_variant_field(form, variant_box_, tr("Conversions from year"), QStringLiteral("conversions/first_year"),
+                    Kind::Year);
+  add_variant_field(form, variant_box_, tr("Conversions through year"), QStringLiteral("conversions/last_year"),
+                    Kind::Year);
+  add_variant_field(form, variant_box_, tr("Withdrawal max bracket %"),
+                    QStringLiteral("withdrawal_limits/max_bracket_rate"), Kind::Rate);
+  add_variant_field(form, variant_box_, tr("Withdrawal max IRMAA tier"),
+                    QStringLiteral("withdrawal_limits/max_irmaa_tier"), Kind::Integer);
+  add_variant_field(form, variant_box_, tr("Withdrawal max ACA %"),
+                    QStringLiteral("withdrawal_limits/max_aca_income_percent"), Kind::Integer);
+  add_variant_field(form, variant_box_, tr("Pensions / annuities"),
+                    QStringLiteral("recurring_income/pensions_annuities"), Kind::Money,
+                    tr("Override annual pension/annuity income"));
+  add_variant_field(form, variant_box_, tr("Tax rate on trad. left %"), QStringLiteral("ending_traditional_tax_rate"),
+                    Kind::Rate);
+  vbox->addLayout(form);
+
+  auto* patch_label = new QLabel(tr("Patch JSON (advanced — supports any plan field):"), variant_box_);
+  vbox->addWidget(patch_label);
+  variant_patch_ = new QPlainTextEdit(variant_box_);
+  variant_patch_->setObjectName(QStringLiteral("variant_patch"));
+  variant_patch_->setMaximumHeight(110);
+  vbox->addWidget(variant_patch_);
+
+  auto* patch_btns = new QHBoxLayout();
+  variant_patch_apply_ = new QPushButton(tr("Apply patch JSON"), variant_box_);
+  variant_patch_revert_ = new QPushButton(tr("Revert patch"), variant_box_);
+  patch_btns->addWidget(variant_patch_apply_);
+  patch_btns->addWidget(variant_patch_revert_);
+  patch_btns->addStretch(1);
+  vbox->addLayout(patch_btns);
+
+  layout->addWidget(variant_box_);
+  layout->addStretch(1);
+
+  connect(variant_list_, &QListWidget::currentRowChanged, this, [this](int) {
+    if (!filling_) fill_selected_variant();
+  });
+  connect(variant_add_, &QPushButton::clicked, this, [this] {
+    add_variant(tr("Variant %1").arg(variant_count() + 1), json::object());
+  });
+  connect(variant_dup_, &QPushButton::clicked, this, [this] {
+    const int idx = selected_variant();
+    if (idx >= 0) duplicate_variant(idx);
+  });
+  connect(variant_remove_, &QPushButton::clicked, this, [this] {
+    const int idx = selected_variant();
+    if (idx >= 0) remove_variant(idx);
+  });
+  connect(variant_name_, &QLineEdit::editingFinished, this, [this] {
+    if (filling_) return;
+    const int idx = selected_variant();
+    if (idx >= 0) rename_variant(idx, variant_name_->text());
+  });
+  connect(variant_name_, &QLineEdit::textEdited, this, [this] {
+    if (!filling_) update_dirty();
+  });
+  connect(variant_patch_, &QPlainTextEdit::textChanged, this, [this] {
+    if (!filling_) update_dirty();
+  });
+  connect(variant_patch_apply_, &QPushButton::clicked, this, [this] {
+    const int idx = selected_variant();
+    if (idx < 0 || !text_) return;
+    try {
+      const json parsed = json::parse(variant_patch_->toPlainText().toStdString());
+      if (!parsed.is_object()) {
+        show_message(tr("Variant patch must be a JSON object."), true);
+        return;
+      }
+      set_variant_patch(idx, parsed);
+    } catch (const std::exception& e) {
+      show_message(tr("Patch JSON is not valid: %1").arg(QString::fromUtf8(e.what())), true);
+    }
+  });
+  connect(variant_patch_revert_, &QPushButton::clicked, this, [this] { fill_selected_variant(); });
+}
+
+void PlanEditor::add(QFormLayout* form, QWidget* parent, const QString& label, const QString& key, Kind kind,
+                     bool optional, const QString& tip, QStringList choices) {
   Field f;
   f.key = key;
   f.path = parse_key(key);
@@ -273,18 +781,21 @@ void PlanEditor::add(QFormLayout* form, const QString& label, const QString& key
   f.optional = optional;
   f.choices = std::move(choices);
   if (kind == Kind::Choice || kind == Kind::Flag) {
-    auto* combo = new QComboBox(body_);
+    auto* combo = new QComboBox(parent);
     for (const QString& c : f.choices) combo->addItem(c.isEmpty() ? tr("(not set)") : c);
     f.widget = combo;
     connect(combo, qOverload<int>(&QComboBox::activated), this, [this, key] {
       if (Field* x = field(key)) commit(*x);
     });
   } else {
-    auto* line = new QLineEdit(body_);
+    auto* line = new QLineEdit(parent);
     if (optional) line->setPlaceholderText(tr("not set"));
     f.widget = line;
     connect(line, &QLineEdit::editingFinished, this, [this, key] {
       if (Field* x = field(key)) commit(*x);
+    });
+    connect(line, &QLineEdit::textEdited, this, [this] {
+      if (!filling_) update_dirty();
     });
   }
   f.widget->setObjectName(key);
@@ -293,11 +804,65 @@ void PlanEditor::add(QFormLayout* form, const QString& label, const QString& key
   fields_.push_back(std::move(f));
 }
 
+void PlanEditor::add_variant_field(QFormLayout* form, QWidget* parent, const QString& label, const QString& patch_key,
+                                   Kind kind, const QString& tip, QStringList choices) {
+  VariantField vf;
+  vf.patch_key = patch_key;
+  vf.kind = kind;
+  vf.choices = std::move(choices);
+  if (kind == Kind::Choice || kind == Kind::Flag) {
+    auto* combo = new QComboBox(parent);
+    for (const QString& c : vf.choices) combo->addItem(c.isEmpty() ? tr("(inherit)") : c);
+    vf.widget = combo;
+    connect(combo, qOverload<int>(&QComboBox::activated), this, [this, patch_key] {
+      if (filling_) return;
+      const int idx = selected_variant();
+      const VariantField* x = variant_field(patch_key);
+      if (idx < 0 || !x) return;
+      auto* cb = qobject_cast<QComboBox*>(x->widget);
+      const int ci = cb->currentIndex();
+      const QString val = (ci >= 0 && ci < x->choices.size()) ? x->choices[ci] : QString();
+      edit_variant_field(idx, patch_key, val);
+    });
+  } else {
+    auto* line = new QLineEdit(parent);
+    line->setPlaceholderText(tr("inherit"));
+    vf.widget = line;
+    connect(line, &QLineEdit::editingFinished, this, [this, patch_key] {
+      if (filling_) return;
+      const int idx = selected_variant();
+      const VariantField* x = variant_field(patch_key);
+      if (idx < 0 || !x) return;
+      auto* le = qobject_cast<QLineEdit*>(x->widget);
+      if (le->text() == shown_variant_field(idx, *x)) return;
+      edit_variant_field(idx, patch_key, le->text());
+    });
+    connect(line, &QLineEdit::textEdited, this, [this] {
+      if (!filling_) update_dirty();
+    });
+  }
+  vf.widget->setObjectName(QStringLiteral("variant_patch/") + patch_key);
+  if (!tip.isEmpty()) vf.widget->setToolTip(tip);
+  form->addRow(label, vf.widget);
+  variant_fields_.push_back(std::move(vf));
+}
+
 QString PlanEditor::shown(const Field& f) const {
   const json* v = text_ ? text_->find(f.path) : nullptr;
   if (!v || v->is_null()) return {};
-  const QString raw = v->is_string() ? QString::fromStdString(v->get<std::string>()) : QString::fromStdString(v->dump());
+  const QString raw =
+      v->is_string() ? QString::fromStdString(v->get<std::string>()) : QString::fromStdString(v->dump());
   return f.kind == Kind::Rate ? rate_to_percent(raw) : raw;
+}
+
+QString PlanEditor::shown_variant_field(int index, const VariantField& vf) const {
+  if (!text_ || index < 0 || index >= variant_count()) return {};
+  const json* v = text_->find(variant_patch_path(index, vf.patch_key));
+  if (!v || v->is_null()) return {};
+  if (v->is_object()) return tr("by year (in the file)");  // amounts by year: edited in the file
+  const QString raw =
+      v->is_string() ? QString::fromStdString(v->get<std::string>()) : QString::fromStdString(v->dump());
+  return vf.kind == Kind::Rate ? rate_to_percent(raw) : raw;
 }
 
 void PlanEditor::fill() {
@@ -322,7 +887,125 @@ void PlanEditor::fill() {
       line->setStyleSheet({});
     }
   }
+  if (brokerage_remove_) {
+    const bool has_br = text_ && text_->value().contains("brokerage") && text_->value()["brokerage"].is_object();
+    brokerage_remove_->setEnabled(has_br);
+  }
+  fill_magi_history();
+  fill_variants();
   filling_ = false;
+  update_dirty();
+}
+
+void PlanEditor::fill_magi_history() {
+  if (!magi_list_) return;
+  const bool prev_filling = filling_;
+  filling_ = true;
+  magi_list_->clear();
+  if (text_ && text_->value().contains("magi_history") && text_->value()["magi_history"].is_object()) {
+    std::vector<int> years;
+    for (const auto& [k, v] : text_->value()["magi_history"].items()) {
+      try {
+        years.push_back(std::stoi(k));
+      } catch (const std::exception&) {
+      }
+    }
+    std::sort(years.begin(), years.end());
+    for (int y : years) {
+      const auto& v = text_->value()["magi_history"][std::to_string(y)];
+      const QString magi = QString::fromStdString(v.contains("magi") && v["magi"].is_string()
+                                                      ? v["magi"].get<std::string>()
+                                                      : (v.contains("magi") ? v["magi"].dump() : std::string()));
+      const QString fs = QString::fromStdString(v.value("filing_status", std::string()));
+      auto* item = new QListWidgetItem(QStringLiteral("%1: $%2 (%3)").arg(y).arg(magi, fs), magi_list_);
+      item->setData(Qt::UserRole, y);
+    }
+  }
+  if (magi_remove_) magi_remove_->setEnabled(magi_list_->count() > 0);
+  filling_ = prev_filling;
+}
+
+void PlanEditor::fill_variants() {
+  if (!variant_list_) return;
+  const bool prev_filling = filling_;
+  filling_ = true;
+  const int prev_row = variant_list_->currentRow();
+  variant_list_->clear();
+  const int n = variant_count();
+  for (int i = 0; i < n; ++i) {
+    const auto& v = text_->value()["variants"][static_cast<std::size_t>(i)];
+    const QString name = QString::fromStdString(v.value("name", std::string()));
+    const QString summary = summarize_patch(v.contains("patch") ? v["patch"] : json::object());
+    variant_list_->addItem(QStringLiteral("%1 — %2").arg(name, summary));
+  }
+  if (n > 0) {
+    const int target = (prev_row >= 0 && prev_row < n) ? prev_row : 0;
+    variant_list_->setCurrentRow(target);
+  }
+  filling_ = prev_filling;
+  fill_selected_variant();
+}
+
+void PlanEditor::fill_selected_variant() {
+  if (!variant_box_) return;
+  const bool prev_filling = filling_;
+  filling_ = true;
+  const int idx = selected_variant();
+  const bool valid = text_ && idx >= 0 && idx < variant_count();
+  variant_box_->setEnabled(valid);
+  if (variant_dup_) variant_dup_->setEnabled(valid);
+  if (variant_remove_) variant_remove_->setEnabled(valid);
+
+  if (!valid) {
+    if (variant_name_) {
+      variant_name_->clear();
+      variant_name_->setStyleSheet({});
+    }
+    for (auto& vf : variant_fields_) {
+      if (auto* combo = qobject_cast<QComboBox*>(vf.widget)) {
+        combo->setCurrentIndex(0);
+      } else if (auto* line = qobject_cast<QLineEdit*>(vf.widget)) {
+        line->clear();
+        line->setStyleSheet({});
+      }
+    }
+    variant_patch_saved_.clear();
+    if (variant_patch_) variant_patch_->clear();
+    filling_ = prev_filling;
+    update_dirty();
+    return;
+  }
+
+  const auto& v = text_->value()["variants"][static_cast<std::size_t>(idx)];
+  const QString name = QString::fromStdString(v.value("name", std::string()));
+  if (variant_name_) {
+    variant_name_->setText(name);
+    variant_name_->setStyleSheet({});
+  }
+  for (auto& vf : variant_fields_) {
+    const QString t = shown_variant_field(idx, vf);
+    if (auto* combo = qobject_cast<QComboBox*>(vf.widget)) {
+      int ci = static_cast<int>(vf.choices.indexOf(t));
+      if (ci < 0) {
+        vf.choices << t;
+        combo->addItem(t);
+        ci = static_cast<int>(vf.choices.size()) - 1;
+      }
+      combo->setCurrentIndex(ci);
+    } else if (auto* line = qobject_cast<QLineEdit*>(vf.widget)) {
+      // Amounts by year are an object: shown, not edited here.
+      const json* cur = text_->find(variant_patch_path(idx, vf.patch_key));
+      const bool by_year = cur && cur->is_object();
+      line->setReadOnly(by_year);
+      line->setText(by_year ? tr("by year (in the file)") : t);
+      line->setStyleSheet({});
+    }
+  }
+  const json patch = v.contains("patch") ? v["patch"] : json::object();
+  variant_patch_saved_ = QString::fromStdString(patch.dump(2));
+  if (variant_patch_) variant_patch_->setPlainText(variant_patch_saved_);
+  filling_ = prev_filling;
+  update_dirty();
 }
 
 PlanEditor::Field* PlanEditor::field(const QString& key) {
@@ -339,89 +1022,165 @@ const PlanEditor::Field* PlanEditor::field(const QString& key) const {
   return nullptr;
 }
 
+PlanEditor::VariantField* PlanEditor::variant_field(const QString& patch_key) {
+  for (auto& vf : variant_fields_) {
+    if (vf.patch_key == patch_key) return &vf;
+  }
+  return nullptr;
+}
+
+const PlanEditor::VariantField* PlanEditor::variant_field(const QString& patch_key) const {
+  for (const auto& vf : variant_fields_) {
+    if (vf.patch_key == patch_key) return &vf;
+  }
+  return nullptr;
+}
+
 bool PlanEditor::has_field(const QString& key) const { return field(key) != nullptr; }
 
 QString PlanEditor::field_text(const QString& key) const {
   const Field* f = field(key);
   if (!f) return {};
-  if (auto* combo = qobject_cast<QComboBox*>(f->widget)) return f->choices.value(combo->currentIndex());
+  if (const auto* combo = qobject_cast<QComboBox*>(f->widget)) {
+    const int i = combo->currentIndex();
+    return i >= 0 && i < f->choices.size() ? f->choices[i] : QString();
+  }
   return qobject_cast<QLineEdit*>(f->widget)->text();
 }
 
 bool PlanEditor::edit(const QString& key, const QString& text) {
   Field* f = field(key);
-  if (!f) return false;
+  if (!f || !text_) return false;
+  const std::string before = text_->text();
   if (auto* combo = qobject_cast<QComboBox*>(f->widget)) {
     const int i = static_cast<int>(f->choices.indexOf(text));
     if (i < 0) return false;
     combo->setCurrentIndex(i);
-  } else {
-    qobject_cast<QLineEdit*>(f->widget)->setText(text);
+  } else if (auto* line = qobject_cast<QLineEdit*>(f->widget)) {
+    if (line->isReadOnly()) return false;
+    line->setText(text);
   }
-  const std::string before = text_ ? text_->text() : std::string();
   commit(*f);
-  return text_ && text_->text() != before;
+  return text_->text() != before;
 }
 
-void PlanEditor::commit(Field& f) {
-  if (filling_ || !text_) return;
-  if (auto* l = qobject_cast<QLineEdit*>(f.widget); l && l->isReadOnly()) return;
-  const QString typed = field_text(f.key).trimmed();
-  if (typed == shown(f)) return;  // nothing changed
+std::optional<json> PlanEditor::parse_typed_value(const QString& label, Kind kind, bool optional, const QString& typed,
+                                                  QString* error) const {
+  if (typed.isEmpty()) {
+    if (!optional) {
+      *error = tr("%1 is required.").arg(label);
+    }
+    return std::nullopt;
+  }
+  try {
+    switch (kind) {
+      case Kind::Text:
+      case Kind::Choice:
+        return typed.toStdString();
+      case Kind::Year: {
+        bool ok = false;
+        const int y = typed.toInt(&ok);
+        if (!ok || y < 1900 || y > 2200) {
+          *error = tr("%1: a four-digit year like 2026.").arg(label);
+          return std::nullopt;
+        }
+        return y;
+      }
+      case Kind::Integer: {
+        bool ok = false;
+        const int n = typed.toInt(&ok);
+        if (!ok) {
+          *error = tr("%1: a whole number.").arg(label);
+          return std::nullopt;
+        }
+        return n;
+      }
+      case Kind::Money: {
+        QString clean = typed;
+        clean.remove(QLatin1Char('$'));
+        clean.remove(QLatin1Char(','));
+        clean = clean.trimmed();
+        const Money m = Money::parse(clean.toStdString());
+        return m.cents() % 100 == 0 ? std::to_string(m.cents() / 100) : m.to_string();
+      }
+      case Kind::Rate: {
+        const auto r = percent_to_rate(typed);
+        if (!r) {
+          *error = tr("%1: a percentage like 5 or 2.5.").arg(label);
+          return std::nullopt;
+        }
+        return r->toStdString();
+      }
+      case Kind::Date: {
+        static const QRegularExpression re(QStringLiteral("^\\d{4}-\\d{2}-\\d{2}$"));
+        if (!re.match(typed).hasMatch()) {
+          *error = tr("%1: a date as YYYY-MM-DD.").arg(label);
+          return std::nullopt;
+        }
+        return typed.toStdString();
+      }
+      case Kind::Flag:
+        return typed == QLatin1String("true");
+    }
+  } catch (const std::exception&) {
+    *error = tr("%1: an amount in dollars, like 70000 or 70000.50.").arg(label);
+    return std::nullopt;
+  }
+  return std::nullopt;
+}
+
+bool PlanEditor::commit_doc(JsonText next, const QString& success_message) {
+  if (!text_) return false;
+  try {
+    (void)plans_from_json(next.value());  // the whole plan, variants included, must still read
+  } catch (const std::exception& e) {
+    show_message(tr("Not saved: %1").arg(QString::fromUtf8(e.what())), true);
+    return false;
+  }
+  const std::string before = text_->text();
+  if (next.text() == before) return true;
+  if (!write_to(path_, next.text())) return false;
+  undo_.push_back(before);
+  redo_.clear();
+  *text_ = std::move(next);
+  fill();
+  show_message(success_message, false);
+  emit saved();
+  emit undo_changed();
+  return true;
+}
+
+bool PlanEditor::commit(Field& f) {
+  if (filling_ || !text_) return true;
+  QString typed;
   auto* line = qobject_cast<QLineEdit*>(f.widget);
+  if (auto* combo = qobject_cast<QComboBox*>(f.widget)) {
+    const int i = combo->currentIndex();
+    typed = i >= 0 && i < f.choices.size() ? f.choices[i] : QString();
+  } else if (line) {
+    if (line->isReadOnly()) return true;
+    typed = line->text().trimmed();
+  }
+  if (typed == shown(f)) {
+    if (line) line->setStyleSheet({});
+    update_dirty();
+    return true;
+  }
+
   const auto refuse = [&](const QString& why) {
-    if (line) line->setStyleSheet(QStringLiteral("QLineEdit { border: 2px solid #dc3c3d; }"));
     show_message(why, true);
+    if (line) {
+      line->setStyleSheet(QStringLiteral("QLineEdit { border: 1px solid #dc3c3d; }"));
+    } else {
+      fill();  // combo box: snap back to the value on disk
+    }
+    update_dirty();
+    return false;
   };
 
-  std::optional<json> value;  // unset: remove
-  if (!typed.isEmpty()) {
-    const std::string s = typed.toStdString();
-    try {
-      switch (f.kind) {
-        case Kind::Text:
-          value = s;
-          break;
-        case Kind::Year:
-        case Kind::Integer: {
-          bool ok = false;
-          const int n = typed.toInt(&ok);
-          if (!ok || n < 0) return refuse(tr("%1: a whole number, please.").arg(f.key));
-          value = n;
-          break;
-        }
-        case Kind::Money: {
-          QString m = typed;
-          m.remove(QLatin1Char(',')).remove(QLatin1Char('$'));
-          (void)Money::parse(m.toStdString());  // throws if not an amount
-          value = m.toStdString();
-          break;
-        }
-        case Kind::Rate: {
-          const auto r = percent_to_rate(typed);
-          if (!r) return refuse(tr("%1: a percentage, like 5 or 2.5.").arg(f.key));
-          value = r->toStdString();
-          break;
-        }
-        case Kind::Date:
-          if (!QRegularExpression(QStringLiteral("^\\d{4}-\\d{2}-\\d{2}$")).match(typed).hasMatch()) {
-            return refuse(tr("%1: a date as YYYY-MM-DD.").arg(f.key));
-          }
-          value = s;
-          break;
-        case Kind::Choice:
-          value = s;
-          break;
-        case Kind::Flag:
-          value = typed == QLatin1String("true");
-          break;
-      }
-    } catch (const std::exception&) {
-      return refuse(tr("%1: an amount in dollars, like 70000 or 70000.50.").arg(f.key));
-    }
-  } else if (!f.optional) {
-    return refuse(tr("%1 is required.").arg(f.key));
-  }
+  QString parse_err;
+  const std::optional<json> value = parse_typed_value(f.key, f.kind, f.optional, typed, &parse_err);
+  if (!parse_err.isEmpty()) return refuse(parse_err);
 
   JsonText next = *text_;
   try {
@@ -429,54 +1188,331 @@ void PlanEditor::commit(Field& f) {
       next.set(f.path, *value);
     } else {
       next.remove(f.path);
+      if (f.path.size() == 2 && std::holds_alternative<std::string>(f.path[0])) {
+        const std::string& parent_key = std::get<std::string>(f.path[0]);
+        if (should_prune_empty_top_level(parent_key)) {
+          const json* parent_val = next.find({parent_key});
+          if (parent_val && parent_val->is_object() && parent_val->empty()) {
+            next.remove({parent_key});
+          }
+        }
+      }
     }
     (void)plans_from_json(next.value());  // the whole plan, variants included, must still read
   } catch (const std::exception& e) {
     return refuse(tr("Not saved: %1").arg(QString::fromUtf8(e.what())));
   }
   const std::string before = text_->text();
-  if (!write(next.text())) return;
+  if (!write_to(path_, next.text())) return false;
   undo_.push_back(before);
   redo_.clear();
   *text_ = std::move(next);
   if (line) line->setStyleSheet({});
   fill();  // shows the value as stored (e.g. 2.50 -> 2.5)
   show_message(tr("Saved %1.").arg(f.key), false);
+  emit saved();
   emit undo_changed();
+  return true;
 }
 
-bool PlanEditor::write(const std::string& text) {
-  QSaveFile out(path_);
-  if (!out.open(QIODevice::WriteOnly) || out.write(text.data(), static_cast<qint64>(text.size())) != static_cast<qint64>(text.size()) ||
-      !out.commit()) {
-    show_message(tr("Could not save %1: %2").arg(path_, out.errorString()), true);
+bool PlanEditor::commit_pending() {
+  if (!text_) return true;
+  bool all_ok = true;
+  for (auto& f : fields_) {
+    if (auto* line = qobject_cast<QLineEdit*>(f.widget)) {
+      if (!line->isReadOnly() && line->text() != shown(f)) {
+        if (!commit(f)) all_ok = false;
+      }
+    }
+  }
+  const int idx = selected_variant();
+  if (idx >= 0 && idx < variant_count()) {
+    const auto& v = text_->value()["variants"][static_cast<std::size_t>(idx)];
+    const QString saved_name = QString::fromStdString(v.value("name", std::string()));
+    if (variant_name_ && variant_name_->text() != saved_name) {
+      if (!rename_variant(idx, variant_name_->text())) all_ok = false;
+    }
+    for (auto& vf : variant_fields_) {
+      if (auto* line = qobject_cast<QLineEdit*>(vf.widget)) {
+        if (!line->isReadOnly() && line->text() != shown_variant_field(idx, vf)) {
+          if (!edit_variant_field(idx, vf.patch_key, line->text())) all_ok = false;
+        }
+      }
+    }
+    if (variant_patch_ && variant_patch_->toPlainText() != variant_patch_saved_) {
+      try {
+        const json parsed = json::parse(variant_patch_->toPlainText().toStdString());
+        if (!parsed.is_object()) {
+          show_message(tr("Variant patch must be a JSON object."), true);
+          all_ok = false;
+        } else if (!set_variant_patch(idx, parsed)) {
+          all_ok = false;
+        }
+      } catch (const std::exception& e) {
+        show_message(tr("Patch JSON is not valid: %1").arg(QString::fromUtf8(e.what())), true);
+        all_ok = false;
+      }
+    }
+  }
+  update_dirty();
+  return all_ok && !dirty_;
+}
+
+void PlanEditor::revert_pending() {
+  if (!text_) return;
+  fill();
+  show_message(tr("Reverted unsaved changes."), false);
+}
+
+bool PlanEditor::save_as(const QString& target_path) {
+  if (!text_ || target_path.isEmpty()) return false;
+  if (dirty_ && !commit_pending()) return false;
+  if (!write_to(target_path, text_->text())) return false;
+  path_ = QFileInfo(target_path).absoluteFilePath();
+  show_message(tr("Saved as %1.").arg(QFileInfo(target_path).fileName()), false);
+  emit saved();
+  return true;
+}
+
+bool PlanEditor::remove_brokerage() {
+  if (!text_ || !text_->value().contains("brokerage")) return false;
+  JsonText next = *text_;
+  try {
+    next.remove({std::string("brokerage")});
+  } catch (const std::exception& e) {
+    show_message(tr("Not saved: %1").arg(QString::fromUtf8(e.what())), true);
     return false;
   }
-  emit saved();
+  return commit_doc(std::move(next), tr("Removed brokerage account."));
+}
+
+int PlanEditor::magi_history_count() const {
+  if (!text_ || !text_->value().contains("magi_history") || !text_->value()["magi_history"].is_object()) return 0;
+  return static_cast<int>(text_->value()["magi_history"].size());
+}
+
+bool PlanEditor::set_magi_history(int year, const QString& magi, const QString& filing_status,
+                                  std::optional<bool> lived_with_spouse) {
+  if (!text_) return false;
+  QString err;
+  const auto money_val = parse_typed_value(tr("MAGI"), Kind::Money, false, magi.trimmed(), &err);
+  if (!err.isEmpty() || !money_val) {
+    show_message(err.isEmpty() ? tr("MAGI is required.") : err, true);
+    return false;
+  }
+  json entry = {{"magi", *money_val}, {"filing_status", filing_status.trimmed().toStdString()}};
+  if (lived_with_spouse) entry["lived_with_spouse"] = *lived_with_spouse;
+  JsonText next = *text_;
+  try {
+    next.set({std::string("magi_history"), std::to_string(year)}, entry);
+  } catch (const std::exception& e) {
+    show_message(tr("Not saved: %1").arg(QString::fromUtf8(e.what())), true);
+    return false;
+  }
+  return commit_doc(std::move(next), tr("Saved MAGI history for %1.").arg(year));
+}
+
+bool PlanEditor::remove_magi_history(int year) {
+  if (!text_) return false;
+  const JsonPath p = {std::string("magi_history"), std::to_string(year)};
+  if (!text_->find(p)) return false;
+  JsonText next = *text_;
+  try {
+    next.remove(p);
+    const json* m = next.find({std::string("magi_history")});
+    if (m && m->is_object() && m->empty()) next.remove({std::string("magi_history")});
+  } catch (const std::exception& e) {
+    show_message(tr("Not saved: %1").arg(QString::fromUtf8(e.what())), true);
+    return false;
+  }
+  return commit_doc(std::move(next), tr("Removed MAGI history for %1.").arg(year));
+}
+
+int PlanEditor::variant_count() const {
+  if (!text_ || !text_->value().contains("variants") || !text_->value()["variants"].is_array()) return 0;
+  return static_cast<int>(text_->value()["variants"].size());
+}
+
+int PlanEditor::selected_variant() const { return variant_list_ ? variant_list_->currentRow() : -1; }
+
+void PlanEditor::select_variant(int index) {
+  if (!variant_list_ || index < 0 || index >= variant_list_->count()) return;
+  variant_list_->setCurrentRow(index);
+}
+
+bool PlanEditor::add_variant(const QString& name, const json& patch) {
+  if (!text_) return false;
+  const QString trimmed = name.trimmed();
+  if (trimmed.isEmpty()) {
+    show_message(tr("Variant name is required."), true);
+    return false;
+  }
+  if (!patch.is_object()) {
+    show_message(tr("Variant patch must be a JSON object."), true);
+    return false;
+  }
+  json entry = {{"name", trimmed.toStdString()}, {"patch", patch}};
+  JsonText next = *text_;
+  const int new_index = variant_count();
+  try {
+    if (text_->value().contains("variants") && text_->value()["variants"].is_array()) {
+      next.set({std::string("variants"), static_cast<std::size_t>(new_index)}, entry);
+    } else {
+      next.set({std::string("variants")}, json::array({entry}));
+    }
+  } catch (const std::exception& e) {
+    show_message(tr("Not saved: %1").arg(QString::fromUtf8(e.what())), true);
+    return false;
+  }
+  if (!commit_doc(std::move(next), tr("Added variant \"%1\".").arg(trimmed))) return false;
+  select_variant(new_index);
+  return true;
+}
+
+bool PlanEditor::duplicate_variant(int index) {
+  if (!text_ || index < 0 || index >= variant_count()) return false;
+  const auto& src = text_->value()["variants"][static_cast<std::size_t>(index)];
+  const QString base_name = QString::fromStdString(src.value("name", std::string("variant")));
+  const json patch = src.contains("patch") ? src["patch"] : json::object();
+  return add_variant(tr("%1 (copy)").arg(base_name), patch);
+}
+
+bool PlanEditor::remove_variant(int index) {
+  if (!text_ || index < 0 || index >= variant_count()) return false;
+  JsonText next = *text_;
+  try {
+    next.remove({std::string("variants"), static_cast<std::size_t>(index)});
+    const json* arr = next.find({std::string("variants")});
+    if (arr && arr->is_array() && arr->empty()) next.remove({std::string("variants")});
+  } catch (const std::exception& e) {
+    show_message(tr("Not saved: %1").arg(QString::fromUtf8(e.what())), true);
+    return false;
+  }
+  return commit_doc(std::move(next), tr("Removed variant."));
+}
+
+bool PlanEditor::rename_variant(int index, const QString& name) {
+  if (!text_ || index < 0 || index >= variant_count()) return false;
+  const QString trimmed = name.trimmed();
+  if (trimmed.isEmpty()) {
+    show_message(tr("Variant name is required."), true);
+    if (variant_name_) variant_name_->setStyleSheet(QStringLiteral("QLineEdit { border: 1px solid #dc3c3d; }"));
+    update_dirty();
+    return false;
+  }
+  const std::string current = text_->value()["variants"][static_cast<std::size_t>(index)].value("name", std::string());
+  if (trimmed.toStdString() == current) {
+    if (variant_name_) variant_name_->setStyleSheet({});
+    update_dirty();
+    return true;
+  }
+  JsonText next = *text_;
+  try {
+    next.set({std::string("variants"), static_cast<std::size_t>(index), std::string("name")}, trimmed.toStdString());
+  } catch (const std::exception& e) {
+    show_message(tr("Not saved: %1").arg(QString::fromUtf8(e.what())), true);
+    return false;
+  }
+  return commit_doc(std::move(next), tr("Renamed variant to \"%1\".").arg(trimmed));
+}
+
+bool PlanEditor::set_variant_patch(int index, const json& patch) {
+  if (!text_ || index < 0 || index >= variant_count()) return false;
+  if (!patch.is_object()) {
+    show_message(tr("Variant patch must be a JSON object."), true);
+    return false;
+  }
+  JsonText next = *text_;
+  try {
+    next.set({std::string("variants"), static_cast<std::size_t>(index), std::string("patch")}, patch);
+  } catch (const std::exception& e) {
+    show_message(tr("Not saved: %1").arg(QString::fromUtf8(e.what())), true);
+    return false;
+  }
+  return commit_doc(std::move(next), tr("Saved variant patch."));
+}
+
+bool PlanEditor::edit_variant_field(int index, const QString& patch_key, const QString& text) {
+  if (!text_ || index < 0 || index >= variant_count()) return false;
+  const VariantField* vf = variant_field(patch_key);
+  if (!vf) return false;
+  const QString trimmed = text.trimmed();
+  // Amounts by year are an object: edited in the file or the patch JSON, never replaced here.
+  if (const json* cur = text_->find(variant_patch_path(index, patch_key)); cur && cur->is_object()) {
+    show_message(tr("Not saved: %1 is given by year; edit it in the file.").arg(patch_key), true);
+    update_dirty();
+    return false;
+  }
+  QString err;
+  const std::optional<json> val = parse_typed_value(patch_key, vf->kind, true, trimmed, &err);
+  if (!err.isEmpty()) {
+    show_message(err, true);
+    if (auto* line = qobject_cast<QLineEdit*>(vf->widget)) {
+      line->setStyleSheet(QStringLiteral("QLineEdit { border: 1px solid #dc3c3d; }"));
+    }
+    update_dirty();
+    return false;
+  }
+  JsonText next = *text_;
+  const JsonPath p = variant_patch_path(index, patch_key);
+  try {
+    if (val) {
+      next.set(p, *val);
+    } else {
+      next.remove(p);
+      // If a nested object inside patch (e.g. conversions) became empty, prune it.
+      if (p.size() > 4) {
+        JsonPath sub_parent(p.begin(), p.end() - 1);
+        const json* sub = next.find(sub_parent);
+        if (sub && sub->is_object() && sub->empty()) next.remove(sub_parent);
+      }
+    }
+  } catch (const std::exception& e) {
+    show_message(tr("Not saved: %1").arg(QString::fromUtf8(e.what())), true);
+    return false;
+  }
+  return commit_doc(std::move(next), tr("Saved variant %1.").arg(patch_key));
+}
+
+QString PlanEditor::variant_field_text(int index, const QString& patch_key) const {
+  const VariantField* vf = variant_field(patch_key);
+  if (!vf) return {};
+  return shown_variant_field(index, *vf);
+}
+
+bool PlanEditor::write_to(const QString& target, const std::string& text) {
+  QSaveFile out(target);
+  if (!out.open(QIODevice::WriteOnly) ||
+      out.write(text.data(), static_cast<qint64>(text.size())) != static_cast<qint64>(text.size()) || !out.commit()) {
+    show_message(tr("Could not save %1: %2").arg(target, out.errorString()), true);
+    return false;
+  }
   return true;
 }
 
 void PlanEditor::undo() {
   if (undo_.empty() || !text_) return;
   const std::string target = undo_.back();
-  if (!write(target)) return;
+  if (!write_to(path_, target)) return;
   redo_.push_back(text_->text());
   undo_.pop_back();
   *text_ = JsonText(target);
   fill();
   show_message(tr("Undone."), false);
+  emit saved();
   emit undo_changed();
 }
 
 void PlanEditor::redo() {
   if (redo_.empty() || !text_) return;
   const std::string target = redo_.back();
-  if (!write(target)) return;
+  if (!write_to(path_, target)) return;
   undo_.push_back(text_->text());
   redo_.pop_back();
   *text_ = JsonText(target);
   fill();
   show_message(tr("Redone."), false);
+  emit saved();
   emit undo_changed();
 }
 

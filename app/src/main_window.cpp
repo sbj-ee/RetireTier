@@ -2,6 +2,7 @@
 
 #include <QAction>
 #include <QCheckBox>
+#include <QCloseEvent>
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QDockWidget>
@@ -14,6 +15,7 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QMenuBar>
+#include <QMessageBox>
 #include <QProgressBar>
 #include <QSettings>
 #include <QSortFilterProxyModel>
@@ -66,6 +68,11 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   auto* file = menuBar()->addMenu(tr("&File"));
   auto* open_action = file->addAction(tr("&Open plan…"), this, [this] { choose_file(); });
   open_action->setShortcut(QKeySequence::Open);
+  auto* save_action = file->addAction(tr("&Save"), this, [this] { editor_->commit_pending(); });
+  save_action->setShortcut(QKeySequence::Save);
+  auto* save_as_action = file->addAction(tr("Save &As…"), this, [this] { save_as(); });
+  save_as_action->setShortcut(QKeySequence::SaveAs);
+  file->addSeparator();
   auto* reload = file->addAction(tr("&Run again"), this, [this] { session_.rerun(); });
   reload->setShortcut(QKeySequence::Refresh);
   file->addAction(tr("Rules &folder…"), this, [this] { choose_rules(); });
@@ -80,6 +87,8 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   redo->setShortcut(QKeySequence::Redo);
   undo->setEnabled(false);
   redo->setEnabled(false);
+  auto* revert = edit_menu->addAction(tr("Re&vert unsaved edits"), this, [this] { editor_->revert_pending(); });
+  revert->setEnabled(false);
 
   auto* bar = addToolBar(tr("View"));
   bar->setMovable(false);
@@ -256,7 +265,7 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   editor_ = new PlanEditor(editor_dock_);
   editor_dock_->setWidget(editor_);
   addDockWidget(Qt::RightDockWidgetArea, editor_dock_);
-  resizeDocks({editor_dock_}, {380}, Qt::Horizontal);
+  resizeDocks({editor_dock_}, {420}, Qt::Horizontal);
   auto* toggle_editor = editor_dock_->toggleViewAction();
   toggle_editor->setText(tr("Edit plan"));
   toggle_editor->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_E));
@@ -267,6 +276,10 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   connect(editor_, &PlanEditor::undo_changed, this, [this, undo, redo] {
     undo->setEnabled(editor_->can_undo());
     redo->setEnabled(editor_->can_redo());
+  });
+  connect(editor_, &PlanEditor::dirty_changed, this, [this, revert](bool dirty) {
+    revert->setEnabled(dirty);
+    update_window_title();
   });
   status_ = new QLabel(this);
   statusBar()->addWidget(status_, 1);
@@ -288,19 +301,58 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
 }
 
 void MainWindow::open(const QString& path) {
-  setWindowTitle(QStringLiteral("%1 — RetireTier").arg(QFileInfo(path).fileName()));
   QSettings().setValue(QStringLiteral("last_plan"), QFileInfo(path).absoluteFilePath());
   if (session_.rules_dir().isEmpty()) {
     failed(tr("No rules folder found. Choose one with File > Rules folder… (the rules/ folder of RetireTier)."));
   }
   session_.open(path);
   editor_->load(session_.path());
+  update_window_title();
+}
+
+void MainWindow::update_window_title() {
+  if (session_.path().isEmpty()) {
+    setWindowTitle(QStringLiteral("RetireTier"));
+    return;
+  }
+  const QString name = QFileInfo(session_.path()).fileName();
+  setWindowTitle(editor_ && editor_->is_dirty() ? QStringLiteral("%1* — RetireTier").arg(name)
+                                                : QStringLiteral("%1 — RetireTier").arg(name));
+}
+
+void MainWindow::save_as() {
+  if (session_.path().isEmpty()) return;
+  const QString path = QFileDialog::getSaveFileName(this, tr("Save plan as"), session_.path(), tr("Plan files (*.json)"));
+  if (path.isEmpty()) return;
+  if (editor_->save_as(path)) open(path);
+}
+
+void MainWindow::closeEvent(QCloseEvent* event) {
+  if (!confirm_unsaved()) {
+    event->ignore();
+    return;
+  }
+  QMainWindow::closeEvent(event);
+}
+
+bool MainWindow::confirm_unsaved() {
+  if (!editor_ || !editor_->is_dirty()) return true;
+  const auto choice = QMessageBox::question(
+      this, tr("Unsaved changes"),
+      tr("You have uncommitted edits in the plan editor. Save them before leaving this plan?"),
+      QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Save);
+  if (choice == QMessageBox::Cancel) return false;
+  if (choice == QMessageBox::Save) return editor_->commit_pending();
+  editor_->revert_pending();
+  return true;
 }
 
 void MainWindow::choose_file() {
   const QString start = QFileInfo(QSettings().value(QStringLiteral("last_plan")).toString()).absolutePath();
   const QString path = QFileDialog::getOpenFileName(this, tr("Open plan"), start, tr("Plan files (*.json)"));
-  if (!path.isEmpty()) open(path);
+  if (path.isEmpty()) return;
+  if (!confirm_unsaved()) return;
+  open(path);
 }
 
 void MainWindow::choose_rules() {

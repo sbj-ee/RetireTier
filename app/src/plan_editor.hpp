@@ -1,25 +1,36 @@
 #pragma once
 
 #include <QString>
+#include <QStringList>
 #include <QWidget>
 #include <memory>
 #include <optional>
 #include <vector>
 
+#include <nlohmann/json.hpp>
+
 #include "retiretier/json_text.hpp"
 
 class QComboBox;
 class QFormLayout;
+class QGroupBox;
 class QLabel;
 class QLineEdit;
+class QListWidget;
+class QPlainTextEdit;
+class QPushButton;
+class QTabWidget;
 class QVBoxLayout;
 
 namespace retiretier::app {
 
-// A form over the plan file's common fields. A change is saved to the file
-// when you leave the field (or press Enter), after the whole plan checks
-// out; only that value's text changes in the file. The session then runs it
-// again as for any save. Fields the form does not show stay as they are.
+// A tabbed form over the plan file's fields: plan settings, deductions,
+// projected rules growth, MAGI history, people, recurring income/pensions,
+// taxable brokerage account, and scenario variants. A change is saved to the
+// file when you leave a field or press Enter (or click Save / Apply), after
+// the whole plan checks out; only the changed value's text is rewritten in
+// the file. The session then runs it again as for any save. Fields the form
+// does not show stay as they are.
 class PlanEditor : public QWidget {
   Q_OBJECT
 
@@ -33,10 +44,41 @@ class PlanEditor : public QWidget {
   void load(const QString& path);
 
   // Sets a field as typing would and saves it: true if saved. For tests and
-  // scripting; key is the field's path, e.g. "spending", "people/0/roth_balance".
+  // scripting; key is the field's path, e.g. "spending", "people/0/roth_balance",
+  // "recurring_income/pensions_annuities", "brokerage/balance".
   bool edit(const QString& key, const QString& text);
   QString field_text(const QString& key) const;
   bool has_field(const QString& key) const;
+
+  // Uncommitted edits in text fields or the variant patch editor.
+  bool is_dirty() const { return dirty_; }
+  // Commits any currently modified/uncommitted input. Returns true if clean.
+  bool commit_pending();
+  // Discards uncommitted edits and restores widgets to the saved file state.
+  void revert_pending();
+  // Saves the current plan (committing pending edits first) to target_path.
+  bool save_as(const QString& target_path);
+
+  // Removes the entire "brokerage" object from the plan.
+  bool remove_brokerage();
+
+  // MAGI history (IRMAA two-year lookback) helpers.
+  int magi_history_count() const;
+  bool set_magi_history(int year, const QString& magi, const QString& filing_status,
+                        std::optional<bool> lived_with_spouse = std::nullopt);
+  bool remove_magi_history(int year);
+
+  // Scenario variants helpers.
+  int variant_count() const;
+  int selected_variant() const;
+  void select_variant(int index);
+  bool add_variant(const QString& name, const nlohmann::json& patch = nlohmann::json::object());
+  bool duplicate_variant(int index);
+  bool remove_variant(int index);
+  bool rename_variant(int index, const QString& name);
+  bool set_variant_patch(int index, const nlohmann::json& patch);
+  bool edit_variant_field(int index, const QString& patch_key, const QString& text);
+  QString variant_field_text(int index, const QString& patch_key) const;
 
   bool can_undo() const { return !undo_.empty(); }
   bool can_redo() const { return !redo_.empty(); }
@@ -44,10 +86,12 @@ class PlanEditor : public QWidget {
   void redo();
 
   QLabel* message() const { return message_; }
+  QTabWidget* tabs() const { return tabs_; }
 
  signals:
   void saved();  // the file was written
   void undo_changed();
+  void dirty_changed(bool dirty);
 
  private:
   struct Field {
@@ -58,30 +102,85 @@ class PlanEditor : public QWidget {
     QStringList choices;  // Choice: the JSON values; "" (first) = not set when optional
     QWidget* widget = nullptr;
   };
+
+  struct VariantField {
+    QString patch_key;  // relative to variants[i]/patch, e.g. "conversions/fill_rate"
+    Kind kind = Kind::Text;
+    QStringList choices;
+    QWidget* widget = nullptr;
+  };
+
   void build();
-  void add(QFormLayout* form, const QString& label, const QString& key, Kind kind, bool optional,
+  void build_plan_tab(QVBoxLayout* layout);
+  void build_people_tab(QVBoxLayout* layout);
+  void build_income_tab(QVBoxLayout* layout);
+  void build_brokerage_tab(QVBoxLayout* layout);
+  void build_variants_tab(QVBoxLayout* layout);
+
+  QFormLayout* add_section(QVBoxLayout* layout, QWidget* parent, const QString& title);
+  void add(QFormLayout* form, QWidget* parent, const QString& label, const QString& key, Kind kind, bool optional,
            const QString& tip = {}, QStringList choices = {});
-  void fill();  // fields from text_
-  void commit(Field& f);
-  bool write(const std::string& text);
+  void add_variant_field(QFormLayout* form, QWidget* parent, const QString& label, const QString& patch_key,
+                         Kind kind, const QString& tip = {}, QStringList choices = {});
+
+  void fill();  // fields, MAGI history, and variants from text_
+  void fill_magi_history();
+  void fill_variants();
+  void fill_selected_variant();
+
+  bool commit(Field& f);
+  bool commit_doc(JsonText next, const QString& success_message);
+  bool write_to(const QString& target, const std::string& text);
   void show_message(const QString& text, bool error);
+  void update_dirty();
+
+  std::optional<nlohmann::json> parse_typed_value(const QString& label, Kind kind, bool optional,
+                                                  const QString& typed, QString* error) const;
+
   Field* field(const QString& key);
   const Field* field(const QString& key) const;
+  VariantField* variant_field(const QString& patch_key);
+  const VariantField* variant_field(const QString& patch_key) const;
   QString shown(const Field& f) const;  // the field's text from the file
+  QString shown_variant_field(int index, const VariantField& vf) const;
 
   QString path_;
   std::unique_ptr<JsonText> text_;
   std::vector<Field> fields_;
+  std::vector<VariantField> variant_fields_;
   std::vector<std::string> undo_, redo_;
   int people_ = 0;
   // The file keeps its deductible expenses in wisconsin_credits, as plans
   // written before `deductions` do: the Deductions fields edit them there.
   bool legacy_deductions_ = false;
-  QLabel* message_ = nullptr;
-  QLabel* note_ = nullptr;
-  QWidget* body_ = nullptr;
-  QVBoxLayout* body_layout_ = nullptr;
+  bool dirty_ = false;
   bool filling_ = false;
+
+  QLabel* message_ = nullptr;
+  QTabWidget* tabs_ = nullptr;
+
+  // MAGI history controls (on the Plan tab).
+  QListWidget* magi_list_ = nullptr;
+  QLineEdit* magi_year_ = nullptr;
+  QLineEdit* magi_amount_ = nullptr;
+  QComboBox* magi_filing_ = nullptr;
+  QComboBox* magi_lived_ = nullptr;
+  QPushButton* magi_remove_ = nullptr;
+
+  // Brokerage controls (on the Brokerage tab).
+  QPushButton* brokerage_remove_ = nullptr;
+
+  // Variants controls (on the Variants tab).
+  QListWidget* variant_list_ = nullptr;
+  QPushButton* variant_add_ = nullptr;
+  QPushButton* variant_dup_ = nullptr;
+  QPushButton* variant_remove_ = nullptr;
+  QGroupBox* variant_box_ = nullptr;
+  QLineEdit* variant_name_ = nullptr;
+  QPlainTextEdit* variant_patch_ = nullptr;
+  QPushButton* variant_patch_apply_ = nullptr;
+  QPushButton* variant_patch_revert_ = nullptr;
+  QString variant_patch_saved_;
 };
 
 // "0.05" -> "5"; "" if not a rate.
