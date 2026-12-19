@@ -6,6 +6,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-19
+
+### Added
+
+- Plans: optional `conversions.source`, which chooses whose traditional account Roth conversions come from in a joint plan: `primary_first` (the default, the behavior so far: the primary's or the survivor's account first, then the spouse's), `older_first`, `younger_first`, `largest_first` (these spill over to the other living spouse), or one person by name, `primary` or `spouse` (only that person's account, with no spillover). Each person's converted amount goes into that same person's Roth account. `variants` patches can set or clear it. Unknown values are rejected. See [docs/plan-format.md](docs/plan-format.md#whose-account-conversions-come-from).
+- Output: each year's `people` entries in the report data (and the JSON embedded in the HTML report) now include that person's `traditional_start`, `rmd`, `withdrawn`, `converted`, `roth_withdrawn`, `traditional_end` and `roth_end`. `retiretier-cli plan` prints each person's ending traditional and Roth balances for a joint plan, and `--per-person` adds a year-by-year table for each person. The household totals are unchanged and equal the sum of the per-person balances.
+
 ## [0.5.0] - 2026-12-19
 
 ### Added

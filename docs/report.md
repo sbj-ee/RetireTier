@@ -39,6 +39,8 @@ retiretier-cli report rules docs/example-stress.json -o report.html \
 - **Year by year** for the selected plan: balances by account, tax by year,
   and a table of every figure with the year's notes (a death, a basis
   step-up, survivor filing). A death is marked on both charts.
+  The page's data gives each person's traditional and Roth balances, RMDs,
+  withdrawals and conversions for every year.
 
 The plan menu at the top picks the plan for the summary and year-by-year
 sections. The address keeps it (`report.html#plan=3`), so a link or a

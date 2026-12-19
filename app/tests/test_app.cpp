@@ -1817,6 +1817,53 @@ class AppTest : public QObject {
     QCOMPARE(saved["brokerage_buckets"], doc["brokerage_buckets"]);
   }
 
+  void loads_runs_and_round_trips_conversion_source_plan() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("conversion-source.json"));
+    const nlohmann::json doc = nlohmann::json::parse(R"({
+      "name": "base",
+      "start_year": 2026,
+      "end_year": 2029,
+      "filing_status": "mfj",
+      "people": [
+        {"name": "Alex", "birth_date": "1958-01-01", "traditional_balance": "200000", "roth_balance": "10000"},
+        {"name": "Jordan", "birth_date": "1964-01-01", "traditional_balance": "500000", "roth_balance": "20000"}
+      ],
+      "conversions": {"strategy": "fixed", "amounts": {"2026": "60000", "2027": "60000"}, "source": "younger_first"},
+      "investment_return": "0.05",
+      "ss_cola": "0.02",
+      "variants": [{"name": "Jordan only", "patch": {"conversions": {"source": "Jordan"}}}]
+    })");
+    write(path, doc);
+
+    MainWindow w(kRules);
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    w.open(path);
+    QVERIFY(done.wait(20000));
+    QVERIFY(w.result() != nullptr);
+    QCOMPARE(w.result()->plans.size(), std::size_t{2});
+    QCOMPARE(w.result()->plans[0].plan.conversions.source.value_or(""), std::string("younger_first"));
+    QCOMPARE(w.result()->plans[1].plan.conversions.source.value_or(""), std::string("Jordan"));
+    const auto& pr = w.result()->nominal[0];
+    QCOMPARE(pr.years.size(), std::size_t{4});
+    QCOMPARE(pr.years[0].people[0].conversion, retiretier::Money{});
+    QCOMPARE(pr.years[0].people[1].conversion, retiretier::Money::dollars(60000));
+    retiretier::Money trad;
+    for (const auto& p : pr.years[0].people) trad += p.traditional_end;
+
+    // Editing another field keeps conversions.source on round-trip.
+    auto* e = w.editor();
+    QVERIFY(e != nullptr);
+    QVERIFY(e->edit(QStringLiteral("investment_return"), QStringLiteral("6%")));
+    QVERIFY(done.wait(20000));
+    QFile f(path);
+    QVERIFY(f.open(QIODevice::ReadOnly));
+    const nlohmann::json saved = nlohmann::json::parse(f.readAll().toStdString());
+    QCOMPARE(saved["investment_return"], nlohmann::json("0.06"));
+    QCOMPARE(saved["conversions"], doc["conversions"]);
+    QCOMPARE(saved["variants"], doc["variants"]);
+  }
+
  private:
   QTemporaryDir settings_;
 };
