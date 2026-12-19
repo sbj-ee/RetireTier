@@ -98,7 +98,7 @@ results covering the plan's inputs without hand-editing JSON:
   state, returns, Social Security COLA, health premium growth, inflation,
   spending, cash, withdrawal order, ending tax rates, Roth conversion
   strategy and caps, withdrawal limits, deductions (federal Schedule A and
-  Wisconsin credits), Wisconsin rent credit, projected rules growth, capital
+  Wisconsin credits), Wisconsin rent (school property tax and homestead credits), projected rules growth, capital
   loss carryovers, and MAGI history (IRMAA two-year lookback).
 - **People**: each person's name, birth date, blindness flag, traditional
   and Roth balances, Social Security (PIA and claiming/survivor ages, or

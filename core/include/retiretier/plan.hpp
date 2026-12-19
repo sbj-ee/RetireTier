@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -22,6 +23,20 @@
 #include "retiretier/wisconsin_tax.hpp"
 
 namespace retiretier {
+
+// An amount for each plan year: the start-year amount (constant, or grown
+// each later year by a rate where the owning section has growth); or amounts
+// by year (no growth; a year not listed is 0).
+struct YearlyAmount {
+  Money start;
+  std::optional<std::map<int, Money>> by_year;
+
+  Money for_year(int year) const {
+    if (!by_year) return start;
+    const auto it = by_year->find(year);
+    return it == by_year->end() ? Money{} : it->second;
+  }
+};
 
 // One person in the plan.
 struct PlanPerson {
@@ -84,6 +99,31 @@ struct PlanPerson {
   // coverage) while on Medicare: the Part D IRMAA add-on applies. Most
   // people are, since enrolling late carries a lasting penalty.
   bool medicare_part_d = true;
+  // Working -> retired transition. When set, scalar wages and pre-retirement
+  // workplace contributions are prorated by working months in the retirement
+  // year (retiring on the 1st of a month means retired before that month
+  // starts, so month - 1 working months; any later day works through that
+  // month) and drop to 0 in later years. Explicit by-year amounts are used
+  // as given in any year with at least one working month, and 0 once fully
+  // retired or after death.
+  std::optional<Date> retirement_date;
+  // Medicare deferral past 65, for someone who keeps creditable coverage
+  // from a current employer (their own or a spouse's) past 65. Without
+  // either field, Medicare starts at the usual month (medicare.hpp).
+  // medicare_start_year with medicare_start_month (1-12; default 1): the
+  // first month on Medicare. Or defer_medicare_until_retirement: Medicare
+  // starts the first month retired, by the retirement_date convention above
+  // (the retirement month when retiring on the 1st, otherwise the month
+  // after). Either way Medicare never starts before the usual month, and
+  // before it starts there is no Part B premium and no Part B or Part D
+  // IRMAA. Marketplace coverage still ends the month before the usual month.
+  std::optional<int> medicare_start_year;
+  std::optional<int> medicare_start_month;
+  bool defer_medicare_until_retirement = false;
+  YearlyAmount wages;                     // gross annual wages (before pre-tax deferral)
+  YearlyAmount traditional_contribution;  // employee pre-tax 401(k) / traditional deferral
+  YearlyAmount roth_contribution;         // employee Roth 401(k) / Roth contribution
+  YearlyAmount employer_match;            // employer traditional 401(k) match / contribution
 };
 
 struct ConversionStrategy {
@@ -170,13 +210,6 @@ struct YearReturns {
   Decimal brokerage_price;  // the brokerage account's price return (dividends aside)
 };
 
-// An amount for each plan year: the start-year amount, grown each later
-// year by a rate; or amounts by year (no growth; a year not listed is 0).
-struct YearlyAmount {
-  Money start;
-  std::optional<std::map<int, Money>> by_year;
-};
-
 // Deductible expenses (DeductibleExpenses): federal Schedule A, the
 // non-itemizer charitable deduction, and Wisconsin's credits (property tax
 // for the school property tax credit; medical, interest and gifts for the
@@ -210,6 +243,24 @@ struct WisconsinCreditPlan {
   std::optional<Decimal> growth;
 };
 
+// Household income outside the plan's own accounts and Social Security.
+// Each field is either a constant nominal amount every year (start) or
+// explicit amounts by year (by_year; a year not listed is 0).
+struct RecurringIncomePlan {
+  YearlyAmount wages;
+  YearlyAmount taxable_interest;
+  YearlyAmount us_government_interest;
+  YearlyAmount tax_exempt_interest;
+  YearlyAmount tax_exempt_interest_wi_exempt;
+  YearlyAmount pensions_annuities;
+  YearlyAmount other_ordinary_income;
+  YearlyAmount adjustments;
+  YearlyAmount ordinary_dividends;
+  YearlyAmount qualified_dividends;
+  YearlyAmount long_term_capital_gains;
+  YearlyAmount short_term_capital_gains;
+};
+
 struct Plan {
   int start_year = 0;
   int end_year = 0;  // inclusive
@@ -218,11 +269,10 @@ struct Plan {
   // death, and only with a dependent child; then single).
   FilingStatus survivor_filing_status = FilingStatus::Single;
   std::vector<PlanPerson> people;  // one, or two for married filing jointly
-  // Income received every year, unchanged (nominal): interest, pensions,
-  // wages, other. Fields owned by the plan (ira_distributions,
-  // qualified_charitable_distributions, roth_conversions,
-  // social_security_benefits) must be zero here.
-  HouseholdIncome recurring;
+  // Household income outside the plan's own accounts and Social Security
+  // (nominal; each field is either a constant amount every year or explicit
+  // amounts by year).
+  RecurringIncomePlan recurring;
   std::optional<std::string> state;  // "us-wi" or none
   WisconsinOptions wisconsin;
   std::optional<DeductionPlan> deductions;
@@ -231,6 +281,10 @@ struct Plan {
   // MAGI already on record for years before start_year (IRMAA looks back
   // two years). Missing years make that IRMAA unknown, never zero.
   std::map<int, MagiRecord> magi_history;
+  // Plan years (premium years) in which a Form SSA-44 life-changing event
+  // (work stoppage or reduction, death of a spouse, ...) lets IRMAA use that
+  // year's own MAGI instead of the MAGI from two years back.
+  std::set<int> ssa44_override_years;
   Decimal investment_return;  // annual, both accounts
   Decimal ss_cola;            // assumed COLA where none is published
   ProjectionAssumptions rules_growth;  // for years with no published rules
@@ -299,6 +353,12 @@ struct PlanPersonYear {
   int marketplace_months = 0;
   Money marketplace_premium;
   Money marketplace_benchmark;
+  // Working-year wages and workplace retirement contributions (zero once
+  // retired or after the year of death).
+  Money wages;
+  Money traditional_contribution;
+  Money roth_contribution;
+  Money employer_match;
 };
 
 struct PlanYear {
@@ -310,6 +370,9 @@ struct PlanYear {
   bool ss_cola_published = false;  // this year's COLA came from the rules
   std::optional<Decimal> conversion_limit_rate;  // FillBracket: the rate filled to
   std::optional<Money> irmaa_magi_cap;           // FillBracket with max_irmaa_tier
+  // The premium year whose IRMAA tier that ceiling protects: year + 2, or
+  // the year itself when it is in ssa44_override_years.
+  std::optional<int> irmaa_cap_premium_year;
   std::optional<Money> aca_income_cap;           // FillBracket with max_aca_income_percent, in a covered year
   // FillBracket: what stopped the conversion: "bracket", "irmaa", "aca" or
   // "balance" (nothing left to convert).
@@ -356,6 +419,7 @@ struct PlanYear {
   std::vector<CharitableCarryover> charitable_carryover_next;
   Money brokerage_end;
   Money brokerage_basis_end;
+  bool ssa44_override = false;  // IRMAA this year used this year's own MAGI (Form SSA-44)
   std::vector<std::string> notes;
 };
 
@@ -396,14 +460,15 @@ struct PlanResult {
 //      ordinary taxable income to the bracket top; qualified dividends and
 //      long-term gains stack above it, so a conversion can push them from
 //      the 0% rate into 15%.
-//   6. federal tax, state tax, IRMAA (MAGI from two years back; a deceased
+//   6. federal tax, state tax, IRMAA (MAGI from two years back, or this
+//      year's own MAGI in a year listed in ssa44_override_years; a deceased
 //      spouse pays through the month of death)
 //   7. balances: (start - withdrawals - conversion) x (1 + return) and
 //      (Roth start + conversion - Roth withdrawal) x (1 + return): flows at
 //      the start of the year. After the year of death the survivor holds
 //      both accounts.
 // Not modeled: short-term gains and losses in the brokerage account,
-// IRMAA appeals (life-changing events), Part D IRMAA; with
+// Part D IRMAA; with
 // social_security_annual, the survivor benefit reduction for claiming
 // before full retirement age.
 PlanResult run_plan(const Plan& plan, const std::filesystem::path& rules_dir, Trace* trace = nullptr);

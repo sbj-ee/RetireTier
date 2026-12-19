@@ -68,6 +68,7 @@ json plan_json(const NamedPlan& np, const PlanResult& r) {
   json people = json::array();
   for (const auto& person : p.people) {
     json j{{"name", person.name}, {"birth_year", person.birth.year}};
+    if (person.retirement_date) j["retirement_date"] = person.retirement_date->to_string();
     if (person.death_date) j["death_date"] = person.death_date->to_string();
     people.push_back(j);
   }

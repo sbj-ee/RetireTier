@@ -169,7 +169,7 @@ void PlanEditor::update_dirty() {
       if (!now_dirty) {
         for (const auto& vf : variant_fields_) {
           if (auto* line = qobject_cast<QLineEdit*>(vf.widget)) {
-            if (line->text() != shown_variant_field(idx, vf)) {
+            if (!line->isReadOnly() && line->text() != shown_variant_field(idx, vf)) {
               now_dirty = true;
               break;
             }
@@ -380,7 +380,7 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
   }
   add(ded, parent, tr("Property tax"), ded_at + QStringLiteral("property_tax"), Kind::Money, true,
       tr("Real estate taxes, deducted with the state income tax up to the SALT limit; Wisconsin's school "
-         "property tax credit counts them on the home (at most $300). ") +
+         "property tax and homestead credits count them on the home. ") +
           each_year);
   add(ded, parent, tr("Mortgage interest"), ded_at + QStringLiteral("mortgage_interest"), Kind::Money, true, each_year);
   add(ded, parent, tr("Gifts to charity"), ded_at + QStringLiteral("charitable_gifts"), Kind::Money, true,
@@ -391,10 +391,10 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
 
   QFormLayout* wi = add_section(layout, parent, tr("Wisconsin credits"));
   add(wi, parent, tr("Rent includes heat"), QStringLiteral("wisconsin_credits/rent_includes_heat"), Kind::Flag, true,
-      tr("Needed with rent: the credit counts 20% of rent with heat, 25% without"),
+      tr("Needed with rent: the credits count 20% of rent with heat, 25% without"),
       {QString(), QStringLiteral("true"), QStringLiteral("false")});
   add(wi, parent, tr("Rent"), QStringLiteral("wisconsin_credits/rent"), Kind::Money, true,
-      tr("For the school property tax credit. ") + each_year);
+      tr("For the school property tax and homestead credits. ") + each_year);
   if (!legacy_deductions_) {
     add(wi, parent, tr("Growth %"), QStringLiteral("wisconsin_credits/growth"), Kind::Rate, true,
         tr("Of rent. Empty: the spending growth"));
@@ -859,6 +859,7 @@ QString PlanEditor::shown_variant_field(int index, const VariantField& vf) const
   if (!text_ || index < 0 || index >= variant_count()) return {};
   const json* v = text_->find(variant_patch_path(index, vf.patch_key));
   if (!v || v->is_null()) return {};
+  if (v->is_object()) return tr("by year (in the file)");  // amounts by year: edited in the file
   const QString raw =
       v->is_string() ? QString::fromStdString(v->get<std::string>()) : QString::fromStdString(v->dump());
   return vf.kind == Kind::Rate ? rate_to_percent(raw) : raw;
@@ -992,7 +993,11 @@ void PlanEditor::fill_selected_variant() {
       }
       combo->setCurrentIndex(ci);
     } else if (auto* line = qobject_cast<QLineEdit*>(vf.widget)) {
-      line->setText(t);
+      // Amounts by year are an object: shown, not edited here.
+      const json* cur = text_->find(variant_patch_path(idx, vf.patch_key));
+      const bool by_year = cur && cur->is_object();
+      line->setReadOnly(by_year);
+      line->setText(by_year ? tr("by year (in the file)") : t);
       line->setStyleSheet({});
     }
   }
@@ -1229,7 +1234,7 @@ bool PlanEditor::commit_pending() {
     }
     for (auto& vf : variant_fields_) {
       if (auto* line = qobject_cast<QLineEdit*>(vf.widget)) {
-        if (line->text() != shown_variant_field(idx, vf)) {
+        if (!line->isReadOnly() && line->text() != shown_variant_field(idx, vf)) {
           if (!edit_variant_field(idx, vf.patch_key, line->text())) all_ok = false;
         }
       }
@@ -1432,6 +1437,12 @@ bool PlanEditor::edit_variant_field(int index, const QString& patch_key, const Q
   const VariantField* vf = variant_field(patch_key);
   if (!vf) return false;
   const QString trimmed = text.trimmed();
+  // Amounts by year are an object: edited in the file or the patch JSON, never replaced here.
+  if (const json* cur = text_->find(variant_patch_path(index, patch_key)); cur && cur->is_object()) {
+    show_message(tr("Not saved: %1 is given by year; edit it in the file.").arg(patch_key), true);
+    update_dirty();
+    return false;
+  }
   QString err;
   const std::optional<json> val = parse_typed_value(patch_key, vf->kind, true, trimmed, &err);
   if (!err.isEmpty()) {

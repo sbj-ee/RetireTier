@@ -5,6 +5,7 @@
 
 #include "../test_support.hpp"
 #include "retiretier/household_tax.hpp"
+#include "retiretier/household_taxes.hpp"
 #include "retiretier/projection.hpp"
 #include "retiretier/wisconsin_tax.hpp"
 
@@ -273,7 +274,12 @@ TEST_CASE("credits are not more than the tax", "[wisconsin][credits]") {
   CHECK(t.tax_before_credits == Money::parse("116.90"));  // 3.5% x (18,000 - 13,960 - 700)
   CHECK(t.school_property_tax_credit == Money::dollars(300));
   CHECK(t.credits == Money::parse("116.90"));
-  CHECK(t.tax == Money{});
+  CHECK(t.net_tax == Money{});
+  // With wages and household income of 18,000, the refundable homestead
+  // credit goes past zero: Table A's 17,950-18,065 step is 874, line 18 is
+  // 1,460 - 874 = 586, Table B's 580-590 step gives 468.
+  CHECK(t.homestead_credit == Money::dollars(468));
+  CHECK(t.tax == Money::dollars(-468));
 }
 
 TEST_CASE("the 67+ subtraction or the credits, whichever leaves less tax", "[wisconsin][credits]") {
@@ -376,4 +382,120 @@ TEST_CASE("medical care insurance: up to Wisconsin income, after the 67+ subtrac
   // It is part of the medical expenses, never more.
   h.expenses.medical_insurance = Money::dollars(8001);
   CHECK_THROWS_AS(both(h), std::invalid_argument);
+}
+
+TEST_CASE("homestead credit: DOR's tables, the $1,460 cap and the $10 minimum", "[wisconsin][homestead]") {
+  using retiretier::homestead_credit;
+  // Under $8,060 of household income nothing is taken away: 80% of $1,460.
+  CHECK(homestead_credit(wi(), Money::dollars(8000), Money::dollars(3000)) == Money::dollars(1168));
+  // Table B gives the credit at its step's midpoint: 80% of 305.
+  CHECK(homestead_credit(wi(), Money::parse("8059.99"), Money::dollars(300)) == Money::dollars(244));
+  // 24,600 is in Table A's 24,505-24,620 step (1,450): line 18 is 10, and
+  // Table B's 10-20 step gives 12. At 24,650 (1,457) line 18 is 3: the
+  // $10 minimum. None from 24,680.
+  CHECK(homestead_credit(wi(), Money::dollars(24600), Money::dollars(1460)) == Money::dollars(12));
+  CHECK(homestead_credit(wi(), Money::dollars(24650), Money::dollars(1460)) == Money::dollars(10));
+  CHECK(homestead_credit(wi(), Money::dollars(24680), Money::dollars(5000)) == Money{});
+  // Line 17 more than the taxes: none.
+  CHECK(homestead_credit(wi(), Money::dollars(20000), Money::dollars(500)) == Money{});
+}
+
+TEST_CASE("homestead credit: instead of the 67+ subtraction, refundable", "[wisconsin][homestead]") {
+  // 70, single: Social Security 14,000, IRA 6,000, interest 500, property
+  // tax 2,000. No Social Security is taxable (provisional income 13,500),
+  // so AGI is 6,500 and Wisconsin tax is 0 either way. Without the 67+
+  // subtraction, household income is 6,500 + 14,000 = 20,500: Table A's
+  // 20,480-20,595 step is 1,096, line 18 is 1,460 - 1,096 = 364, and
+  // Table B's 360-370 step gives 292, refunded.
+  auto h = single_2026(Date{1956, 3, 20});
+  h.income.social_security_benefits = Money::dollars(14000);
+  h.income.ira_distributions = Money::dollars(6000);
+  h.income.taxable_interest = Money::dollars(500);
+  h.expenses.property_tax = Money::dollars(2000);
+  const auto t = both(h);
+  CHECK(t.subtraction_retirement == Money{});
+  CHECK(t.retirement_subtraction_declined == Money::dollars(6000));
+  CHECK(t.homestead_household_income == Money::dollars(20500));
+  CHECK(t.homestead_property_taxes == Money::dollars(2000));
+  CHECK(t.homestead_credit == Money::dollars(292));
+  CHECK(t.net_tax == Money{});
+  CHECK(t.tax == Money::dollars(-292));
+  REQUIRE(t.other_choice_tax);
+  CHECK(*t.other_choice_tax == Money{});
+
+  // Renting instead, without heat: 25% of 9,000 is 2,250, counted as 1,460.
+  h.expenses.property_tax = Money{};
+  h.wi_credit_inputs.rent_heat_not_included = Money::dollars(9000);
+  CHECK(both(h).homestead_property_taxes == Money::dollars(2250));
+  CHECK(both(h).homestead_credit == Money::dollars(292));
+  // With heat, 20% of 5,000 is 1,000: line 18 is 0, so there is no credit
+  // to give up and the 67+ subtraction is claimed.
+  h.wi_credit_inputs.rent_heat_not_included = Money{};
+  h.wi_credit_inputs.rent_heat_included = Money::dollars(5000);
+  CHECK(both(h).homestead_credit == Money{});
+  CHECK(both(h).subtraction_retirement == Money::dollars(6000));
+}
+
+TEST_CASE("homestead credit: household income counts what Wisconsin does not tax", "[wisconsin][homestead]") {
+  // 64, single: IRA 4,000 of which 1,000 a QCD, Roth 2,000, Treasury
+  // interest 300, a long-term gain of 1,000 and a short-term loss of 500,
+  // Social Security 9,000, property tax 1,500. AGI 3,800 (no Social
+  // Security taxable). Wisconsin: less the 300 of Treasury interest; Schedule
+  // WD's net gain 500 loses 30% (150). Wisconsin income 3,350. Household
+  // income: everything received, the gain without the loss: 300 + 4,000 +
+  // 2,000 + 9,000 + 1,000 = 16,300. Table A's 16,225-16,340 step is 722;
+  // line 18 is 738; Table B's 730-740 step gives 588.
+  auto h = single_2026(Date{1962, 5, 5});
+  h.income.ira_distributions = Money::dollars(4000);
+  h.income.qualified_charitable_distributions = Money::dollars(1000);
+  h.income.roth_distributions = Money::dollars(2000);
+  h.income.taxable_interest = Money::dollars(300);
+  h.income.us_government_interest = Money::dollars(300);
+  h.income.long_term_capital_gains = Money::dollars(1000);
+  h.income.short_term_capital_gains = Money::dollars(-500);
+  h.income.social_security_benefits = Money::dollars(9000);
+  h.expenses.property_tax = Money::dollars(1500);
+  const auto t = both(h);
+  CHECK(t.federal_agi == Money::dollars(3800));
+  CHECK(t.wisconsin_income == Money::dollars(3350));
+  CHECK(t.homestead_household_income == Money::dollars(16300));
+  CHECK(t.homestead_credit == Money::dollars(588));
+}
+
+TEST_CASE("homestead credit: who can claim it", "[wisconsin][homestead]") {
+  // Under 62 needs wages (earned income).
+  auto h = single_2026(Date{1970, 6, 1});
+  h.income.taxable_interest = Money::dollars(5000);
+  h.expenses.property_tax = Money::dollars(2000);
+  CHECK(both(h).homestead_credit == Money{});
+  CHECK(both(h).homestead_household_income == Money{});
+  h.income.wages = Money::dollars(3000);
+  CHECK(both(h).homestead_household_income == Money::dollars(8000));
+  CHECK(both(h).homestead_credit == Money::dollars(1168));  // under 8,060: 80% of 1,460
+  // 62 by December 31: a January 1 birthday counts the day before.
+  h.income.wages = Money{};
+  h.primary.birth = Date{1965, 1, 1};
+  CHECK(both(h).homestead_credit > Money{});
+  h.primary.birth = Date{1965, 1, 2};
+  CHECK(both(h).homestead_credit == Money{});
+  // Married filing separately is not modeled: none.
+  h.primary.birth = Date{1956, 1, 2};
+  h.filing = Filing{FilingStatus::MarriedSeparate, false};
+  CHECK(both(h).homestead_credit == Money{});
+}
+
+TEST_CASE("homestead credit: Schedule A deducts the tax before the refund", "[wisconsin][homestead][schedule_a]") {
+  // 63 with a 22,000 pension and 1,460 of property tax: some Wisconsin tax
+  // after the school property tax credit, and a homestead credit larger
+  // than it.
+  auto h = single_2026(Date{1963, 2, 1});
+  h.income.pensions_annuities = Money::dollars(22000);
+  h.expenses.property_tax = Money::dollars(1460);
+  const Rules w = wi();
+  const auto r = retiretier::household_taxes(fed(), &w, h, {});
+  REQUIRE(r.state);
+  CHECK(r.state->net_tax > Money{});
+  CHECK(r.state->homestead_credit > r.state->net_tax);
+  CHECK(r.state->tax == r.state->net_tax - r.state->homestead_credit);
+  CHECK(r.household.expenses.state_income_tax == r.state->net_tax);
 }

@@ -95,6 +95,13 @@ if(RETIRETIER_BUILD_CLI)
     ${PROJECT_SOURCE_DIR}/tests/data/household-wi-insurance.json)
   set_tests_properties(cli:household-wi-insurance PROPERTIES PASS_REGULAR_EXPRESSION
     "medical and dental \\(line 1\\) +8000.00.*federal income tax +2116.00.*retirement subtraction \\(67\\+\\) +24000.00.*- medical care insurance +6000.00.*Wisconsin income +0.00")
+  # The homestead credit instead of the 67+ subtraction, checked by hand:
+  # household income 6,500 + 14,000 of Social Security; Table A 1,096,
+  # line 18 364, Table B 292.
+  add_test(NAME cli:household-wi-homestead COMMAND retiretier-cli household ${PROJECT_SOURCE_DIR}/rules
+    ${PROJECT_SOURCE_DIR}/tests/data/household-wi-homestead.json)
+  set_tests_properties(cli:household-wi-homestead PROPERTIES PASS_REGULAR_EXPRESSION
+    "household income \\(line 12c\\) +20500.00.*- homestead credit \\(refundable\\) +292.00.*Wisconsin tax less refund +-292.00.*67\\+ subtraction \\(6000.00\\) is not claimed")
   add_test(NAME cli:household-gift-carryover COMMAND retiretier-cli household ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/tests/data/household-gift-carryover.json)
   set_tests_properties(cli:household-gift-carryover PROPERTIES PASS_REGULAR_EXPRESSION

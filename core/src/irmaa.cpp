@@ -1,5 +1,6 @@
 #include "retiretier/irmaa.hpp"
 
+#include <optional>
 #include <stdexcept>
 
 #include "retiretier/medicare.hpp"
@@ -44,8 +45,28 @@ const IrmaaYear& IrmaaResult::year() const {
   return year_;
 }
 
+void IrmaaResult::set_months_on_medicare(int months) {
+  if (months < 0 || months > 12) throw std::invalid_argument("months on Medicare: 0 to 12");
+  if (status == IrmaaStatus::Computed && year_.months_on_medicare > 0) {
+    // Both annual amounts are a monthly amount times the old month count.
+    const auto scale = [&](Money annual) {
+      return Money::from_cents(annual.cents() / year_.months_on_medicare * months);
+    };
+    year_.annual_part_b_premium = scale(year_.annual_part_b_premium);
+    year_.months_on_medicare = months;
+    year_.annual_addon = year_.monthly_addon * months;
+  }
+  months_on_medicare = status == IrmaaStatus::NotOnMedicare ? 0 : months;
+  if (months == 0) {
+    status = IrmaaStatus::NotOnMedicare;
+    months_on_medicare = 0;
+    missing_tax_years.clear();
+  }
+}
+
 IrmaaResult irmaa_for_person(Rules rules, const Person& person, int premium_year,
-                             const std::map<int, MagiRecord>& magi_by_tax_year, bool allow_fallback) {
+                             const std::map<int, MagiRecord>& magi_by_tax_year, bool allow_fallback,
+                             std::optional<int> magi_tax_year) {
   IrmaaResult result;
   result.premium_year = premium_year;
   const YearMonth start = medicare_start(rules, person.birth);
@@ -56,14 +77,20 @@ IrmaaResult irmaa_for_person(Rules rules, const Person& person, int premium_year
   IrmaaYear out;
   out.premium_year = premium_year;
   out.months_on_medicare = months;
-  const int lookback = static_cast<int>(rules.integer("irmaa.lookback_years"));
-  result.missing_tax_years.push_back(premium_year - lookback);
-  auto it = magi_by_tax_year.find(premium_year - lookback);
-  if (it == magi_by_tax_year.end() && allow_fallback) {
-    const int fallback = static_cast<int>(rules.integer("irmaa.fallback_lookback_years"));
-    result.missing_tax_years.push_back(premium_year - fallback);
-    it = magi_by_tax_year.find(premium_year - fallback);
-    out.used_fallback = it != magi_by_tax_year.end();
+  std::map<int, MagiRecord>::const_iterator it;
+  if (magi_tax_year) {
+    result.missing_tax_years.push_back(*magi_tax_year);
+    it = magi_by_tax_year.find(*magi_tax_year);
+  } else {
+    const int lookback = static_cast<int>(rules.integer("irmaa.lookback_years"));
+    result.missing_tax_years.push_back(premium_year - lookback);
+    it = magi_by_tax_year.find(premium_year - lookback);
+    if (it == magi_by_tax_year.end() && allow_fallback) {
+      const int fallback = static_cast<int>(rules.integer("irmaa.fallback_lookback_years"));
+      result.missing_tax_years.push_back(premium_year - fallback);
+      it = magi_by_tax_year.find(premium_year - fallback);
+      out.used_fallback = it != magi_by_tax_year.end();
+    }
   }
   if (it == magi_by_tax_year.end()) {
     result.status = IrmaaStatus::MissingMagi;
@@ -83,5 +110,6 @@ IrmaaResult irmaa_for_person(Rules rules, const Person& person, int premium_year
   result.status = IrmaaStatus::Computed;
   return result;
 }
+
 
 }  // namespace retiretier

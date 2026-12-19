@@ -17,13 +17,14 @@ coverage before Medicare and the premium tax credit).
 | `filing_status` | `single`, `mfj`, `mfs`, `hoh` or `qss`; the same every year until a death. `lived_with_spouse` for `mfs`. |
 | `survivor_filing_status` | After a death: `single` (default) or `qss` (only with a dependent child; used for the two years after the year of death, then `single`). |
 | `people` | One person, or two for `mfj` (primary first). |
-| `recurring_income` | The same every year (not grown): `wages`, `taxable_interest`, `us_government_interest`, `tax_exempt_interest`, `tax_exempt_interest_wi_exempt`, `pensions_annuities`, `other_ordinary_income`, `adjustments`, `ordinary_dividends`, `qualified_dividends` (part of `ordinary_dividends`), `long_term_capital_gains`, `short_term_capital_gains` (net gains received in cash, non-negative). |
+| `recurring_income` | Household income outside the plan's accounts and Social Security (nominal, not grown): `wages`, `taxable_interest`, `us_government_interest`, `tax_exempt_interest`, `tax_exempt_interest_wi_exempt`, `pensions_annuities`, `other_ordinary_income`, `adjustments`, `ordinary_dividends`, `qualified_dividends` (part of `ordinary_dividends`), `long_term_capital_gains`, `short_term_capital_gains` (net gains received in cash, non-negative). Each field may be a constant string amount (the same every year) or a year-by-year map `{"2026": "90000", "2027": "45000"}` (unlisted years are 0). |
 | `capital_loss_carryover` | Capital loss carryovers into `start_year`, as positive amounts: `short_term`, `long_term` (federal, Schedule D lines 6 and 14) and `wi_short_term`, `wi_long_term` (Wisconsin keeps its own, Schedule WD lines 7 and 16). Default 0. |
 | `state` | `"us-wi"` or omitted. `wisconsin_exclude_conversions: true` takes the conservative reading of the 67+ subtraction. |
-| `deductions` | Expenses that can be itemized: federal Schedule A, and Wisconsin's itemized deduction and school property tax credits (below). |
-| `wisconsin_credits` | Rent, for Wisconsin's school property tax credit (below). Needs `state` `"us-wi"`. |
+| `deductions` | Expenses that can be itemized: federal Schedule A, and Wisconsin's itemized deduction, school property tax and homestead credits (below). |
+| `wisconsin_credits` | Rent, for Wisconsin's school property tax and homestead credits (below). Needs `state` `"us-wi"`. |
 | `conversions` | Roth conversion strategy (below). |
 | `magi_history` | `{"2024": {"magi": "...", "filing_status": "mfj"}, ...}`: MAGI already on record. IRMAA looks back two years, so the first two plan years need it; without it IRMAA is reported unknown, never $0. |
+| `ssa44_override_years` | `[2028, 2029]`: plan years in which a life-changing event (Form SSA-44: work stoppage or reduction, death of a spouse, and others) lets IRMAA use that year's own MAGI instead of the MAGI from two years back. Each year must be a plan year, listed once. Omitted or empty: every year uses the two-year lookback. |
 | `investment_return` | Annual return on both accounts. |
 | `ss_cola` | Assumed Social Security COLA for years with no published `ss.cola` rule. |
 | `rules_growth` | `cpi_u`, `chained_cpi_u`, `part_b_premium`, `awi`, `part_d_premium`: growth used to project rules for years with no published file. Omitted = constant dollars. `part_d_premium` moves the Part D IRMAA add-ons, which follow the Part D base beneficiary premium (its growth is capped at 6% a year through 2029). |
@@ -53,6 +54,11 @@ Each person:
 | `death_date` | Joint plans, one person at most. |
 | `marketplace_benchmark_premium`, `marketplace_premium`, `marketplace_from` | Marketplace health insurance before Medicare: the monthly benchmark (second-lowest-cost silver) premium and the premium of the plan bought, for this person in the start year, and the first month of coverage. The premium tax credit is worked out each year as on Form 8962. See [aca.md](aca.md). |
 | `medicare_part_d` | `true` (default) or `false`: whether the person has Part D drug coverage (a drug plan, or Medicare Advantage with drug coverage) while on Medicare. With it, the Part D IRMAA add-on is paid along with Part B's. |
+| `retirement_date` | Optional `"YYYY-MM-DD"` when this person stops working. Scalar `wages` and workplace contributions below are prorated by working months in that year (retiring on the 1st of a month means retired before that month starts, so `month - 1` working months; any later day works through that month) and drop to 0 in later years. Explicit by-year maps are used as given in any working year and drop to 0 once fully retired or after `death_date`. |
+| `medicare_start_year`, `medicare_start_month` | Optional Medicare deferral past 65, for someone who keeps creditable health coverage from current work (their own or a spouse's) past 65. `medicare_start_year` is the year Medicare starts, and `medicare_start_month` (1-12, default 1) its first month. Before that month there is no Part B premium and no Part B or Part D IRMAA. The start cannot be before the usual Medicare month at 65 (the birthday month, or the month before for a birthday on the 1st). `medicare_start_month` needs `medicare_start_year`. |
+| `defer_medicare_until_retirement` | `true` or `false` (default): Medicare starts the first month this person is retired, by `retirement_date`'s convention: the retirement month when retiring on the 1st, otherwise the month after. Never before the usual month at 65, so retiring before 65 changes nothing. Needs `retirement_date`, and cannot be combined with `medicare_start_year`. In a year Medicare is deferred, the notes say so and when it starts. Marketplace coverage is not extended: it still ends the month before the usual Medicare month at 65. |
+| `wages` | Optional gross annual wages for this person (before pre-tax 401(k) deferral), as a constant string or `{"2026": "120000"}` by year. Summed into household wages (less `traditional_contribution`) and cash flow (less `traditional_contribution` and `roth_contribution`). Payroll / FICA taxes are not modeled. |
+| `traditional_contribution`, `roth_contribution`, `employer_match` | Optional pre-retirement workplace plan contributions (constant string or by-year map). `traditional_contribution` lowers taxable wages and cash flow and adds to `traditional_balance` at year end; `roth_contribution` stays in taxable wages, lowers cash flow, and adds to `roth_balance` at year end; `employer_match` adds to `traditional_balance` at year end with no tax or cash-flow effect. Employee contributions cannot exceed `wages`. |
 
 The brokerage account (held jointly in a joint plan):
 
@@ -168,7 +174,7 @@ modeled, nor is the five-year rule.
 |---|---|
 | `medical_expenses` | Medical and dental expenses as on Schedule A line 1, before the 7.5%-of-AGI floor (the plan applies it): out-of-pocket costs, other than the insurance premiums below. |
 | `medical_insurance_premiums` | Medical care insurance premiums paid with after-tax money and not figured by the plan: Part D plans, Medigap, Medicare Advantage, dental and vision coverage. Not long-term care insurance, and not premiums an employer pays or that are paid before tax. They are medical expenses federally, and Wisconsin subtracts them (below). |
-| `property_tax` | Real estate taxes on the home (Schedule A line 5b), less special assessments and service charges. Wisconsin's school property tax credit uses it too. |
+| `property_tax` | Real estate taxes on the home (Schedule A line 5b), less special assessments and service charges. Wisconsin's school property tax and homestead credits use it too. |
 | `mortgage_interest` | Deductible home mortgage interest (Schedule A line 8; enter what Form 1098 and the debt limits allow). |
 | `charitable_gifts` | Gifts to charity paid in cash. QCDs are excluded from income instead and do not belong here. |
 | `charitable_carryover` | Cash gifts from before `start_year` still to be deducted (your last return's carryover), by the year they were made: each year one of the 5 before `start_year`. Not grown. |
@@ -259,6 +265,28 @@ Each year Wisconsin's tax before credits is reduced, not below zero, by:
   those subtracted as medical care insurance), less the Wisconsin standard
   deduction.
 
+And then, refundable (it can take the year's Wisconsin tax below zero, a
+refund the plan counts in the year):
+
+- **Homestead credit** (ss. 71.51-71.55, Schedule H, Form 1 line 34): for a
+  household with someone 62 or older by December 31 (a January 1 birthday
+  counts the year before), or with wages, and household income under
+  $24,680. Property taxes plus 20% of rent with heat or 25% without, up to
+  $1,460, less an amount for household income over $8,060 (Table A); the
+  credit is 80% of what is left (Table B), at least $10. Figured as DOR's
+  tables do, at each step's midpoint: Table A in $115 steps of household
+  income, Table B in $10 steps. Table A matches the statute's 8.785% only
+  unrounded, as 1,460 / 16,620, which brings the credit to zero exactly at
+  $24,680; the tests check every row of both 2026 tables. Household income
+  is Wisconsin income plus what it leaves out: Social Security (all of it),
+  QCDs, Roth withdrawals, Treasury and Wisconsin-exempt bond interest, and
+  capital gains in full with no losses or carryovers against them (Pub.
+  127; each holding period's net for the year is taken as one sale). Roth
+  withdrawals are sized after the year's taxes, so when there is a credit
+  the plan figures them again with the credit they lower until they settle.
+  Schedule A deducts the Wisconsin tax before this refund. The amounts are
+  set by statute and not indexed.
+
 **Medical care insurance subtraction** (s. 71.05(6)(b)35., 38. and 42.;
 2026 Schedule SB line 6). Wisconsin subtracts all the medical care
 insurance paid in the year: `medical_insurance_premiums` and the premiums the
@@ -273,21 +301,29 @@ still working should leave out premiums of a plan an employer pays for in
 full (subdivisions 35. and 42. treat those differently).
 
 Claiming the 67+ retirement subtraction gives up every Wisconsin credit for
-that year (s. 71.05(6)(b)54m.d.). The subtraction is optional, so each year
+that year (s. 71.05(6)(b)54m.d.), the homestead credit too (Schedule H
+instructions, Step 2h). The subtraction is optional, so each year
 the plan figures the return both ways and keeps the one with less tax (a tie
 keeps the subtraction); the year's notes say which and by how much. The
 subtraction usually wins, but not with a small subtraction against a full
-property tax credit.
+property tax credit, or for a household with a homestead credit and
+little tax.
 
 Not modeled: on Schedule A, general sales taxes (instead of income tax),
 personal property taxes, the mortgage interest limits (enter the deductible
 amount), investment interest, gifts of property and their 30% and 50% limits,
-casualty losses and other itemized deductions; in Wisconsin, the homestead
-credit, the married couple credit (it needs earned income) and other
-credits, the long-term care insurance subtraction, and the AGI limits and
-carryovers of gifts on Schedule 1 (the itemized deduction credit counts the
-year's cash gifts as entered; Wisconsin follows the IRC as of December 31,
-2022).
+casualty losses and other itemized deductions; in Wisconsin, the married
+couple credit (it needs earned income) and other credits, the long-term
+care insurance subtraction, and the AGI limits and carryovers of gifts on
+Schedule 1 (the itemized deduction credit counts the year's cash gifts as
+entered; Wisconsin follows the IRC as of December 31, 2022). For the
+homestead credit: a claimant under 62 who is disabled (only wages qualify
+one under 62), dependents ($500 each), married filing separately, a year of
+marriage, separation or a death (the plan uses the year's return as it is),
+income Schedule H counts that a plan does not have (nontaxable pensions,
+support, public assistance, and so on), and the property tax bill's timing
+(the plan uses the year's `property_tax`, where Schedule H uses that year's
+bill, payable the next).
 
 ## How a year runs
 
@@ -306,7 +342,7 @@ year's cash gifts as entered; Wisconsin follows the IRC as of December 31,
 
 - The year of death: the joint return is still filed; the deceased's RMD and QCD are taken; their IRMAA runs through the month of death.
 - From the next year: the survivor files as `survivor_filing_status` (Wisconsin has no qualifying surviving spouse status, so the state return is single), holds both accounts as their own (spousal rollover: RMDs follow the survivor's age), and receives the larger of the two Social Security benefits. With `social_security_pia`, the survivor benefit is worked out from the deceased's record and the survivor's age, from the month of death (see [social-security.md](social-security.md)); with `social_security_annual`, it is the larger annual amount from the next year.
-- IRMAA for the next two years still comes from the joint returns. SSA can redetermine it after a death (a life-changing event, Form SSA-44); that appeal is not modeled.
+- IRMAA for the next two years still comes from the joint returns, unless those years are listed in `ssa44_override_years`. SSA can redetermine it after a death (a life-changing event, Form SSA-44); list the years to model that.
 - Capital loss carryovers: the brokerage account is joint, so the survivor keeps half of what is left after the year of death (federal and Wisconsin). A decedent's loss is deductible only on the final return, and a joint-return carryover only by the spouse who had the loss (IRS Pub. 550, "Decedent's capital loss" and "Joint and separate returns"; Wisconsin Schedule WD instructions).
 - Not modeled: the deceased's own planned withdrawals after death; with `social_security_annual`, the survivor benefit reduction for claiming before full retirement age.
 
@@ -318,11 +354,27 @@ spending, ending traditional, Roth, cash and brokerage, and the after-tax ending
 unrealized gain x `ending_capital_gains_tax_rate`). Compare
 with `spending` set, so the taxes each strategy pays come out of its own
 accounts. No discounting: a dollar of tax in the last year counts the same as
-one in the first.
+## Form SSA-44 (IRMAA after a life-changing event)
 
-`stress` runs the same plans on historical return sequences instead of the
-fixed returns; see [stress-test.md](stress-test.md).
+Normally a year's IRMAA (Part B and Part D add-ons) follows the household
+MAGI from two years back. After a life-changing event, such as work
+stopping or a spouse dying, SSA can use a more recent year's MAGI instead
+(Form SSA-44). List those premium years in `ssa44_override_years`, and
+IRMAA for each listed year is figured from that year's own MAGI and filing
+status.
 
-Not modeled yet: short-term gains and losses in the brokerage account,
-specific-lot sales (such as harvesting losses on purpose), wash sales,
-IRMAA appeals, and the Part D plan's own premium (only its IRMAA add-on is counted).
+- That year's MAGI includes its own conversions, withdrawals and
+  brokerage sales. With `spending`, the withdrawals that fund the IRMAA
+  surcharge count too, and the surcharge is a medical expense, so the year
+  is figured again until the IRMAA it charges matches the MAGI it ends
+  with. If more than one IRMAA amount would be consistent (around a
+  tier threshold), the lowest is used.
+- With `conversions.max_irmaa_tier` or `withdrawal_limits.max_irmaa_tier`,
+  the ceiling in a listed year keeps that year's own IRMAA within the
+  tier. In a year whose premium year two years on is listed, this year's
+  MAGI does not set that later IRMAA, so the IRMAA ceiling does not apply
+  that year.
+- Other years are unchanged: a year two years after a listed year still
+  uses the listed year's MAGI, unless it is listed itself.
+- The year's notes say when Form SSA-44 applied, with the MAGI used and
+  the tier.

@@ -171,6 +171,7 @@ retiretier::HouseholdYear read_household(const std::string& path) {
       {"wi_capital_loss_carryover_short", &retiretier::HouseholdIncome::wi_capital_loss_carryover_short},
       {"wi_capital_loss_carryover_long", &retiretier::HouseholdIncome::wi_capital_loss_carryover_long},
       {"social_security_benefits", &retiretier::HouseholdIncome::social_security_benefits},
+      {"roth_distributions", &retiretier::HouseholdIncome::roth_distributions},
       {"adjustments", &retiretier::HouseholdIncome::adjustments}};
   const json income = j.value("income", json::object());
   for (const auto& [k, v] : income.items()) {
@@ -333,6 +334,7 @@ void print_claiming(const retiretier::Plan& plan, const retiretier::ClaimingSpec
     std::cout << "  " << p.name << ": born " << p.birth.to_string() << ", PIA " << p.social_security_pia->to_string()
               << " a month, full retirement age " << retiretier::full_retirement_age(rules, p.birth).to_string()
               << "; the plan claims at " << p.social_security_claim_age->to_string();
+    if (p.retirement_date) std::cout << "; retires " << p.retirement_date->to_string();
     if (p.death_date) std::cout << "; dies " << p.death_date->to_string();
     std::cout << '\n';
   }
@@ -564,7 +566,7 @@ void print_plan(const retiretier::Plan& plan, const retiretier::PlanResult& r,
   for (const auto& y : r.years) {
     if (y.conversion_stopped_by == "irmaa") {
       std::cout << "  " << y.year << ": conversion stopped at the IRMAA tier " << *plan.conversions.max_irmaa_tier
-                << " ceiling for " << y.year + 2 << " (MAGI " << y.irmaa_magi_cap->to_string() << ")\n";
+                << " ceiling for " << y.irmaa_cap_premium_year.value_or(y.year + 2) << " (MAGI " << y.irmaa_magi_cap->to_string() << ")\n";
     } else if (y.conversion_stopped_by == "bracket") {
       std::cout << "  " << y.year << ": conversion stopped at the top of the "
                 << y.conversion_limit_rate->to_string() << " federal bracket\n";
@@ -743,7 +745,14 @@ int main(int argc, char** argv) {
       if (w.school_property_tax_credit > zero) line("- school property tax credit", w.school_property_tax_credit);
       if (w.credits > zero) {
         line("credits allowed (up to the tax)", w.credits);
-        line("Wisconsin net tax", w.tax);
+        line("Wisconsin net tax", w.net_tax);
+      }
+      if (w.homestead_property_taxes > zero) {
+        std::cout << "  homestead credit (Schedule H)\n";
+        line("  household income (line 12c)", w.homestead_household_income);
+        line("  property tax + rent (line 15)", w.homestead_property_taxes);
+        line("- homestead credit (refundable)", w.homestead_credit);
+        if (w.homestead_credit > zero) line("Wisconsin tax less refund", w.tax);
       }
       if (w.capital_loss_carryover_short_next != zero || w.capital_loss_carryover_long_next != zero) {
         line("WI loss carryover, short", w.capital_loss_carryover_short_next);

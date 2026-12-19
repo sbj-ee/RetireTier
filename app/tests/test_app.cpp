@@ -801,25 +801,68 @@ class AppTest : public QObject {
     QVERIFY(e->edit(QStringLiteral("recurring_income/pensions_annuities"), QStringLiteral("$24,000")));
     QVERIFY(done.wait(20000));
     QCOMPARE(read(path)["recurring_income"]["pensions_annuities"], nlohmann::json("24000"));
-    QCOMPARE(w.result()->plans[0].plan.recurring.pensions_annuities, Money::dollars(24000));
+    QCOMPARE(w.result()->plans[0].plan.recurring.pensions_annuities.start, Money::dollars(24000));
     QVERIFY(w.result()->nominal[0].total_federal != tax_before);
 
     QVERIFY(e->edit(QStringLiteral("recurring_income/wages"), QStringLiteral("12000")));
     QVERIFY(e->edit(QStringLiteral("recurring_income/us_government_interest"), QStringLiteral("1500")));
     QVERIFY(done.wait(20000));
-    QCOMPARE(w.result()->plans[0].plan.recurring.wages, Money::dollars(12000));
-    QCOMPARE(w.result()->plans[0].plan.recurring.us_government_interest, Money::dollars(1500));
+    QCOMPARE(w.result()->plans[0].plan.recurring.wages.start, Money::dollars(12000));
+    QCOMPARE(w.result()->plans[0].plan.recurring.us_government_interest.start, Money::dollars(1500));
 
     // Clearing every recurring_income field prunes the empty object cleanly.
+    // U.S. government interest is part of taxable interest, so it is cleared first.
+    QVERIFY(e->edit(QStringLiteral("recurring_income/us_government_interest"), QString()));
     QVERIFY(e->edit(QStringLiteral("recurring_income/taxable_interest"), QString()));
     QVERIFY(e->edit(QStringLiteral("recurring_income/pensions_annuities"), QString()));
     QVERIFY(e->edit(QStringLiteral("recurring_income/wages"), QString()));
-    QVERIFY(e->edit(QStringLiteral("recurring_income/us_government_interest"), QString()));
     QVERIFY(!read(path).contains("recurring_income"));
 
     // Undo restores the original file byte for byte.
     while (e->can_undo()) e->undo();
     QCOMPARE(file_text(), original);
+  }
+
+  void editor_keeps_recurring_income_given_by_year() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("plan.json"));
+    QVERIFY(QFile::copy(kSource + QStringLiteral("/docs/example-compare.json"), path));
+    QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner);
+    const auto file = [&] { return read(path); };
+    const nlohmann::json wages_by_year = {{"2026", "90000"}, {"2027", "45000"}};
+    const nlohmann::json pension_by_year = {{"2028", "12000"}};
+    auto doc = file();
+    doc["recurring_income"]["wages"] = wages_by_year;
+    QVERIFY(doc.contains("variants") && doc["variants"].size() >= 1);
+    doc["variants"][0]["patch"]["recurring_income"]["pensions_annuities"] = pension_by_year;
+    write(path, doc);
+    const nlohmann::json before = file();
+
+    MainWindow w(kRules);
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    w.open(path);
+    QVERIFY(done.wait(20000));
+    PlanEditor* e = w.editor();
+
+    // The base plan's by-year wages are shown, not edited, and stay as they are.
+    QCOMPARE(e->field_text(QStringLiteral("recurring_income/wages")), QStringLiteral("by year (in the file)"));
+    QVERIFY(!e->edit(QStringLiteral("recurring_income/wages"), QStringLiteral("100")));
+    QCOMPARE(file()["recurring_income"]["wages"], wages_by_year);
+    // Editing a constant field beside it leaves the map alone, and the plan still runs.
+    QVERIFY(e->edit(QStringLiteral("recurring_income/pensions_annuities"), QStringLiteral("24000")));
+    QVERIFY(done.wait(20000));
+    QCOMPARE(file()["recurring_income"]["wages"], wages_by_year);
+    QVERIFY(w.result()->plans[0].plan.recurring.wages.by_year.has_value());
+    QVERIFY(e->commit_pending());
+
+    // A variant override given by year is kept too, including through Save.
+    e->select_variant(0);
+    QVERIFY(!e->edit_variant_field(0, QStringLiteral("recurring_income/pensions_annuities"), QStringLiteral("100")));
+    QVERIFY(e->commit_pending());
+    QCOMPARE(file()["variants"][0]["patch"]["recurring_income"]["pensions_annuities"], pension_by_year);
+    QCOMPARE(file()["recurring_income"]["wages"], wages_by_year);
+    QCOMPARE(file()["variants"][0]["patch"]["recurring_income"]["pensions_annuities"],
+             before["variants"][0]["patch"]["recurring_income"]["pensions_annuities"]);
   }
 
   void editor_edits_brokerage_account() {

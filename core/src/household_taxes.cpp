@@ -22,11 +22,11 @@ HouseholdTaxes household_taxes(Rules federal_rules, const Rules* state_rules, co
   }
   out.state = wisconsin_household_tax(*state_rules, state_household, first, wi_options);
   // A given itemized_deductions total already has whatever taxes it has.
-  if (out.state->tax == Money{} || household.itemized_deductions) {
+  if (out.state->net_tax == Money{} || household.itemized_deductions) {
     out.federal = first;
     return out;
   }
-  out.household.expenses.state_income_tax = out.state->tax;
+  out.household.expenses.state_income_tax = out.state->net_tax;
   // When the standard deduction still wins with the state tax on Schedule
   // A, nothing else on the return moves (AGI, the senior deduction and the
   // non-itemizer charitable deduction do not depend on it): Schedule A's
