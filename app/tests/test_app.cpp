@@ -1794,12 +1794,12 @@ class AppTest : public QObject {
     write(path, doc);
 
     MainWindow w(kRules);
-    QSignalSpy done(&w, &MainWindow::run_finished);
-    w.open_file(path);
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    w.open(path);
     QVERIFY(done.wait(20000));
-    QVERIFY(w.result().has_value());
+    QVERIFY(w.result() != nullptr);
     QCOMPARE(w.result()->plans.size(), std::size_t{1});
-    const auto& pr = w.result()->plans[0].result;
+    const auto& pr = w.result()->nominal[0];
     QCOMPARE(pr.years.size(), std::size_t{3});
     QCOMPARE(pr.years[0].cash_buckets.size(), std::size_t{2});
     QCOMPARE(pr.years[0].brokerage_buckets.size(), std::size_t{2});
@@ -1807,7 +1807,7 @@ class AppTest : public QObject {
     // Editing another field preserves cash_buckets and brokerage_buckets intact on round-trip.
     auto* e = w.editor();
     QVERIFY(e != nullptr);
-    QVERIFY(e->set_field(QStringLiteral("spending"), QStringLiteral("72000")));
+    QVERIFY(e->edit(QStringLiteral("spending"), QStringLiteral("72000")));
     QVERIFY(done.wait(20000));
     QFile f(path);
     QVERIFY(f.open(QIODevice::ReadOnly));
