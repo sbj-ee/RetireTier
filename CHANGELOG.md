@@ -6,6 +6,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-16
+
 ### Added
 
 - Federal itemizing: Schedule A as on the 2026 form (P.L. 119-21), each year, taken when it beats the standard deduction plus the new charitable deduction for those who do not itemize (Form 1040 line 12f: up to $1,000, $2,000 joint). Medical expenses over 7.5% of AGI; state income and property taxes within the SALT limit ($40,400 in 2026, 101% of the prior year's through 2029, reduced by 30% of MAGI over $505,000 but not below $10,000, then $10,000 from 2030; half married filing separately); mortgage interest; cash gifts within 60% of AGI less the new 0.5%-of-AGI floor; and the IRC 68 limitation near the 37% bracket. Every value is sourced to the statute and the IRS's 2026 draft Schedule A and instructions. See [docs/plan-format.md](docs/plan-format.md#deductions).
