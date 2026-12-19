@@ -566,7 +566,7 @@ void print_plan(const retiretier::Plan& plan, const retiretier::PlanResult& r,
   for (const auto& y : r.years) {
     if (y.conversion_stopped_by == "irmaa") {
       std::cout << "  " << y.year << ": conversion stopped at the IRMAA tier " << *plan.conversions.max_irmaa_tier
-                << " ceiling for " << y.year + 2 << " (MAGI " << y.irmaa_magi_cap->to_string() << ")\n";
+                << " ceiling for " << y.irmaa_cap_premium_year.value_or(y.year + 2) << " (MAGI " << y.irmaa_magi_cap->to_string() << ")\n";
     } else if (y.conversion_stopped_by == "bracket") {
       std::cout << "  " << y.year << ": conversion stopped at the top of the "
                 << y.conversion_limit_rate->to_string() << " federal bracket\n";

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <set>
 #include <stdexcept>
 #include <string>
 
@@ -306,6 +307,12 @@ void validate_plan(const Plan& p) {
   require_non_negative("capital_loss_carryover.wi_short_term", lc.wi_short_term);
   require_non_negative("capital_loss_carryover.wi_long_term", lc.wi_long_term);
   if (p.state && *p.state != "us-wi") throw std::invalid_argument("state: only us-wi is supported");
+  for (const int y : p.ssa44_override_years) {
+    if (y < p.start_year || y > p.end_year) {
+      throw std::invalid_argument("ssa44_override_years: " + std::to_string(y) + " is not a plan year (" +
+                                  std::to_string(p.start_year) + "-" + std::to_string(p.end_year) + ")");
+    }
+  }
   const auto& c = p.conversions;
   if (c.kind == ConversionStrategy::Kind::FillBracket && c.fill_rate.is_zero()) {
     throw std::invalid_argument("conversions.fill_rate is required");
@@ -482,6 +489,50 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
         for (auto& m : premium_base) m = grow(m, *plan.health_premium_growth);
       }
     }
+
+    // Form SSA-44: in a listed year IRMAA uses this year's own MAGI, which
+    // depends on this year's conversions and withdrawals, which (with
+    // spending) depend on the IRMAA to fund, and IRMAA premiums are medical
+    // deductions. So the year is figured again, each time with IRMAA from
+    // the MAGI the previous try ended with, starting from no surcharge,
+    // until that MAGI gives the same IRMAA. IRMAA only rises with MAGI and
+    // MAGI does not fall when IRMAA does not, so this settles.
+    const bool ssa44 = plan.ssa44_override_years.count(year) > 0;
+    const bool cola_published = out.ss_cola_published;
+    const bool earnings_test_noted_year_start = earnings_test_noted;
+    const Money cash_year_start = cash;
+    const Money brokerage_year_start = brokerage;
+    const Money basis_year_start = basis;
+    const CapitalLossCarryovers carry_year_start = carry;
+    const std::vector<CharitableCarryover> gift_carry_year_start = gift_carry;
+    const std::vector<Money> traditional_year_start = traditional;
+    const std::vector<Money> roth_year_start = roth;
+    std::map<int, MagiRecord> ssa44_assumed;  // this year's MAGI record IRMAA was figured from
+    bool ssa44_first = true;
+    PlanYear settled_year;
+    Money settled_cash{}, settled_brokerage{}, settled_basis{};
+    CapitalLossCarryovers settled_carry;
+    std::vector<CharitableCarryover> settled_gift_carry;
+    std::vector<Money> settled_traditional, settled_roth;
+    std::optional<Money> settled_surcharge;
+    MagiRecord settled_magi;
+    for (int ssa44_pass = 0;; ++ssa44_pass) {
+    if (ssa44_pass > 0) {
+      cash = cash_year_start;
+      brokerage = brokerage_year_start;
+      basis = basis_year_start;
+      carry = carry_year_start;
+      gift_carry = gift_carry_year_start;
+      traditional = traditional_year_start;
+      roth = roth_year_start;
+      earnings_test_noted = earnings_test_noted_year_start;
+    }
+    out = PlanYear{};
+    out.year = year;
+    out.investment_return = rates.investment;
+    out.ss_cola_published = cola_published;
+    out.federal_rules = rules_label(fed_set);
+    if (state_set) out.state_rules = rules_label(*state_set);
 
     // Who is filing, and how.
     const bool widowed = deceased && year > death_year;
@@ -723,11 +774,15 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
       }
     }
 
-    // IRMAA for this premium year (depends only on MAGI already on record).
+    // IRMAA for this premium year (depends only on MAGI already on record,
+    // except in an SSA-44 year, where it depends on this year's own MAGI).
+    std::map<int, MagiRecord> ssa44_from;
+    if (ssa44 && !ssa44_first) ssa44_from[year] = ssa44_assumed.at(year);
     for (std::size_t i = 0; i < n; ++i) {
       auto& py = out.people[i];
       if (!py.alive) continue;
-      py.irmaa = irmaa_for_person(fed, Person{py.name, plan.people[i].birth}, year, magi);
+      py.irmaa = ssa44 ? irmaa_for_person(fed, Person{py.name, plan.people[i].birth}, year, ssa44_from, true, year)
+                       : irmaa_for_person(fed, Person{py.name, plan.people[i].birth}, year, magi);
       if (py.irmaa.computed()) {
         int months = py.irmaa.year().months_on_medicare;
         if (deceased && i == *deceased && year == death_year) {
@@ -801,8 +856,16 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
       out.conversion_limit_rate = c.fill_rate;
       if (c.max_irmaa_tier) {
         const int lookback = static_cast<int>(fed.integer("irmaa.lookback_years"));
-        const RuleSet& premium_set = rules.get("us-federal", year + lookback, plan.rules_growth);
-        out.irmaa_magi_cap = irmaa_tier_ceiling(view(premium_set, trace), filing, *c.max_irmaa_tier);
+        // This year's MAGI sets IRMAA this year (SSA-44) or two years on,
+        // unless that later year is itself an SSA-44 year.
+        if (ssa44) {
+          out.irmaa_magi_cap = irmaa_tier_ceiling(fed, filing, *c.max_irmaa_tier);
+          out.irmaa_cap_premium_year = year;
+        } else if (!plan.ssa44_override_years.count(year + lookback)) {
+          const RuleSet& premium_set = rules.get("us-federal", year + lookback, plan.rules_growth);
+          out.irmaa_magi_cap = irmaa_tier_ceiling(view(premium_set, trace), filing, *c.max_irmaa_tier);
+          out.irmaa_cap_premium_year = year + lookback;
+        }
       }
       if (c.max_aca_income_percent && covered) {
         out.aca_income_cap = Money::from_cents(poverty_line(fed, family_size).cents() * *c.max_aca_income_percent / 100);
@@ -961,8 +1024,12 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
           }
           if (wl.max_irmaa_tier) {
             const int lookback = static_cast<int>(fed.integer("irmaa.lookback_years"));
-            const RuleSet& premium_set = rules.get("us-federal", year + lookback, plan.rules_growth);
-            wl_irmaa = irmaa_tier_ceiling(view(premium_set, trace), filing, *wl.max_irmaa_tier);
+            if (ssa44) {
+              wl_irmaa = irmaa_tier_ceiling(fed, filing, *wl.max_irmaa_tier);
+            } else if (!plan.ssa44_override_years.count(year + lookback)) {
+              const RuleSet& premium_set = rules.get("us-federal", year + lookback, plan.rules_growth);
+              wl_irmaa = irmaa_tier_ceiling(view(premium_set, trace), filing, *wl.max_irmaa_tier);
+            }
           }
           if (wl.max_aca_income_percent && covered) {
             wl_aca = Money::from_cents(poverty_line(fed, family_size).cents() * *wl.max_aca_income_percent / 100);
@@ -1244,6 +1311,74 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
       out.people[i].roth_end = roth[i];
     }
 
+    if (ssa44) {
+      // IRMAA from the MAGI this try ended with.
+      const MagiRecord ended = magi.at(year);
+      const std::map<int, MagiRecord> from{{year, ended}};
+      Money surcharge;
+      bool unknown = false;
+      for (std::size_t i = 0; i < n; ++i) {
+        const auto& py = out.people[i];
+        if (!py.alive) continue;
+        const IrmaaResult r = irmaa_for_person(fed, Person{py.name, plan.people[i].birth}, year, from, true, year);
+        if (r.computed()) {
+          int months = r.year().months_on_medicare;
+          if (deceased && i == *deceased && year == death_year) {
+            months = std::min(months, plan.people[i].death_date->month);
+          }
+          surcharge += r.year().monthly_addon * months;
+          if (plan.people[i].medicare_part_d) surcharge += r.year().part_d_monthly_addon * months;
+        } else if (r.on_medicare()) {
+          unknown = true;
+        }
+      }
+      const bool consistent = surcharge == out.irmaa_surcharge && unknown == out.irmaa_unknown;
+      if (consistent && (!settled_surcharge || surcharge < *settled_surcharge)) {
+        settled_surcharge = surcharge;
+        settled_year = out;
+        settled_cash = cash;
+        settled_brokerage = brokerage;
+        settled_basis = basis;
+        settled_carry = carry;
+        settled_gift_carry = gift_carry;
+        settled_traditional = traditional;
+        settled_roth = roth;
+        settled_magi = magi.at(year);
+      }
+      bool again = !consistent;
+      if (again && !ssa44_first && ssa44_assumed.at(year).magi == ended.magi) again = false;
+      if (again && ssa44_pass >= 12) again = false;
+      if (again) {
+        ssa44_assumed[year] = ended;
+        ssa44_first = false;
+        continue;
+      }
+      // Use the consistent try with the lowest IRMAA, if there is one.
+      if (settled_surcharge) {
+        out = std::move(settled_year);
+        cash = settled_cash;
+        brokerage = settled_brokerage;
+        basis = settled_basis;
+        carry = settled_carry;
+        gift_carry = settled_gift_carry;
+        traditional = settled_traditional;
+        roth = settled_roth;
+        magi[year] = settled_magi;
+      }
+      out.ssa44_override = true;
+      std::string note = "Form SSA-44: IRMAA uses this year's MAGI (" + magi.at(year).magi.to_string() +
+                         ") instead of the MAGI from " + std::to_string(year - 2);
+      for (const auto& py : out.people) {
+        if (py.alive && py.irmaa.computed()) {
+          note += ", tier " + std::to_string(py.irmaa.year().tier);
+          break;
+        }
+      }
+      out.notes.push_back(note);
+    }
+    break;
+    }
+
     const Money state_tax = out.state ? out.state->tax : Money{};
     out.total_tax = out.federal.total_federal_tax() + state_tax + out.irmaa_surcharge;
     result.total_federal += out.federal.total_federal_tax();
@@ -1343,7 +1478,8 @@ Plan plan_from_json(const json& doc) {
               "magi_history", "investment_return", "ss_cola", "rules_growth", "spending", "spending_growth",
               "cash_balance", "cash_return", "ending_traditional_tax_rate", "brokerage", "withdrawal_order",
               "ending_capital_gains_tax_rate", "capital_loss_carryover", "health_premium_growth",
-              "withdrawal_limits", "inflation", "wisconsin_credits", "deductions"},
+              "withdrawal_limits", "inflation", "wisconsin_credits", "deductions",
+              "ssa44_override_years"},
              "plan");
   Plan p;
   p.start_year = doc.at("start_year").get<int>();
@@ -1545,6 +1681,17 @@ Plan plan_from_json(const json& doc) {
           MagiRecord{money_field(v, "magi", "magi_history." + y + "."),
                      Filing{parse_filing_status(v.at("filing_status").get<std::string>()),
                             v.value("lived_with_spouse", false)}};
+    }
+  }
+  if (doc.contains("ssa44_override_years")) {
+    const auto& a = doc.at("ssa44_override_years");
+    if (!a.is_array()) throw std::invalid_argument("ssa44_override_years: expected an array of years, e.g. [2028, 2029]");
+    for (const auto& v : a) {
+      if (!v.is_number_integer()) throw std::invalid_argument("ssa44_override_years: years are integers, e.g. 2028");
+      const int y = v.get<int>();
+      if (!p.ssa44_override_years.insert(y).second) {
+        throw std::invalid_argument("ssa44_override_years: " + std::to_string(y) + " is listed twice");
+      }
     }
   }
   p.investment_return = rate_field(doc, "investment_return", "");
