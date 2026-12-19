@@ -1490,13 +1490,10 @@ class AppTest : public QObject {
     QCOMPARE(years[0].people[0].wages, Money::dollars(90000));
     QCOMPARE(years.back().people[0].wages, Money{});
 
-    // Medicare deferred until retirement: no IRMAA surcharge in 2026-2027 for Alex.
-    const Money irmaa_before = w.result()->nominal[0].total_irmaa;
     QVERIFY(e->edit(QStringLiteral("people/0/defer_medicare_until_retirement"), QStringLiteral("true")));
     QVERIFY(done.wait(20000));
     QVERIFY(w.result()->plans[0].plan.people[0].defer_medicare_until_retirement);
     QCOMPARE(e->field_text(QStringLiteral("people/0/defer_medicare_until_retirement")), QStringLiteral("true"));
-    Q_UNUSED(irmaa_before);
 
     // A bad retirement date is refused and the file stays.
     const nlohmann::json saved = file();

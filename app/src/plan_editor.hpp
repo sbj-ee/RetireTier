@@ -6,7 +6,6 @@
 #include <memory>
 #include <optional>
 #include <vector>
-#include <vector>
 
 #include <nlohmann/json.hpp>
 
