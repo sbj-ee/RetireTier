@@ -2,8 +2,10 @@
 
 `retiretier-cli plan <rules-dir> <plan.json>` runs a plan year by year.
 `retiretier-cli compare <rules-dir> <plan.json>` runs it and its variants side
-by side. Add `--real` to either to show the results in start-year dollars
-([below](#start-year-dollars)). Amounts and rates are JSON strings (`"1234.56"`, `"0.05"`), so they
+by side. Add `--real` to either to show the results in start-year dollars,
+or `--real --real-base-year YYYY` for dollars of another year
+([below](#start-year-dollars)). `--json` or `--csv` writes the results for
+other programs ([below](#json-and-csv-output)). Amounts and rates are JSON strings (`"1234.56"`, `"0.05"`), so they
 stay exact. Unknown fields are errors. Examples:
 [example-plan.json](example-plan.json) (taxes only),
 [example-compare.json](example-compare.json) (spending and variants) and
@@ -218,12 +220,78 @@ Each amount is rounded to the cent once; the factors carry 18 decimals. The
 inflation is the plan's `inflation`, or else `rules_growth.cpi_u`, at a
 constant rate; `--real` warns when both are zero, as the figures are then
 nominal. `compare` uses the first plan's inflation for every variant, so
-they stay comparable. Not converted: the amounts quoted in the year's notes,
+they stay comparable, and so does one base year ([below](#dollars-of-another-base-year)). Not converted: the amounts quoted in the year's notes,
 and the tax inputs behind the federal and Wisconsin returns, which stay as
 filed.
 
 With `spending_growth` equal to `inflation`, spending is the same in every
 year in start-year dollars (to the cent), which is a quick check.
+
+### Dollars of another base year
+
+`--real-base-year YYYY` (on `plan` and `compare`) shows the results in
+dollars of that year instead of the start year. It turns `--real` on by
+itself. Years after the base year are deflated, and years before it are
+inflated, by the same constant inflation; the base year itself is
+unchanged. The year must be four digits, from 1900 to 2200.
+
+`compare --real` always uses one base year for every plan: the earliest
+`start_year` among the plan and its variants, or the year given with
+`--real-base-year`. So variants that start in different years are compared
+in the same dollars. When every plan starts in the same year, this is the
+start year, as before. The table heading names the base year, for example
+`(whole 2026 dollars at 2.50% inflation)`, and `--json` reports it in
+`base_year`.
+
+## JSON and CSV output
+
+`retiretier-cli plan` and `retiretier-cli compare` can write their results
+for other programs instead of the table. `--json` and `--csv` cannot be
+used together.
+
+- `--json` writes one JSON document. Money is in whole cents, as in the
+  report data ([report.md](report.md)). The top level has `command`,
+  `real` (whether `--real` was used), `base_year` and `inflation` (the
+  real-dollar base year and rate, or `null`), and `money_unit`. `plan`
+  puts the result in `plan`, `compare` lists every plan in `plans`. Each
+  plan has its totals, ending balances, `peak_irmaa_tier` (with
+  `peak_irmaa_tier_year`), and a `years` list. Each year has `magi` (IRMAA
+  MAGI: AGI plus tax-exempt interest), `irmaa_tier` (the tier charged that
+  year, `null` when unknown), the taxes, balances, buckets and each
+  person's balances.
+- `--csv` writes RFC 4180 CSV: a header row, then one row per year for
+  `plan`, or one row per plan for `compare`. Money is in dollars and cents.
+  The `plan` columns are `year`, `filing`, `magi`, `irmaa_tier`,
+  `irmaa_lookback_year`, `irmaa`, `irmaa_unknown`, `federal_tax`,
+  `state_tax`, `payroll_tax`, `total_tax`, `spending`, `unfunded`,
+  `traditional_end`, `roth_end`, `brokerage_end`, `cash_end` and
+  `ending_wealth` (the four ending balances added together). With
+  `--per-person`, there is one row per person per year, with `person`,
+  `age`, `person_traditional_end` and `person_roth_end` added. The
+  `compare` columns are `plan`, `start_year`, `federal_tax`, `state_tax`,
+  `irmaa`, `peak_irmaa_tier`, `irmaa_unknown`, `payroll_tax`, `total_tax`,
+  `unfunded`, `traditional_end`, `roth_end`, `brokerage_end`, `cash_end`,
+  `ending_wealth` and `ending_after_tax`. An unknown IRMAA tier is an empty
+  field. CSV carries no dollar metadata: with `--real`, the figures are in
+  the same dollars as the table would show.
+
+```sh
+retiretier-cli plan rules my-plan.json --json > plan.json
+retiretier-cli plan rules my-plan.json --csv --real --real-base-year 2026 > plan.csv
+retiretier-cli compare rules my-plan.json --csv --real > compare.csv
+```
+
+## MAGI and IRMAA in the CLI
+
+After its year-by-year table and totals, `retiretier-cli plan` prints the
+highest IRMAA tier reached (`peak IRMAA tier`, with the first year it was
+reached) and a **MAGI and IRMAA by year** block: each year's IRMAA MAGI,
+the IRMAA tier charged that year, the tax year whose MAGI set it
+(`lookback`: two years back, or the year itself in a Form SSA-44 year,
+marked `Form SSA-44`), and the year's IRMAA surcharge. A tier is
+`unknown` when someone on Medicare had no MAGI on record, and `-` when
+nobody is on Medicare. `compare` prints each plan's peak IRMAA tier under
+its table.
 
 ## Withdrawal limits
 
@@ -423,6 +491,87 @@ income Schedule H counts that a plan does not have (nontaxable pensions,
 support, public assistance, and so on), and the property tax bill's timing
 (the plan uses the year's `property_tax`, where Schedule H uses that year's
 bill, payable the next).
+
+## Supported subset and current limitations
+
+RetireTier models a household's plan year by year from the fields above.
+This section sums up what it covers and where it simplifies, so a plan can
+be written with those limits in mind. Each linked section has the details.
+
+### What a plan can model
+
+- **Household and filing**: one person, or a married couple filing jointly
+  (`mfj`), with `single`, `mfs`, `hoh` and `qss` for one person; a spouse's
+  death, the survivor's filing status, and the survivor holding both
+  accounts and the larger Social Security benefit ([A death](#a-death)).
+- **Rules**: federal rules from 2026 and Wisconsin rules from 2026,
+  published or projected with `rules_growth`. Wisconsin is the only state
+  (`"us-wi"`).
+- **Accounts**: traditional and Roth balances for each person; one cash
+  account (`cash_balance`) or named `cash_buckets`; one `brokerage` account
+  or named `brokerage_buckets`. Buckets have their own `tax_treatment`
+  (`ordinary`, `treasury`, `municipal`, and `taxable_equity` for brokerage)
+  and `withdrawal_priority` ([Multiple cash and brokerage buckets](#multiple-cash-and-brokerage-buckets)).
+- **Returns**: `investment_return`, or each person's `traditional_return`
+  and `roth_return`. Stress tests replace them with market history.
+- **Income**: Social Security from an annual amount, or from a PIA and
+  claiming age with spouse and survivor benefits; recurring income by kind,
+  constant or by year; per-person `wages` with workplace
+  `traditional_contribution`, `roth_contribution` and `employer_match`,
+  ending at `retirement_date`; a lump-sum pension rolled into a traditional
+  IRA (`pension_lump_sum`).
+- **Working-year payroll tax**: employee FICA on gross wages (OASDI up to
+  the wage base, Medicare, and Additional Medicare Tax).
+- **Withdrawals and conversions**: RMDs, QCDs, planned withdrawals,
+  `withdrawal_order`, `withdrawal_limits`, and Roth conversions (`none`,
+  `fixed`, `fill_bracket` with bracket, IRMAA tier and premium-tax-credit
+  caps), from the account `conversions.source` chooses.
+- **Federal tax**: brackets with 0/15/20% on qualified dividends and
+  long-term gains, the standard deduction or Schedule A, the senior
+  deduction, the net investment income tax, capital loss carryovers, and
+  the taxable part of Social Security.
+- **Wisconsin tax**: the brackets, the 67+ retirement subtraction or the
+  credits (whichever leaves less tax), the married-couple credit, the
+  itemized deduction credit, the school property tax and homestead credits,
+  and Wisconsin's own capital loss rules.
+- **Medicare and IRMAA**: Part B and Part D IRMAA from the MAGI two years
+  back (`magi_history` for the years before the plan), Form SSA-44 override
+  years (`ssa44_override_years`), and Medicare deferred past 65
+  (`medicare_start_year`/`medicare_start_month` or
+  `defer_medicare_until_retirement`).
+- **Marketplace coverage** before Medicare, with the premium tax credit.
+- **Output dollars**: nominal, or real dollars of the start year (`--real`)
+  or of any chosen year (`--real-base-year`) ([Start-year dollars](#start-year-dollars)).
+
+### Simplifications and things not modeled yet
+
+- **Taxes and timing**: tax is paid in the year it is owed; estimated-tax
+  penalties, refunds and balances due the next year are not modeled. Tax
+  law after the latest published rules year is projected, not predicted.
+- **Filing statuses**: a couple cannot switch to married filing separately
+  in some years, and there are no dependents.
+- **States**: only Wisconsin. Other states' income taxes are not modeled.
+- **Accounts**: no HSAs, annuities (other than a lump-sum rollover into a
+  traditional IRA), 529 plans, or inherited IRAs with their own rules. No
+  early-withdrawal penalty: a Roth withdrawal before 59 1/2, or within five
+  years, is noted but treated as tax-free. The first RMD's April 1 deferral
+  is not used.
+- **Brokerage**: every gain or loss is long-term; short-term gains and
+  losses in the brokerage account are not modeled. Sales use average cost.
+- **Payroll**: employer payroll tax is not modeled, only the employee's.
+- **Medicare**: the Part D plan premium itself is not modeled (only the
+  Part D IRMAA add-on). Marketplace coverage is not extended when Medicare
+  is deferred.
+- **Deductions and credits**: see the "Not modeled" lists under
+  [Deductions](#deductions) and [Wisconsin credits](#wisconsin-credits)
+  (for example general sales taxes, investment interest, and other
+  Wisconsin credits).
+- **Death**: the deceased's own planned withdrawals after death are not
+  modeled; with `social_security_annual`, the survivor benefit reduction
+  for claiming before full retirement age is not modeled.
+- **Uncertainty**: a plan run uses one set of returns and one inflation
+  rate. Use the stress test ([stress-test.md](stress-test.md)) for market
+  history.
 
 ## How a year runs
 

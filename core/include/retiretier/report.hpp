@@ -50,4 +50,11 @@ nlohmann::json report_data(const std::vector<NamedPlan>& plans, const std::vecto
 // names in the plan cannot end the script element.
 std::string report_html(const nlohmann::json& data);
 
+// One plan and its results, as in report_data's "plans" entries: each year
+// with its MAGI ("magi", IRMAA MAGI: AGI + tax-exempt interest) and IRMAA
+// tier ("irmaa_tier", null when unknown), the totals and ending balances.
+// Money is in whole cents. The result is written as it is given: convert it
+// first for real dollars.
+nlohmann::json plan_result_json(const NamedPlan& plan, const PlanResult& result);
+
 }  // namespace retiretier

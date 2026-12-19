@@ -265,3 +265,39 @@ TEST_CASE("report: strategy search", "[report][search]") {
   CHECK(real["runs"][0]["value"] == s.real_result->runs[0].value.cents());
   CHECK(embedded(report_html(data))["search"] == j);
 }
+
+TEST_CASE("report: each year carries its IRMAA MAGI and tier", "[report][irmaa]") {
+  const auto plans = plans_from_json(test::read_json(test::source_dir() / "docs/example-plan.json"));
+  std::vector<PlanResult> results;
+  for (const auto& np : plans) results.push_back(run_plan(np.plan, test::rules_dir()));
+  const auto data = report_data(plans, results);
+  const auto& years = data["plans"][0]["years"];
+  REQUIRE(years.size() == results[0].years.size());
+  bool saw_tier = false;
+  for (std::size_t i = 0; i < results[0].years.size(); ++i) {
+    const auto& y = results[0].years[i];
+    CHECK(years[i]["magi"] == y.federal.irmaa_magi.cents());
+    std::optional<int> tier;
+    for (const auto& q : y.people) {
+      if (q.irmaa.computed()) tier = std::max(tier.value_or(0), q.irmaa.year().tier);
+    }
+    if (tier) {
+      CHECK(years[i]["irmaa_tier"] == *tier);
+      saw_tier = saw_tier || *tier > 0;
+    } else {
+      CHECK(years[i]["irmaa_tier"].is_null());
+    }
+  }
+  CHECK(saw_tier);
+  // The same serializer serves retiretier-cli plan --json.
+  CHECK(plan_result_json(plans[0], results[0]) == data["plans"][0]);
+
+  // No MAGI on record: the tier is null, never 0.
+  auto doc = test::read_json(test::source_dir() / "docs/example-plan.json");
+  doc.erase("magi_history");
+  doc.erase("variants");
+  const Plan bare = plan_from_json(doc);
+  const PlanResult br = run_plan(bare, test::rules_dir());
+  REQUIRE(br.years[0].irmaa_unknown);
+  CHECK(plan_result_json(NamedPlan{"plan", bare}, br)["years"][0]["irmaa_tier"].is_null());
+}

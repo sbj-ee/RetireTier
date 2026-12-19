@@ -10,13 +10,18 @@
 //                          [--wi-exclude-conversions]
 //     Federal and Wisconsin tax for one household year, every step from
 //     income to tax, plus the rules used. See tests/golden/household/example-household.json.
-//   retiretier-cli plan <rules-dir> <plan.json>
+//   retiretier-cli plan <rules-dir> <plan.json> [--real [--real-base-year YYYY]]
+//                       [--per-person] [--json | --csv]
 //     Runs a multi-year plan (RMDs, Social Security, Roth conversions,
-//     federal and state tax, IRMAA, balances) and prints a row per year.
-//     Format: docs/plan-format.md.
-//   retiretier-cli compare <rules-dir> <plan.json>
+//     federal and state tax, IRMAA, balances) and prints a row per year,
+//     then MAGI and IRMAA by year. --json or --csv writes the results as
+//     JSON or CSV instead. Format: docs/plan-format.md.
+//   retiretier-cli compare <rules-dir> <plan.json> [--real [--real-base-year YYYY]]
+//                       [--json | --csv]
 //     Runs the plan and each of its "variants" and prints one row per plan:
 //     total taxes, unfunded spending, ending balances and after-tax value.
+//     With --real, every plan is shown in dollars of one base year (the
+//     earliest start year, or --real-base-year).
 //   retiretier-cli stress <rules-dir> <returns.json> <plan.json> --stocks S --inflation R
 //                       [--bootstrap N] [--seed N] [--threads N] [--show RUN]
 //     Runs the plan and its variants on historical return sequences
@@ -27,6 +32,7 @@
 // "tax" uses the rate schedule for the rules file's own jurisdiction
 // (federal or Wisconsin). Negative taxable income is an error.
 #include <algorithm>
+#include <cctype>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
@@ -34,6 +40,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -92,8 +99,13 @@ int usage() {
                "                       [--part-b R] [--awi R] [--part-d R]\n"
                "  retiretier-cli household <rules-dir> <household.json> [rate flags as for resolve]\n"
                "                         [--wi-exclude-conversions]\n"
-               "  retiretier-cli plan <rules-dir> <plan.json> [--real] [--per-person]\n"
-               "  retiretier-cli compare <rules-dir> <plan.json> [--real]\n"
+               "  retiretier-cli plan <rules-dir> <plan.json> [--real [--real-base-year YYYY]]\n"
+               "                      [--per-person] [--json | --csv]\n"
+               "  retiretier-cli compare <rules-dir> <plan.json> [--real [--real-base-year YYYY]]\n"
+               "                      [--json | --csv]\n"
+               "    --real: start-year dollars (compare: dollars of the earliest start year).\n"
+               "    --real-base-year YYYY: dollars of that year instead; implies --real.\n"
+               "    --json / --csv: machine-readable output (money in cents in JSON).\n"
                "  retiretier-cli stress <rules-dir> <returns.json> <plan.json> --stocks S --inflation R\n"
                "                      [--bootstrap N] [--seed N] [--threads N] [--show RUN]\n"
                "  retiretier-cli claiming <rules-dir> <plan.json> [--ages A,B,...] [--horizons Y,Y,...]\n"
@@ -476,11 +488,188 @@ void print_search(const retiretier::Plan& plan, const retiretier::SearchSpec& sp
                "        shows how they hold up.\n";
 }
 
+// The household's IRMAA tier in a year: the highest computed tier among the
+// people. Empty when nobody's tier is known.
+std::optional<int> year_irmaa_tier(const retiretier::PlanYear& y) {
+  std::optional<int> tier;
+  for (const auto& q : y.people) {
+    if (q.irmaa.computed()) tier = std::max(tier.value_or(0), q.irmaa.year().tier);
+  }
+  return tier;
+}
+
+// The tax year whose MAGI set this year's tier, from the first person with a
+// computed tier (two years back, or the year itself with Form SSA-44).
+std::optional<int> year_irmaa_lookback(const retiretier::PlanYear& y) {
+  for (const auto& q : y.people) {
+    if (q.irmaa.computed()) return q.irmaa.year().lookback_tax_year;
+  }
+  return std::nullopt;
+}
+
+// The highest IRMAA tier any year reaches, and the first year it does.
+// Years with no known tier are skipped.
+std::optional<std::pair<int, int>> peak_irmaa_tier(const retiretier::PlanResult& r) {
+  std::optional<std::pair<int, int>> peak;
+  for (const auto& y : r.years) {
+    const auto t = year_irmaa_tier(y);
+    if (t && (!peak || *t > peak->first)) peak = std::make_pair(*t, y.year);
+  }
+  return peak;
+}
+
+// "2 (2031)", or "none known" when no year has a known tier.
+std::string peak_tier_text(const retiretier::PlanResult& r) {
+  const auto peak = peak_irmaa_tier(r);
+  if (!peak) return "none known";
+  return std::to_string(peak->first) + " (" + std::to_string(peak->second) + ")";
+}
+
+// MAGI and IRMAA by year, after the year-by-year table. MAGI is IRMAA MAGI
+// (AGI + tax-exempt interest) for the year; the tier is the one charged that
+// year, set by the MAGI of the lookback year.
+void print_magi_irmaa(const retiretier::PlanResult& r, bool real) {
+  std::cout << "  MAGI and IRMAA by year:\n";
+  std::cout << "  year        MAGI  tier  lookback      IRMAA\n";
+  for (const auto& y : r.years) {
+    std::cout << "  " << y.year << ' ';
+    cell(y.federal.irmaa_magi);
+    const auto tier = year_irmaa_tier(y);
+    std::cout << std::setw(5) << (tier ? std::to_string(*tier) : std::string(y.irmaa_unknown ? "unknown" : "-")) << ' ';
+    const auto lookback = year_irmaa_lookback(y);
+    std::cout << std::setw(9) << (lookback ? std::to_string(*lookback) : std::string("-")) << ' ';
+    if (y.irmaa_unknown) {
+      std::cout << std::setw(10) << "unknown" << ' ';
+    } else {
+      cell(y.irmaa_surcharge);
+    }
+    if (y.ssa44_override) std::cout << " Form SSA-44";
+    std::cout << '\n';
+  }
+  if (real) {
+    std::cout << "  note: MAGI is in the same dollars as the table; tiers follow nominal MAGI\n";
+  }
+}
+
+// Output format chosen by --json / --csv.
+enum class OutputFormat { Table, Json, Csv };
+
+std::string money_text(retiretier::Money m) { return m.to_string(); }
+
+// One CSV field, quoted as RFC 4180 when it needs it.
+std::string csv_field(const std::string& s) {
+  if (s.find_first_of(",\"\r\n") == std::string::npos) return s;
+  std::string out = "\"";
+  for (const char c : s) {
+    if (c == '"') out += '"';
+    out += c;
+  }
+  return out + '"';
+}
+
+void csv_row(const std::vector<std::string>& fields) {
+  for (std::size_t i = 0; i < fields.size(); ++i) std::cout << (i ? "," : "") << csv_field(fields[i]);
+  std::cout << "\r\n";
+}
+
+retiretier::Money traditional_end_of(const retiretier::PlanYear& y) {
+  retiretier::Money m;
+  for (const auto& q : y.people) m += q.traditional_end;
+  return m;
+}
+
+retiretier::Money roth_end_of(const retiretier::PlanYear& y) {
+  retiretier::Money m;
+  for (const auto& q : y.people) m += q.roth_end;
+  return m;
+}
+
+// plan --csv: a header and one row per year (with --per-person, one row per
+// person per year, with that person's columns added).
+void csv_plan(const retiretier::PlanResult& r, bool per_person) {
+  std::vector<std::string> header{"year", "filing", "magi", "irmaa_tier", "irmaa_lookback_year", "irmaa",
+                                  "irmaa_unknown", "federal_tax", "state_tax", "payroll_tax", "total_tax",
+                                  "spending", "unfunded", "traditional_end", "roth_end", "brokerage_end",
+                                  "cash_end", "ending_wealth"};
+  if (per_person) {
+    for (const char* c : {"person", "age", "person_traditional_end", "person_roth_end"}) header.emplace_back(c);
+  }
+  csv_row(header);
+  for (const auto& y : r.years) {
+    const auto tier = year_irmaa_tier(y);
+    const auto lookback = year_irmaa_lookback(y);
+    const retiretier::Money trad = traditional_end_of(y);
+    const retiretier::Money roth = roth_end_of(y);
+    std::vector<std::string> row{std::to_string(y.year),
+                                 retiretier::status_key(y.filing.status),
+                                 money_text(y.federal.irmaa_magi),
+                                 tier ? std::to_string(*tier) : std::string(),
+                                 lookback ? std::to_string(*lookback) : std::string(),
+                                 money_text(y.irmaa_surcharge),
+                                 y.irmaa_unknown ? "true" : "false",
+                                 money_text(y.federal.total_federal_tax()),
+                                 money_text(y.state ? y.state->tax : retiretier::Money{}),
+                                 money_text(y.payroll_tax),
+                                 money_text(y.total_tax),
+                                 money_text(y.spending),
+                                 money_text(y.unfunded),
+                                 money_text(trad),
+                                 money_text(roth),
+                                 money_text(y.brokerage_end),
+                                 money_text(y.cash_end),
+                                 money_text(trad + roth + y.brokerage_end + y.cash_end)};
+    if (!per_person) {
+      csv_row(row);
+      continue;
+    }
+    for (const auto& q : y.people) {
+      auto prow = row;
+      prow.push_back(q.name);
+      prow.push_back(std::to_string(q.age));
+      prow.push_back(money_text(q.traditional_end));
+      prow.push_back(money_text(q.roth_end));
+      csv_row(prow);
+    }
+  }
+}
+
+// compare --csv: a header and one row per plan.
+void csv_compare(const std::vector<std::pair<std::string, retiretier::PlanResult>>& runs) {
+  csv_row({"plan", "start_year", "federal_tax", "state_tax", "irmaa", "peak_irmaa_tier", "irmaa_unknown",
+           "payroll_tax", "total_tax", "unfunded", "traditional_end", "roth_end", "brokerage_end", "cash_end",
+           "ending_wealth", "ending_after_tax"});
+  for (const auto& [name, r] : runs) {
+    const auto peak = peak_irmaa_tier(r);
+    const int start = r.years.empty() ? 0 : r.years.front().year;
+    csv_row({name, std::to_string(start), money_text(r.total_federal), money_text(r.total_state),
+             money_text(r.total_irmaa), peak ? std::to_string(peak->first) : std::string(),
+             r.irmaa_unknown ? "true" : "false", money_text(r.total_payroll), money_text(r.total),
+             money_text(r.total_unfunded), money_text(r.ending_traditional), money_text(r.ending_roth),
+             money_text(r.ending_brokerage), money_text(r.ending_cash),
+             money_text(r.ending_traditional + r.ending_roth + r.ending_brokerage + r.ending_cash),
+             r.ending_after_tax ? money_text(*r.ending_after_tax) : std::string()});
+  }
+}
+
+// The dollar metadata shared by --json output.
+nlohmann::json dollars_json(const std::optional<retiretier::Decimal>& inflation, int base_year) {
+  if (!inflation) return {{"real", false}, {"base_year", nullptr}, {"inflation", nullptr}};
+  return {{"real", true}, {"base_year", base_year}, {"inflation", inflation->to_string()}};
+}
+
+void add_peak_tier(nlohmann::json& plan_json, const retiretier::PlanResult& r) {
+  const auto peak = peak_irmaa_tier(r);
+  plan_json["peak_irmaa_tier"] = peak ? nlohmann::json(peak->first) : nlohmann::json(nullptr);
+  plan_json["peak_irmaa_tier_year"] = peak ? nlohmann::json(peak->second) : nlohmann::json(nullptr);
+}
+
 void print_plan(const retiretier::Plan& plan, const retiretier::PlanResult& r,
-                const std::optional<retiretier::Decimal>& inflation = std::nullopt, bool per_person = false) {
+                const std::optional<retiretier::Decimal>& inflation = std::nullopt, bool per_person = false,
+                std::optional<int> base_year = std::nullopt) {
+  const int dollars_year = base_year.value_or(plan.start_year);
   const bool cash_flow = plan.spending.has_value();
   std::cout << "plan " << plan.start_year << "-" << plan.end_year << ' ' << retiretier::status_key(plan.filing.status)
-            << (plan.state ? " + " + *plan.state : std::string()) << "  (" << units_label(plan.start_year, inflation)
+            << (plan.state ? " + " + *plan.state : std::string()) << "  (" << units_label(dollars_year, inflation)
             << ")\n";
   const bool returns = !plan.returns_by_year.empty();
   std::cout << "  year filing ";
@@ -545,6 +734,7 @@ void print_plan(const retiretier::Plan& plan, const retiretier::PlanResult& r,
             << ", IRMAA " << r.total_irmaa.to_string();
   if (r.total_payroll > retiretier::Money{}) std::cout << ", payroll " << r.total_payroll.to_string();
   std::cout << ", all " << r.total.to_string() << '\n';
+  std::cout << "  peak IRMAA tier: " << peak_tier_text(r) << '\n';
   if (marketplace) {
     std::cout << "  Marketplace: premiums less the premium tax credit " << r.total_health_premiums.to_string()
               << " (credit " << r.total_premium_tax_credit.to_string() << "), paid like spending, not tax\n";
@@ -586,7 +776,7 @@ void print_plan(const retiretier::Plan& plan, const retiretier::PlanResult& r,
     std::cout << '\n';
   }
   if (per_person) {
-    std::cout << "  per person by year (" << units_label(plan.start_year, inflation) << ")\n";
+    std::cout << "  per person by year (" << units_label(dollars_year, inflation) << ")\n";
     std::cout << "  year person           age  trad. start        RMD  withdrawn  converted  Roth w/d    trad. end"
                  "   Roth end\n";
     for (const auto& y : r.years) {
@@ -603,6 +793,7 @@ void print_plan(const retiretier::Plan& plan, const retiretier::PlanResult& r,
     }
   }
   if (r.ending_after_tax) std::cout << "  ending value after tax: " << r.ending_after_tax->to_string() << '\n';
+  print_magi_irmaa(r, inflation.has_value());
   if (cash_flow && r.total_unfunded > retiretier::Money{}) {
     std::cout << "  WARNING: " << r.total_unfunded.to_string() << " of spending and tax could not be funded\n";
   }
@@ -1014,18 +1205,42 @@ int main(int argc, char** argv) {
     }
     bool per_person = false;
     bool real_flag = false;
+    std::optional<int> base_year_flag;
+    bool json_flag = false;
+    bool csv_flag = false;
     bool plan_args_ok = args.size() >= 3;
+    std::string flag_error;
     for (std::size_t i = 3; i < args.size(); ++i) {
       if (args[i] == "--real") {
         real_flag = true;
       } else if (args[i] == "--per-person" && args[0] == "plan") {
         per_person = true;
+      } else if (args[i] == "--json" && (args[0] == "plan" || args[0] == "compare")) {
+        json_flag = true;
+      } else if (args[i] == "--csv" && (args[0] == "plan" || args[0] == "compare")) {
+        csv_flag = true;
+      } else if (args[i] == "--real-base-year" && (args[0] == "plan" || args[0] == "compare")) {
+        if (i + 1 >= args.size()) {
+          flag_error = "--real-base-year needs a year, e.g. --real-base-year 2026";
+          break;
+        }
+        const std::string& v = args[++i];
+        const bool digits = v.size() == 4 && std::all_of(v.begin(), v.end(), [](unsigned char c) { return c >= '0' && c <= '9'; });
+        const int y = digits ? std::stoi(v) : 0;
+        if (!digits || y < 1900 || y > 2200) {
+          flag_error = "--real-base-year: a four-digit year from 1900 to 2200 (got '" + v + "')";
+          break;
+        }
+        base_year_flag = y;
       } else {
         plan_args_ok = false;
       }
     }
     if ((args[0] == "plan" || args[0] == "compare") && plan_args_ok) {
-      const bool real = real_flag;
+      if (!flag_error.empty()) throw std::invalid_argument(flag_error);
+      if (json_flag && csv_flag) throw std::invalid_argument("--json and --csv cannot be used together");
+      const bool real = real_flag || base_year_flag.has_value();  // --real-base-year implies --real
+      const OutputFormat format = json_flag ? OutputFormat::Json : csv_flag ? OutputFormat::Csv : OutputFormat::Table;
       std::ifstream in(args[2]);
       if (!in) throw std::runtime_error("cannot open " + args[2]);
       const auto doc = nlohmann::json::parse(in);
@@ -1035,16 +1250,50 @@ int main(int argc, char** argv) {
         for (const auto& np : plans) width = std::max(width, np.name.size());
         std::optional<retiretier::Decimal> inflation;
         if (real) inflation = real_inflation(plans[0].plan);
-        std::cout << "compare " << plans[0].plan.start_year << "-" << plans[0].plan.end_year << "  ("
-                  << units_label(plans[0].plan.start_year, inflation) << ")\n";
+        // One base year for every plan: the earliest start year, unless
+        // --real-base-year names one, so plans that start in different years
+        // compare in the same dollars.
+        int base_year = plans[0].plan.start_year;
+        for (const auto& np : plans) base_year = std::min(base_year, np.plan.start_year);
+        if (base_year_flag) base_year = *base_year_flag;
+        std::vector<std::pair<std::string, retiretier::PlanResult>> runs;
+        for (const auto& np : plans) {
+          auto r = retiretier::run_plan(np.plan, args[1]);
+          if (inflation) r = retiretier::to_base_year_dollars(np.plan, r, *inflation, base_year);
+          runs.emplace_back(np.name, std::move(r));
+        }
+        if (format == OutputFormat::Csv) {
+          csv_compare(runs);
+          return 0;
+        }
+        if (format == OutputFormat::Json) {
+          nlohmann::json out{{"format", 1},
+                             {"generator", std::string("RetireTier ") + retiretier::kVersion},
+                             {"command", "compare"}};
+          out.update(dollars_json(inflation, base_year));
+          out["money_unit"] = "cents";
+          out["plans"] = nlohmann::json::array();
+          for (std::size_t k = 0; k < plans.size(); ++k) {
+            auto pj = retiretier::plan_result_json(plans[k], runs[k].second);
+            add_peak_tier(pj, runs[k].second);
+            out["plans"].push_back(std::move(pj));
+          }
+          std::cout << out.dump(2) << '\n';
+          return 0;
+        }
+        int first = plans[0].plan.start_year, last = plans[0].plan.end_year;
+        for (const auto& np : plans) {
+          first = std::min(first, np.plan.start_year);
+          last = std::max(last, np.plan.end_year);
+        }
+        std::cout << "compare " << first << "-" << last << "  ("
+                  << units_label(real ? base_year : plans[0].plan.start_year, inflation) << ")\n";
         std::cout << "  " << std::left << std::setw(static_cast<int>(width)) << "plan" << std::right
                   << "    federal      state      IRMAA  total tax   unfunded  trad. end   Roth end   cash end  brokerage  after tax\n";
         bool unknown = false;
         bool no_rate = false;
-        for (const auto& np : plans) {
-          auto r = retiretier::run_plan(np.plan, args[1]);
-          if (inflation) r = retiretier::to_start_year_dollars(np.plan, r, *inflation);
-          std::cout << "  " << std::left << std::setw(static_cast<int>(width)) << np.name << std::right << ' ';
+        for (const auto& [name, r] : runs) {
+          std::cout << "  " << std::left << std::setw(static_cast<int>(width)) << name << std::right << ' ';
           for (auto m : {r.total_federal, r.total_state, r.total_irmaa, r.total, r.total_unfunded, r.ending_traditional,
                          r.ending_roth, r.ending_cash, r.ending_brokerage}) {
             cell(m);
@@ -1059,6 +1308,11 @@ int main(int argc, char** argv) {
           unknown = unknown || r.irmaa_unknown;
           std::cout << '\n';
         }
+        std::cout << "  peak IRMAA tier: ";
+        for (std::size_t k = 0; k < runs.size(); ++k) {
+          std::cout << (k ? "; " : "") << runs[k].first << ' ' << peak_tier_text(runs[k].second);
+        }
+        std::cout << '\n';
         if (!plans[0].plan.spending) {
           std::cout << "  note: without spending, taxes are not paid from the accounts, so ending balances\n"
                        "        do not reflect them; add spending (\"0\" is fine) for a fair comparison\n";
@@ -1074,11 +1328,29 @@ int main(int argc, char** argv) {
       const auto plan = retiretier::plan_from_json(doc);
       auto r = retiretier::run_plan(plan, args[1]);
       std::optional<retiretier::Decimal> inflation;
+      const int base_year = base_year_flag.value_or(plan.start_year);
       if (real) {
         inflation = real_inflation(plan);
-        r = retiretier::to_start_year_dollars(plan, r, *inflation);
+        r = retiretier::to_base_year_dollars(plan, r, *inflation, base_year);
       }
-      print_plan(plan, r, inflation, per_person);
+      if (format == OutputFormat::Csv) {
+        csv_plan(r, per_person);
+        return 0;
+      }
+      if (format == OutputFormat::Json) {
+        nlohmann::json out{{"format", 1},
+                           {"generator", std::string("RetireTier ") + retiretier::kVersion},
+                           {"command", "plan"}};
+        out.update(dollars_json(inflation, base_year));
+        out["money_unit"] = "cents";
+        auto pj = retiretier::plan_result_json(retiretier::NamedPlan{"plan", plan}, r);
+        if (doc.contains("name") && doc["name"].is_string()) pj["name"] = doc["name"];
+        add_peak_tier(pj, r);
+        out["plan"] = std::move(pj);
+        std::cout << out.dump(2) << '\n';
+        return 0;
+      }
+      print_plan(plan, r, inflation, per_person, base_year);
       return 0;
     }
     if (args[0] == "stress" && args.size() >= 4) {

@@ -1,5 +1,8 @@
 #include "retiretier/report.hpp"
 
+#include <algorithm>
+#include <optional>
+
 #include "retiretier/real_dollars.hpp"
 
 #include <stdexcept>
@@ -14,6 +17,17 @@ namespace {
 using nlohmann::json;
 
 json cents(Money m) { return m.cents(); }
+
+// The household's IRMAA tier this year: the highest computed tier among the
+// people; null when nobody's tier is known (not on Medicare, or no MAGI on
+// record).
+json irmaa_tier_json(const PlanYear& y) {
+  std::optional<int> tier;
+  for (const auto& p : y.people) {
+    if (p.irmaa.computed()) tier = std::max(tier.value_or(0), p.irmaa.year().tier);
+  }
+  return tier ? json(*tier) : json(nullptr);
+}
 
 json year_json(const PlanYear& y) {
   Money rmd, qcd, withdrawn, converted, ss, trad, roth;
@@ -50,7 +64,9 @@ json year_json(const PlanYear& y) {
          {"agi", cents(y.federal.agi)},
          {"federal", cents(y.federal.total_federal_tax())},
          {"state", cents(y.state ? y.state->tax : Money{})},
+         {"magi", cents(y.federal.irmaa_magi)},
          {"irmaa", cents(y.irmaa_surcharge)},
+         {"irmaa_tier", irmaa_tier_json(y)},
          {"irmaa_part_d", cents(y.irmaa_part_d)},
          {"irmaa_unknown", y.irmaa_unknown},
          {"payroll", cents(y.payroll_tax)},
@@ -268,6 +284,8 @@ json report_data(const std::vector<NamedPlan>& plans, const std::vector<PlanResu
   }
   return j;
 }
+
+nlohmann::json plan_result_json(const NamedPlan& plan, const PlanResult& result) { return plan_json(plan, result); }
 
 std::string report_html(const json& data) {
   // '<' only appears inside JSON strings, where < means the same thing.

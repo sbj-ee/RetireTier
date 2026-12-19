@@ -227,6 +227,11 @@ if(RETIRETIER_BUILD_CLI)
   set_tests_properties(cli:tax-negative-message PROPERTIES
     PASS_REGULAR_EXPRESSION "error: taxable income must not be negative"
     FAIL_REGULAR_EXPRESSION "tax 0")
+  find_package(Python3 COMPONENTS Interpreter)
+  if(Python3_Interpreter_FOUND)
+    add_test(NAME cli:output-formats COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/cli_output.py
+      $<TARGET_FILE:retiretier-cli> ${PROJECT_SOURCE_DIR})
+  endif()
 endif()
 
 # Install into a scratch prefix and run the installed programs from there.
