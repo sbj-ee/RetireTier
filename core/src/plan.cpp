@@ -123,6 +123,50 @@ std::vector<Money> take_in_order(Money amount, const std::vector<Money>& room, c
   return taken;
 }
 
+// Whose traditional account a conversion comes from, as a draw order and
+// whether what the first cannot cover spills over to the others.
+struct ConversionSources {
+  std::vector<std::size_t> order;
+  bool spill = true;
+};
+
+ConversionSources conversion_sources(const Plan& plan, const std::vector<std::size_t>& living,
+                                     const std::vector<Money>& room) {
+  ConversionSources cs{living, true};
+  if (!plan.conversions.source) return cs;  // original behavior: primary (or survivor) first
+  const std::string& src = *plan.conversions.source;
+  const auto birth = [&](std::size_t i) { return plan.people[i].birth; };
+  if (src == "primary_first") return cs;
+  if (src == "older_first" || src == "younger_first") {
+    // Stable, so people born on the same day keep the primary-first order.
+    const bool older = src == "older_first";
+    std::stable_sort(cs.order.begin(), cs.order.end(), [&](std::size_t a, std::size_t b) {
+      return older ? birth(a) < birth(b) : birth(b) < birth(a);
+    });
+    return cs;
+  }
+  if (src == "largest_first") {
+    std::stable_sort(cs.order.begin(), cs.order.end(), [&](std::size_t a, std::size_t b) { return room[b] < room[a]; });
+    return cs;
+  }
+  // One named person: only their account, no spillover. After the year of
+  // death a deceased person is not living, so nothing is converted.
+  cs.spill = false;
+  cs.order.clear();
+  std::optional<std::size_t> who;
+  if (src == "primary") {
+    who = 0;
+  } else if (src == "spouse") {
+    who = 1;
+  } else {
+    for (std::size_t i = 0; i < plan.people.size(); ++i) {
+      if (plan.people[i].name == src) who = i;
+    }
+  }
+  if (who && std::find(living.begin(), living.end(), *who) != living.end()) cs.order.push_back(*who);
+  return cs;
+}
+
 Money sum(const std::vector<Money>& v) {
   Money s;
   for (Money m : v) s += m;
@@ -432,6 +476,19 @@ void validate_plan(const Plan& p) {
   }
   for (const auto& [y, m] : c.fixed_by_year) require_non_negative("conversions.fixed_by_year", m);
   if (c.max_irmaa_tier && *c.max_irmaa_tier < 0) throw std::invalid_argument("conversions.max_irmaa_tier < 0");
+  if (c.source) {
+    const std::string& src = *c.source;
+    const bool strategy = src == "primary_first" || src == "older_first" || src == "younger_first" || src == "largest_first";
+    const bool named = src == "primary" || (p.people.size() == 2 && src == "spouse") ||
+                       std::any_of(p.people.begin(), p.people.end(), [&](const PlanPerson& x) { return x.name == src; });
+    if (!strategy && !named) {
+      std::string names;
+      for (const auto& x : p.people) names += ", \"" + x.name + "\"";
+      throw std::invalid_argument("conversions.source: \"" + src +
+                                  "\" (expected primary_first, older_first, younger_first, largest_first, primary" +
+                                  (p.people.size() == 2 ? ", spouse" : "") + ", or a person's name" + names + ")");
+    }
+  }
   if (p.inflation && !(Decimal::parse("-1") < *p.inflation)) throw std::invalid_argument("inflation must be above -1");
   const auto& wl = p.withdrawal_limits;
   if (wl.any() && !p.spending) throw std::invalid_argument("withdrawal_limits need spending (use \"0\" for none)");
@@ -1208,7 +1265,16 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
       e.household.income.roth_distributions = roth_income;
       e.household.income.ira_distributions += extra;
       e.household.income.long_term_capital_gains += gain_of(sale);
-      const Money available = room_total - extra;
+      Money available = room_total - extra;
+      if (c.source) {
+        // conversions.source: a named person converts only from their own
+        // account, after their share of the spending withdrawal.
+        std::vector<Money> left = room;
+        const std::vector<Money> from = take_in_order(extra, room, order);
+        for (std::size_t i = 0; i < n; ++i) left[i] -= from[i];
+        const ConversionSources cs = conversion_sources(plan, order, left);
+        if (!cs.spill) available = cs.order.empty() ? Money{} : left[cs.order[0]];
+      }
       if (in_window && c.kind == ConversionStrategy::Kind::Fixed) {
         if (auto it = c.fixed_by_year.find(year); it != c.fixed_by_year.end()) e.conversion = min(it->second, available);
       } else if (in_window && c.kind == ConversionStrategy::Kind::FillBracket) {
@@ -1493,7 +1559,13 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
       out.people[i].withdrawal += extra_from[i];
       room[i] -= extra_from[i];
     }
-    const std::vector<Money> conversion_from = take_in_order(e.conversion, room, order);
+    std::vector<Money> conversion_from;
+    if (c.source) {
+      const ConversionSources cs = conversion_sources(plan, order, room);
+      conversion_from = take_in_order(e.conversion, room, cs.order);
+    } else {
+      conversion_from = take_in_order(e.conversion, room, order);
+    }
     std::vector<Money> roth_room(n);
     for (std::size_t i = 0; i < n; ++i) {
       out.people[i].conversion = conversion_from[i];
@@ -2004,7 +2076,8 @@ Plan plan_from_json(const json& doc) {
   }
   if (doc.contains("conversions")) {
     const auto& c = doc.at("conversions");
-    check_keys(c, {"strategy", "amounts", "fill_rate", "max_irmaa_tier", "max_aca_income_percent", "first_year", "last_year"},
+    check_keys(c, {"strategy", "amounts", "fill_rate", "max_irmaa_tier", "max_aca_income_percent", "first_year", "last_year",
+                   "source"},
                "conversions");
     const std::string kind = c.value("strategy", "none");
     if (kind == "none") {
@@ -2022,6 +2095,10 @@ Plan plan_from_json(const json& doc) {
     if (c.contains("max_aca_income_percent")) p.conversions.max_aca_income_percent = c.at("max_aca_income_percent").get<int>();
     if (c.contains("first_year")) p.conversions.first_year = c.at("first_year").get<int>();
     if (c.contains("last_year")) p.conversions.last_year = c.at("last_year").get<int>();
+    if (c.contains("source")) {
+      if (!c.at("source").is_string()) throw std::invalid_argument("conversions.source: expected a string");
+      p.conversions.source = c.at("source").get<std::string>();
+    }
   }
   if (doc.contains("magi_history")) {
     for (const auto& [y, v] : doc.at("magi_history").items()) {

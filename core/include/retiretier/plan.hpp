@@ -146,6 +146,11 @@ struct ConversionStrategy {
   // Years conversions may happen (inclusive); unset = every plan year.
   std::optional<int> first_year;
   std::optional<int> last_year;
+  // Whose traditional account a conversion comes from (conversions.source).
+  // Unset: the original behavior, the primary's (or the survivor's) account
+  // first, then the spouse's. Each person's converted amount goes into that
+  // same person's Roth account.
+  std::optional<std::string> source;
 };
 
 // A taxable brokerage account, held jointly in a joint plan. Each year:
