@@ -142,10 +142,60 @@ Conversion strategies:
 | `fill_bracket` | `fill_rate: "0.12"`, optional `max_irmaa_tier: 0` and `max_aca_income_percent: 400` | the most (whole dollars) that keeps ordinary taxable income (taxable income less qualified dividends and long-term gains) at or under the top of that bracket, and, with `max_irmaa_tier`, IRMAA MAGI within that tier for the premium year two years on (rules for that year, usually projected), and, with `max_aca_income_percent`, household income for the premium tax credit at or under that percentage of the poverty line in years with Marketplace coverage |
 
 `first_year` and `last_year` limit any strategy to a window. Conversions come
-from the primary's traditional account first, after that year's withdrawals.
+from the primary's traditional account first, after that year's withdrawals,
+unless `source` says otherwise (below).
 Qualified dividends and long-term gains stack above ordinary income, so a
 conversion that fills the 12% bracket can push them from the 0% rate into 15%:
 the conversion's real cost includes that.
+
+### Whose account conversions come from
+
+Optional `conversions.source` chooses, in a joint plan, whose traditional
+account a conversion comes from. Each person's converted amount goes into
+that same person's Roth account. It also works in `variants` patches, so
+`compare` can put sources side by side; a patch of `null` clears it.
+
+| `source` | Converts from |
+|---|---|
+| omitted, or `primary_first` | The primary's (or, after a death, the survivor's) account first, then the other living spouse's. This is the behavior of plans written before this field existed. |
+| `older_first` | The older living spouse's account first (by birth date), then the younger's. |
+| `younger_first` | The younger living spouse's account first, then the older's. |
+| `largest_first` | The living spouse with the larger traditional balance left after that year's withdrawals first, then the other. |
+| a person's `name`, `primary` (the first person) or `spouse` (the second) | Only that person's account. The conversion is limited to what that person has left after their withdrawals; the rest is not converted from the other spouse. |
+
+Ordering strategies (`primary_first`, `older_first`, `younger_first`,
+`largest_first`) draw across both living spouses. Ties (same birth date or
+same balance) keep the primary-first order. After the year of death only the
+survivor is living, so every ordering strategy uses the survivor's account,
+and naming the deceased converts nothing.
+
+Choosing the source changes whose later RMDs shrink. For an age-gapped
+couple, converting from the older spouse's account first lowers the RMDs
+that start sooner. The household's total conversion, tax and IRMAA are the
+same whichever source is used, unless the chosen source cannot supply the
+whole conversion.
+
+```json
+"conversions": {"strategy": "fill_bracket", "fill_rate": "0.12", "source": "older_first"}
+```
+
+Any other value, an unknown name, or `spouse` in a plan that is not joint,
+is an error.
+
+### Per-person balances in the output
+
+Each year of a result keeps each person's traditional and Roth balances,
+RMDs, withdrawals and conversions (`PlanYear::people`). The household
+`traditional_end` and `roth_end` are the sums of the per-person balances,
+in nominal and in start-year dollars. After the year of death the deceased's
+accounts are rolled into the survivor's, so the deceased's balances are 0.
+
+In the report data, each entry of a year's `people` has `name`, `age`,
+`alive`, `traditional_start`, `rmd`, `withdrawn`, `converted`,
+`roth_withdrawn`, `traditional_end` and `roth_end` (money in cents).
+`retiretier-cli plan` prints each person's ending traditional and Roth
+balances for a joint plan, and `--per-person` adds a year-by-year table for
+each person (see [report.md](report.md)).
 
 ## Start-year dollars
 
