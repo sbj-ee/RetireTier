@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""Refuse to commit a real RetireTier plan, or output made from one.
+
+This repository is public. Plans, household files, encrypted plans and
+exports, reports, and the CLI's JSON and CSV results are refused, whatever
+they are named, unless they are made-up examples where those belong:
+docs/example-*.json, tests/golden/ and tests/data/. Encrypted files are
+refused everywhere, since nobody can review what is in them.
+
+It cannot tell made-up figures from real ones in those example folders.
+
+Install, from the top of the repository:
+    cp tools/hooks/pre-commit "$(git rev-parse --git-common-dir)/hooks/"
+"""
+import re
+import subprocess
+import sys
+
+EXAMPLES = re.compile(r"docs/example-[^/]*\.json|tests/(golden|data)/.*")
+REPORT_TEMPLATE = "core/report/report.html"
+
+
+def git(*args):
+    return subprocess.run(("git",) + args, check=True, stdout=subprocess.PIPE).stdout
+
+
+def keys(text, *names):
+    return all(re.search(r'"%s"\s*:' % n, text) for n in names)
+
+
+def private_kind(path, text):
+    """What private file this is, or None."""
+    text = text.lstrip("\ufeff \t\r\n")
+    if re.search(r"\.(rtplan|retiretier|enc)$", path, re.I):
+        return "an encrypted plan or export"
+    if text.startswith("{"):
+        if re.search(r'"format"\s*:\s*"retiretier-encrypted-', text):
+            return "an encrypted plan or export"
+        if EXAMPLES.fullmatch(path):
+            return None
+        if re.search(r'"generator"\s*:\s*"RetireTier ', text):
+            return "RetireTier results (JSON)"
+        if keys(text, "start_year", "filing_status", "people"):
+            return "a plan"
+        if keys(text, "tax_year", "filing_status", "primary"):
+            return "a household tax file"
+    elif EXAMPLES.fullmatch(path):
+        return None
+    elif re.match(r"<!doctype html", text, re.I):
+        if path != REPORT_TEMPLATE and "<title>Retirement plan report</title>" in text:
+            return "a RetireTier report"
+    elif "traditional_end,roth_end" in text.split("\n", 1)[0]:
+        return "RetireTier results (CSV)"
+    return None
+
+
+def main():
+    # The staged contents, not the working files: those are what is committed.
+    names = git("diff", "--cached", "--name-only", "--no-renames", "--diff-filter=ACMT", "-z")
+    found = []
+    for raw in filter(None, names.split(b"\0")):
+        path = raw.decode("utf-8", "surrogateescape")
+        entry = git("ls-files", "-s", "-z", "--", ":(top,literal)" + path)
+        mode, blob = entry.split(None, 2)[:2]
+        if mode == b"160000":  # a submodule, which has no contents here
+            continue
+        text = git("cat-file", "blob", blob.decode()).decode("utf-8", "replace")
+        kind = private_kind(path, text)
+        if kind:
+            found.append((path, kind))
+    if not found:
+        return 0
+    print("Commit refused: this repository is public, and these look private:", file=sys.stderr)
+    for path, kind in found:
+        print("  %s: %s" % (path.encode("utf-8", "backslashreplace").decode(), kind), file=sys.stderr)
+    print("Unstage each with: git restore --staged <file>", file=sys.stderr)
+    print("Made-up examples belong in docs/example-*.json or tests/golden/.", file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

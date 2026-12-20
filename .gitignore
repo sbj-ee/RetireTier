@@ -15,8 +15,17 @@ compile_commands.json
 __pycache__/
 *.pyc
 
-# Never commit plan files or secrets
+# Never commit real plans or anything made from them: this repository is
+# public. tools/hooks/pre-commit also checks the contents of what is staged.
 *.retiretier
+*.rtplan
+*.enc
+/private/
+/*.json
+/*.csv
+/*.html
+
+# Secrets
 *.key
 *.minisign
 .env
