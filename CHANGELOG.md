@@ -6,6 +6,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-20
+
+### Added
+
+- **Desktop app: best scenario on the Summary tab:** when a file runs two or more plans (the base plan and its variants), **Summary** shows a compact framed line naming the plan with the highest ending value (the after-tax ending value when the plan sets `ending_traditional_tax_rate`), with the formatted amount and the dollars in use. The line follows the **Dollars** toggle (nominal or start-year dollars) and names every plan when two or more tie for the highest ending value. When the plan on show is the best, or ties for best, the Summary title starts with **Best ·**. The line is hidden when the file has a single plan. Added Qt tests.
+
+## [0.14.2] - 2026-12-20
+
 ### Added
 
 - Wisconsin gifts to charity under the IRC Wisconsin adopts (s. 71.01(6)(n): as amended to December 31, 2022; Schedule I Part II line 1c): the itemized deduction credit counts cash gifts up to 50% of federal AGI (IRC 170(b)(1)(A); the 60% limit ran through 2025), with no 0.5% floor, then Wisconsin's own carryovers, oldest first; the excess carries 5 years (IRC 170(d)(1)). Plans take `deductions.wi_charitable_carryover` (default: the federal carryover) and carry it year to year (`wi_charitable_carryover_next`, with a note; the survivor keeps half after a death). `retiretier-cli household` reads it and shows the lines. New rules `wi.charitable.cash_agi_limit` and `wi.charitable.carryover_years` cite the 2022 Edition of IRC 170, s. 71.01(6)(n) and the 2026 Schedule I (SHA-256 recorded).
@@ -19,11 +27,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Results: Wisconsin's itemized deduction credit counts cash gifts only up to 50% of federal AGI, so a plan giving more than that owes more Wisconsin tax that year and less in later years. Households with federal AGI over Wisconsin's IRC 68 applicable amount get a smaller itemized deduction credit.
 - Core API: `gifts_within_limit` (household_tax.hpp) figures a limit and carryovers for federal Schedule A and Wisconsin alike; `DeductibleExpenses` gains `wi_charitable_carryover`, `WisconsinTax` the gift lines, `PlanYear` `wi_charitable_carryover_next`.
 
-## [0.15.0] - 2026-12-20
+### Fixed
 
-### Added
+- **Desktop app using 100% CPU:** the status bar labels that elide long text swapped in the elided text with `setText()` while painting and restored it afterwards. Each `setText()` schedules another repaint, so once a status bar label's text was elided (for example after a plan ran, or in a narrow window) the app repainted without stopping and kept one CPU core busy. The labels now draw their elided text directly and never change their text while painting. Added a Qt regression test that checks the event loop goes idle after the window is shown and resized.
 
-- **Desktop app: best scenario on the Summary tab:** when a file runs two or more plans (the base plan and its variants), **Summary** shows a compact framed line naming the plan with the highest ending value (the after-tax ending value when the plan sets `ending_traditional_tax_rate`), with the formatted amount and the dollars in use. The line follows the **Dollars** toggle (nominal or start-year dollars) and names every plan when two or more tie for the highest ending value. When the plan on show is the best, or ties for best, the Summary title starts with **Best ·**. The line is hidden when the file has a single plan. Added Qt tests.
 
 ## [0.14.1] - 2026-12-20
 
