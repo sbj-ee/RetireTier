@@ -1,5 +1,7 @@
 #include "retiretier/json_text.hpp"
 
+#include "retiretier/crypto.hpp"
+
 #include <cstring>
 
 namespace retiretier {
@@ -298,6 +300,14 @@ void JsonText::remove(const JsonPath& path) {
   } else {
     replace(e.start, k.elements[1].start, "", expected);
   }
+}
+
+void JsonText::wipe() noexcept {
+  if (!text_.empty()) {
+    secure_zero(text_.data(), text_.size());
+    text_.clear();
+  }
+  value_ = nlohmann::json();
 }
 
 }  // namespace retiretier

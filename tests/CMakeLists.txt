@@ -27,7 +27,8 @@ add_executable(retiretier-unit-tests
   unit/test_aca.cpp
   unit/test_real_dollars.cpp
   unit/test_strategy_search.cpp
-  unit/test_json_text.cpp)
+  unit/test_json_text.cpp
+  unit/test_crypto.cpp)
 target_link_libraries(retiretier-unit-tests PRIVATE retiretier-test-support)
 retiretier_set_warnings(retiretier-unit-tests)
 catch_discover_tests(retiretier-unit-tests TEST_PREFIX "unit:")
@@ -230,6 +231,8 @@ if(RETIRETIER_BUILD_CLI)
   find_package(Python3 COMPONENTS Interpreter)
   if(Python3_Interpreter_FOUND)
     add_test(NAME cli:output-formats COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/cli_output.py
+      $<TARGET_FILE:retiretier-cli> ${PROJECT_SOURCE_DIR})
+    add_test(NAME cli:crypto COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/cli_crypto.py
       $<TARGET_FILE:retiretier-cli> ${PROJECT_SOURCE_DIR})
   endif()
 endif()

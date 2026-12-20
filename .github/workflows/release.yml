@@ -71,12 +71,14 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ninja-build g++-12 \
-            qt6-base-dev qt6-qpa-plugins libgl1-mesa-dev
+            qt6-base-dev qt6-qpa-plugins libgl1-mesa-dev libsodium-dev pkg-config
           echo "CXX=g++-12" >> "$GITHUB_ENV"
 
       - name: Install tools (macOS)
         if: runner.os == 'macOS'
-        run: brew list ninja >/dev/null 2>&1 || brew install ninja
+        run: |
+          brew list ninja >/dev/null 2>&1 || brew install ninja
+          brew list libsodium >/dev/null 2>&1 || brew install libsodium
 
       # Not -Werror: GCC 12 at -O3 gives false -Wrestrict warnings inside
       # std::string (GCC bug 105329). The CI workflow already fails on any

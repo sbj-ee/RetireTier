@@ -180,6 +180,12 @@ void CompareModel::set_plans(const std::vector<NamedPlan>& plans, const std::vec
   endResetModel();
 }
 
+void CompareModel::clear() {
+  beginResetModel();
+  rows_.clear();
+  endResetModel();
+}
+
 int CompareModel::rowCount(const QModelIndex& parent) const {
   return parent.isValid() ? 0 : static_cast<int>(rows_.size());
 }

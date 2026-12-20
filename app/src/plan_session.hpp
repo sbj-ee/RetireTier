@@ -9,6 +9,7 @@
 #include <optional>
 #include <vector>
 
+#include "retiretier/crypto.hpp"
 #include "retiretier/plan.hpp"
 #include "retiretier/strategy_search.hpp"
 #include "retiretier/stress.hpp"
@@ -38,6 +39,7 @@ struct SessionStress {
 
 struct SessionResult {
   QString path;
+  bool encrypted = false;
   std::vector<NamedPlan> plans;
   std::vector<PlanResult> nominal;
   std::vector<PlanResult> real;  // empty without inflation
@@ -62,7 +64,11 @@ class PlanSession : public QObject {
   explicit PlanSession(QString rules_dir, QObject* parent = nullptr);
   ~PlanSession() override;
 
-  void open(const QString& path);
+  void open(const QString& path, std::optional<SecureBuffer> passphrase = std::nullopt);
+  void set_passphrase(SecureBuffer passphrase);
+  void clear_passphrase();
+  void pause_watching();
+  void resume_watching();
   void set_rules_dir(const QString& dir);
   // Run the strategy search too, now and on every save.
   void set_search(bool on);
@@ -100,11 +106,14 @@ class PlanSession : public QObject {
   bool search_ = false;
   std::optional<StressOptions> stress_;
   bool again_ = false;  // a change arrived while a run was going
+  bool paused_ = false;
+  std::optional<SecureBuffer> passphrase_;
 };
 
 // Runs a plan file now, on this thread (the worker's job; also for tests).
 std::shared_ptr<const SessionResult> run_plan_file(const QString& path, const QString& rules_dir,
-                                                   bool search = false, const StressOptions* stress = nullptr);
+                                                   bool search = false, const StressOptions* stress = nullptr,
+                                                   const SecureBuffer* passphrase = nullptr);
 
 // Where the rules are, when not given: $RETIRETIER_RULES, then rules/ or
 // ../share/retiretier/rules next to the program, then the install

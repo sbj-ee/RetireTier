@@ -9,6 +9,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "retiretier/crypto.hpp"
 #include "retiretier/json_text.hpp"
 
 class QCheckBox;
@@ -39,6 +40,7 @@ class PlanEditor : public QWidget {
   enum class Kind { Text, Year, Integer, Money, Rate, Date, Choice, Flag };
 
   explicit PlanEditor(QWidget* parent = nullptr);
+  ~PlanEditor() override;
 
   // Shows the file (after open, and whenever it may have changed on disk).
   // Text the form wrote itself is not reloaded.
@@ -59,6 +61,21 @@ class PlanEditor : public QWidget {
   void revert_pending();
   // Saves the current plan (committing pending edits first) to target_path.
   bool save_as(const QString& target_path);
+  bool save_as_encrypted(const QString& target_path, const SecureBuffer& passphrase,
+                         KdfProfile profile = KdfProfile::Moderate);
+  bool save_as_plain(const QString& target_path);
+
+  // Configures whether the editor reads/writes encrypted envelopes.
+  void set_encryption(bool encrypted, const SecureBuffer* passphrase, KdfProfile profile = KdfProfile::Moderate);
+  bool is_encrypted() const { return encrypted_; }
+
+  // Wipes all in-memory plaintext JSON, undo/redo history, passphrase, and visible form fields.
+  void clear_sensitive_state(bool emit_signals = true);
+
+  // If there are uncommitted edits in the form, seals them into an encrypted envelope
+  // before clear_sensitive_state() wipes memory, so unlocking can restore them.
+  std::optional<std::string> seal_dirty_fields_for_lock() const;
+  void restore_dirty_fields_from_lock(const std::string& envelope, const SecureBuffer& passphrase);
 
   // Removes the entire "brokerage" object from the plan.
   bool remove_brokerage();
@@ -189,6 +206,9 @@ class PlanEditor : public QWidget {
   bool legacy_deductions_ = false;
   bool dirty_ = false;
   bool filling_ = false;
+  bool encrypted_ = false;
+  KdfProfile kdf_profile_ = KdfProfile::Moderate;
+  std::optional<SecureBuffer> passphrase_;
 
   QLabel* message_ = nullptr;
   QTabWidget* tabs_ = nullptr;

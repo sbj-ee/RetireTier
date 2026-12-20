@@ -11,7 +11,11 @@
 #include "plan_editor.hpp"
 #include "plan_session.hpp"
 
+class QAction;
+class QActionGroup;
 class QCheckBox;
+class QLineEdit;
+class QTimer;
 class QCloseEvent;
 class QComboBox;
 class QDockWidget;
@@ -34,8 +38,26 @@ class MainWindow : public QMainWindow {
 
  public:
   explicit MainWindow(const QString& rules_dir, QWidget* parent = nullptr);
+  ~MainWindow() override;
 
   void open(const QString& path);
+  // Programmatic / test entry points for encrypted plan workflows.
+  bool open_encrypted(const QString& path, SecureBuffer passphrase, QString* error_out = nullptr);
+  bool save_encrypted_to(const QString& path, SecureBuffer passphrase);
+  bool change_passphrase(SecureBuffer old_pass, SecureBuffer new_pass, QString* error_out = nullptr);
+  void lock_plan(const QString& reason = {});
+  bool unlock_plan(SecureBuffer passphrase, QString* error_out = nullptr);
+
+  bool is_encrypted() const { return encrypted_; }
+  bool is_locked() const { return locked_; }
+  int auto_lock_minutes() const { return auto_lock_minutes_; }
+  void set_auto_lock_minutes(int minutes);
+  void set_auto_lock_ms_for_test(int ms);
+  void set_kdf_profile_for_test(KdfProfile profile) { kdf_profile_ = profile; }
+  QLabel* security_badge() const { return security_badge_; }
+  QWidget* lock_panel() const { return lock_panel_; }
+  QLineEdit* unlock_input() const { return unlock_input_; }
+  QLabel* unlock_error() const { return unlock_error_; }
   PlanSession& session() { return session_; }
 
   // For tests: the parts the user reads.
@@ -80,10 +102,17 @@ class MainWindow : public QMainWindow {
 
  protected:
   void closeEvent(QCloseEvent* event) override;
+  bool eventFilter(QObject* watched, QEvent* event) override;
 
  private:
   void choose_file();
   void save_as();
+  void save_encrypted_dialog();
+  void change_passphrase_dialog();
+  void try_unlock_from_panel();
+  void update_security_ui();
+  void reset_idle_timer();
+  void wipe_displayed_data();
   // Asks about uncommitted editor edits (Save / Discard / Cancel); false means stay.
   bool confirm_unsaved();
   void update_window_title();
@@ -158,6 +187,30 @@ class MainWindow : public QMainWindow {
   QLabel* summary_balances_ = nullptr;
   QLabel* summary_notes_ = nullptr;
   QLabel* status_ = nullptr;
+  QLabel* security_badge_ = nullptr;
+
+  // Encrypted plan & auto-lock state.
+  bool encrypted_ = false;
+  bool locked_ = false;
+  bool editor_was_visible_before_lock_ = true;
+  KdfProfile kdf_profile_ = KdfProfile::Moderate;
+  std::optional<SecureBuffer> passphrase_;
+  std::optional<std::string> locked_dirty_envelope_;
+  QTimer* idle_timer_ = nullptr;
+  int auto_lock_minutes_ = 15;
+  int auto_lock_ms_override_ = -1;
+
+  // Lock screen overlay widget.
+  QWidget* lock_panel_ = nullptr;
+  QLabel* lock_reason_label_ = nullptr;
+  QLineEdit* unlock_input_ = nullptr;
+  QLabel* unlock_error_ = nullptr;
+
+  // Security menu actions.
+  QAction* save_encrypted_action_ = nullptr;
+  QAction* change_passphrase_action_ = nullptr;
+  QAction* lock_now_action_ = nullptr;
+  QActionGroup* auto_lock_group_ = nullptr;
 };
 
 }  // namespace retiretier::app

@@ -13,19 +13,16 @@
 namespace retiretier::app {
 
 std::shared_ptr<const SessionResult> run_plan_file(const QString& path, const QString& rules_dir, bool search,
-                                                   const StressOptions* stress) {
+                                                   const StressOptions* stress, const SecureBuffer* passphrase) {
   QElapsedTimer clock;
   clock.start();
-  std::ifstream in(QFile::encodeName(path).toStdString());
-  if (!in) throw std::runtime_error("cannot open " + path.toStdString());
-  nlohmann::json doc;
-  try {
-    doc = nlohmann::json::parse(in);
-  } catch (const nlohmann::json::parse_error& e) {
-    throw std::runtime_error(std::string("not valid JSON: ") + e.what());
-  }
+  bool was_encrypted = false;
+  SecureBuffer plaintext = read_plan_file(QFile::encodeName(path).toStdString(), passphrase, &was_encrypted);
+  nlohmann::json doc = parse_plan_json(plaintext, was_encrypted);
+  plaintext.clear();
   auto out = std::make_shared<SessionResult>();
   out->path = path;
+  out->encrypted = was_encrypted;
   out->plans = plans_from_json(doc);
   RulesCache cache(QFile::encodeName(rules_dir).toStdString());
   for (const auto& np : out->plans) out->nominal.push_back(run_plan(np.plan, cache));
@@ -124,14 +121,45 @@ PlanSession::PlanSession(QString rules_dir, QObject* parent) : QObject(parent), 
   connect(&watcher_, &QFutureWatcher<Outcome>::finished, this, [this] { done(); });
 }
 
-PlanSession::~PlanSession() { watcher_.waitForFinished(); }
+PlanSession::~PlanSession() {
+  watcher_.waitForFinished();
+  clear_passphrase();
+}
 
-void PlanSession::open(const QString& path) {
+void PlanSession::open(const QString& path, std::optional<SecureBuffer> passphrase) {
   path_ = QFileInfo(path).absoluteFilePath();
+  paused_ = false;
+  if (passphrase) {
+    passphrase_ = std::move(*passphrase);
+  } else {
+    clear_passphrase();
+  }
   if (!files_.files().isEmpty()) files_.removePaths(files_.files());
   if (!files_.directories().isEmpty()) files_.removePaths(files_.directories());
   watch();
   rerun();
+}
+
+void PlanSession::set_passphrase(SecureBuffer passphrase) { passphrase_ = std::move(passphrase); }
+
+void PlanSession::clear_passphrase() {
+  if (passphrase_) {
+    passphrase_->clear();
+    passphrase_.reset();
+  }
+}
+
+void PlanSession::pause_watching() {
+  paused_ = true;
+  debounce_.stop();
+  ++generation_;
+  if (!files_.files().isEmpty()) files_.removePaths(files_.files());
+  if (!files_.directories().isEmpty()) files_.removePaths(files_.directories());
+}
+
+void PlanSession::resume_watching() {
+  paused_ = false;
+  watch();
 }
 
 void PlanSession::set_rules_dir(const QString& dir) {
@@ -157,10 +185,13 @@ void PlanSession::watch() {
   if (!files_.directories().contains(dir)) files_.addPath(dir);
 }
 
-void PlanSession::file_changed() { debounce_.start(); }
+void PlanSession::file_changed() {
+  if (paused_) return;
+  debounce_.start();
+}
 
 void PlanSession::rerun() {
-  if (path_.isEmpty()) return;
+  if (path_.isEmpty() || paused_) return;
   if (watcher_.isRunning()) {
     again_ = true;  // run once more when this one ends
     return;
@@ -170,11 +201,18 @@ void PlanSession::rerun() {
   const QString rules = rules_dir_;
   const bool search = search_;
   const std::optional<StressOptions> stress = stress_;
+  std::shared_ptr<SecureBuffer> pass_copy;
+  if (passphrase_) {
+    pass_copy = std::make_shared<SecureBuffer>(passphrase_->clone());
+  }
   emit started();
-  watcher_.setFuture(QtConcurrent::run([path, rules, search, stress, generation]() -> Outcome {
+  watcher_.setFuture(QtConcurrent::run([path, rules, search, stress, pass_copy, generation]() -> Outcome {
     try {
-      return Outcome{run_plan_file(path, rules, search, stress ? &*stress : nullptr), QString(), generation};
+      auto res = run_plan_file(path, rules, search, stress ? &*stress : nullptr, pass_copy.get());
+      if (pass_copy) pass_copy->clear();
+      return Outcome{std::move(res), QString(), generation};
     } catch (const std::exception& e) {
+      if (pass_copy) pass_copy->clear();
       return Outcome{nullptr, QString::fromStdString(e.what()), generation};
     }
   }));

@@ -45,6 +45,9 @@ class JsonText {
   // Removes the member or element at path, with its comma. Missing: nothing.
   void remove(const JsonPath& path);
 
+  // Overwrites the underlying JSON text buffer with zeros and clears the parsed value.
+  void wipe() noexcept;
+
  private:
   void replace(std::size_t begin, std::size_t end, const std::string& with, const nlohmann::json& expected);
 
