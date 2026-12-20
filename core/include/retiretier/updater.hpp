@@ -48,6 +48,10 @@ std::string_view update_signing_public_key();
 // Override the public key in tests. Pass empty string to restore the built-in key.
 void set_update_signing_public_key_for_tests(std::string base64_pubkey);
 
+// Test hook: behave as if no release signing key were configured (fail closed),
+// regardless of the built-in key. Cleared by set_update_signing_public_key_for_tests().
+void set_update_signing_public_key_unconfigured_for_tests();
+
 // ---------------------------------------------------------------------------
 // Minisign signature verification (Ed25519 + optional BLAKE2b-512 prehash)
 // ---------------------------------------------------------------------------

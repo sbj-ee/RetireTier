@@ -2491,7 +2491,7 @@ class AppTest : public QObject {
     w.set_update_download_dir_for_test(dl_dir.path());
 
     // 1. Unconfigured public key fails closed before downloading.
-    retiretier::set_update_signing_public_key_for_tests({});
+    retiretier::set_update_signing_public_key_unconfigured_for_tests();
     {
       auto transport = std::make_shared<MapTransport>();
       transport->responses[api_url] = {true, release_json.toUtf8(), {}};
