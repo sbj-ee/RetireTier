@@ -53,6 +53,7 @@ class CompareModel : public QAbstractTableModel {
   using QAbstractTableModel::QAbstractTableModel;
 
   void set_plans(const std::vector<NamedPlan>& plans, const std::vector<PlanResult>& results);
+  void clear();
 
   int rowCount(const QModelIndex& parent = {}) const override;
   int columnCount(const QModelIndex& parent = {}) const override;

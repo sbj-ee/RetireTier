@@ -29,7 +29,14 @@
 #include <QVBoxLayout>
 #include <limits>
 
+#include <QActionGroup>
+#include <QApplication>
+#include <QEvent>
+#include <QLineEdit>
+#include <QTimer>
+
 #include "format.hpp"
+#include "passphrase_dialog.hpp"
 
 namespace retiretier::app {
 
@@ -73,6 +80,25 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   save_action->setShortcut(QKeySequence::Save);
   auto* save_as_action = file->addAction(tr("Save &As…"), this, [this] { save_as(); });
   save_as_action->setShortcut(QKeySequence::SaveAs);
+  save_encrypted_action_ = file->addAction(tr("Save &Encrypted…"), this, [this] { save_encrypted_dialog(); });
+  save_encrypted_action_->setEnabled(false);
+  change_passphrase_action_ = file->addAction(tr("Change &Passphrase…"), this, [this] { change_passphrase_dialog(); });
+  change_passphrase_action_->setEnabled(false);
+  lock_now_action_ = file->addAction(tr("&Lock Plan Now"), this, [this] { lock_plan(tr("Plan locked.")); });
+  lock_now_action_->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_L));
+  lock_now_action_->setEnabled(false);
+  auto* auto_lock_menu = file->addMenu(tr("Auto-&Lock Timeout"));
+  auto_lock_group_ = new QActionGroup(this);
+  auto_lock_group_->setExclusive(true);
+  auto_lock_minutes_ = QSettings().value(QStringLiteral("auto_lock_minutes"), 15).toInt();
+  for (const int mins : {0, 5, 15, 30, 60}) {
+    const QString label = mins == 0 ? tr("Off") : tr("%1 minutes").arg(mins);
+    QAction* act = auto_lock_menu->addAction(label, this, [this, mins] { set_auto_lock_minutes(mins); });
+    act->setCheckable(true);
+    act->setData(mins);
+    act->setChecked(mins == auto_lock_minutes_);
+    auto_lock_group_->addAction(act);
+  }
   file->addSeparator();
   auto* reload = file->addAction(tr("&Run again"), this, [this] { session_.rerun(); });
   reload->setShortcut(QKeySequence::Refresh);
@@ -119,6 +145,45 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
                                   "results here. See docs/plan-format.md for the format."));
   empty_->setAlignment(Qt::AlignCenter);
   layout->addWidget(empty_);
+
+  lock_panel_ = new QWidget(central);
+  {
+    auto* lock_outer = new QVBoxLayout(lock_panel_);
+    lock_outer->addStretch(1);
+    auto* box = new QFrame(lock_panel_);
+    box->setFrameShape(QFrame::StyledPanel);
+    box->setMaximumWidth(420);
+    auto* box_layout = new QVBoxLayout(box);
+    box_layout->setSpacing(10);
+    lock_reason_label_ = make_label(box, tr("Plan locked."));
+    QFont lf = lock_reason_label_->font();
+    lf.setPointSizeF(lf.pointSizeF() * 1.15);
+    lf.setBold(true);
+    lock_reason_label_->setFont(lf);
+    box_layout->addWidget(lock_reason_label_);
+    auto* hint = make_label(box, tr("In-memory plan data and keys have been cleared. Enter your passphrase to unlock."));
+    box_layout->addWidget(hint);
+    unlock_error_ = make_label(box);
+    unlock_error_->setStyleSheet(QStringLiteral("QLabel { color: #b00020; }"));
+    unlock_error_->hide();
+    box_layout->addWidget(unlock_error_);
+    unlock_input_ = new QLineEdit(box);
+    unlock_input_->setEchoMode(QLineEdit::Password);
+    unlock_input_->setPlaceholderText(tr("Passphrase"));
+    connect(unlock_input_, &QLineEdit::returnPressed, this, [this] { try_unlock_from_panel(); });
+    box_layout->addWidget(unlock_input_);
+    auto* unlock_btn = new QPushButton(tr("Unlock"), box);
+    connect(unlock_btn, &QPushButton::clicked, this, [this] { try_unlock_from_panel(); });
+    box_layout->addWidget(unlock_btn);
+    auto* hcenter = new QHBoxLayout();
+    hcenter->addStretch(1);
+    hcenter->addWidget(box);
+    hcenter->addStretch(1);
+    lock_outer->addLayout(hcenter);
+    lock_outer->addStretch(1);
+  }
+  lock_panel_->hide();
+  layout->addWidget(lock_panel_, 1);
 
   tabs_ = new QTabWidget(central);
   layout->addWidget(tabs_, 1);
@@ -356,11 +421,24 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   });
   status_ = new QLabel(this);
   statusBar()->addWidget(status_, 1);
+  security_badge_ = new QLabel(this);
+  security_badge_->setObjectName(QStringLiteral("security_badge"));
+  security_badge_->setContentsMargins(6, 0, 6, 0);
+  statusBar()->addPermanentWidget(security_badge_);
   busy_ = new QProgressBar(this);
   busy_->setRange(0, 0);  // no measure of progress: just busy
   busy_->setMaximumWidth(120);
   busy_->hide();
   statusBar()->addPermanentWidget(busy_);
+
+  idle_timer_ = new QTimer(this);
+  idle_timer_->setSingleShot(true);
+  connect(idle_timer_, &QTimer::timeout, this, [this] {
+    if (encrypted_ && !locked_) {
+      lock_plan(tr("Plan locked after inactivity."));
+    }
+  });
+  if (qApp) qApp->installEventFilter(this);
 
   connect(&session_, &PlanSession::started, this, [this] {
     QString text = tr("Running");
@@ -373,13 +451,328 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   connect(&session_, &PlanSession::failed, this, [this](const QString& m) { failed(m); });
 }
 
+MainWindow::~MainWindow() {
+  if (qApp) qApp->removeEventFilter(this);
+  if (passphrase_) {
+    passphrase_->clear();
+    passphrase_.reset();
+  }
+  session_.clear_passphrase();
+}
+
+bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
+  if (encrypted_ && !locked_ && event != nullptr) {
+    switch (event->type()) {
+      case QEvent::MouseButtonPress:
+      case QEvent::MouseMove:
+      case QEvent::KeyPress:
+      case QEvent::Wheel:
+      case QEvent::TouchBegin:
+        reset_idle_timer();
+        break;
+      default:
+        break;
+    }
+  }
+  return QMainWindow::eventFilter(watched, event);
+}
+
 void MainWindow::open(const QString& path) {
+  bool file_encrypted = false;
+  try {
+    file_encrypted = is_encrypted_plan_file(QFile::encodeName(path).toStdString());
+  } catch (const std::exception& e) {
+    failed(QString::fromUtf8(e.what()));
+    return;
+  }
+
+  if (!file_encrypted) {
+    if (passphrase_) {
+      passphrase_->clear();
+      passphrase_.reset();
+    }
+    encrypted_ = false;
+    locked_ = false;
+    locked_dirty_envelope_.reset();
+    lock_panel_->hide();
+    idle_timer_->stop();
+    QSettings().setValue(QStringLiteral("last_plan"), QFileInfo(path).absoluteFilePath());
+    if (session_.rules_dir().isEmpty()) {
+      failed(tr("No rules folder found. Choose one with File > Rules folder… (the rules/ folder of RetireTier)."));
+    }
+    editor_->set_encryption(false, nullptr, kdf_profile_);
+    session_.open(path, std::nullopt);
+    editor_->load(session_.path());
+    update_security_ui();
+    return;
+  }
+
+  // Prompt interactively for the passphrase, retrying on wrong passphrase until accepted or canceled.
+  QString last_error;
+  while (true) {
+    PassphraseDialog dlg(PassphraseDialog::Mode::Unlock, tr("Unlock encrypted plan"),
+                         tr("Enter the passphrase for %1:").arg(QFileInfo(path).fileName()), this);
+    if (!last_error.isEmpty()) dlg.set_error(last_error);
+    if (dlg.exec() != QDialog::Accepted) return;
+    SecureBuffer pass = dlg.take_passphrase();
+    QString err;
+    if (open_encrypted(path, std::move(pass), &err)) return;
+    last_error = err;
+  }
+}
+
+bool MainWindow::open_encrypted(const QString& path, SecureBuffer passphrase, QString* error_out) {
+  try {
+    bool was_enc = false;
+    SecureBuffer check = read_plan_file(QFile::encodeName(path).toStdString(), &passphrase, &was_enc);
+    if (!was_enc) {
+      check.clear();
+      passphrase.clear();
+      open(path);
+      return true;
+    }
+    // Validate JSON syntax before accepting the unlock.
+    (void)parse_plan_json(check, true);
+    check.clear();
+  } catch (const std::exception& e) {
+    passphrase.clear();
+    if (error_out) *error_out = QString::fromUtf8(e.what());
+    return false;
+  }
+
+  if (passphrase_) passphrase_->clear();
+  passphrase_ = std::move(passphrase);
+  encrypted_ = true;
+  locked_ = false;
+  locked_dirty_envelope_.reset();
+  lock_panel_->hide();
+  editor_dock_->setVisible(true);
+
   QSettings().setValue(QStringLiteral("last_plan"), QFileInfo(path).absoluteFilePath());
   if (session_.rules_dir().isEmpty()) {
     failed(tr("No rules folder found. Choose one with File > Rules folder… (the rules/ folder of RetireTier)."));
   }
-  session_.open(path);
+  editor_->set_encryption(true, &*passphrase_, kdf_profile_);
+  session_.open(path, passphrase_->clone());
   editor_->load(session_.path());
+  update_security_ui();
+  reset_idle_timer();
+  return true;
+}
+
+bool MainWindow::save_encrypted_to(const QString& path, SecureBuffer passphrase) {
+  if (session_.path().isEmpty() || locked_) return false;
+  if (!editor_->save_as_encrypted(path, passphrase, kdf_profile_)) {
+    passphrase.clear();
+    return false;
+  }
+  if (passphrase_) passphrase_->clear();
+  passphrase_ = std::move(passphrase);
+  encrypted_ = true;
+  locked_ = false;
+  locked_dirty_envelope_.reset();
+  QSettings().setValue(QStringLiteral("last_plan"), QFileInfo(path).absoluteFilePath());
+  session_.open(path, passphrase_->clone());
+  update_security_ui();
+  reset_idle_timer();
+  return true;
+}
+
+bool MainWindow::change_passphrase(SecureBuffer old_pass, SecureBuffer new_pass, QString* error_out) {
+  if (!encrypted_ || locked_ || session_.path().isEmpty()) {
+    old_pass.clear();
+    new_pass.clear();
+    if (error_out) *error_out = tr("No unlocked encrypted plan is open.");
+    return false;
+  }
+  if (editor_->is_dirty() && !editor_->commit_pending()) {
+    old_pass.clear();
+    new_pass.clear();
+    if (error_out) *error_out = tr("Fix or revert uncommitted edits before changing the passphrase.");
+    return false;
+  }
+  try {
+    change_plan_file_passphrase(QFile::encodeName(session_.path()).toStdString(), old_pass, new_pass, kdf_profile_);
+  } catch (const std::exception& e) {
+    old_pass.clear();
+    new_pass.clear();
+    if (error_out) *error_out = QString::fromUtf8(e.what());
+    return false;
+  }
+  old_pass.clear();
+  if (passphrase_) passphrase_->clear();
+  passphrase_ = std::move(new_pass);
+  editor_->set_encryption(true, &*passphrase_, kdf_profile_);
+  session_.set_passphrase(passphrase_->clone());
+  status_->setText(tr("Passphrase updated."));
+  reset_idle_timer();
+  return true;
+}
+
+void MainWindow::wipe_displayed_data() {
+  result_.reset();
+  years_.clear();
+  compare_.clear();
+  search_model_.set_result(nullptr);
+  stress_model_.set_result(nullptr, nullptr);
+  if (balances_chart_) balances_chart_->clear();
+  if (tax_chart_) tax_chart_->clear();
+  if (magi_irmaa_chart_) magi_irmaa_chart_->clear();
+  if (scenario_compare_chart_) scenario_compare_chart_->clear();
+  if (stress_chart_) stress_chart_->clear();
+  summary_title_->clear();
+  summary_units_->clear();
+  summary_value_->clear();
+  summary_value_note_->clear();
+  summary_tax_->clear();
+  summary_funded_->clear();
+  summary_balances_->clear();
+  summary_notes_->clear();
+  search_summary_->clear();
+  stress_summary_->clear();
+  {
+    const QSignalBlocker b1(plan_picker_);
+    const QSignalBlocker b2(units_picker_);
+    plan_picker_->clear();
+    units_picker_->clear();
+  }
+}
+
+void MainWindow::lock_plan(const QString& reason) {
+  if (!encrypted_ || locked_ || session_.path().isEmpty()) return;
+
+  // Preserve uncommitted editor edits in encrypted form before wiping RAM.
+  locked_dirty_envelope_ = editor_->seal_dirty_fields_for_lock();
+
+  idle_timer_->stop();
+  session_.pause_watching();
+  session_.clear_passphrase();
+  if (passphrase_) {
+    passphrase_->clear();
+    passphrase_.reset();
+  }
+
+  editor_was_visible_before_lock_ = editor_dock_->isVisible();
+  editor_->clear_sensitive_state();
+  wipe_displayed_data();
+
+  locked_ = true;
+  tabs_->hide();
+  error_->hide();
+  empty_->hide();
+  editor_dock_->hide();
+  clear_line_edit_secure(unlock_input_);
+  unlock_error_->hide();
+  lock_reason_label_->setText(reason.isEmpty() ? tr("Plan locked.") : reason);
+  lock_panel_->show();
+  unlock_input_->setFocus();
+  status_->setText(tr("Locked."));
+  update_security_ui();
+}
+
+bool MainWindow::unlock_plan(SecureBuffer passphrase, QString* error_out) {
+  if (!encrypted_ || !locked_ || session_.path().isEmpty()) {
+    passphrase.clear();
+    return false;
+  }
+  const QString path = session_.path();
+  try {
+    bool was_enc = false;
+    SecureBuffer check = read_plan_file(QFile::encodeName(path).toStdString(), &passphrase, &was_enc);
+    (void)parse_plan_json(check, true);
+    check.clear();
+  } catch (const std::exception& e) {
+    passphrase.clear();
+    const QString msg = QString::fromUtf8(e.what());
+    if (error_out) *error_out = msg;
+    unlock_error_->setText(msg);
+    unlock_error_->show();
+    return false;
+  }
+
+  passphrase_ = std::move(passphrase);
+  locked_ = false;
+  unlock_error_->hide();
+  clear_line_edit_secure(unlock_input_);
+  lock_panel_->hide();
+  if (editor_was_visible_before_lock_) editor_dock_->show();
+
+  editor_->set_encryption(true, &*passphrase_, kdf_profile_);
+  editor_->load(path);
+  if (locked_dirty_envelope_) {
+    try {
+      editor_->restore_dirty_fields_from_lock(*locked_dirty_envelope_, *passphrase_);
+    } catch (const std::exception&) {
+      // Ignore stale dirty envelope if schema changed on disk.
+    }
+    locked_dirty_envelope_.reset();
+  }
+  session_.set_passphrase(passphrase_->clone());
+  session_.resume_watching();
+  session_.rerun();
+  update_security_ui();
+  reset_idle_timer();
+  return true;
+}
+
+void MainWindow::try_unlock_from_panel() {
+  SecureBuffer pass = qstring_to_secure_buffer(unlock_input_->text());
+  clear_line_edit_secure(unlock_input_);
+  if (pass.empty()) {
+    unlock_error_->setText(tr("Enter your passphrase to unlock."));
+    unlock_error_->show();
+    return;
+  }
+  unlock_plan(std::move(pass));
+}
+
+void MainWindow::set_auto_lock_minutes(int minutes) {
+  auto_lock_minutes_ = std::max(0, minutes);
+  auto_lock_ms_override_ = -1;
+  QSettings().setValue(QStringLiteral("auto_lock_minutes"), auto_lock_minutes_);
+  if (auto_lock_group_) {
+    for (QAction* act : auto_lock_group_->actions()) {
+      act->setChecked(act->data().toInt() == auto_lock_minutes_);
+    }
+  }
+  reset_idle_timer();
+}
+
+void MainWindow::set_auto_lock_ms_for_test(int ms) {
+  auto_lock_ms_override_ = ms;
+  reset_idle_timer();
+}
+
+void MainWindow::reset_idle_timer() {
+  if (!idle_timer_) return;
+  if (!encrypted_ || locked_) {
+    idle_timer_->stop();
+    return;
+  }
+  const int ms = auto_lock_ms_override_ >= 0 ? auto_lock_ms_override_ : auto_lock_minutes_ * 60 * 1000;
+  if (ms <= 0) {
+    idle_timer_->stop();
+  } else {
+    idle_timer_->start(ms);
+  }
+}
+
+void MainWindow::update_security_ui() {
+  const bool has_plan = !session_.path().isEmpty();
+  if (save_encrypted_action_) save_encrypted_action_->setEnabled(has_plan && !locked_);
+  if (change_passphrase_action_) change_passphrase_action_->setEnabled(has_plan && encrypted_ && !locked_);
+  if (lock_now_action_) lock_now_action_->setEnabled(has_plan && encrypted_ && !locked_);
+  if (security_badge_) {
+    if (!has_plan) {
+      security_badge_->clear();
+    } else if (locked_) {
+      security_badge_->setText(tr("Locked"));
+    } else if (encrypted_) {
+      security_badge_->setText(tr("Encrypted"));
+    } else {
+      security_badge_->setText(tr("Plain JSON"));
+    }
+  }
   update_window_title();
 }
 
@@ -389,22 +782,81 @@ void MainWindow::update_window_title() {
     return;
   }
   const QString name = QFileInfo(session_.path()).fileName();
-  setWindowTitle(editor_ && editor_->is_dirty() ? QStringLiteral("%1* — RetireTier").arg(name)
-                                                : QStringLiteral("%1 — RetireTier").arg(name));
+  const QString dirty_mark = (!locked_ && editor_ && editor_->is_dirty()) ? QStringLiteral("*") : QString();
+  QString badge;
+  if (locked_) {
+    badge = QStringLiteral(" [Locked]");
+  } else if (encrypted_) {
+    badge = QStringLiteral(" [Encrypted]");
+  }
+  setWindowTitle(QStringLiteral("%1%2%3 — RetireTier").arg(name, dirty_mark, badge));
 }
 
 void MainWindow::save_as() {
-  if (session_.path().isEmpty()) return;
-  const QString path = QFileDialog::getSaveFileName(this, tr("Save plan as"), session_.path(), tr("Plan files (*.json)"));
+  if (session_.path().isEmpty() || locked_) return;
+  const QString filter = tr("Encrypted plan (*.rtplan);;Plain JSON plan (*.json)");
+  QString selected_filter = encrypted_ ? tr("Encrypted plan (*.rtplan)") : tr("Plain JSON plan (*.json)");
+  const QString path = QFileDialog::getSaveFileName(this, tr("Save plan as"), session_.path(), filter, &selected_filter);
   if (path.isEmpty()) return;
-  if (editor_->save_as(path)) open(path);
+  const bool want_encrypted =
+      path.endsWith(QStringLiteral(".rtplan"), Qt::CaseInsensitive) || selected_filter.contains(QStringLiteral("*.rtplan"));
+  if (want_encrypted) {
+    if (encrypted_ && passphrase_) {
+      save_encrypted_to(path, passphrase_->clone());
+    } else {
+      PassphraseDialog dlg(PassphraseDialog::Mode::SetNew, tr("Encrypt plan"),
+                           tr("Choose a passphrase to encrypt %1:").arg(QFileInfo(path).fileName()), this);
+      if (dlg.exec() != QDialog::Accepted) return;
+      save_encrypted_to(path, dlg.take_passphrase());
+    }
+    return;
+  }
+  if (editor_->save_as_plain(path)) open(path);
+}
+
+void MainWindow::save_encrypted_dialog() {
+  if (session_.path().isEmpty() || locked_) return;
+  QString suggested = session_.path();
+  if (suggested.endsWith(QStringLiteral(".json"), Qt::CaseInsensitive)) {
+    suggested.chop(5);
+    suggested += QStringLiteral(".rtplan");
+  } else if (!suggested.endsWith(QStringLiteral(".rtplan"), Qt::CaseInsensitive)) {
+    suggested += QStringLiteral(".rtplan");
+  }
+  const QString path =
+      QFileDialog::getSaveFileName(this, tr("Save encrypted plan"), suggested, tr("Encrypted plan (*.rtplan)"));
+  if (path.isEmpty()) return;
+  PassphraseDialog dlg(PassphraseDialog::Mode::SetNew, tr("Encrypt plan"),
+                       tr("Choose a passphrase to encrypt %1:").arg(QFileInfo(path).fileName()), this);
+  if (dlg.exec() != QDialog::Accepted) return;
+  save_encrypted_to(path, dlg.take_passphrase());
+}
+
+void MainWindow::change_passphrase_dialog() {
+  if (!encrypted_ || locked_ || session_.path().isEmpty()) return;
+  QString last_error;
+  while (true) {
+    PassphraseDialog dlg(PassphraseDialog::Mode::Change, tr("Change passphrase"),
+                         tr("Change the passphrase for %1:").arg(QFileInfo(session_.path()).fileName()), this);
+    if (!last_error.isEmpty()) dlg.set_error(last_error);
+    if (dlg.exec() != QDialog::Accepted) return;
+    QString err;
+    if (change_passphrase(dlg.take_current_passphrase(), dlg.take_passphrase(), &err)) return;
+    last_error = err;
+  }
 }
 
 void MainWindow::closeEvent(QCloseEvent* event) {
-  if (!confirm_unsaved()) {
+  if (!locked_ && !confirm_unsaved()) {
     event->ignore();
     return;
   }
+  if (passphrase_) {
+    passphrase_->clear();
+    passphrase_.reset();
+  }
+  session_.clear_passphrase();
+  editor_->clear_sensitive_state();
   QMainWindow::closeEvent(event);
 }
 
@@ -422,9 +874,11 @@ bool MainWindow::confirm_unsaved() {
 
 void MainWindow::choose_file() {
   const QString start = QFileInfo(QSettings().value(QStringLiteral("last_plan")).toString()).absolutePath();
-  const QString path = QFileDialog::getOpenFileName(this, tr("Open plan"), start, tr("Plan files (*.json)"));
+  const QString path = QFileDialog::getOpenFileName(
+      this, tr("Open plan"), start,
+      tr("Plan files (*.rtplan *.json);;Encrypted plans (*.rtplan);;Plain JSON plans (*.json)"));
   if (path.isEmpty()) return;
-  if (!confirm_unsaved()) return;
+  if (!locked_ && !confirm_unsaved()) return;
   open(path);
 }
 
@@ -444,6 +898,7 @@ const std::vector<PlanResult>& MainWindow::shown_results() const {
 }
 
 void MainWindow::finished(std::shared_ptr<const SessionResult> result) {
+  if (locked_) return;
   const QString keep_plan = plan_picker_->currentText();
   const bool keep_real = units_picker_->currentIndex() == 1;
   result_ = std::move(result);
@@ -487,6 +942,7 @@ void MainWindow::finished(std::shared_ptr<const SessionResult> result) {
 }
 
 void MainWindow::failed(const QString& message) {
+  if (locked_) return;
   busy_->hide();
   if (!session_.path().isEmpty()) editor_->load(session_.path());
   error_->setText(result_ ? tr("The plan could not run: %1\nShowing the last results that ran.").arg(message)

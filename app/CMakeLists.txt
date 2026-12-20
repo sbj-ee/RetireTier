@@ -8,6 +8,7 @@ add_library(retiretier-app-lib STATIC
   src/chart.cpp
   src/format.cpp
   src/models.cpp
+  src/passphrase_dialog.cpp
   src/plan_editor.cpp
   src/plan_session.cpp
   src/main_window.cpp)

@@ -6,6 +6,20 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-19
+
+### Added
+
+- Core cryptography (`libsodium`): authenticated encrypted plan file envelope (`retiretier-encrypted-plan` v1) using Argon2id (`argon2id13`, default `OPSLIMIT_MODERATE` / `MEMLIMIT_MODERATE`) and XChaCha20-Poly1305-IETF with envelope metadata bound as AAD, random salt/nonce per encryption, distinct error codes for wrong passphrase/tamper vs corrupt envelope vs unsupported version, passphrase rotation, and atomic `0600` file writes. Plain JSON plans remain fully backward-compatible via auto-detection.
+- Memory hygiene: move-only `retiretier::SecureBuffer` using `sodium_memzero()` and best-effort `sodium_mlock()` for passphrases, derived keys, and decrypted plaintext; `JsonText::wipe()`; sanitized JSON parse errors for decrypted plans so error messages and logs never leak passphrases or decrypted plan contents.
+- CLI: new `encrypt`, `decrypt`, and `passwd` (`change-passphrase`) subcommands, plus `--passphrase-file <path>`, `--passphrase-env <VAR>`, and echo-disabled TTY passphrase prompts across `plan`, `compare`, `stress`, `claiming`, `search`, and `report`.
+- Desktop app: open/save encrypted `.rtplan` files (`File > Save Encrypted…`, `.rtplan` filter in Open/Save As), `File > Change Passphrase…`, status bar & window title security indicator (`[Encrypted]` / `[Locked]`), manual **Lock Plan Now** (`Ctrl+L`), configurable **Auto-Lock Timeout** (`Off`, `5`, `15`, `30`, `60` minutes; default `15`), and a lock screen that wipes in-memory keys, plaintext, editor history, tables, and charts while sealing any uncommitted form edits until unlocked.
+- CI & Release workflows: install `libsodium-dev` on Ubuntu and `libsodium` on macOS.
+
+### Documentation
+
+- Added `docs/encryption.md` and updated `README.md`, `docs/desktop.md`, and `docs/plan-format.md` for encrypted plan files, CLI usage, desktop auto-lock, memory hygiene, and `libsodium` build prerequisites.
+
 ## [0.9.0] - 2026-12-19
 
 ### Added

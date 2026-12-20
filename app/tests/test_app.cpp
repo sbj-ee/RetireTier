@@ -3,6 +3,7 @@
 #include <QCheckBox>
 #include <QApplication>
 #include <QComboBox>
+#include <QDockWidget>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QListWidget>
@@ -1933,6 +1934,137 @@ class AppTest : public QObject {
     QVERIFY(e->remove_cash_bucket(QStringLiteral("Series I Bonds")));
     QVERIFY(done.wait(20000));
     QCOMPARE(e->cash_bucket_count(), 1);
+  }
+
+  void encrypted_plan_roundtrip_and_passphrase_change() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString plain_path = dir.filePath(QStringLiteral("plain.json"));
+    const QString enc_path = dir.filePath(QStringLiteral("plan.rtplan"));
+    QVERIFY(QFile::copy(QStringLiteral(RETIRETIER_SOURCE_DIR "/docs/example-compare.json"), plain_path));
+
+    MainWindow w(QStringLiteral(RETIRETIER_SOURCE_DIR "/rules"));
+    w.set_kdf_profile_for_test(retiretier::KdfProfile::FastTest);
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+
+    w.open(plain_path);
+    QVERIFY(done.wait(20000));
+    QVERIFY(!w.is_encrypted());
+    QCOMPARE(w.security_badge()->text(), QStringLiteral("Plain JSON"));
+
+    // Save as encrypted plan.
+    const std::string pass1 = "synthetic-qt-passphrase-example-1";
+    const std::string pass2 = "synthetic-qt-passphrase-example-2";
+    const std::string wrong = "wrong-qt-passphrase-example-0";
+    done.clear();
+    QVERIFY(w.save_encrypted_to(enc_path, retiretier::SecureBuffer::from_string(pass1)));
+    QVERIFY(done.wait(20000));
+    QVERIFY(w.is_encrypted());
+    QVERIFY(!w.is_locked());
+    QVERIFY(w.windowTitle().contains(QStringLiteral("[Encrypted]")));
+    QCOMPARE(w.security_badge()->text(), QStringLiteral("Encrypted"));
+    QVERIFY(retiretier::is_encrypted_plan_file(enc_path.toStdString()));
+
+    // Edit a field in PlanEditor while encrypted and verify it re-encrypts cleanly on disk.
+    done.clear();
+    QVERIFY(w.editor()->edit(QStringLiteral("spending"), QStringLiteral("85000")));
+    QVERIFY(done.wait(20000));
+    QVERIFY(retiretier::is_encrypted_plan_file(enc_path.toStdString()));
+
+    // Open in a second window: wrong passphrase must fail without leaking secrets.
+    MainWindow w2(QStringLiteral(RETIRETIER_SOURCE_DIR "/rules"));
+    w2.set_kdf_profile_for_test(retiretier::KdfProfile::FastTest);
+    QString err;
+    QVERIFY(!w2.open_encrypted(enc_path, retiretier::SecureBuffer::from_string(wrong), &err));
+    QVERIFY(err.contains(QStringLiteral("incorrect passphrase"), Qt::CaseInsensitive));
+    QVERIFY(!err.contains(QString::fromStdString(pass1)));
+    QVERIFY(!err.contains(QString::fromStdString(wrong)));
+
+    // Correct passphrase opens and runs cleanly.
+    QSignalSpy done2(&w2.session(), &PlanSession::finished);
+    QVERIFY(w2.open_encrypted(enc_path, retiretier::SecureBuffer::from_string(pass1), &err));
+    QVERIFY(done2.wait(20000));
+    QVERIFY(w2.is_encrypted());
+    QVERIFY(w2.result() != nullptr);
+    QCOMPARE(w2.result()->plans[0].plan.spending, retiretier::Money::dollars(85000));
+
+    // Change passphrase: wrong old passphrase fails; right old->new succeeds.
+    QVERIFY(!w2.change_passphrase(retiretier::SecureBuffer::from_string(wrong),
+                                  retiretier::SecureBuffer::from_string(pass2), &err));
+    QVERIFY(w2.change_passphrase(retiretier::SecureBuffer::from_string(pass1),
+                                 retiretier::SecureBuffer::from_string(pass2), &err));
+
+    // Verify old passphrase is now rejected and new passphrase opens the file.
+    MainWindow w3(QStringLiteral(RETIRETIER_SOURCE_DIR "/rules"));
+    w3.set_kdf_profile_for_test(retiretier::KdfProfile::FastTest);
+    QVERIFY(!w3.open_encrypted(enc_path, retiretier::SecureBuffer::from_string(pass1), &err));
+    QSignalSpy done3(&w3.session(), &PlanSession::finished);
+    QVERIFY(w3.open_encrypted(enc_path, retiretier::SecureBuffer::from_string(pass2), &err));
+    QVERIFY(done3.wait(20000));
+    QVERIFY(w3.result() != nullptr);
+  }
+
+  void manual_lock_and_auto_lock_wipe_state() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString plain_path = dir.filePath(QStringLiteral("plain.json"));
+    const QString enc_path = dir.filePath(QStringLiteral("locked.rtplan"));
+    QVERIFY(QFile::copy(QStringLiteral(RETIRETIER_SOURCE_DIR "/docs/example-compare.json"), plain_path));
+
+    const std::string pass = "synthetic-autolock-passphrase-example";
+    const std::string wrong = "wrong-autolock-passphrase-example";
+    retiretier::encrypt_plan_file(plain_path.toStdString(), enc_path.toStdString(),
+                                  retiretier::SecureBuffer::from_string(pass), retiretier::KdfProfile::FastTest);
+
+    MainWindow w(QStringLiteral(RETIRETIER_SOURCE_DIR "/rules"));
+    w.set_kdf_profile_for_test(retiretier::KdfProfile::FastTest);
+    w.show();
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    QVERIFY(w.open_encrypted(enc_path, retiretier::SecureBuffer::from_string(pass)));
+    QVERIFY(done.wait(20000));
+    QVERIFY(w.result() != nullptr);
+    QVERIFY(w.years_model().rowCount() > 0);
+    QVERIFY(w.compare_model().rowCount() > 0);
+    QVERIFY(!w.summary_value()->text().isEmpty());
+
+    // Manual lock wipes visible state and shows lock screen.
+    w.lock_plan(QStringLiteral("Locked for test."));
+    QVERIFY(w.is_locked());
+    QVERIFY(w.result() == nullptr);
+    QCOMPARE(w.years_model().rowCount(), 0);
+    QCOMPARE(w.compare_model().rowCount(), 0);
+    QVERIFY(w.summary_value()->text().isEmpty());
+    QVERIFY(w.lock_panel()->isVisible());
+    QVERIFY(!w.tabs()->isVisible());
+    QVERIFY(!w.editor_dock()->isVisible());
+    QVERIFY(w.windowTitle().contains(QStringLiteral("[Locked]")));
+    QCOMPARE(w.security_badge()->text(), QStringLiteral("Locked"));
+
+    // Wrong passphrase on unlock keeps window locked and shows error without leaking secrets.
+    QString err;
+    QVERIFY(!w.unlock_plan(retiretier::SecureBuffer::from_string(wrong), &err));
+    QVERIFY(w.is_locked());
+    QVERIFY(w.unlock_error()->isVisible());
+    QVERIFY(!w.unlock_error()->text().contains(QString::fromStdString(wrong)));
+
+    // Correct passphrase unlocks and restores plan results.
+    done.clear();
+    QVERIFY(w.unlock_plan(retiretier::SecureBuffer::from_string(pass), &err));
+    QVERIFY(done.wait(20000));
+    QVERIFY(!w.is_locked());
+    QVERIFY(!w.lock_panel()->isVisible());
+    QVERIFY(w.tabs()->isVisible());
+    QVERIFY(w.result() != nullptr);
+    QVERIFY(w.years_model().rowCount() > 0);
+    QVERIFY(w.windowTitle().contains(QStringLiteral("[Encrypted]")));
+
+    // Idle auto-lock timer locks automatically after configured inactivity period.
+    w.set_auto_lock_ms_for_test(60);
+    for (int step = 0; step < 30 && !w.is_locked(); ++step) QTest::qWait(50);
+    QVERIFY(w.is_locked());
+    QVERIFY(w.result() == nullptr);
+    QCOMPARE(w.years_model().rowCount(), 0);
+    QVERIFY(w.lock_panel()->isVisible());
   }
 
  private:

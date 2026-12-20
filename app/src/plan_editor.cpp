@@ -31,6 +31,8 @@
 
 #include "retiretier/decimal.hpp"
 #include "retiretier/money.hpp"
+#include "passphrase_dialog.hpp"
+#include "retiretier/crypto.hpp"
 #include "retiretier/plan.hpp"
 
 namespace retiretier::app {
@@ -84,12 +86,6 @@ JsonPath variant_patch_path(int index, const QString& patch_key) {
     p.emplace_back(part.toStdString());
   }
   return p;
-}
-
-QString read_file(const QString& path, bool* ok) {
-  QFile f(path);
-  *ok = f.open(QIODevice::ReadOnly);
-  return *ok ? QString::fromUtf8(f.readAll()) : QString();
 }
 
 // Optional top-level objects that should be removed when their last member is cleared.
@@ -410,20 +406,127 @@ void PlanEditor::update_dirty() {
   }
 }
 
+PlanEditor::~PlanEditor() { clear_sensitive_state(false); }
+
+void PlanEditor::set_encryption(bool encrypted, const SecureBuffer* passphrase, KdfProfile profile) {
+  encrypted_ = encrypted;
+  kdf_profile_ = profile;
+  if (passphrase_) {
+    passphrase_->clear();
+    passphrase_.reset();
+  }
+  if (encrypted && passphrase != nullptr) {
+    passphrase_ = passphrase->clone();
+  }
+}
+
+void PlanEditor::clear_sensitive_state(bool emit_signals) {
+  if (text_) {
+    text_->wipe();
+    text_.reset();
+  }
+  for (std::string& s : undo_) {
+    if (!s.empty()) secure_zero(s.data(), s.size());
+  }
+  undo_.clear();
+  for (std::string& s : redo_) {
+    if (!s.empty()) secure_zero(s.data(), s.size());
+  }
+  redo_.clear();
+  if (passphrase_) {
+    passphrase_->clear();
+    passphrase_.reset();
+  }
+  filling_ = true;
+  for (Field& f : fields_) {
+    if (auto* le = qobject_cast<QLineEdit*>(f.widget)) clear_line_edit_secure(le);
+  }
+  for (VariantField& vf : variant_fields_) {
+    if (auto* le = qobject_cast<QLineEdit*>(vf.widget)) clear_line_edit_secure(le);
+  }
+  if (magi_list_) magi_list_->clear();
+  clear_line_edit_secure(magi_year_);
+  clear_line_edit_secure(magi_amount_);
+  if (ssa44_list_) ssa44_list_->clear();
+  clear_line_edit_secure(ssa44_year_);
+  if (cash_bucket_list_) cash_bucket_list_->clear();
+  clear_line_edit_secure(cash_bucket_name_);
+  clear_line_edit_secure(cash_bucket_balance_);
+  clear_line_edit_secure(cash_bucket_rate_);
+  clear_line_edit_secure(cash_bucket_accrued_);
+  clear_line_edit_secure(cash_bucket_priority_);
+  if (variant_list_) variant_list_->clear();
+  clear_line_edit_secure(variant_name_);
+  if (variant_patch_) variant_patch_->clear();
+  variant_patch_saved_.clear();
+  filling_ = false;
+  tabs_->setEnabled(false);
+  dirty_ = false;
+  if (emit_signals) {
+    emit dirty_changed(false);
+    emit undo_changed();
+  }
+}
+
+std::optional<std::string> PlanEditor::seal_dirty_fields_for_lock() const {
+  if (!dirty_ || !encrypted_ || !passphrase_) return std::nullopt;
+  nlohmann::json draft = nlohmann::json::object();
+  nlohmann::json field_map = nlohmann::json::object();
+  for (const Field& f : fields_) {
+    if (auto* le = qobject_cast<QLineEdit*>(f.widget); le != nullptr && le->text() != shown(f)) {
+      field_map[f.key.toStdString()] = le->text().toStdString();
+    }
+  }
+  if (field_map.empty()) return std::nullopt;
+  draft["fields"] = std::move(field_map);
+  std::string raw = draft.dump();
+  SecureBuffer buf = SecureBuffer::take_string(raw);
+  std::string env = encrypt_plan_text(buf.as_string_view(), *passphrase_, kdf_profile_);
+  buf.clear();
+  return env;
+}
+
+void PlanEditor::restore_dirty_fields_from_lock(const std::string& envelope, const SecureBuffer& passphrase) {
+  SecureBuffer buf = decrypt_plan_text(envelope, passphrase);
+  nlohmann::json draft = parse_plan_json(buf, true);
+  buf.clear();
+  if (!draft.is_object() || !draft.contains("fields") || !draft["fields"].is_object()) return;
+  for (auto it = draft["fields"].begin(); it != draft["fields"].end(); ++it) {
+    if (!it.value().is_string()) continue;
+    if (Field* f = field(QString::fromStdString(it.key())); f != nullptr) {
+      if (auto* le = qobject_cast<QLineEdit*>(f->widget)) {
+        le->setText(QString::fromStdString(it.value().get<std::string>()));
+      }
+    }
+  }
+  update_dirty();
+}
+
 void PlanEditor::load(const QString& path) {
-  bool ok = false;
-  const QString content = read_file(path, &ok);
-  if (path == path_ && text_ && ok && content.toStdString() == text_->text()) return;  // ours, or unchanged
-  path_ = path;
-  if (!ok) {
+  bool was_encrypted = false;
+  SecureBuffer content_buf;
+  try {
+    content_buf = read_plan_file(QFile::encodeName(path).toStdString(),
+                                 passphrase_ ? &*passphrase_ : nullptr, &was_encrypted);
+  } catch (const std::exception& e) {
+    path_ = path;
+    if (text_) text_->wipe();
     text_.reset();
     tabs_->setEnabled(false);
-    show_message(tr("Cannot read %1.").arg(path), true);
+    show_message(tr("Cannot read %1: %2").arg(QFileInfo(path).fileName(), QString::fromUtf8(e.what())), true);
     update_dirty();
     return;
   }
+  if (path == path_ && text_ && content_buf.as_string_view() == text_->text()) {
+    content_buf.clear();
+    return;  // ours, or unchanged
+  }
+  path_ = path;
+  encrypted_ = was_encrypted;
   try {
-    auto next = std::make_unique<JsonText>(content.toStdString());
+    std::string content_str(content_buf.as_string_view());
+    content_buf.clear();
+    auto next = std::make_unique<JsonText>(std::move(content_str));
     if (!next->value().is_object()) throw JsonTextError("the plan file is not a JSON object");
     const int people = next->value().contains("people") && next->value()["people"].is_array()
                            ? static_cast<int>(next->value()["people"].size())
@@ -448,10 +551,15 @@ void PlanEditor::load(const QString& path) {
     fill();
     show_message(tr("Editing %1.").arg(QFileInfo(path).fileName()), false);
   } catch (const std::exception& e) {
+    if (text_) text_->wipe();
     text_.reset();
     tabs_->setEnabled(false);
-    show_message(tr("The file is not valid JSON, so the form is off until it is: %1").arg(QString::fromUtf8(e.what())),
-                 true);
+    if (encrypted_) {
+      show_message(tr("The decrypted plan is not valid JSON, so the form is off until it is fixed."), true);
+    } else {
+      show_message(tr("The file is not valid JSON, so the form is off until it is: %1").arg(QString::fromUtf8(e.what())),
+                   true);
+    }
     update_dirty();
   }
 }
@@ -1753,6 +1861,40 @@ bool PlanEditor::save_as(const QString& target_path) {
   return true;
 }
 
+bool PlanEditor::save_as_encrypted(const QString& target_path, const SecureBuffer& passphrase, KdfProfile profile) {
+  if (!text_ || target_path.isEmpty()) return false;
+  if (dirty_ && !commit_pending()) return false;
+  try {
+    const std::string envelope = encrypt_plan_text(text_->text(), passphrase, profile);
+    write_file_atomic_private(QFile::encodeName(target_path).toStdString(), envelope);
+  } catch (const std::exception& e) {
+    show_message(tr("Could not save encrypted plan: %1").arg(QString::fromUtf8(e.what())), true);
+    return false;
+  }
+  path_ = QFileInfo(target_path).absoluteFilePath();
+  set_encryption(true, &passphrase, profile);
+  show_message(tr("Saved encrypted plan as %1.").arg(QFileInfo(target_path).fileName()), false);
+  emit saved();
+  return true;
+}
+
+bool PlanEditor::save_as_plain(const QString& target_path) {
+  if (!text_ || target_path.isEmpty()) return false;
+  if (dirty_ && !commit_pending()) return false;
+  const bool was_enc = encrypted_;
+  encrypted_ = false;
+  const bool ok = write_to(target_path, text_->text());
+  if (!ok) {
+    encrypted_ = was_enc;
+    return false;
+  }
+  set_encryption(false, nullptr, kdf_profile_);
+  path_ = QFileInfo(target_path).absoluteFilePath();
+  show_message(tr("Saved as %1.").arg(QFileInfo(target_path).fileName()), false);
+  emit saved();
+  return true;
+}
+
 bool PlanEditor::remove_brokerage() {
   if (!text_ || !text_->value().contains("brokerage")) return false;
   JsonText next = *text_;
@@ -2235,6 +2377,20 @@ bool PlanEditor::remove_ssa44_override_year(int year) {
 }
 
 bool PlanEditor::write_to(const QString& target, const std::string& text) {
+  if (encrypted_) {
+    if (!passphrase_) {
+      show_message(tr("Cannot save encrypted plan without an unlocked passphrase."), true);
+      return false;
+    }
+    try {
+      const std::string envelope = encrypt_plan_text(text, *passphrase_, kdf_profile_);
+      write_file_atomic_private(QFile::encodeName(target).toStdString(), envelope);
+      return true;
+    } catch (const std::exception& e) {
+      show_message(tr("Could not save %1: %2").arg(QFileInfo(target).fileName(), QString::fromUtf8(e.what())), true);
+      return false;
+    }
+  }
   QSaveFile out(target);
   if (!out.open(QIODevice::WriteOnly) ||
       out.write(text.data(), static_cast<qint64>(text.size())) != static_cast<qint64>(text.size()) || !out.commit()) {

@@ -196,3 +196,10 @@ and save; the error goes.
 - Plans run on a worker thread; a save during a run starts one more run when
   it ends, and the earlier result is dropped.
 - The year-by-year notes quote nominal amounts even in start-year dollars.
+
+## Encrypted plans and auto-lock
+
+- **Open and save encrypted plans:** `File > Open plan…` auto-detects encrypted `.rtplan` files and prompts for the passphrase. Use `File > Save Encrypted…` (or `File > Save As…` with `.rtplan`) to encrypt a plan with Argon2id + XChaCha20-Poly1305 and `0600` file permissions.
+- **Change passphrase:** `File > Change Passphrase…` verifies the current passphrase and re-encrypts the file atomically with a fresh salt and nonce.
+- **Lock and auto-lock:** Choose `File > Lock Plan Now` (`Ctrl+L`) or configure `File > Auto-Lock Timeout` (default 15 minutes) to automatically wipe in-memory keys, plaintext, tables, and charts after inactivity and require your passphrase to unlock.
+- See [docs/encryption.md](encryption.md) for the envelope format, CLI commands, and memory-hygiene details.
