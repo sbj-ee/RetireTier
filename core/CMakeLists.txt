@@ -24,6 +24,8 @@ add_library(retiretier-core
   src/strategy_search.cpp
   src/json_text.cpp
   src/crypto.cpp
+  src/privacy.cpp
+  src/keychain.cpp
   ${PROJECT_BINARY_DIR}/generated/retiretier/report_template.hpp)
 add_library(retiretier::core ALIAS retiretier-core)
 
@@ -47,4 +49,7 @@ target_include_directories(retiretier-core
 find_package(Threads REQUIRED)
 target_link_libraries(retiretier-core PUBLIC nlohmann_json::nlohmann_json PRIVATE Threads::Threads ${RETIRETIER_LIBSODIUM_TARGET})
 target_compile_features(retiretier-core PUBLIC cxx_std_20)
+if(APPLE)
+  target_link_libraries(retiretier-core PRIVATE "-framework Security" "-framework CoreFoundation")
+endif()
 retiretier_set_warnings(retiretier-core)

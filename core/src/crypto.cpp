@@ -491,4 +491,210 @@ void change_plan_file_passphrase(const std::filesystem::path& path, const Secure
   write_file_atomic_private(path, reencrypted);
 }
 
+
+namespace {
+
+std::string build_export_aad(std::string_view content_type, std::uint64_t opslimit, std::size_t memlimit,
+                             std::string_view salt_b64, std::string_view nonce_b64) {
+  std::ostringstream os;
+  os << kEncryptedExportFormat << "|v" << kEncryptedExportVersion << '|' << content_type << '|' << kKdfAlgorithm
+     << '|' << opslimit << '|' << memlimit << '|' << salt_b64 << '|' << kCipherAlgorithm << '|' << nonce_b64;
+  return os.str();
+}
+
+}  // namespace
+
+bool is_encrypted_export_text(std::string_view text) noexcept {
+  if (text.find(kEncryptedExportFormat) == std::string_view::npos) return false;
+  try {
+    const nlohmann::json doc = nlohmann::json::parse(text.begin(), text.end());
+    return doc.is_object() && doc.contains("format") && doc["format"].is_string() &&
+           doc["format"].get<std::string>() == kEncryptedExportFormat;
+  } catch (...) {
+    return false;
+  }
+}
+
+std::string encrypt_export_text(std::string_view plaintext, std::string_view content_type,
+                                const SecureBuffer& passphrase, KdfProfile profile) {
+  init_crypto();
+  if (passphrase.empty()) {
+    throw CryptoError(CryptoErrorCode::InvalidArgument, "passphrase must not be empty");
+  }
+  if (content_type.empty()) {
+    throw CryptoError(CryptoErrorCode::InvalidArgument, "export content_type must not be empty");
+  }
+
+  const KdfParams params = kdf_params_for(profile);
+  std::array<std::uint8_t, crypto_pwhash_SALTBYTES> salt{};
+  std::array<std::uint8_t, crypto_aead_xchacha20poly1305_ietf_NPUBBYTES> nonce{};
+  randombytes_buf(salt.data(), salt.size());
+  randombytes_buf(nonce.data(), nonce.size());
+
+  const std::string salt_b64 = b64_encode(salt.data(), salt.size());
+  const std::string nonce_b64 = b64_encode(nonce.data(), nonce.size());
+  const std::string aad = build_export_aad(content_type, params.opslimit, params.memlimit, salt_b64, nonce_b64);
+
+  SecureBuffer key = derive_key(passphrase, salt.data(), params.opslimit, params.memlimit);
+
+  std::vector<std::uint8_t> ciphertext(plaintext.size() + crypto_aead_xchacha20poly1305_ietf_ABYTES);
+  unsigned long long ct_len = 0;
+  if (crypto_aead_xchacha20poly1305_ietf_encrypt(
+          ciphertext.data(), &ct_len, reinterpret_cast<const std::uint8_t*>(plaintext.data()),
+          static_cast<unsigned long long>(plaintext.size()),
+          reinterpret_cast<const std::uint8_t*>(aad.data()), static_cast<unsigned long long>(aad.size()), nullptr,
+          nonce.data(), key.data()) != 0) {
+    throw CryptoError(CryptoErrorCode::InternalError, "export encryption failed");
+  }
+  ciphertext.resize(static_cast<std::size_t>(ct_len));
+  key.clear();
+
+  nlohmann::json envelope;
+  envelope["format"] = std::string(kEncryptedExportFormat);
+  envelope["version"] = kEncryptedExportVersion;
+  envelope["content_type"] = std::string(content_type);
+  envelope["kdf"] = {
+      {"algorithm", std::string(kKdfAlgorithm)},
+      {"opslimit", params.opslimit},
+      {"memlimit", params.memlimit},
+      {"salt", salt_b64},
+  };
+  envelope["cipher"] = {
+      {"algorithm", std::string(kCipherAlgorithm)},
+      {"nonce", nonce_b64},
+  };
+  envelope["ciphertext"] = b64_encode(ciphertext.data(), ciphertext.size());
+  return envelope.dump(2) + "\n";
+}
+
+DecryptedExport decrypt_export_text(std::string_view envelope_text, const SecureBuffer& passphrase) {
+  init_crypto();
+  if (passphrase.empty()) {
+    throw CryptoError(CryptoErrorCode::InvalidArgument, "passphrase must not be empty");
+  }
+
+  nlohmann::json envelope;
+  try {
+    envelope = nlohmann::json::parse(envelope_text.begin(), envelope_text.end());
+  } catch (const nlohmann::json::parse_error&) {
+    throw CryptoError(CryptoErrorCode::CorruptEnvelope, "encrypted export file is not valid JSON");
+  }
+
+  if (!envelope.is_object() || !envelope.contains("format") || !envelope["format"].is_string() ||
+      envelope["format"].get<std::string>() != kEncryptedExportFormat) {
+    throw CryptoError(CryptoErrorCode::CorruptEnvelope, "file is not a RetireTier encrypted export envelope");
+  }
+
+  if (!envelope.contains("version") || !envelope["version"].is_number_integer()) {
+    throw CryptoError(CryptoErrorCode::CorruptEnvelope, "encrypted export envelope is missing integer version");
+  }
+  const int version = envelope["version"].get<int>();
+  if (version != kEncryptedExportVersion) {
+    throw CryptoError(CryptoErrorCode::UnsupportedVersion,
+                      "unsupported encrypted export envelope version: " + std::to_string(version));
+  }
+
+  if (!envelope.contains("content_type") || !envelope["content_type"].is_string() ||
+      envelope["content_type"].get<std::string>().empty() || !envelope.contains("kdf") ||
+      !envelope["kdf"].is_object() || !envelope.contains("cipher") || !envelope["cipher"].is_object() ||
+      !envelope.contains("ciphertext") || !envelope["ciphertext"].is_string()) {
+    throw CryptoError(CryptoErrorCode::CorruptEnvelope, "encrypted export envelope is missing required fields");
+  }
+
+  const std::string content_type = envelope["content_type"].get<std::string>();
+  const auto& kdf = envelope["kdf"];
+  const auto& cipher = envelope["cipher"];
+
+  if (!kdf.contains("algorithm") || !kdf["algorithm"].is_string() || !kdf.contains("opslimit") ||
+      !kdf["opslimit"].is_number_unsigned() || !kdf.contains("memlimit") || !kdf["memlimit"].is_number_unsigned() ||
+      !kdf.contains("salt") || !kdf["salt"].is_string()) {
+    throw CryptoError(CryptoErrorCode::CorruptEnvelope, "encrypted export envelope has malformed kdf section");
+  }
+  if (kdf["algorithm"].get<std::string>() != kKdfAlgorithm) {
+    throw CryptoError(CryptoErrorCode::UnsupportedAlgorithm, "unsupported KDF algorithm in encrypted export envelope");
+  }
+
+  const std::uint64_t opslimit = kdf["opslimit"].get<std::uint64_t>();
+  const std::uint64_t memlimit_u64 = kdf["memlimit"].get<std::uint64_t>();
+  if (opslimit < crypto_pwhash_OPSLIMIT_MIN || opslimit > kMaxOpsLimit ||
+      memlimit_u64 < crypto_pwhash_MEMLIMIT_MIN || memlimit_u64 > kMaxMemLimit) {
+    throw CryptoError(CryptoErrorCode::CorruptEnvelope,
+                      "encrypted export envelope KDF parameters are out of supported bounds");
+  }
+  const std::size_t memlimit = static_cast<std::size_t>(memlimit_u64);
+
+  if (!cipher.contains("algorithm") || !cipher["algorithm"].is_string() || !cipher.contains("nonce") ||
+      !cipher["nonce"].is_string()) {
+    throw CryptoError(CryptoErrorCode::CorruptEnvelope, "encrypted export envelope has malformed cipher section");
+  }
+  if (cipher["algorithm"].get<std::string>() != kCipherAlgorithm) {
+    throw CryptoError(CryptoErrorCode::UnsupportedAlgorithm,
+                      "unsupported cipher algorithm in encrypted export envelope");
+  }
+
+  const std::string salt_b64 = kdf["salt"].get<std::string>();
+  const std::string nonce_b64 = cipher["nonce"].get<std::string>();
+  const std::vector<std::uint8_t> salt = b64_decode(salt_b64, "kdf.salt");
+  const std::vector<std::uint8_t> nonce = b64_decode(nonce_b64, "cipher.nonce");
+  const std::vector<std::uint8_t> ciphertext = b64_decode(envelope["ciphertext"].get<std::string>(), "ciphertext");
+
+  if (salt.size() != crypto_pwhash_SALTBYTES) {
+    throw CryptoError(CryptoErrorCode::CorruptEnvelope, "encrypted export envelope salt has invalid length");
+  }
+  if (nonce.size() != crypto_aead_xchacha20poly1305_ietf_NPUBBYTES) {
+    throw CryptoError(CryptoErrorCode::CorruptEnvelope, "encrypted export envelope nonce has invalid length");
+  }
+  if (ciphertext.size() < crypto_aead_xchacha20poly1305_ietf_ABYTES) {
+    throw CryptoError(CryptoErrorCode::CorruptEnvelope, "encrypted export envelope ciphertext is truncated");
+  }
+
+  const std::string aad = build_export_aad(content_type, opslimit, memlimit, salt_b64, nonce_b64);
+  SecureBuffer key = derive_key(passphrase, salt.data(), opslimit, memlimit);
+
+  const std::size_t max_plain_len = ciphertext.size() - crypto_aead_xchacha20poly1305_ietf_ABYTES;
+  SecureBuffer plaintext(max_plain_len);
+  unsigned long long plain_len = 0;
+
+  const int rc = crypto_aead_xchacha20poly1305_ietf_decrypt(
+      plaintext.data(), &plain_len, nullptr, ciphertext.data(), static_cast<unsigned long long>(ciphertext.size()),
+      reinterpret_cast<const std::uint8_t*>(aad.data()), static_cast<unsigned long long>(aad.size()), nonce.data(),
+      key.data());
+  key.clear();
+
+  if (rc != 0 || plain_len != max_plain_len) {
+    plaintext.clear();
+    throw CryptoError(CryptoErrorCode::WrongPassphraseOrTampered,
+                      "decryption failed: incorrect passphrase or tampered export file");
+  }
+
+  return DecryptedExport{content_type, std::move(plaintext)};
+}
+
+void write_encrypted_export_file(const std::filesystem::path& out_path, std::string_view plaintext,
+                                 std::string_view content_type, const SecureBuffer& passphrase, KdfProfile profile) {
+  const std::string envelope = encrypt_export_text(plaintext, content_type, passphrase, profile);
+  write_file_atomic_private(out_path, envelope);
+}
+
+DecryptedExport read_encrypted_export_file(const std::filesystem::path& in_path, const SecureBuffer& passphrase) {
+  const std::string raw = read_raw_file(in_path);
+  return decrypt_export_text(raw, passphrase);
+}
+
+void create_encrypted_plan_backup(const std::filesystem::path& src_plan_path,
+                                  const std::filesystem::path& out_backup_path,
+                                  const SecureBuffer* src_passphrase, const SecureBuffer& backup_passphrase,
+                                  KdfProfile profile) {
+  if (backup_passphrase.empty()) {
+    throw CryptoError(CryptoErrorCode::InvalidArgument, "backup passphrase must not be empty");
+  }
+  bool was_encrypted = false;
+  SecureBuffer plaintext = read_plan_file(src_plan_path, src_passphrase, &was_encrypted);
+  // Ensure valid JSON before writing the backup.
+  (void)parse_plan_json(plaintext, was_encrypted);
+  const std::string envelope = encrypt_plan_text(plaintext.as_string_view(), backup_passphrase, profile);
+  plaintext.clear();
+  write_file_atomic_private(out_backup_path, envelope);
+}
+
 }  // namespace retiretier
