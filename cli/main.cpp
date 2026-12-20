@@ -64,6 +64,8 @@
 #endif
 
 #include "retiretier/crypto.hpp"
+#include "retiretier/keychain.hpp"
+#include "retiretier/privacy.hpp"
 #include "retiretier/version.hpp"
 
 namespace {
@@ -100,6 +102,7 @@ bool stress_flag(const std::string& flag, const std::string& v, retiretier::Stre
 struct PassphraseSource {
   std::optional<std::string> file;
   std::optional<std::string> env;
+  bool use_keychain = false;
 };
 
 void strip_line_ending(std::string& s) {
@@ -198,18 +201,38 @@ retiretier::KdfProfile parse_kdf_profile(const std::string& name) {
   throw std::invalid_argument("--kdf must be moderate or interactive (got '" + name + "')");
 }
 
-nlohmann::json load_plan_doc(const std::string& path, const PassphraseSource& pass_source) {
+retiretier::SecureBuffer resolve_plan_passphrase(const PassphraseSource& src, const std::string& plan_path,
+                                                 const std::string& prompt, bool confirm) {
+  if (src.use_keychain && !src.file && !src.env) {
+    auto store = retiretier::create_os_keychain_store();
+    if (!store->is_available()) {
+      throw std::runtime_error("OS keychain is not available (" + store->backend_name() +
+                               "); pass --passphrase-file or --passphrase-env instead");
+    }
+    auto lookup = retiretier::retrieve_plan_passphrase(*store, plan_path);
+    if (lookup.ok()) {
+      return std::move(*lookup.secret);
+    }
+    throw std::runtime_error("OS keychain lookup failed: " + lookup.message);
+  }
+  return resolve_passphrase(src, prompt, confirm);
+}
+
+nlohmann::json load_plan_doc(const std::string& path, const PassphraseSource& pass_source,
+                             bool* was_encrypted_out = nullptr) {
   const bool encrypted = retiretier::is_encrypted_plan_file(path);
   bool was_encrypted = false;
   if (!encrypted) {
+    if (was_encrypted_out) *was_encrypted_out = false;
     retiretier::SecureBuffer text = retiretier::read_plan_file(path, nullptr, &was_encrypted);
     nlohmann::json doc = retiretier::parse_plan_json(text, false);
     text.clear();
     return doc;
   }
-  retiretier::SecureBuffer pass = resolve_passphrase(pass_source, "Enter plan passphrase: ", false);
+  retiretier::SecureBuffer pass = resolve_plan_passphrase(pass_source, path, "Enter plan passphrase: ", false);
   retiretier::SecureBuffer text = retiretier::read_plan_file(path, &pass, &was_encrypted);
   pass.clear();
+  if (was_encrypted_out) *was_encrypted_out = was_encrypted;
   nlohmann::json doc = retiretier::parse_plan_json(text, true);
   text.clear();
   return doc;
@@ -225,6 +248,8 @@ void extract_passphrase_flags(std::vector<std::string>& args, PassphraseSource& 
     } else if (args[i] == "--passphrase-env") {
       if (i + 1 >= args.size()) throw std::invalid_argument("--passphrase-env requires a variable name");
       src.env = args[++i];
+    } else if (args[i] == "--use-keychain") {
+      src.use_keychain = true;
     } else {
       kept.push_back(std::move(args[i]));
     }
@@ -271,8 +296,16 @@ int usage() {
                "  retiretier-cli passwd <plan.rtplan> [--kdf moderate|interactive]\n"
                "                        [--passphrase-file <path> | --passphrase-env <VAR>]\n"
                "                        [--new-passphrase-file <path> | --new-passphrase-env <VAR>]\n"
-               "    Encrypted plans work with plan, compare, stress, claiming, search, and report\n"
-               "    using --passphrase-file <path>, --passphrase-env <VAR>, or an interactive TTY prompt.\n";
+               "  retiretier-cli backup <plan.json|plan.rtplan> -o <backup.rtplan> [--kdf moderate|interactive]\n"
+               "                        [--passphrase-file <path> | --passphrase-env <VAR> | --use-keychain]\n"
+               "                        [--backup-passphrase-file <path> | --backup-passphrase-env <VAR>]\n"
+               "  retiretier-cli decrypt-export <export.enc> -o <out>\n"
+               "                                [--passphrase-file <path> | --passphrase-env <VAR>]\n"
+               "  retiretier-cli privacy-status [--json]\n"
+               "  retiretier-cli keychain <status | store <plan.rtplan> | forget <plan.rtplan>>\n"
+               "    Encrypted plans work with plan, compare, stress, claiming, search, report, and backup\n"
+               "    using --passphrase-file <path>, --passphrase-env <VAR>, --use-keychain, or a TTY prompt.\n"
+               "    report also accepts --encrypt-output, --encrypted-only, --export-passphrase-file/env, --kdf.\n";
   return 2;
 }
 
@@ -996,8 +1029,132 @@ int main(int argc, char** argv) {
     PassphraseSource pass_source;
     if (args[0] == "plan" || args[0] == "compare" || args[0] == "stress" || args[0] == "claiming" ||
         args[0] == "search" || args[0] == "report" || args[0] == "encrypt" || args[0] == "decrypt" ||
-        args[0] == "passwd" || args[0] == "change-passphrase") {
+        args[0] == "passwd" || args[0] == "change-passphrase" || args[0] == "backup" ||
+        args[0] == "decrypt-export" || args[0] == "keychain") {
       extract_passphrase_flags(args, pass_source);
+    }
+    if (args[0] == "privacy-status") {
+      bool as_json = false;
+      for (std::size_t i = 1; i < args.size(); ++i) {
+        if (args[i] == "--json") {
+          as_json = true;
+        } else {
+          return usage();
+        }
+      }
+      const retiretier::PrivacyPolicy policy{};
+      const auto keychain = retiretier::create_os_keychain_store();
+      if (as_json) {
+        nlohmann::json j = {
+            {"allow_update_checks", policy.network.allow_update_checks},
+            {"allow_rules_update_checks", policy.network.allow_rules_update_checks},
+            {"fully_offline", policy.network.is_fully_offline()},
+            {"encrypted_only_exports", policy.encrypted_only_exports},
+            {"keychain_available", keychain->is_available()},
+            {"keychain_backend", keychain->backend_name()},
+        };
+        std::cout << j.dump(2) << '\n';
+      } else {
+        std::cout << "offline_by_default: " << (policy.network.is_fully_offline() ? "true" : "false") << '\n'
+                  << "allow_update_checks: " << (policy.network.allow_update_checks ? "true" : "false") << '\n'
+                  << "allow_rules_update_checks: " << (policy.network.allow_rules_update_checks ? "true" : "false") << '\n'
+                  << "encrypted_only_exports: " << (policy.encrypted_only_exports ? "true" : "false") << '\n'
+                  << "keychain_backend: " << keychain->backend_name() << '\n'
+                  << "keychain_available: " << (keychain->is_available() ? "true" : "false") << '\n';
+      }
+      return 0;
+    }
+    if (args[0] == "keychain" && args.size() >= 2) {
+      auto store = retiretier::create_os_keychain_store();
+      if (args[1] == "status" && args.size() == 2) {
+        std::cout << "backend: " << store->backend_name() << '\n'
+                  << "available: " << (store->is_available() ? "true" : "false") << '\n';
+        return 0;
+      }
+      if (args[1] == "store" && args.size() == 3) {
+        if (!store->is_available()) {
+          throw std::runtime_error("OS keychain is not available (" + store->backend_name() + ")");
+        }
+        retiretier::SecureBuffer pass = resolve_passphrase(pass_source, "Enter passphrase to store in OS keychain: ", false);
+        const auto res = retiretier::store_plan_passphrase(*store, args[2], pass);
+        pass.clear();
+        if (!res.ok()) throw std::runtime_error("keychain store failed: " + res.message);
+        std::cout << "stored passphrase in " << store->backend_name() << " for " << args[2] << '\n';
+        return 0;
+      }
+      if (args[1] == "forget" && args.size() == 3) {
+        if (!store->is_available()) {
+          throw std::runtime_error("OS keychain is not available (" + store->backend_name() + ")");
+        }
+        const auto res = retiretier::remove_plan_passphrase(*store, args[2]);
+        if (!res.ok() && res.status != retiretier::KeychainStatus::NotFound) {
+          throw std::runtime_error("keychain forget failed: " + res.message);
+        }
+        std::cout << "removed saved passphrase for " << args[2] << '\n';
+        return 0;
+      }
+      return usage();
+    }
+    if (args[0] == "backup" && args.size() >= 2) {
+      const std::string in_path = args[1];
+      std::optional<std::string> out_path;
+      PassphraseSource backup_source;
+      retiretier::KdfProfile profile = retiretier::KdfProfile::Moderate;
+      for (std::size_t i = 2; i < args.size(); ++i) {
+        if ((args[i] == "-o" || args[i] == "--out") && i + 1 < args.size()) {
+          out_path = args[++i];
+        } else if (args[i] == "--backup-passphrase-file" && i + 1 < args.size()) {
+          backup_source.file = args[++i];
+        } else if (args[i] == "--backup-passphrase-env" && i + 1 < args.size()) {
+          backup_source.env = args[++i];
+        } else if (args[i] == "--kdf" && i + 1 < args.size()) {
+          profile = parse_kdf_profile(args[++i]);
+        } else {
+          return usage();
+        }
+      }
+      if (!out_path) {
+        throw std::invalid_argument("backup: specify -o <backup.rtplan>");
+      }
+      const bool src_encrypted = retiretier::is_encrypted_plan_file(in_path);
+      std::optional<retiretier::SecureBuffer> src_pass;
+      if (src_encrypted) {
+        src_pass = resolve_plan_passphrase(pass_source, in_path, "Enter plan passphrase: ", false);
+      }
+      retiretier::SecureBuffer backup_pass;
+      if (backup_source.file || backup_source.env) {
+        backup_pass = resolve_passphrase(backup_source, "Enter backup passphrase: ", true);
+      } else if (src_pass) {
+        backup_pass = src_pass->clone();
+      } else {
+        backup_pass = resolve_passphrase(pass_source, "Enter backup passphrase: ", true);
+      }
+      retiretier::create_encrypted_plan_backup(in_path, *out_path, src_pass ? &*src_pass : nullptr, backup_pass, profile);
+      if (src_pass) src_pass->clear();
+      backup_pass.clear();
+      std::cout << "wrote encrypted backup " << *out_path << '\n';
+      return 0;
+    }
+    if (args[0] == "decrypt-export" && args.size() >= 2) {
+      const std::string in_path = args[1];
+      std::optional<std::string> out_path;
+      for (std::size_t i = 2; i < args.size(); ++i) {
+        if ((args[i] == "-o" || args[i] == "--out") && i + 1 < args.size()) {
+          out_path = args[++i];
+        } else {
+          return usage();
+        }
+      }
+      if (!out_path) {
+        throw std::invalid_argument("decrypt-export: specify -o <out>");
+      }
+      retiretier::SecureBuffer pass = resolve_passphrase(pass_source, "Enter export passphrase: ", false);
+      retiretier::DecryptedExport dec = retiretier::read_encrypted_export_file(in_path, pass);
+      pass.clear();
+      retiretier::write_file_atomic_private(*out_path, dec.plaintext.as_string_view());
+      dec.plaintext.clear();
+      std::cout << "decrypted export (" << dec.content_type << ") to " << *out_path << '\n';
+      return 0;
     }
     if (args[0] == "encrypt" && args.size() >= 2) {
       const std::string in_path = args[1];
@@ -1032,14 +1189,22 @@ int main(int argc, char** argv) {
       const std::string in_path = args[1];
       std::optional<std::string> out_path;
       bool in_place = false;
+      bool encrypted_only = false;
       for (std::size_t i = 2; i < args.size(); ++i) {
         if ((args[i] == "-o" || args[i] == "--out") && i + 1 < args.size()) {
           out_path = args[++i];
         } else if (args[i] == "--in-place") {
           in_place = true;
+        } else if (args[i] == "--encrypted-only") {
+          encrypted_only = true;
         } else {
           return usage();
         }
+      }
+      if (encrypted_only) {
+        retiretier::PrivacyPolicy policy;
+        policy.encrypted_only_exports = true;
+        retiretier::require_plaintext_export_allowed(policy, "plaintext plan decryption");
       }
       if (in_place && out_path) {
         throw std::invalid_argument("decrypt: use either -o <path> or --in-place, not both");
@@ -1048,7 +1213,7 @@ int main(int argc, char** argv) {
         throw std::invalid_argument("decrypt: specify -o <out.json> or --in-place");
       }
       const std::string target = in_place ? in_path : *out_path;
-      retiretier::SecureBuffer pass = resolve_passphrase(pass_source, "Enter plan passphrase: ", false);
+      retiretier::SecureBuffer pass = resolve_plan_passphrase(pass_source, in_path, "Enter plan passphrase: ", false);
       retiretier::decrypt_plan_file(in_path, target, pass);
       pass.clear();
       std::cout << "decrypted " << target << '\n';
@@ -1331,11 +1496,24 @@ int main(int argc, char** argv) {
       retiretier::StressSpec spec;
       bool have_stocks = false, have_inflation = false, stress_flags = false;
       bool search = false, search_flags = false;
+      bool encrypt_output = false, encrypted_only = false;
+      PassphraseSource export_pass_source;
+      retiretier::KdfProfile export_kdf = retiretier::KdfProfile::Moderate;
       retiretier::SearchSpec search_spec;
       for (std::size_t i = 3; i < args.size(); i += 2) {
         if (args[i] == "--search") {
           search = true;
           --i;  // takes no value
+          continue;
+        }
+        if (args[i] == "--encrypt-output") {
+          encrypt_output = true;
+          --i;
+          continue;
+        }
+        if (args[i] == "--encrypted-only") {
+          encrypted_only = true;
+          --i;
           continue;
         }
         if (i + 1 >= args.size()) return usage();
@@ -1345,6 +1523,12 @@ int main(int argc, char** argv) {
         }
         if (args[i] == "-o" || args[i] == "--out") {
           out_path = args[i + 1];
+        } else if (args[i] == "--export-passphrase-file") {
+          export_pass_source.file = args[i + 1];
+        } else if (args[i] == "--export-passphrase-env") {
+          export_pass_source.env = args[i + 1];
+        } else if (args[i] == "--kdf") {
+          export_kdf = parse_kdf_profile(args[i + 1]);
         } else if (args[i] == "--returns") {
           returns_path = args[i + 1];
         } else if (args[i] == "--claiming") {
@@ -1369,6 +1553,11 @@ int main(int argc, char** argv) {
       if (!out_path) {
         std::cerr << "error: report needs -o <report.html>\n";
         return 2;
+      }
+      if (encrypted_only && !encrypt_output) {
+        retiretier::PrivacyPolicy policy;
+        policy.encrypted_only_exports = true;
+        retiretier::require_plaintext_export_allowed(policy, "unencrypted HTML report export");
       }
       if (search_flags && !search) {
         std::cerr << "error: search flags need --search\n";
@@ -1421,16 +1610,31 @@ int main(int argc, char** argv) {
       const auto html = retiretier::report_html(
           retiretier::report_data(plans, results, stress ? &*stress : nullptr, claiming ? &*claiming : nullptr,
                                   inflation, searched ? &*searched : nullptr));
-      std::ofstream out(*out_path, std::ios::binary | std::ios::trunc);
-      if (!out) throw std::runtime_error("cannot write " + *out_path);
-      out << html;
-      out.close();
-      if (!out) throw std::runtime_error("cannot write " + *out_path);
-      std::cout << "wrote " << *out_path << " (" << plans.size() << (plans.size() == 1 ? " plan" : " plans");
-      if (stress) std::cout << ", " << stress->result.sequences.size() << " stress runs";
-      if (claiming) std::cout << ", " << claiming->result.runs.size() << " claiming combinations";
-      if (searched) std::cout << ", " << searched->result.combinations << " strategies searched";
-      std::cout << "); open it in a browser\n";
+      if (encrypt_output) {
+        const PassphraseSource& eff_src =
+            (export_pass_source.file || export_pass_source.env) ? export_pass_source : pass_source;
+        retiretier::SecureBuffer export_pass =
+            resolve_plan_passphrase(eff_src, args[2], "Enter passphrase for encrypted report: ", true);
+        retiretier::write_encrypted_export_file(*out_path, html, "text/html", export_pass, export_kdf);
+        export_pass.clear();
+        std::cout << "wrote encrypted report " << *out_path << " (" << plans.size()
+                  << (plans.size() == 1 ? " plan" : " plans");
+        if (stress) std::cout << ", " << stress->result.sequences.size() << " stress runs";
+        if (claiming) std::cout << ", " << claiming->result.runs.size() << " claiming combinations";
+        if (searched) std::cout << ", " << searched->result.combinations << " strategies searched";
+        std::cout << ")\n";
+      } else {
+        std::ofstream out(*out_path, std::ios::binary | std::ios::trunc);
+        if (!out) throw std::runtime_error("cannot write " + *out_path);
+        out << html;
+        out.close();
+        if (!out) throw std::runtime_error("cannot write " + *out_path);
+        std::cout << "wrote " << *out_path << " (" << plans.size() << (plans.size() == 1 ? " plan" : " plans");
+        if (stress) std::cout << ", " << stress->result.sequences.size() << " stress runs";
+        if (claiming) std::cout << ", " << claiming->result.runs.size() << " claiming combinations";
+        if (searched) std::cout << ", " << searched->result.combinations << " strategies searched";
+        std::cout << "); open it in a browser\n";
+      }
       return 0;
     }
     bool per_person = false;

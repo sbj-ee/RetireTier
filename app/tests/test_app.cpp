@@ -29,6 +29,11 @@
 #include "chart.hpp"
 #include "format.hpp"
 #include "main_window.hpp"
+#include "passphrase_dialog.hpp"
+#include "privacy_dialog.hpp"
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
 #include "models.hpp"
 #include "plan_editor.hpp"
 #include "plan_session.hpp"
@@ -2065,6 +2070,211 @@ class AppTest : public QObject {
     QVERIFY(w.result() == nullptr);
     QCOMPARE(w.years_model().rowCount(), 0);
     QVERIFY(w.lock_panel()->isVisible());
+  }
+
+  void privacy_network_switches_and_persistence() {
+    // Ensure clean QSettings keys.
+    QSettings s;
+    s.remove(QStringLiteral("privacy"));
+
+    MainWindow w(QStringLiteral(RETIRETIER_SOURCE_DIR "/rules"));
+    const PrivacyPolicy def = w.privacy_policy();
+    QVERIFY(!def.network.allow_update_checks);
+    QVERIFY(!def.network.allow_rules_update_checks);
+    QVERIFY(def.network.is_fully_offline());
+    QVERIFY(!def.encrypted_only_exports);
+    QCOMPARE(w.network_badge()->text(), QStringLiteral("Offline"));
+
+    // Both network features fail closed by default.
+    QString err;
+    QVERIFY(!w.check_network_allowed(NetworkFeature::AppUpdateCheck, &err));
+    QVERIFY(err.contains(QStringLiteral("offline by default"), Qt::CaseInsensitive));
+    QVERIFY(!w.check_network_allowed(NetworkFeature::RulesUpdateCheck, &err));
+    QVERIFY(err.contains(QStringLiteral("offline by default"), Qt::CaseInsensitive));
+
+    // PrivacyDialog displays default offline state and toggles cleanly.
+    PrivacyDialog dlg(def, QStringLiteral("Memory Keychain (test)"), true, false);
+    QVERIFY(!dlg.update_checks_box()->isChecked());
+    QVERIFY(!dlg.rules_checks_box()->isChecked());
+    QVERIFY(!dlg.encrypted_only_box()->isChecked());
+    QVERIFY(dlg.offline_status_label()->text().contains(QStringLiteral("Offline mode active")));
+    dlg.update_checks_box()->setChecked(true);
+    QVERIFY(dlg.offline_status_label()->text().contains(QStringLiteral("Optional update checks enabled")));
+    dlg.encrypted_only_box()->setChecked(true);
+
+    // Persisting policy updates badge and survives MainWindow restart.
+    w.set_privacy_policy(dlg.policy());
+    QVERIFY(w.check_network_allowed(NetworkFeature::AppUpdateCheck));
+    QVERIFY(!w.check_network_allowed(NetworkFeature::RulesUpdateCheck));
+    QVERIFY(w.network_badge()->text().contains(QStringLiteral("Encrypted-Only")));
+
+    MainWindow w2(QStringLiteral(RETIRETIER_SOURCE_DIR "/rules"));
+    QVERIFY(w2.privacy_policy().network.allow_update_checks);
+    QVERIFY(!w2.privacy_policy().network.allow_rules_update_checks);
+    QVERIFY(w2.privacy_policy().encrypted_only_exports);
+
+    // Restore default offline policy for subsequent tests.
+    w2.set_privacy_policy(PrivacyPolicy{});
+    QVERIFY(w2.privacy_policy().network.is_fully_offline());
+    QCOMPARE(w2.network_badge()->text(), QStringLiteral("Offline"));
+  }
+
+  void encrypted_only_exports_and_backups() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString plain_path = dir.filePath(QStringLiteral("plan.json"));
+    const QString blocked_plain = dir.filePath(QStringLiteral("blocked.json"));
+    const QString blocked_html = dir.filePath(QStringLiteral("blocked.html"));
+    const QString enc_backup = dir.filePath(QStringLiteral("backup.rtplan"));
+    const QString enc_report = dir.filePath(QStringLiteral("report.html.enc"));
+    QVERIFY(QFile::copy(QStringLiteral(RETIRETIER_SOURCE_DIR "/docs/example-compare.json"), plain_path));
+
+    MainWindow w(QStringLiteral(RETIRETIER_SOURCE_DIR "/rules"));
+    w.set_kdf_profile_for_test(retiretier::KdfProfile::FastTest);
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    w.open(plain_path);
+    QVERIFY(done.wait(20000));
+    QVERIFY(w.result() != nullptr);
+
+    PrivacyPolicy strict{};
+    strict.encrypted_only_exports = true;
+    w.set_privacy_policy(strict);
+
+    // Plaintext JSON Save As and unencrypted HTML export are blocked.
+    QString err;
+    QVERIFY(!w.save_plain_to(blocked_plain, &err));
+    QVERIFY(err.contains(QStringLiteral("encrypted-only"), Qt::CaseInsensitive));
+    QVERIFY(!QFile::exists(blocked_plain));
+
+    QVERIFY(!w.export_report_to(blocked_html, false, nullptr, &err));
+    QVERIFY(err.contains(QStringLiteral("encrypted-only"), Qt::CaseInsensitive));
+    QVERIFY(!QFile::exists(blocked_html));
+
+    // Encrypted backup succeeds with 0600 permissions and decrypts cleanly.
+    const std::string backup_pass = "synthetic-gui-backup-pass-example";
+    QVERIFY(w.create_encrypted_backup(enc_backup, retiretier::SecureBuffer::from_string(backup_pass), &err));
+    QVERIFY(QFile::exists(enc_backup));
+    QVERIFY(retiretier::is_encrypted_plan_file(enc_backup.toStdString()));
+#ifndef _WIN32
+    struct stat st_bak {};
+    QVERIFY(::stat(QFile::encodeName(enc_backup).constData(), &st_bak) == 0);
+    QCOMPARE(static_cast<int>(st_bak.st_mode & 0777), 0600);
+#endif
+
+    // Encrypted HTML report export succeeds with 0600 permissions and round-trips.
+    const retiretier::SecureBuffer rep_pass = retiretier::SecureBuffer::from_string("synthetic-gui-report-pass-example");
+    QVERIFY(w.export_report_to(enc_report, true, &rep_pass, &err));
+    QVERIFY(QFile::exists(enc_report));
+#ifndef _WIN32
+    struct stat st_rep {};
+    QVERIFY(::stat(QFile::encodeName(enc_report).constData(), &st_rep) == 0);
+    QCOMPARE(static_cast<int>(st_rep.st_mode & 0777), 0600);
+#endif
+    retiretier::DecryptedExport dec = retiretier::read_encrypted_export_file(enc_report.toStdString(), rep_pass);
+    QCOMPARE(dec.content_type, std::string("text/html"));
+    QVERIFY(dec.plaintext.as_string_view().find("<html") != std::string_view::npos ||
+            dec.plaintext.as_string_view().find("<!doctype html>") != std::string_view::npos);
+    dec.plaintext.clear();
+
+    // Restore default policy.
+    w.set_privacy_policy(PrivacyPolicy{});
+  }
+
+  void optional_os_keychain_unlock_and_lock_interaction() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString plain_path = dir.filePath(QStringLiteral("plain.json"));
+    const QString enc_path = dir.filePath(QStringLiteral("kc-plan.rtplan"));
+    QVERIFY(QFile::copy(QStringLiteral(RETIRETIER_SOURCE_DIR "/docs/example-compare.json"), plain_path));
+
+    const std::string pass1 = "synthetic-kc-pass-one-example";
+    const std::string pass2 = "synthetic-kc-pass-two-example";
+    const std::string stale = "stale-wrong-kc-pass-example";
+    retiretier::encrypt_plan_file(plain_path.toStdString(), enc_path.toStdString(),
+                                  retiretier::SecureBuffer::from_string(pass1), retiretier::KdfProfile::FastTest);
+
+    // PassphraseDialog keychain checkbox is opt-in (unchecked by default) and hidden when unavailable.
+    {
+      PassphraseDialog dlg(PassphraseDialog::Mode::Unlock, QStringLiteral("Unlock"), QStringLiteral("Enter:"));
+      dlg.set_keychain_option(true, QStringLiteral("Memory Keychain (test)"));
+      QVERIFY(!dlg.remember_in_keychain());
+      dlg.set_keychain_option(false, QStringLiteral("Unavailable"));
+      QVERIFY(!dlg.remember_in_keychain());
+    }
+
+    auto kc_ptr = std::make_unique<retiretier::MemoryKeychainStore>(true, "Memory Keychain (test)");
+    auto* kc = kc_ptr.get();
+
+    MainWindow w(QStringLiteral(RETIRETIER_SOURCE_DIR "/rules"));
+    w.set_kdf_profile_for_test(retiretier::KdfProfile::FastTest);
+    w.set_keychain_store_for_test(std::move(kc_ptr));
+    w.show();
+
+    // Opening encrypted plan without opting in does NOT populate keychain.
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    QVERIFY(w.open_encrypted(enc_path, retiretier::SecureBuffer::from_string(pass1)));
+    QVERIFY(done.wait(20000));
+    QCOMPARE(kc->entry_count(), static_cast<std::size_t>(0));
+
+    // Explicit opt-in stores passphrase in keychain.
+    QString err;
+    QVERIFY(w.store_current_passphrase_in_keychain(&err));
+    QCOMPARE(kc->entry_count(), static_cast<std::size_t>(1));
+
+    // Locking the plan NEVER auto-unlocks immediately; it stays locked and shows Unlock with Keychain button.
+    w.lock_plan(QStringLiteral("Locked by user."));
+    QVERIFY(w.is_locked());
+    QVERIFY(w.lock_panel()->isVisible());
+    QVERIFY(w.unlock_keychain_button()->isVisible());
+    QVERIFY(w.unlock_keychain_button()->isEnabled());
+
+    // Explicit Unlock with Keychain succeeds.
+    done.clear();
+    QVERIFY(w.unlock_with_keychain(&err));
+    QVERIFY(done.wait(20000));
+    QVERIFY(!w.is_locked());
+    QVERIFY(w.result() != nullptr);
+
+    // Rotating passphrase updates the existing keychain entry automatically.
+    QVERIFY(w.change_passphrase(retiretier::SecureBuffer::from_string(pass1),
+                                retiretier::SecureBuffer::from_string(pass2), &err));
+    auto updated = retiretier::retrieve_plan_passphrase(*kc, enc_path.toStdString());
+    QVERIFY(updated.ok());
+    QVERIFY(updated.secret->equals(retiretier::SecureBuffer::from_string(pass2)));
+    updated.secret->clear();
+
+    // Fresh MainWindow with same keychain unlocks via open_with_keychain using the rotated passphrase.
+    auto kc2_ptr = std::make_unique<retiretier::MemoryKeychainStore>(true, "Memory Keychain (test)");
+    QVERIFY(retiretier::store_plan_passphrase(*kc2_ptr, enc_path.toStdString(),
+                                              retiretier::SecureBuffer::from_string(pass2))
+                .ok());
+    MainWindow w2(QStringLiteral(RETIRETIER_SOURCE_DIR "/rules"));
+    w2.set_kdf_profile_for_test(retiretier::KdfProfile::FastTest);
+    w2.set_keychain_store_for_test(std::move(kc2_ptr));
+    QSignalSpy done2(&w2.session(), &PlanSession::finished);
+    QVERIFY(w2.open_with_keychain(enc_path, &err));
+    QVERIFY(done2.wait(20000));
+    QVERIFY(w2.result() != nullptr);
+
+    // Explicit forget removes the saved passphrase.
+    QString msg;
+    QVERIFY(w2.forget_saved_passphrase(&msg));
+    QVERIFY(!w2.open_with_keychain(enc_path, &err));
+
+    // Stale/wrong keychain entry fails cleanly with error message (does not unlock).
+    auto stale_kc = std::make_unique<retiretier::MemoryKeychainStore>(true, "Memory Keychain (test)");
+    QVERIFY(retiretier::store_plan_passphrase(*stale_kc, enc_path.toStdString(),
+                                              retiretier::SecureBuffer::from_string(stale))
+                .ok());
+    w2.set_keychain_store_for_test(std::move(stale_kc));
+    err.clear();
+    QVERIFY(!w2.open_with_keychain(enc_path, &err));
+    QVERIFY(err.contains(QStringLiteral("did not unlock"), Qt::CaseInsensitive));
+
+    // Unavailable keychain degrades gracefully.
+    w2.set_keychain_store_for_test(std::make_unique<retiretier::UnavailableKeychainStore>("no keyring"));
+    QVERIFY(!w2.store_current_passphrase_in_keychain(&err));
+    QVERIFY(!w2.forget_saved_passphrase(&msg));
   }
 
  private:

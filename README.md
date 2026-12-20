@@ -9,18 +9,18 @@ lookback shown per spouse), federal and Wisconsin income tax, Social Security
 claiming, RMDs and QCDs, year by year, with side-by-side scenarios.
 
 - **Local only.** No cloud, no bank linking, no telemetry.
-- **Encrypted plans.** Optional passphrase-encrypted `.rtplan` files (`libsodium`: Argon2id + XChaCha20-Poly1305) with memory hygiene and desktop auto-lock (see [docs/encryption.md](docs/encryption.md)).
+- **Encrypted plans & privacy controls.** Optional passphrase-encrypted `.rtplan` files (`libsodium`: Argon2id + XChaCha20-Poly1305), memory hygiene, desktop auto-lock, offline-by-default network switches, encrypted-only exports/backups, and optional opt-in OS keychain unlock (see [docs/encryption.md](docs/encryption.md)).
 - **Rules as data.** Every tax and Medicare value lives in a dated, versioned
   rules file with its official source cited (see [rules/](rules/README.md)).
 - **Explainable.** Every number can be traced to the rules and sources used.
 
-> **Status:** 0.10.0, early development: the calculation library and its
+> **Status:** 0.11.0, early development: the calculation library and its
 > tests, a command-line tool, and a desktop app (Qt 6).
 >
 > **Not tax, legal or investment advice.** RetireTier produces planning
 > estimates only.
 
-## What 0.10.0 contains
+## What 0.11.0 contains
 
 - retiretier-core: a Qt-free C++20 library.
   - Integer-cent money and exact decimal rates (no floating point).

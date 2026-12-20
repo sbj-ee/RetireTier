@@ -6,6 +6,25 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-19
+
+### Added
+
+- **Offline-by-default network switches (WBS 3.4):**
+  - Added `retiretier::NetworkPolicy`, `retiretier::PrivacyPolicy`, and fail-closed guards (`require_network_allowed`, `guarded_network_call`) in `core/` governing RetireTier's only two optional network switches (`allow_update_checks` and `allow_rules_update_checks`), both **off by default**.
+  - Added `File > Privacy Preferences…` (`PrivacyDialog`) and a permanent status-bar `Offline` indicator in the Qt desktop app, persisted via `QSettings`.
+  - Added `retiretier-cli privacy-status [--json]` and verified neither `retiretier-cli` nor `retiretier` links any network/HTTP/TLS library.
+- **Encrypted-only exports and backups (WBS 3.4):**
+  - Added authenticated encrypted export envelopes (`retiretier-encrypted-export` v1, Argon2id + XChaCha20-Poly1305 with `content_type` bound in AAD) and `create_encrypted_plan_backup()` in `core/`, written atomically with `0600` POSIX permissions.
+  - Added `encrypted_only_exports` mode in Privacy Preferences: when enabled, plaintext JSON Save As, PNG chart exports, and unencrypted HTML report exports are blocked, while `File > Create Encrypted Backup…` and `File > Export Encrypted HTML Report…` write authenticated encrypted files.
+  - Added `retiretier-cli backup`, `retiretier-cli decrypt-export`, `retiretier-cli report --encrypt-output --encrypted-only`, and `retiretier-cli decrypt --encrypted-only`.
+- **Optional OS keychain unlock (WBS 3.5):**
+  - Added cross-platform `retiretier::KeychainStore` abstraction (`core/include/retiretier/keychain.hpp`) with native macOS `Security.framework` backend, Linux Secret Service (`secret-tool` over stdin/stdout pipes with zero argv exposure), clean unavailable fallback, and injectable `MemoryKeychainStore` for tests.
+  - Scoped keychain entries by BLAKE2b-256 hash of canonicalized plan path (`plan:<hex>`) under service `RetireTier` so multiple plans do not collide and file paths do not leak into keychain metadata.
+  - Added opt-in (unchecked by default) `Remember passphrase in OS keychain` checkbox in desktop unlock / Save Encrypted dialogs, automatic keychain rotation on `Change Passphrase…` (only when already opted in), `File > Forget Saved Passphrase`, and explicit `Unlock with OS Keychain` button on the lock screen (never auto-unlocking after locking).
+  - Added opt-in `--use-keychain` flag and `retiretier-cli keychain <status|store|forget>` subcommands to the CLI.
+- **Tests:** Added synthetic Catch2 unit tests (`tests/unit/test_privacy_keychain.cpp`), CLI integration tests (`tests/cli_crypto.py`), and headless Qt desktop tests (`app/tests/test_app.cpp`) covering offline-by-default guards, encrypted-only exports/backups, and OS keychain opt-in/unlock/rotation/forget/lock-screen/unavailable flows.
+
 ## [0.10.0] - 2026-12-19
 
 ### Added

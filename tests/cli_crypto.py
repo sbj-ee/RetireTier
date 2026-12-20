@@ -120,6 +120,97 @@ def main():
         with open(sample_plan, "rb") as f1, open(dec_path, "rb") as f2:
             assert f1.read() == f2.read()
 
+
+        # 8. privacy-status reports offline-by-default and encrypted_only_exports=false
+        r_priv = run_cli(cli, ["privacy-status", "--json"])
+        assert r_priv.returncode == 0, f"privacy-status failed: {r_priv.stderr}"
+        priv_doc = json.loads(r_priv.stdout)
+        assert priv_doc["allow_update_checks"] is False
+        assert priv_doc["allow_rules_update_checks"] is False
+        assert priv_doc["fully_offline"] is True
+        assert priv_doc["encrypted_only_exports"] is False
+        assert isinstance(priv_doc["keychain_backend"], str) and len(priv_doc["keychain_backend"]) > 0
+
+        # 9. Encrypted backup from encrypted plan (mode 0600, decryptable)
+        backup_path = os.path.join(tmp, "backup.rtplan")
+        r_bak = run_cli(
+            cli,
+            [
+                "backup",
+                enc_path,
+                "-o",
+                backup_path,
+                "--kdf",
+                "interactive",
+                "--passphrase-file",
+                new_pass_file,
+                "--backup-passphrase-file",
+                pass_file,
+            ],
+        )
+        assert r_bak.returncode == 0, f"backup failed: {r_bak.stderr}"
+        if os.name == "posix":
+            mode = stat.S_IMODE(os.stat(backup_path).st_mode)
+            assert mode == 0o600, f"expected 0600 on backup, got {oct(mode)}"
+        r_bak_run = run_cli(cli, ["plan", rules_dir, backup_path, "--json", "--passphrase-file", pass_file])
+        assert r_bak_run.returncode == 0, f"running backup plan failed: {r_bak_run.stderr}"
+        assert r_bak_run.stdout == r_plain.stdout
+
+        # 10. --encrypted-only blocks unencrypted report and decrypt, permits --encrypt-output
+        plain_rep = os.path.join(tmp, "report.html")
+        enc_rep = os.path.join(tmp, "report.html.enc")
+        dec_rep = os.path.join(tmp, "report-decrypted.html")
+        r_rep_blocked = run_cli(
+            cli, ["report", rules_dir, sample_plan, "-o", plain_rep, "--encrypted-only"]
+        )
+        assert r_rep_blocked.returncode != 0
+        assert "encrypted-only" in r_rep_blocked.stderr.lower()
+        assert not os.path.exists(plain_rep)
+
+        r_dec_blocked = run_cli(
+            cli, ["decrypt", enc_path, "-o", dec_path, "--encrypted-only", "--passphrase-file", new_pass_file]
+        )
+        assert r_dec_blocked.returncode != 0
+        assert "encrypted-only" in r_dec_blocked.stderr.lower()
+
+        r_rep_enc = run_cli(
+            cli,
+            [
+                "report",
+                rules_dir,
+                enc_path,
+                "-o",
+                enc_rep,
+                "--encrypted-only",
+                "--encrypt-output",
+                "--kdf",
+                "interactive",
+                "--passphrase-file",
+                new_pass_file,
+            ],
+        )
+        assert r_rep_enc.returncode == 0, f"encrypted report failed: {r_rep_enc.stderr}"
+        if os.name == "posix":
+            mode = stat.S_IMODE(os.stat(enc_rep).st_mode)
+            assert mode == 0o600, f"expected 0600 on encrypted report, got {oct(mode)}"
+        with open(enc_rep, "r", encoding="utf-8") as f:
+            rep_env = json.load(f)
+        assert rep_env["format"] == "retiretier-encrypted-export"
+        assert rep_env["content_type"] == "text/html"
+
+        r_dec_exp = run_cli(
+            cli, ["decrypt-export", enc_rep, "-o", dec_rep, "--passphrase-file", new_pass_file]
+        )
+        assert r_dec_exp.returncode == 0, f"decrypt-export failed: {r_dec_exp.stderr}"
+        with open(dec_rep, "r", encoding="utf-8") as f:
+            html_out = f.read()
+        assert "<!doctype html>" in html_out.lower() or "<html" in html_out.lower()
+
+        # 11. keychain status works cleanly
+        r_kc = run_cli(cli, ["keychain", "status"])
+        assert r_kc.returncode == 0, f"keychain status failed: {r_kc.stderr}"
+        assert "backend:" in r_kc.stdout
+
     print("cli_crypto.py: all assertions passed")
 
 

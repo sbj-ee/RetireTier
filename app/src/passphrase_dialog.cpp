@@ -75,6 +75,13 @@ PassphraseDialog::PassphraseDialog(Mode mode, const QString& title, const QStrin
   });
   layout->addWidget(show_check_);
 
+  if (mode_ == Mode::Unlock || mode_ == Mode::SetNew) {
+    keychain_check_ = new QCheckBox(tr("Remember passphrase in OS keychain"), this);
+    keychain_check_->setChecked(false);
+    keychain_check_->hide();
+    layout->addWidget(keychain_check_);
+  }
+
   auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
   if (mode_ == Mode::Unlock) {
     buttons->button(QDialogButtonBox::Ok)->setText(tr("Unlock"));
@@ -108,6 +115,26 @@ void PassphraseDialog::set_error(const QString& message) {
     error_label_->setText(message);
     error_label_->show();
   }
+}
+
+void PassphraseDialog::set_keychain_option(bool available, const QString& backend_name) {
+  if (!keychain_check_) return;
+  keychain_check_->setChecked(false);
+  if (available) {
+    keychain_check_->setText(backend_name.isEmpty()
+                                 ? tr("Remember passphrase in OS keychain")
+                                 : tr("Remember passphrase in %1").arg(backend_name));
+    keychain_check_->setEnabled(true);
+    keychain_check_->show();
+  } else {
+    keychain_check_->setEnabled(false);
+    keychain_check_->hide();
+  }
+}
+
+bool PassphraseDialog::remember_in_keychain() const {
+  return keychain_check_ != nullptr && keychain_check_->isVisible() && keychain_check_->isEnabled() &&
+         keychain_check_->isChecked();
 }
 
 SecureBuffer PassphraseDialog::take_passphrase() { return std::move(passphrase_); }

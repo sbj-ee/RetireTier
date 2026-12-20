@@ -114,3 +114,76 @@ and `report`) accept `--passphrase-file` and `--passphrase-env`.
   are explicitly overwritten and zeroed after use.
 - Error messages and stderr output never include passphrases, derived keys, or
   decrypted JSON tokens.
+
+## Offline-by-Default Network Switches
+
+RetireTier is strictly offline by default. Its privacy policy (`retiretier::NetworkPolicy`)
+governs the only two optional network fetches RetireTier ever permits:
+
+1. **App update checks** (`allow_update_checks`, default `false`)
+2. **Tax-rule / table update checks** (`allow_rules_update_checks`, default `false`)
+
+Both switches are off by default, fail closed via `require_network_allowed()` /
+`guarded_network_call()`, and RetireTier never transmits plan data, balances, or
+passphrases over the network. Inspect the default policy from the CLI with:
+
+```bash
+retiretier-cli privacy-status
+retiretier-cli privacy-status --json
+```
+
+## Encrypted-Only Exports & Backups
+
+When **Encrypted-only exports and backups** is enabled (in `File > Privacy Preferences…`
+or via `--encrypted-only` on the CLI):
+
+- Plaintext JSON `Save As`, unencrypted PNG chart exports, and unencrypted HTML
+  report exports are blocked.
+- **Encrypted plan backups** write a standard `.rtplan` envelope (fresh random salt
+  and nonce, atomic `0600` permissions):
+  ```bash
+  retiretier-cli backup plan.rtplan -o plan-backup.rtplan --passphrase-file /path/to/pass.txt
+  ```
+- **Encrypted report/artifact exports** use the version-1 `retiretier-encrypted-export`
+  envelope (same Argon2id + XChaCha20-Poly1305-IETF construction with `content_type`
+  bound into the AAD, atomic `0600` permissions):
+  ```bash
+  retiretier-cli report rules/ plan.rtplan -o report.html.enc \
+    --encrypted-only --encrypt-output --passphrase-file /path/to/pass.txt
+  retiretier-cli decrypt-export report.html.enc -o report.html --passphrase-file /path/to/pass.txt
+  ```
+
+## Optional OS Keychain Unlock
+
+Keychain integration is **opt-in only** (off by default):
+
+- **Backends:**
+  - **macOS:** Native `Security.framework` (`kSecClassGenericPassword`,
+    `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`).
+  - **Linux:** Secret Service via `secret-tool` over stdin/stdout pipes only
+    (passphrases are never passed on `argv` or logged). When `secret-tool` or
+    a D-Bus session is unavailable, RetireTier degrades gracefully and hides the
+    keychain checkbox.
+- **Account scoping:** Entries are stored under service `RetireTier` with account
+  `plan:<blake2b-256-of-canonical-path>`, preventing collisions across plans and
+  keeping file paths out of keychain metadata.
+- **Memory hygiene:** Passphrases retrieved from or sent to the keychain live in
+  `retiretier::SecureBuffer` and are wiped with `sodium_memzero()` immediately
+  after use.
+- **Desktop & auto-lock behavior:**
+  - Check **Remember passphrase in OS keychain** when unlocking or saving an
+    encrypted plan to opt in.
+  - Rotating a passphrase via `File > Change Passphrase…` updates an existing
+    keychain entry automatically (and never creates one if you did not opt in).
+  - Locking a plan (`Ctrl+L` or idle auto-lock) wipes RAM and stays locked; the
+    lock screen offers an explicit **Unlock with OS Keychain** button rather than
+    auto-unlocking immediately.
+  - Remove a saved entry anytime via `File > Forget Saved Passphrase` or
+    `File > Privacy Preferences…`.
+- **CLI usage (opt-in):**
+  ```bash
+  retiretier-cli keychain status
+  retiretier-cli keychain store plan.rtplan --passphrase-file /path/to/pass.txt
+  retiretier-cli plan rules/ plan.rtplan --use-keychain
+  retiretier-cli keychain forget plan.rtplan
+  ```

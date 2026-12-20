@@ -147,4 +147,40 @@ void change_plan_file_passphrase(const std::filesystem::path& path, const Secure
                                  const SecureBuffer& new_passphrase,
                                  KdfProfile profile = KdfProfile::Moderate);
 
+
+// Encrypted export / artifact envelope (for HTML reports, JSON/CSV exports, etc.).
+inline constexpr std::string_view kEncryptedExportFormat = "retiretier-encrypted-export";
+inline constexpr int kEncryptedExportVersion = 1;
+
+struct DecryptedExport {
+  std::string content_type;
+  SecureBuffer plaintext;
+};
+
+// Returns true if text is a RetireTier encrypted export envelope.
+bool is_encrypted_export_text(std::string_view text) noexcept;
+
+// Encrypts arbitrary export text (e.g. HTML report, CSV, JSON) with Argon2id +
+// XChaCha20-Poly1305-IETF, binding content_type and header metadata into AAD.
+std::string encrypt_export_text(std::string_view plaintext, std::string_view content_type,
+                                const SecureBuffer& passphrase, KdfProfile profile = KdfProfile::Moderate);
+
+// Decrypts an encrypted export envelope, authenticating header metadata and content_type.
+DecryptedExport decrypt_export_text(std::string_view envelope_text, const SecureBuffer& passphrase);
+
+// Writes an encrypted export atomically with 0600 permissions.
+void write_encrypted_export_file(const std::filesystem::path& out_path, std::string_view plaintext,
+                                 std::string_view content_type, const SecureBuffer& passphrase,
+                                 KdfProfile profile = KdfProfile::Moderate);
+
+// Reads and decrypts an encrypted export file from disk.
+DecryptedExport read_encrypted_export_file(const std::filesystem::path& in_path, const SecureBuffer& passphrase);
+
+// Creates an authenticated encrypted backup (.rtplan envelope, fresh salt/nonce,
+// atomic 0600 permissions) from either a plain JSON or encrypted plan file.
+void create_encrypted_plan_backup(const std::filesystem::path& src_plan_path,
+                                  const std::filesystem::path& out_backup_path,
+                                  const SecureBuffer* src_passphrase, const SecureBuffer& backup_passphrase,
+                                  KdfProfile profile = KdfProfile::Moderate);
+
 }  // namespace retiretier
