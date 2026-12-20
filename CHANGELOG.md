@@ -6,6 +6,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-20
+
+### Added
+
+- **Desktop app: best scenario on the Summary tab:** when a file runs two or more plans (the base plan and its variants), **Summary** shows a compact framed line naming the plan with the highest ending value (the after-tax ending value when the plan sets `ending_traditional_tax_rate`), with the formatted amount and the dollars in use. The line follows the **Dollars** toggle (nominal or start-year dollars) and names every plan when two or more tie for the highest ending value. When the plan on show is the best, or ties for best, the Summary title starts with **Best ·**. The line is hidden when the file has a single plan. Added Qt tests.
+
 ## [0.14.2] - 2026-12-20
 
 ### Added

@@ -374,6 +374,7 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   // Keep the Explain buttons clear of the splitter / dock edge on wide windows.
   form->setContentsMargins(9, 9, 20, 9);
   summary_title_ = make_label(summary_page_);
+  summary_title_->setObjectName(QStringLiteral("summary_title"));
   QFont big = summary_title_->font();
   big.setPointSizeF(big.pointSizeF() * 1.3);
   big.setBold(true);
@@ -381,6 +382,14 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   form->addRow(summary_title_);
   summary_units_ = make_label(summary_page_);
   form->addRow(summary_units_);
+  // With two or more plans: which plan has the highest ending value, and a
+  // "Best" mark when that is the plan on show. Hidden for a single plan.
+  summary_best_ = make_label(summary_page_);
+  summary_best_->setObjectName(QStringLiteral("summary_best"));
+  summary_best_->setFrameShape(QFrame::StyledPanel);
+  summary_best_->setStyleSheet(QStringLiteral("QLabel#summary_best { padding: 4px 8px; border: 1px solid palette(mid); }"));
+  summary_best_->hide();
+  form->addRow(summary_best_);
   summary_value_ = make_label(summary_page_);
   QFont hero = summary_value_->font();
   hero.setPointSizeF(hero.pointSizeF() * 2.2);
@@ -910,6 +919,8 @@ void MainWindow::wipe_displayed_data() {
   if (stress_chart_) stress_chart_->clear();
   summary_title_->clear();
   summary_units_->clear();
+  summary_best_->clear();
+  summary_best_->hide();
   summary_value_->clear();
   summary_value_note_->clear();
   summary_tax_->clear();
@@ -1331,6 +1342,7 @@ void MainWindow::show_selection() {
   years_.set_plan(np.plan, r);
   compare_.set_plans(result_->plans, results);
   fill_summary(np.plan, r);
+  fill_summary_best();
   fill_charts(np.plan, r);
   fill_search();
   fill_stress();
@@ -1608,6 +1620,12 @@ void MainWindow::fill_search() {
   search_summary_->setText(text);
 }
 
+// "A", "A and B", "A, B and C".
+QString join_names(const QStringList& names) {
+  if (names.size() <= 1) return names.join(QString());
+  return MainWindow::tr("%1 and %2").arg(QStringList(names.mid(0, names.size() - 1)).join(QStringLiteral(", ")), names.back());
+}
+
 void MainWindow::fill_summary(const Plan& plan, const PlanResult& r) {
   const bool real = showing_real();
   summary_title_->setText(QStringLiteral("%1 · %2–%3 · %4")
@@ -1661,6 +1679,52 @@ void MainWindow::fill_summary(const Plan& plan, const PlanResult& r) {
   }
   if (real) notes << tr("The year-by-year notes quote nominal amounts.");
   summary_notes_->setText(notes.isEmpty() ? tr("None.") : notes.join(QLatin1Char('\n')));
+}
+
+void MainWindow::fill_summary_best() {
+  const auto& results = shown_results();
+  const std::size_t n = std::min(result_->plans.size(), results.size());
+  if (n < 2) {
+    summary_best_->clear();
+    summary_best_->hide();
+    return;
+  }
+  // The same ending value Summary and Strategies compared show: after tax when
+  // the plan sets ending_traditional_tax_rate, otherwise the balances' total.
+  Money best = ending_value(results[0]);
+  for (std::size_t i = 1; i < n; ++i) best = std::max(best, ending_value(results[i]));
+  QStringList winners;
+  bool all_after_tax = true;
+  for (std::size_t i = 0; i < n; ++i) {
+    if (ending_value(results[i]) == best) {
+      winners << QString::fromStdString(result_->plans[i].name);
+      all_after_tax = all_after_tax && results[i].ending_after_tax.has_value();
+    }
+  }
+  const std::size_t selected = static_cast<std::size_t>(std::max(0, plan_picker_->currentIndex()));
+  const bool selected_wins = selected < n && ending_value(results[selected]) == best;
+  const QString units = showing_real() ? tr("in %1 dollars").arg(result_->plans.front().plan.start_year)
+                                       : tr("in nominal dollars");
+  const QString metric = all_after_tax ? tr("after-tax ending value") : tr("ending value");
+  QString text;
+  if (winners.size() == 1) {
+    text = tr("<b>Best:</b> %1, highest %2 at %3 (%4).")
+               .arg(winners.front().toHtmlEscaped(), metric, dollars(best), units);
+  } else {
+    text = tr("<b>Tie for best:</b> %1, highest %2 at %3 (%4).")
+               .arg(join_names(winners).toHtmlEscaped(), metric, dollars(best), units);
+  }
+  if (selected_wins) {
+    text += winners.size() == 1 ? tr(" This plan is the best.") : tr(" This plan ties for best.");
+  }
+  if (summary_best_->text() != text) summary_best_->setText(text);
+  summary_best_->show();
+
+  // Mark the plan on show in the title when it is (tied for) the best.
+  if (selected_wins) {
+    const QString marked = tr("Best · ") + summary_title_->text();
+    if (summary_title_->text() != marked) summary_title_->setText(marked);
+  }
 }
 
 
