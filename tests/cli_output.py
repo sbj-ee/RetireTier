@@ -193,6 +193,34 @@ with tempfile.TemporaryDirectory() as tmp:
           + Decimal(pcsv[0]["payroll_tax"]) == Decimal(pcsv[0]["total_tax"]),
           "compare csv: tax columns sum exactly to total_tax")
 
+# 2.3: Stale-rule warnings on stderr without breaking --json or --csv stdout.
+with tempfile.TemporaryDirectory() as tmp:
+    future = json.load(open(PLAN))
+    future["start_year"] = 2030
+    future["end_year"] = 2032
+    future.pop("variants", None)
+    fpath = os.path.join(tmp, "future.json")
+    json.dump(future, open(fpath, "w"))
+
+    p_txt = run("plan", RULES, fpath)
+    check("warning:" in p_txt.stderr and "2030" in p_txt.stderr, f"stale warning on stderr: {p_txt.stderr!r}")
+
+    p_json = run("plan", RULES, fpath, "--json")
+    check("warning:" in p_json.stderr, "stale warning on stderr with --json")
+    fj = json.loads(p_json.stdout)
+    check("rule_freshness" in fj and fj["rule_freshness"]["stale"] is True, "json: rule_freshness stale=true")
+    check(len(fj["rule_freshness"]["warnings"]) >= 1, "json: rule_freshness warnings non-empty")
+
+    p_csv = run("plan", RULES, fpath, "--csv")
+    check("warning:" in p_csv.stderr, "stale warning on stderr with --csv")
+    crows = list(csv.DictReader(io.StringIO(p_csv.stdout)))
+    check(len(crows) == 3 and crows[0]["year"] == "2030", "csv: parses cleanly with stale warning on stderr")
+
+    p_cmp = run("compare", RULES, fpath, "--json")
+    check("warning:" in p_cmp.stderr, "compare: stale warning on stderr")
+    cj = json.loads(p_cmp.stdout)
+    check(cj["rule_freshness"]["stale"] is True, "compare json: rule_freshness stale=true")
+
 if failures:
     print(f"{len(failures)} failure(s)")
     sys.exit(1)

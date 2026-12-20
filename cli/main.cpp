@@ -52,6 +52,7 @@
 #include "retiretier/household_tax.hpp"
 #include "retiretier/household_taxes.hpp"
 #include "retiretier/plan.hpp"
+#include "retiretier/citations.hpp"
 #include "retiretier/wisconsin_tax.hpp"
 #include "retiretier/projection.hpp"
 #include "retiretier/report.hpp"
@@ -1678,6 +1679,22 @@ int main(int argc, char** argv) {
       const auto doc = load_plan_doc(args[2], pass_source);
       if (args[0] == "compare") {
         const auto plans = retiretier::plans_from_json(doc);
+        retiretier::RuleFreshnessOptions fresh_opts;
+        int min_start = plans[0].plan.start_year;
+        int max_end = plans[0].plan.end_year;
+        for (const auto& np : plans) {
+          min_start = std::min(min_start, np.plan.start_year);
+          max_end = std::max(max_end, np.plan.end_year);
+          if (fresh_opts.plan_state.empty() && np.plan.state && !np.plan.state->empty()) {
+            fresh_opts.plan_state = *np.plan.state;
+          }
+        }
+        fresh_opts.plan_start_year = min_start;
+        fresh_opts.plan_end_year = max_end;
+        const auto freshness = retiretier::assess_rule_freshness(args[1], fresh_opts);
+        for (const auto& w : freshness.warnings) {
+          std::cerr << "warning: " << w.message << '\n';
+        }
         std::size_t width = 8;
         for (const auto& np : plans) width = std::max(width, np.name.size());
         std::optional<retiretier::Decimal> inflation;
@@ -1704,6 +1721,7 @@ int main(int argc, char** argv) {
                              {"command", "compare"}};
           out.update(dollars_json(inflation, base_year));
           out["money_unit"] = "cents";
+          out["rule_freshness"] = freshness.to_json();
           out["plans"] = nlohmann::json::array();
           for (std::size_t k = 0; k < plans.size(); ++k) {
             auto pj = retiretier::plan_result_json(plans[k], runs[k].second);
@@ -1769,6 +1787,14 @@ int main(int argc, char** argv) {
         return 0;
       }
       const auto plan = retiretier::plan_from_json(doc);
+      retiretier::RuleFreshnessOptions fresh_opts;
+      fresh_opts.plan_start_year = plan.start_year;
+      fresh_opts.plan_end_year = plan.end_year;
+      if (plan.state && !plan.state->empty()) fresh_opts.plan_state = *plan.state;
+      const auto freshness = retiretier::assess_rule_freshness(args[1], fresh_opts);
+      for (const auto& w : freshness.warnings) {
+        std::cerr << "warning: " << w.message << '\n';
+      }
       auto r = retiretier::run_plan(plan, args[1]);
       std::optional<retiretier::Decimal> inflation;
       const int base_year = base_year_flag.value_or(plan.start_year);
@@ -1786,6 +1812,7 @@ int main(int argc, char** argv) {
                            {"command", "plan"}};
         out.update(dollars_json(inflation, base_year));
         out["money_unit"] = "cents";
+        out["rule_freshness"] = freshness.to_json();
         auto pj = retiretier::plan_result_json(retiretier::NamedPlan{"plan", plan}, r);
         if (doc.contains("name") && doc["name"].is_string()) pj["name"] = doc["name"];
         add_peak_tier(pj, r);

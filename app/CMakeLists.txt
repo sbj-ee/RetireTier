@@ -12,6 +12,8 @@ add_library(retiretier-app-lib STATIC
   src/plan_editor.cpp
   src/plan_session.cpp
   src/privacy_dialog.cpp
+  src/explain_dialog.cpp
+  src/references_view.cpp
   src/main_window.cpp)
 target_include_directories(retiretier-app-lib PUBLIC src)
 target_link_libraries(retiretier-app-lib PUBLIC retiretier::core Qt6::Widgets Qt6::Concurrent)

@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "retiretier/plan.hpp"
+#include "retiretier/citations.hpp"
 #include "retiretier/strategy_search.hpp"
 #include "retiretier/stress.hpp"
 
@@ -30,6 +31,8 @@ class YearTableModel : public QAbstractTableModel {
   int columnCount(const QModelIndex& parent = {}) const override;
   QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const override;
   QVariant headerData(int section, Qt::Orientation orientation, int role = Qt::DisplayRole) const override;
+  std::optional<MetricKey> metric_for_column(int column) const;
+  int column_for_metric(MetricKey metric) const;
 
   // Column of a header, or -1 (for tests and callers).
   int column(const QString& header) const;

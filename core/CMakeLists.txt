@@ -26,6 +26,7 @@ add_library(retiretier-core
   src/crypto.cpp
   src/privacy.cpp
   src/keychain.cpp
+  src/citations.cpp
   ${PROJECT_BINARY_DIR}/generated/retiretier/report_template.hpp)
 add_library(retiretier::core ALIAS retiretier-core)
 

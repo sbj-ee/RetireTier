@@ -14,13 +14,13 @@ claiming, RMDs and QCDs, year by year, with side-by-side scenarios.
   rules file with its official source cited (see [rules/](rules/README.md)).
 - **Explainable.** Every number can be traced to the rules and sources used.
 
-> **Status:** 0.11.0, early development: the calculation library and its
+> **Status:** 0.12.0, early development: the calculation library and its
 > tests, a command-line tool, and a desktop app (Qt 6).
 >
 > **Not tax, legal or investment advice.** RetireTier produces planning
 > estimates only.
 
-## What 0.11.0 contains
+## What 0.12.0 contains
 
 - retiretier-core: a Qt-free C++20 library.
   - Integer-cent money and exact decimal rates (no floating point).
@@ -37,6 +37,7 @@ claiming, RMDs and QCDs, year by year, with side-by-side scenarios.
   - Strategy comparison (`retiretier-cli compare`): a plan and its variants side by side, with an after-tax ending value.
   - Strategy search (`retiretier-cli search`): every combination of conversion fill rate and window (until Social Security, before Medicare, until RMDs...), IRMAA and premium-tax-credit caps, withdrawal limits and withdrawal order, ranked, with where the plan as written stands. See [docs/strategy-search.md](docs/strategy-search.md).
   - Start-year dollars: `--real` on `plan`, `compare` and `claiming`, and a toggle in the report, take inflation out of every figure, so years and horizons compare fairly.
+  - Rule freshness and explanations (`retiretier/citations.hpp`): an offline rule-freshness check lists the loaded rule packs (jurisdiction, rule years, status, last verification date) and raises non-fatal stale-rule warnings when a plan starts past the latest published rule year, a pack's latest year is older than the current calendar year, a rule year is pending or the pack is only partial/provisional, the latest verification date is over 18 months old, or a citation is marked stale or superseded. `retiretier-cli plan` and `compare` print these warnings on stderr and add `rule_freshness` metadata to `--json`, leaving `--csv` output unchanged. A citation catalog built from the rules files, and step-by-step explanations of calculated numbers with that year's figures, the rule year used, and official citations.
   - CLI output: `retiretier-cli plan` adds a MAGI and IRMAA by year block (IRMAA MAGI, tier, lookback year, surcharge) and the peak IRMAA tier; `plan` and `compare` can write `--json` or `--csv`, and `--real-base-year YYYY` shows real dollars of any chosen year. `compare --real` uses one base year (the earliest start year) for every plan. [docs/plan-format.md](docs/plan-format.md) also lists the supported subset and current limitations.
   - Stress tests (`retiretier-cli stress`): the plan and its variants on every historical return sequence since 1928, or on bootstrap samples, with the share of runs that stay funded and the range of after-tax outcomes. See [docs/stress-test.md](docs/stress-test.md).
   - Marketplace health insurance before Medicare and the premium tax credit, as on Form 8962 (the 400% cliff is back from 2026), with Roth conversions that can stop at a share of the poverty line. See [docs/aca.md](docs/aca.md).
@@ -44,7 +45,7 @@ claiming, RMDs and QCDs, year by year, with side-by-side scenarios.
   - An HTML report (`retiretier-cli report`): one self-contained page with the summary, strategies compared, the stress test and the plan year by year, as charts and tables. It loads nothing from the network. See [docs/report.md](docs/report.md).
   - Rules for any future year: published values carried or indexed forward by scenario growth assumptions with statutory rounding, every projected value flagged and explained (see [rules/](rules/README.md#future-years-indexing)).
   - A per-calculation trace of every rule a result used.
-- A desktop app (Qt 6): opens a plan file, edits its plan, people, income, brokerage, and scenario variants in a tabbed panel, shows the summary, annotated charts (balances & tax, MAGI vs. IRMAA brackets, and scenario comparison with milestone callouts and PNG export), every year, the strategies compared, a strategy search and a stress test on market history, nominal or in start-year dollars, and runs the plan again each time the file is saved. See [docs/desktop.md](docs/desktop.md).
+- A desktop app (Qt 6): opens a plan file, edits its plan, people, income, brokerage, and scenario variants in a tabbed panel, shows the summary, annotated charts (balances & tax, MAGI vs. IRMAA brackets, and scenario comparison with milestone callouts and PNG export), every year, the strategies compared, a strategy search and a stress test on market history, nominal or in start-year dollars, and runs the plan again each time the file is saved. See [docs/desktop.md](docs/desktop.md). The status bar shows the active rule years (for example `Rules: US 2026–2027 · WI 2026`, marked `(stale)` when there are warnings) and a stale-rule banner appears in the status bar. A **References** tab lists the loaded rule packs and every official citation in the rules folder, with search and jurisdiction/topic filters. Clicking a calculated cell in **Year by year**, or an **Explain…** button beside a Summary figure, opens the calculation breakdown and its official citations, with a jump to that citation in **References**.
 - Rules: 2027 federal / IRMAA / Social Security / RMD, 2025 rate schedules, and Wisconsin 2026 (2027 is pending and falls back to 2026, flagged stale).
 - Tests: unit tests, a constructed staggered-Medicare couple, and real-world published cases in [tests/golden/real_world](tests/golden/real_world/README.md).
 

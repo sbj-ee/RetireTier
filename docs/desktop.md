@@ -197,6 +197,13 @@ and save; the error goes.
   it ends, and the earlier result is dropped.
 - The year-by-year notes quote nominal amounts even in start-year dollars.
 
+## References, click-to-explain citations, and rule freshness
+
+- **Rule year in the status bar:** A badge at the right of the status bar shows the rule years loaded for the plan's jurisdictions, for example `Rules: US 2026–2027 · WI 2026`. When there are stale-rule warnings it adds `(stale)`, and hovering it lists the warnings.
+- **Stale-rule warnings:** An amber banner in the status bar appears when rules may be out of date: the plan starts after the latest published rule year (so every plan year is projected), a pack's latest year is older than the current calendar year, a rule year is still pending (for example Wisconsin 2027), a pack is only partial or provisional, the latest verification date is over 18 months old, or a citation is marked stale or superseded. Warnings never stop a plan from running, and nothing is checked over the network. **View References** opens the References tab, which lists every warning.
+- **References tab:** Lists the loaded rule packs (jurisdiction, published years, pending or partial years, last verified date, status) and every official citation in the rules folder, with topic, jurisdiction, rule year, document and title, publisher, and verification date. Type in the search box or pick a jurisdiction or topic to filter. The details pane shows the section or locator, dates, the official URL, and the rules that cite it. **Copy reference URL** copies the link to the clipboard; RetireTier never opens or fetches it.
+- **Click to explain:** In **Year by year**, click any calculated cell (the tooltip shows "click to explain & view citations") to open an explanation of that number: its value, a step-by-step breakdown with that year's figures, the rule year used (and whether it was projected from an earlier year), and the official citations. On **Summary**, use **Explain…** beside the ending value, lifetime tax, spending, or ending balances. In the dialog, **View in References** (or double-click a citation) jumps to that citation in the **References** tab. Locking an encrypted plan closes any open explanation.
+
 ## Encrypted plans and auto-lock
 
 - **Open and save encrypted plans:** `File > Open plan…` auto-detects encrypted `.rtplan` files and prompts for the passphrase. Use `File > Save Encrypted…` (or `File > Save As…` with `.rtplan`) to encrypt a plan with Argon2id + XChaCha20-Poly1305 and `0600` file permissions.
