@@ -1,5 +1,7 @@
 # Qt 6 Widgets desktop app. Qt 6.2 is the oldest supported (Ubuntu 22.04).
-find_package(Qt6 6.2 REQUIRED COMPONENTS Widgets Concurrent)
+find_package(Qt6 6.2 REQUIRED COMPONENTS Widgets Concurrent Network)
+
+option(RETIRETIER_MACOS_BUNDLE "Build retiretier as a macOS .app bundle" OFF)
 
 set(CMAKE_AUTOMOC ON)
 
@@ -14,26 +16,38 @@ add_library(retiretier-app-lib STATIC
   src/privacy_dialog.cpp
   src/explain_dialog.cpp
   src/references_view.cpp
+  src/update_dialog.cpp
   src/main_window.cpp)
 target_include_directories(retiretier-app-lib PUBLIC src)
-target_link_libraries(retiretier-app-lib PUBLIC retiretier::core Qt6::Widgets Qt6::Concurrent)
+target_link_libraries(retiretier-app-lib PUBLIC retiretier::core Qt6::Widgets Qt6::Concurrent Qt6::Network)
 # A development build finds the source tree's rules/ when nothing else is set.
 target_compile_definitions(retiretier-app-lib PRIVATE RETIRETIER_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
   RETIRETIER_DATA_DIR="${CMAKE_INSTALL_FULL_DATADIR}/retiretier")
 retiretier_set_warnings(retiretier-app-lib)
 
-add_executable(retiretier main.cpp)
-target_link_libraries(retiretier PRIVATE retiretier-app-lib)
-retiretier_set_warnings(retiretier)
-
-install(TARGETS retiretier RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
-install(FILES retiretier.desktop DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
-install(FILES retiretier.svg DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps")
+if(APPLE AND RETIRETIER_MACOS_BUNDLE)
+  configure_file(macos/Info.plist.in ${CMAKE_CURRENT_BINARY_DIR}/Info.plist @ONLY)
+  add_executable(retiretier MACOSX_BUNDLE main.cpp)
+  set_target_properties(retiretier PROPERTIES
+    OUTPUT_NAME "RetireTier"
+    MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_BINARY_DIR}/Info.plist")
+  target_link_libraries(retiretier PRIVATE retiretier-app-lib)
+  retiretier_set_warnings(retiretier)
+  install(TARGETS retiretier BUNDLE DESTINATION ".")
+else()
+  add_executable(retiretier main.cpp)
+  target_link_libraries(retiretier PRIVATE retiretier-app-lib)
+  retiretier_set_warnings(retiretier)
+  install(TARGETS retiretier RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+  install(FILES retiretier.desktop DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
+  install(FILES retiretier.svg DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps")
+endif()
 
 if(RETIRETIER_BUILD_TESTS)
   find_package(Qt6 6.2 REQUIRED COMPONENTS Test)
   add_executable(retiretier-app-tests tests/test_app.cpp)
-  target_link_libraries(retiretier-app-tests PRIVATE retiretier-app-lib Qt6::Test)
+  target_link_libraries(retiretier-app-tests PRIVATE retiretier-app-lib Qt6::Test ${RETIRETIER_LIBSODIUM_TARGET})
+  target_include_directories(retiretier-app-tests PRIVATE "${PROJECT_SOURCE_DIR}/tests")
   target_compile_definitions(retiretier-app-tests PRIVATE RETIRETIER_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
     RETIRETIER_DATA_DIR="${CMAKE_INSTALL_FULL_DATADIR}/retiretier")
   retiretier_set_warnings(retiretier-app-tests)

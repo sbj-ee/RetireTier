@@ -28,6 +28,8 @@
 
 #include "chart.hpp"
 #include "format.hpp"
+#include "minisign_test_helper.hpp"
+#include "update_dialog.hpp"
 #include "main_window.hpp"
 #include <QListWidget>
 #include <QTableWidget>
@@ -2387,6 +2389,195 @@ class AppTest : public QObject {
     QVERIFY(w.active_explain_dialog()->steps_table()->rowCount() >= 4);
     QVERIFY(w.active_explain_dialog()->citations_list()->count() >= 1);
     w.active_explain_dialog()->close();
+  }
+
+
+  void macos_bundle_resources_discovery() {
+    QTemporaryDir bundle;
+    QVERIFY(bundle.isValid());
+    QVERIFY(QDir(bundle.path()).mkpath(QStringLiteral("RetireTier.app/Contents/MacOS")));
+    QVERIFY(QDir(bundle.path()).mkpath(QStringLiteral("RetireTier.app/Contents/Resources/rules/us-federal")));
+    QVERIFY(QDir(bundle.path()).mkpath(QStringLiteral("RetireTier.app/Contents/Resources/data/returns")));
+    QFile ret(bundle.filePath(QStringLiteral("RetireTier.app/Contents/Resources/data/returns/us-annual.json")));
+    QVERIFY(ret.open(QIODevice::WriteOnly));
+    ret.write("{}");
+    ret.close();
+
+    const QString macos_dir = bundle.filePath(QStringLiteral("RetireTier.app/Contents/MacOS"));
+    QCOMPARE(default_rules_dir(macos_dir),
+             QDir(bundle.filePath(QStringLiteral("RetireTier.app/Contents/Resources/rules"))).absolutePath());
+    QCOMPARE(default_returns_file(macos_dir),
+             QFileInfo(bundle.filePath(QStringLiteral("RetireTier.app/Contents/Resources/data/returns/us-annual.json")))
+                 .absoluteFilePath());
+  }
+
+  void updater_offline_by_default_blocks_network() {
+    struct CountingTransport final : UpdateTransport {
+      int calls = 0;
+      void get(const QUrl&, int, std::function<void(UpdateFetchResult)> done) override {
+        ++calls;
+        done({false, {}, QStringLiteral("unexpected network call")});
+      }
+      void cancel() override {}
+    };
+
+    MainWindow w(QStringLiteral(RETIRETIER_SOURCE_DIR "/rules"));
+    QVERIFY(w.check_for_updates_action() != nullptr);
+    auto transport = std::make_shared<CountingTransport>();
+    w.set_update_transport_for_test(transport);
+
+    auto dlg = w.create_update_dialog();
+    dlg->start_check();
+    QCOMPARE(transport->calls, 0);
+    QVERIFY(dlg->status_text().contains(QStringLiteral("offline by default"), Qt::CaseInsensitive));
+    auto* priv_btn = dlg->findChild<QPushButton*>(QStringLiteral("update_privacy_button"));
+    QVERIFY(priv_btn != nullptr);
+    QVERIFY(!priv_btn->isHidden());
+  }
+
+  void updater_signed_download_and_tamper_rejection() {
+    struct MapTransport final : UpdateTransport {
+      QMap<QString, UpdateFetchResult> responses;
+      QStringList requested_urls;
+      void get(const QUrl& url, int, std::function<void(UpdateFetchResult)> done) override {
+        requested_urls.append(url.toString());
+        const auto it = responses.find(url.toString());
+        if (it == responses.end()) {
+          done({false, {}, QStringLiteral("not found")});
+          return;
+        }
+        done(it.value());
+      }
+      void cancel() override {}
+    };
+
+    const auto kp = retiretier::test::make_minisign_test_keypair(0x0123456789ABCDEFULL);
+    const QByteArray pkg_bytes("synthetic-deb-payload-for-offline-test");
+    const std::string pkg_sha = retiretier::sha256_hex(
+        std::string_view(pkg_bytes.constData(), static_cast<std::size_t>(pkg_bytes.size())));
+    const std::string sums = pkg_sha + "  retiretier-9.9.9-Linux-amd64.deb\n" +
+                             pkg_sha + "  retiretier-9.9.9-Darwin-arm64.dmg\n";
+    const std::string sig = retiretier::test::sign_minisign_test(kp, sums, "RetireTier v9.9.9 SHA256SUMS", true);
+
+    const QString release_json = QStringLiteral(
+        "{"
+        "\"tag_name\": \"v9.9.9\","
+        "\"name\": \"RetireTier 9.9.9\","
+        "\"body\": \"Synthetic test release notes.\","
+        "\"html_url\": \"https://github.com/sbj-ee/RetireTier/releases/tag/v9.9.9\","
+        "\"draft\": false,"
+        "\"prerelease\": false,"
+        "\"assets\": ["
+        "  {\"name\": \"retiretier-9.9.9-Linux-amd64.deb\", \"browser_download_url\": \"https://github.com/sbj-ee/RetireTier/releases/download/v9.9.9/retiretier-9.9.9-Linux-amd64.deb\", \"size\": 38},"
+        "  {\"name\": \"retiretier-9.9.9-Darwin-arm64.dmg\", \"browser_download_url\": \"https://github.com/sbj-ee/RetireTier/releases/download/v9.9.9/retiretier-9.9.9-Darwin-arm64.dmg\", \"size\": 38},"
+        "  {\"name\": \"SHA256SUMS\", \"browser_download_url\": \"https://github.com/sbj-ee/RetireTier/releases/download/v9.9.9/SHA256SUMS\", \"size\": 128},"
+        "  {\"name\": \"SHA256SUMS.minisig\", \"browser_download_url\": \"https://github.com/sbj-ee/RetireTier/releases/download/v9.9.9/SHA256SUMS.minisig\", \"size\": 256}"
+        "]"
+        "}");
+
+    const QString api_url = QString::fromLatin1(retiretier::kDefaultReleaseApiUrl);
+    const QString deb_url = QStringLiteral("https://github.com/sbj-ee/RetireTier/releases/download/v9.9.9/retiretier-9.9.9-Linux-amd64.deb");
+    const QString dmg_url = QStringLiteral("https://github.com/sbj-ee/RetireTier/releases/download/v9.9.9/retiretier-9.9.9-Darwin-arm64.dmg");
+    const QString sums_url = QStringLiteral("https://github.com/sbj-ee/RetireTier/releases/download/v9.9.9/SHA256SUMS");
+    const QString sig_url = QStringLiteral("https://github.com/sbj-ee/RetireTier/releases/download/v9.9.9/SHA256SUMS.minisig");
+
+    MainWindow w(QStringLiteral(RETIRETIER_SOURCE_DIR "/rules"));
+    retiretier::PrivacyPolicy policy = w.privacy_policy();
+    policy.network.allow_update_checks = true;
+    w.set_privacy_policy(policy);
+
+    QTemporaryDir dl_dir;
+    QVERIFY(dl_dir.isValid());
+    w.set_update_download_dir_for_test(dl_dir.path());
+
+    // 1. Unconfigured public key fails closed before downloading.
+    retiretier::set_update_signing_public_key_unconfigured_for_tests();
+    {
+      auto transport = std::make_shared<MapTransport>();
+      transport->responses[api_url] = {true, release_json.toUtf8(), {}};
+      w.set_update_transport_for_test(transport);
+      auto dlg = w.create_update_dialog();
+      dlg->start_check();
+      QVERIFY(dlg->status_text().contains(QStringLiteral("9.9.9")));
+      dlg->start_download_and_verify();
+      QVERIFY(dlg->status_text().contains(QStringLiteral("not configured"), Qt::CaseInsensitive));
+      QCOMPARE(transport->requested_urls.size(), 1);
+    }
+
+    // Configure synthetic minisign key for remaining cases.
+    retiretier::set_update_signing_public_key_for_tests(kp.pubkey_b64);
+
+    // 2. Valid signed download succeeds and keeps verified file.
+    {
+      auto transport = std::make_shared<MapTransport>();
+      transport->responses[api_url] = {true, release_json.toUtf8(), {}};
+      transport->responses[sums_url] = {true, QByteArray::fromStdString(sums), {}};
+      transport->responses[sig_url] = {true, QByteArray::fromStdString(sig), {}};
+      transport->responses[deb_url] = {true, pkg_bytes, {}};
+      transport->responses[dmg_url] = {true, pkg_bytes, {}};
+      w.set_update_transport_for_test(transport);
+
+      auto dlg = w.create_update_dialog();
+      dlg->start_check();
+      dlg->start_download_and_verify();
+      QVERIFY(!dlg->verified_file_path().isEmpty());
+      QVERIFY(QFile::exists(dlg->verified_file_path()));
+      QVERIFY(dlg->status_text().contains(QStringLiteral("Verified download ready")));
+      QFile::remove(dlg->verified_file_path());
+    }
+
+    // 3. Tampered minisign signature aborts before downloading package.
+    {
+      auto transport = std::make_shared<MapTransport>();
+      transport->responses[api_url] = {true, release_json.toUtf8(), {}};
+      transport->responses[sums_url] = {true, QByteArray::fromStdString(sums + "#tampered\n"), {}};
+      transport->responses[sig_url] = {true, QByteArray::fromStdString(sig), {}};
+      transport->responses[deb_url] = {true, pkg_bytes, {}};
+      transport->responses[dmg_url] = {true, pkg_bytes, {}};
+      w.set_update_transport_for_test(transport);
+
+      auto dlg = w.create_update_dialog();
+      dlg->start_check();
+      dlg->start_download_and_verify();
+      QVERIFY(dlg->verified_file_path().isEmpty());
+      QVERIFY(dlg->status_text().contains(QStringLiteral("Signature verification failed")));
+      QVERIFY(!transport->requested_urls.contains(deb_url));
+      QVERIFY(!transport->requested_urls.contains(dmg_url));
+    }
+
+    // 4. Tampered package payload fails SHA-256 and deletes unverified file.
+    {
+      auto transport = std::make_shared<MapTransport>();
+      transport->responses[api_url] = {true, release_json.toUtf8(), {}};
+      transport->responses[sums_url] = {true, QByteArray::fromStdString(sums), {}};
+      transport->responses[sig_url] = {true, QByteArray::fromStdString(sig), {}};
+      transport->responses[deb_url] = {true, QByteArray("corrupted-bytes"), {}};
+      transport->responses[dmg_url] = {true, QByteArray("corrupted-bytes"), {}};
+      w.set_update_transport_for_test(transport);
+
+      auto dlg = w.create_update_dialog();
+      dlg->start_check();
+      dlg->start_download_and_verify();
+      QVERIFY(dlg->verified_file_path().isEmpty());
+      QVERIFY(dlg->status_text().contains(QStringLiteral("Checksum verification failed")));
+      QVERIFY(!QFile::exists(dl_dir.filePath(QStringLiteral("retiretier-9.9.9-Linux-amd64.deb"))));
+      QVERIFY(!QFile::exists(dl_dir.filePath(QStringLiteral("retiretier-9.9.9-Darwin-arm64.dmg"))));
+    }
+
+    // 5. Up-to-date release reports up to date.
+    {
+      auto transport = std::make_shared<MapTransport>();
+      QString same_json = release_json;
+      same_json.replace(QStringLiteral("v9.9.9"), QStringLiteral("v0.1.0"));
+      transport->responses[api_url] = {true, same_json.toUtf8(), {}};
+      w.set_update_transport_for_test(transport);
+
+      auto dlg = w.create_update_dialog();
+      dlg->start_check();
+      QVERIFY(dlg->status_text().contains(QStringLiteral("up to date")));
+    }
+
+    retiretier::set_update_signing_public_key_for_tests({});
   }
 
  private:

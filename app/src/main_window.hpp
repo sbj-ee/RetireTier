@@ -16,6 +16,7 @@
 #include "retiretier/citations.hpp"
 #include "explain_dialog.hpp"
 #include "references_view.hpp"
+#include "update_dialog.hpp"
 
 class QAction;
 class QActionGroup;
@@ -82,6 +83,12 @@ class MainWindow : public QMainWindow {
   bool explain_summary_metric(MetricKey metric);
   QPushButton* unlock_keychain_button() const { return unlock_keychain_button_; }
 
+  // Signed in-app updater (Help > Check for Updates; strictly offline by default).
+  QAction* check_for_updates_action() const { return check_for_updates_action_; }
+  void set_update_transport_for_test(std::shared_ptr<UpdateTransport> transport);
+  void set_update_download_dir_for_test(const QString& dir);
+  std::unique_ptr<UpdateDialog> create_update_dialog();
+
   bool is_encrypted() const { return encrypted_; }
   bool is_locked() const { return locked_; }
   int auto_lock_minutes() const { return auto_lock_minutes_; }
@@ -146,6 +153,8 @@ class MainWindow : public QMainWindow {
   void create_backup_dialog();
   void export_report_dialog(bool force_encrypted);
   void privacy_preferences_dialog();
+  void check_for_updates_dialog();
+  void about_dialog();
   void load_privacy_policy();
   void save_privacy_policy() const;
   bool has_keychain_entry_for_current_plan() const;
@@ -270,10 +279,13 @@ class MainWindow : public QMainWindow {
   QAction* export_report_action_ = nullptr;
   QAction* export_encrypted_report_action_ = nullptr;
   QAction* forget_keychain_action_ = nullptr;
+  QAction* check_for_updates_action_ = nullptr;
 
   // Privacy policy and optional OS keychain.
   PrivacyPolicy privacy_policy_{};
   std::unique_ptr<KeychainStore> keychain_;
+  std::shared_ptr<UpdateTransport> update_transport_;
+  QString update_download_dir_override_;
 };
 
 }  // namespace retiretier::app

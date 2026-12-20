@@ -70,7 +70,8 @@ QString default_rules_dir(const QString& application_dir) {
   };
   const QString env = qEnvironmentVariable("RETIRETIER_RULES");
   if (usable(env)) return QDir(env).absolutePath();
-  for (const QString& rel : {QStringLiteral("rules"), QStringLiteral("../share/retiretier/rules")}) {
+  for (const QString& rel : {QStringLiteral("rules"), QStringLiteral("../share/retiretier/rules"),
+                             QStringLiteral("../Resources/rules")}) {
     const QString d = QDir(application_dir).filePath(rel);
     if (usable(d)) return QDir(d).absolutePath();
   }
@@ -90,7 +91,8 @@ QString default_returns_file(const QString& application_dir) {
   const QString env = qEnvironmentVariable("RETIRETIER_RETURNS");
   if (usable(env)) return QFileInfo(env).absoluteFilePath();
   for (const QString& rel : {QStringLiteral("data/returns/us-annual.json"),
-                             QStringLiteral("../share/retiretier/data/returns/us-annual.json")}) {
+                             QStringLiteral("../share/retiretier/data/returns/us-annual.json"),
+                             QStringLiteral("../Resources/data/returns/us-annual.json")}) {
     const QString f = QDir(application_dir).filePath(rel);
     if (usable(f)) return QFileInfo(f).absoluteFilePath();
   }
