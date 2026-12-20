@@ -57,6 +57,13 @@
 #include "retiretier/report.hpp"
 #include "retiretier/stress.hpp"
 #include "retiretier/rules.hpp"
+#include <cstdlib>
+#ifndef _WIN32
+#include <termios.h>
+#include <unistd.h>
+#endif
+
+#include "retiretier/crypto.hpp"
 #include "retiretier/version.hpp"
 
 namespace {
@@ -90,6 +97,141 @@ bool stress_flag(const std::string& flag, const std::string& v, retiretier::Stre
   return true;
 }
 
+struct PassphraseSource {
+  std::optional<std::string> file;
+  std::optional<std::string> env;
+};
+
+void strip_line_ending(std::string& s) {
+  while (!s.empty() && (s.back() == '\n' || s.back() == '\r')) s.pop_back();
+}
+
+retiretier::SecureBuffer read_passphrase_from_file(const std::string& path) {
+  std::string line;
+  if (path == "-") {
+    if (!std::getline(std::cin, line)) {
+      throw std::runtime_error("failed reading passphrase from stdin");
+    }
+  } else {
+    std::ifstream in(path);
+    if (!in) throw std::runtime_error("cannot open passphrase file: " + path);
+    if (!std::getline(in, line)) {
+      throw std::runtime_error("passphrase file is empty: " + path);
+    }
+  }
+  strip_line_ending(line);
+  retiretier::SecureBuffer buf = retiretier::SecureBuffer::take_string(line);
+  if (buf.empty()) throw std::runtime_error("passphrase must not be empty");
+  return buf;
+}
+
+retiretier::SecureBuffer read_passphrase_from_env(const std::string& var_name) {
+  const char* val = std::getenv(var_name.c_str());
+  if (val == nullptr || val[0] == '\0') {
+    throw std::runtime_error("environment variable is unset or empty: " + var_name);
+  }
+  return retiretier::SecureBuffer::from_string(val);
+}
+
+retiretier::SecureBuffer prompt_passphrase_tty(const std::string& prompt) {
+#ifndef _WIN32
+  if (::isatty(STDIN_FILENO) == 0) {
+    throw std::runtime_error(
+        "encrypted plan requires a passphrase; pass --passphrase-file <path> or --passphrase-env <VAR>");
+  }
+  struct EchoGuard {
+    termios old{};
+    bool active = false;
+    EchoGuard() {
+      if (::tcgetattr(STDIN_FILENO, &old) == 0) {
+        termios no_echo = old;
+        no_echo.c_lflag &= ~static_cast<tcflag_t>(ECHO);
+        if (::tcsetattr(STDIN_FILENO, TCSANOW, &no_echo) == 0) active = true;
+      }
+    }
+    ~EchoGuard() {
+      if (active) ::tcsetattr(STDIN_FILENO, TCSANOW, &old);
+    }
+  };
+  std::cerr << prompt << std::flush;
+  std::string line;
+  {
+    EchoGuard guard;
+    if (!std::getline(std::cin, line)) {
+      std::cerr << '\n';
+      throw std::runtime_error("failed reading passphrase from terminal");
+    }
+  }
+  std::cerr << '\n';
+  strip_line_ending(line);
+  retiretier::SecureBuffer buf = retiretier::SecureBuffer::take_string(line);
+  if (buf.empty()) throw std::runtime_error("passphrase must not be empty");
+  return buf;
+#else
+  (void)prompt;
+  throw std::runtime_error("interactive passphrase prompt requires --passphrase-file or --passphrase-env");
+#endif
+}
+
+retiretier::SecureBuffer resolve_passphrase(const PassphraseSource& src, const std::string& prompt, bool confirm) {
+  if (src.file && src.env) {
+    throw std::invalid_argument("use either --passphrase-file or --passphrase-env, not both");
+  }
+  if (src.file) return read_passphrase_from_file(*src.file);
+  if (src.env) return read_passphrase_from_env(*src.env);
+  retiretier::SecureBuffer first = prompt_passphrase_tty(prompt);
+  if (confirm) {
+    retiretier::SecureBuffer second = prompt_passphrase_tty("Confirm passphrase: ");
+    if (!first.equals(second)) {
+      first.clear();
+      second.clear();
+      throw std::runtime_error("passphrases do not match");
+    }
+    second.clear();
+  }
+  return first;
+}
+
+retiretier::KdfProfile parse_kdf_profile(const std::string& name) {
+  if (name == "moderate") return retiretier::KdfProfile::Moderate;
+  if (name == "interactive") return retiretier::KdfProfile::Interactive;
+  throw std::invalid_argument("--kdf must be moderate or interactive (got '" + name + "')");
+}
+
+nlohmann::json load_plan_doc(const std::string& path, const PassphraseSource& pass_source) {
+  const bool encrypted = retiretier::is_encrypted_plan_file(path);
+  bool was_encrypted = false;
+  if (!encrypted) {
+    retiretier::SecureBuffer text = retiretier::read_plan_file(path, nullptr, &was_encrypted);
+    nlohmann::json doc = retiretier::parse_plan_json(text, false);
+    text.clear();
+    return doc;
+  }
+  retiretier::SecureBuffer pass = resolve_passphrase(pass_source, "Enter plan passphrase: ", false);
+  retiretier::SecureBuffer text = retiretier::read_plan_file(path, &pass, &was_encrypted);
+  pass.clear();
+  nlohmann::json doc = retiretier::parse_plan_json(text, true);
+  text.clear();
+  return doc;
+}
+
+void extract_passphrase_flags(std::vector<std::string>& args, PassphraseSource& src) {
+  std::vector<std::string> kept;
+  kept.reserve(args.size());
+  for (std::size_t i = 0; i < args.size(); ++i) {
+    if (args[i] == "--passphrase-file") {
+      if (i + 1 >= args.size()) throw std::invalid_argument("--passphrase-file requires a path");
+      src.file = args[++i];
+    } else if (args[i] == "--passphrase-env") {
+      if (i + 1 >= args.size()) throw std::invalid_argument("--passphrase-env requires a variable name");
+      src.env = args[++i];
+    } else {
+      kept.push_back(std::move(args[i]));
+    }
+  }
+  args = std::move(kept);
+}
+
 int usage() {
   std::cerr << "usage:\n"
                "  retiretier-cli --version\n"
@@ -120,7 +262,17 @@ int usage() {
                "                       [--bootstrap N] [--seed N] [--threads N]]\n"
                "                      [--claiming all|A,B,... [--claiming-horizons Y,Y,...]]\n"
                "                      [--search [--fill-rates ...] [--irmaa ...] [--aca ...]\n"
-               "                       [--limit-withdrawals ...] [--orders ...] [--windows ...]]\n";
+               "                       [--limit-withdrawals ...] [--orders ...] [--windows ...]]\n"
+               "  retiretier-cli encrypt <plan.json> (-o <out.rtplan> | --in-place)\n"
+               "                         [--kdf moderate|interactive]\n"
+               "                         [--passphrase-file <path> | --passphrase-env <VAR>]\n"
+               "  retiretier-cli decrypt <plan.rtplan> (-o <out.json> | --in-place)\n"
+               "                         [--passphrase-file <path> | --passphrase-env <VAR>]\n"
+               "  retiretier-cli passwd <plan.rtplan> [--kdf moderate|interactive]\n"
+               "                        [--passphrase-file <path> | --passphrase-env <VAR>]\n"
+               "                        [--new-passphrase-file <path> | --new-passphrase-env <VAR>]\n"
+               "    Encrypted plans work with plan, compare, stress, claiming, search, and report\n"
+               "    using --passphrase-file <path>, --passphrase-env <VAR>, or an interactive TTY prompt.\n";
   return 2;
 }
 
@@ -834,11 +986,95 @@ void print_plan(const retiretier::Plan& plan, const retiretier::PlanResult& r,
 }  // namespace
 
 int main(int argc, char** argv) {
-  const std::vector<std::string> args(argv + 1, argv + argc);
+  std::vector<std::string> args(argv + 1, argv + argc);
   if (args.empty()) return usage();
   try {
     if (args[0] == "--version") {
       std::cout << "retiretier " << retiretier::kVersion << '\n';
+      return 0;
+    }
+    PassphraseSource pass_source;
+    if (args[0] == "plan" || args[0] == "compare" || args[0] == "stress" || args[0] == "claiming" ||
+        args[0] == "search" || args[0] == "report" || args[0] == "encrypt" || args[0] == "decrypt" ||
+        args[0] == "passwd" || args[0] == "change-passphrase") {
+      extract_passphrase_flags(args, pass_source);
+    }
+    if (args[0] == "encrypt" && args.size() >= 2) {
+      const std::string in_path = args[1];
+      std::optional<std::string> out_path;
+      bool in_place = false;
+      retiretier::KdfProfile profile = retiretier::KdfProfile::Moderate;
+      for (std::size_t i = 2; i < args.size(); ++i) {
+        if ((args[i] == "-o" || args[i] == "--out") && i + 1 < args.size()) {
+          out_path = args[++i];
+        } else if (args[i] == "--in-place") {
+          in_place = true;
+        } else if (args[i] == "--kdf" && i + 1 < args.size()) {
+          profile = parse_kdf_profile(args[++i]);
+        } else {
+          return usage();
+        }
+      }
+      if (in_place && out_path) {
+        throw std::invalid_argument("encrypt: use either -o <path> or --in-place, not both");
+      }
+      if (!in_place && !out_path) {
+        throw std::invalid_argument("encrypt: specify -o <out.rtplan> or --in-place");
+      }
+      const std::string target = in_place ? in_path : *out_path;
+      retiretier::SecureBuffer pass = resolve_passphrase(pass_source, "Enter new passphrase: ", true);
+      retiretier::encrypt_plan_file(in_path, target, pass, profile);
+      pass.clear();
+      std::cout << "encrypted " << target << '\n';
+      return 0;
+    }
+    if (args[0] == "decrypt" && args.size() >= 2) {
+      const std::string in_path = args[1];
+      std::optional<std::string> out_path;
+      bool in_place = false;
+      for (std::size_t i = 2; i < args.size(); ++i) {
+        if ((args[i] == "-o" || args[i] == "--out") && i + 1 < args.size()) {
+          out_path = args[++i];
+        } else if (args[i] == "--in-place") {
+          in_place = true;
+        } else {
+          return usage();
+        }
+      }
+      if (in_place && out_path) {
+        throw std::invalid_argument("decrypt: use either -o <path> or --in-place, not both");
+      }
+      if (!in_place && !out_path) {
+        throw std::invalid_argument("decrypt: specify -o <out.json> or --in-place");
+      }
+      const std::string target = in_place ? in_path : *out_path;
+      retiretier::SecureBuffer pass = resolve_passphrase(pass_source, "Enter plan passphrase: ", false);
+      retiretier::decrypt_plan_file(in_path, target, pass);
+      pass.clear();
+      std::cout << "decrypted " << target << '\n';
+      return 0;
+    }
+    if ((args[0] == "passwd" || args[0] == "change-passphrase") && args.size() >= 2) {
+      const std::string path = args[1];
+      PassphraseSource new_source;
+      retiretier::KdfProfile profile = retiretier::KdfProfile::Moderate;
+      for (std::size_t i = 2; i < args.size(); ++i) {
+        if (args[i] == "--new-passphrase-file" && i + 1 < args.size()) {
+          new_source.file = args[++i];
+        } else if (args[i] == "--new-passphrase-env" && i + 1 < args.size()) {
+          new_source.env = args[++i];
+        } else if (args[i] == "--kdf" && i + 1 < args.size()) {
+          profile = parse_kdf_profile(args[++i]);
+        } else {
+          return usage();
+        }
+      }
+      retiretier::SecureBuffer old_pass = resolve_passphrase(pass_source, "Enter current passphrase: ", false);
+      retiretier::SecureBuffer new_pass = resolve_passphrase(new_source, "Enter new passphrase: ", true);
+      retiretier::change_plan_file_passphrase(path, old_pass, new_pass, profile);
+      old_pass.clear();
+      new_pass.clear();
+      std::cout << "updated passphrase for " << path << '\n';
       return 0;
     }
     if (args[0] == "validate" && args.size() >= 2) {
@@ -1025,9 +1261,7 @@ int main(int argc, char** argv) {
       return 0;
     }
     if (args[0] == "claiming" && args.size() >= 3) {
-      std::ifstream in(args[2]);
-      if (!in) throw std::runtime_error("cannot open " + args[2]);
-      const auto plans = retiretier::plans_from_json(nlohmann::json::parse(in));
+      const auto plans = retiretier::plans_from_json(load_plan_doc(args[2], pass_source));
       if (plans.size() != 1) throw std::invalid_argument("claiming: a plan file without variants");
       const retiretier::Plan& plan = plans[0].plan;
       retiretier::ClaimingSpec spec;
@@ -1062,9 +1296,7 @@ int main(int argc, char** argv) {
       return 0;
     }
     if (args[0] == "search" && args.size() >= 3) {
-      std::ifstream in(args[2]);
-      if (!in) throw std::runtime_error("cannot open " + args[2]);
-      const auto plans = retiretier::plans_from_json(nlohmann::json::parse(in));
+      const auto plans = retiretier::plans_from_json(load_plan_doc(args[2], pass_source));
       const retiretier::Plan& plan = plans[0].plan;  // variants are set by hand; the search replaces them
       retiretier::SearchSpec spec;
       std::size_t top = 10;
@@ -1154,9 +1386,7 @@ int main(int argc, char** argv) {
         std::cerr << "error: --claiming-horizons needs --claiming\n";
         return 2;
       }
-      std::ifstream in(args[2]);
-      if (!in) throw std::runtime_error("cannot open " + args[2]);
-      const auto plans = retiretier::plans_from_json(nlohmann::json::parse(in));
+      const auto plans = retiretier::plans_from_json(load_plan_doc(args[2], pass_source));
       retiretier::RulesCache cache(args[1]);
       std::vector<retiretier::PlanResult> results;
       for (const auto& np : plans) results.push_back(retiretier::run_plan(np.plan, cache));
@@ -1241,9 +1471,7 @@ int main(int argc, char** argv) {
       if (json_flag && csv_flag) throw std::invalid_argument("--json and --csv cannot be used together");
       const bool real = real_flag || base_year_flag.has_value();  // --real-base-year implies --real
       const OutputFormat format = json_flag ? OutputFormat::Json : csv_flag ? OutputFormat::Csv : OutputFormat::Table;
-      std::ifstream in(args[2]);
-      if (!in) throw std::runtime_error("cannot open " + args[2]);
-      const auto doc = nlohmann::json::parse(in);
+      const auto doc = load_plan_doc(args[2], pass_source);
       if (args[0] == "compare") {
         const auto plans = retiretier::plans_from_json(doc);
         std::size_t width = 8;
@@ -1381,9 +1609,7 @@ int main(int argc, char** argv) {
         return 2;
       }
       const auto history = retiretier::load_return_history(args[2]);
-      std::ifstream in(args[3]);
-      if (!in) throw std::runtime_error("cannot open " + args[3]);
-      const auto plans = retiretier::plans_from_json(nlohmann::json::parse(in));
+      const auto plans = retiretier::plans_from_json(load_plan_doc(args[3], pass_source));
       const auto& base = plans[0].plan;
       const int length = base.end_year - base.start_year + 1;
 

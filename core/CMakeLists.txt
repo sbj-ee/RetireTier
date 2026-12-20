@@ -23,6 +23,7 @@ add_library(retiretier-core
   src/real_dollars.cpp
   src/strategy_search.cpp
   src/json_text.cpp
+  src/crypto.cpp
   ${PROJECT_BINARY_DIR}/generated/retiretier/report_template.hpp)
 add_library(retiretier::core ALIAS retiretier-core)
 
@@ -44,6 +45,6 @@ target_include_directories(retiretier-core
     ${CMAKE_CURRENT_SOURCE_DIR}/include
     ${PROJECT_BINARY_DIR}/generated)
 find_package(Threads REQUIRED)
-target_link_libraries(retiretier-core PUBLIC nlohmann_json::nlohmann_json PRIVATE Threads::Threads)
+target_link_libraries(retiretier-core PUBLIC nlohmann_json::nlohmann_json PRIVATE Threads::Threads ${RETIRETIER_LIBSODIUM_TARGET})
 target_compile_features(retiretier-core PUBLIC cxx_std_20)
 retiretier_set_warnings(retiretier-core)
