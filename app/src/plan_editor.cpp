@@ -357,7 +357,7 @@ PlanEditor::PlanEditor(QWidget* parent) : QWidget(parent) {
   tabs_->setUsesScrollButtons(true);
   outer->addWidget(tabs_, 1);
 
-  setMinimumWidth(480);
+  setMinimumWidth(420);
   show_message(tr("Open a plan file to edit it."), false);
 }
 
@@ -819,10 +819,10 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
   cb_form->addRow(tr("Balance"), cash_bucket_balance_);
   cb_form->addRow(tr("Interest rate %"), cash_bucket_rate_);
   cb_form->addRow(tr("Tax treatment"), cash_bucket_tax_);
-  cb_form->addRow(QString(), cash_bucket_state_exempt_);
+  cb_form->addRow(cash_bucket_state_exempt_);  // spans both columns so the label column does not widen the dock
   cb_form->addRow(tr("Accrued interest (I-bond)"), cash_bucket_accrued_);
   cb_form->addRow(tr("Withdrawal priority"), cash_bucket_priority_);
-  cb_form->addRow(QString(), cash_bucket_exclude_);
+  cb_form->addRow(cash_bucket_exclude_);  // spans both columns so the label column does not widen the dock
   cb_v->addLayout(cb_form);
   auto* cb_btns = new QHBoxLayout();
   auto* cb_save = new QPushButton(tr("Add / Update bucket"), cb_box);

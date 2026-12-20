@@ -487,7 +487,7 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   editor_ = new PlanEditor(editor_dock_);
   editor_dock_->setWidget(editor_);
   addDockWidget(Qt::RightDockWidgetArea, editor_dock_);
-  resizeDocks({editor_dock_}, {480}, Qt::Horizontal);
+  resizeDocks({editor_dock_}, {420}, Qt::Horizontal);
   auto* toggle_editor = editor_dock_->toggleViewAction();
   toggle_editor->setText(tr("Edit plan"));
   toggle_editor->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_E));
