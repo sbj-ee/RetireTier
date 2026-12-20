@@ -1,0 +1,17 @@
+{
+  "tax_year": 2026,
+  "filing_status": "mfj",
+  "primary": {
+    "birth_date": "1970-04-10"
+  },
+  "spouse": {
+    "birth_date": "1972-09-03"
+  },
+  "income": {
+    "wages": "100000"
+  },
+  "deductions": {
+    "mortgage_interest": "30000",
+    "wi_mortgage_interest": "38000"
+  }
+}

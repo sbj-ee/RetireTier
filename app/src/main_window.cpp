@@ -1,5 +1,7 @@
 #include "main_window.hpp"
 
+#include <algorithm>
+
 #include <QAction>
 #include <QCheckBox>
 #include <QCloseEvent>
@@ -1648,6 +1650,11 @@ void MainWindow::fill_summary(const Plan& plan, const PlanResult& r) {
   QStringList notes;
   if (r.irmaa_unknown) notes << tr("IRMAA is unknown for years with no MAGI on record; add magi_history.");
   if (r.any_projected_rules) notes << tr("Some years use projected rules (see the year-by-year notes and rules_growth).");
+  if (std::any_of(r.years.begin(), r.years.end(),
+                  [](const PlanYear& y) { return y.state && y.state->itemized_limitation > Money{}; })) {
+    notes << tr("Wisconsin's IRC 68 limitation reduces the itemized deduction credit in some years; its applicable "
+                "amounts are RetireTier's estimate until DOR publishes them (see the year-by-year notes).");
+  }
   if (r.total_premium_tax_credit > Money{}) {
     notes << tr("Marketplace: premiums less the credit %1, premium tax credit %2.")
                  .arg(dollars(r.total_health_premiums), dollars(r.total_premium_tax_credit));
