@@ -39,6 +39,7 @@
 #include "passphrase_dialog.hpp"
 #include "privacy_dialog.hpp"
 #include "retiretier/report.hpp"
+#include "retiretier/version.hpp"
 
 namespace retiretier::app {
 
@@ -137,6 +138,13 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   redo->setEnabled(false);
   auto* revert = edit_menu->addAction(tr("Re&vert unsaved edits"), this, [this] { editor_->revert_pending(); });
   revert->setEnabled(false);
+
+  auto* help_menu = menuBar()->addMenu(tr("&Help"));
+  check_for_updates_action_ = help_menu->addAction(
+      tr("Check for &Updates…"), this, [this] { check_for_updates_dialog(); });
+  check_for_updates_action_->setObjectName(QStringLiteral("action_check_for_updates"));
+  help_menu->addSeparator();
+  help_menu->addAction(tr("&About RetireTier"), this, [this] { about_dialog(); });
 
   auto* bar = addToolBar(tr("View"));
   bar->setMovable(false);
@@ -1641,6 +1649,41 @@ void MainWindow::privacy_preferences_dialog() {
   if (dlg.exec() == QDialog::Accepted) {
     set_privacy_policy(dlg.policy());
   }
+}
+
+void MainWindow::set_update_transport_for_test(std::shared_ptr<UpdateTransport> transport) {
+  update_transport_ = std::move(transport);
+}
+
+void MainWindow::set_update_download_dir_for_test(const QString& dir) {
+  update_download_dir_override_ = dir;
+}
+
+std::unique_ptr<UpdateDialog> MainWindow::create_update_dialog() {
+  auto transport = update_transport_ ? update_transport_ : make_qt_update_transport(this);
+  auto dlg = std::make_unique<UpdateDialog>(
+      privacy_policy_, std::move(transport), QString::fromLatin1(kVersion),
+      update_download_dir_override_, this);
+  connect(dlg.get(), &UpdateDialog::open_privacy_preferences_requested, this,
+          [this]() { privacy_preferences_dialog(); });
+  return dlg;
+}
+
+void MainWindow::check_for_updates_dialog() {
+  auto dlg = create_update_dialog();
+  if (privacy_policy_.network.allows(NetworkFeature::AppUpdateCheck)) {
+    dlg->start_check();
+  }
+  dlg->exec();
+}
+
+void MainWindow::about_dialog() {
+  QMessageBox::about(
+      this, tr("About RetireTier"),
+      tr("<h3>RetireTier %1</h3>"
+         "<p>Local, private retirement scenario planner.</p>"
+         "<p>Offline by default — RetireTier never transmits plan files, balances, or passphrases.</p>")
+          .arg(QString::fromLatin1(kVersion)));
 }
 
 void MainWindow::set_keychain_store_for_test(std::unique_ptr<KeychainStore> store) {

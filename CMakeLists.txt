@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(RetireTier
-  VERSION 0.12.0
+  VERSION 0.13.0
   DESCRIPTION "Local, private retirement scenario planner"
   LANGUAGES CXX)
 
@@ -53,3 +53,24 @@ install(FILES data/returns/us-annual.json data/returns/README.md
   DESTINATION "${RETIRETIER_INSTALL_DATADIR}/data/returns")
 install(FILES README.md CHANGELOG.md LICENSE DESTINATION "${CMAKE_INSTALL_DOCDIR}")
 install(DIRECTORY docs/ DESTINATION "${CMAKE_INSTALL_DOCDIR}/docs")
+
+# ---------------------------------------------------------------------------
+# Packaging (CPack: Debian/Ubuntu .deb)
+# ---------------------------------------------------------------------------
+set(CPACK_PACKAGE_NAME "retiretier")
+set(CPACK_PACKAGE_VENDOR "RetireTier")
+set(CPACK_PACKAGE_CONTACT "RetireTier Maintainers <https://github.com/sbj-ee/RetireTier>")
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Local, private retirement scenario planner")
+set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
+set(CPACK_PACKAGING_INSTALL_PREFIX "/usr")
+set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE")
+set(CPACK_DEBIAN_PACKAGE_SECTION "utils")
+set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+set(CPACK_DEBIAN_PACKAGE_HOMEPAGE "https://github.com/sbj-ee/RetireTier")
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
+  set(CPACK_DEBIAN_PACKAGE_ARCHITECTURE "arm64")
+else()
+  set(CPACK_DEBIAN_PACKAGE_ARCHITECTURE "amd64")
+endif()
+set(CPACK_DEBIAN_FILE_NAME "retiretier-${PROJECT_VERSION}-Linux-${CPACK_DEBIAN_PACKAGE_ARCHITECTURE}.deb")
+include(CPack)

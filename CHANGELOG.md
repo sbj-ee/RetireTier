@@ -6,6 +6,22 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-20
+
+### Added
+
+- **Desktop packaging (`.deb` + macOS arm64 `.dmg`) (WBS 5.1):**
+  - Added CPack Debian/Ubuntu `.deb` packaging (`retiretier-<version>-Linux-<arch>.deb`) with `CPACK_DEBIAN_PACKAGE_SHLIBDEPS` bundling `retiretier`, `retiretier-cli`, tax rules, historical return data, `retiretier.desktop`, and `retiretier.svg`.
+  - Added macOS `Info.plist.in` (`RETIRETIER_MACOS_BUNDLE=ON`), `tools/packaging/build-macos-dmg.sh` (`macdeployqt`, `.icns` generation, ad-hoc `codesign`, `hdiutil` `.dmg`), and `../Resources/rules` + `../Resources/data/returns/us-annual.json` bundle discovery in `default_rules_dir()` / `default_returns_file()`.
+  - Added a `.deb` build and contents check to the Ubuntu Qt desktop CI job.
+- **Minisign release signing workflow (WBS 5.2–5.3):**
+  - Updated `.github/workflows/release.yml` to build Linux `.deb` and macOS arm64 `.dmg` packages, assemble `SHA256SUMS`, sign `SHA256SUMS` with `minisign` using the `release` GitHub environment secrets (`MINISIGN_SECRET_KEY`, `MINISIGN_PASSWORD`), verify the signature against the public key compiled into `core/src/update_signing_key.cpp` before publishing, and support `workflow_dispatch` dry-run packaging tests.
+  - Added [docs/releasing.md](docs/releasing.md) covering minisign key setup, offline backup, GitHub `release` environment configuration, local packaging, and manual verification.
+- **Signed in-app updater (WBS 5.4–5.5):**
+  - Added `core/include/retiretier/updater.hpp`, `core/src/updater.cpp`, and `core/src/update_signing_key.cpp`: SemVer parsing/comparison, full `minisign` Ed25519 + BLAKE2b-512 prehash (`ED`) and legacy (`Ed`) verification (including trusted-comment global signature and key-ID check via `libsodium`), streaming SHA-256 and `SHA256SUMS` verification, GitHub Releases JSON parsing, strict HTTPS GitHub-host URL allowlist, and `NetworkPolicy` enforcement.
+  - Added `Help > Check for Updates…` and `Help > About RetireTier` in the Qt desktop app (`app/src/update_dialog.{hpp,cpp}`), strictly honoring offline-by-default: never checks on startup or in the background, refuses network access when `Allow app update checks` is off (offering **Open Privacy Preferences…**), verifies `SHA256SUMS.minisig` before downloading the package, deletes unverified files immediately on checksum mismatch, and fails closed when no release signing public key is compiled in.
+- **Tests:** Added synthetic Catch2 unit tests (`tests/unit/test_updater.cpp`) and offline headless Qt desktop tests (`macos_bundle_resources_discovery`, `updater_offline_by_default_blocks_network`, `updater_signed_download_and_tamper_rejection`) using synthetic in-memory Ed25519 minisign keypairs.
+
 ## [0.12.0] - 2026-12-20
 
 ### Added

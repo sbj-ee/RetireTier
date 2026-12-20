@@ -30,8 +30,9 @@ add_executable(retiretier-unit-tests
   unit/test_json_text.cpp
   unit/test_crypto.cpp
   unit/test_privacy_keychain.cpp
-  unit/test_citations.cpp)
-target_link_libraries(retiretier-unit-tests PRIVATE retiretier-test-support)
+  unit/test_citations.cpp
+  unit/test_updater.cpp)
+target_link_libraries(retiretier-unit-tests PRIVATE retiretier-test-support ${RETIRETIER_LIBSODIUM_TARGET})
 retiretier_set_warnings(retiretier-unit-tests)
 catch_discover_tests(retiretier-unit-tests TEST_PREFIX "unit:")
 
