@@ -10,6 +10,8 @@
 #include "models.hpp"
 #include "plan_editor.hpp"
 #include "plan_session.hpp"
+#include "retiretier/keychain.hpp"
+#include "retiretier/privacy.hpp"
 
 class QAction;
 class QActionGroup;
@@ -47,6 +49,24 @@ class MainWindow : public QMainWindow {
   bool change_passphrase(SecureBuffer old_pass, SecureBuffer new_pass, QString* error_out = nullptr);
   void lock_plan(const QString& reason = {});
   bool unlock_plan(SecureBuffer passphrase, QString* error_out = nullptr);
+
+  // Privacy, encrypted-only exports/backups, and optional OS keychain entry points.
+  PrivacyPolicy privacy_policy() const { return privacy_policy_; }
+  void set_privacy_policy(const PrivacyPolicy& policy);
+  bool check_network_allowed(NetworkFeature feature, QString* error_out = nullptr) const;
+  bool save_plain_to(const QString& path, QString* error_out = nullptr);
+  bool create_encrypted_backup(const QString& out_path, SecureBuffer backup_passphrase,
+                               QString* error_out = nullptr);
+  bool export_report_to(const QString& out_path, bool encrypt, const SecureBuffer* passphrase = nullptr,
+                        QString* error_out = nullptr);
+  void set_keychain_store_for_test(std::unique_ptr<KeychainStore> store);
+  KeychainStore* keychain_store() const { return keychain_.get(); }
+  bool open_with_keychain(const QString& path, QString* error_out = nullptr);
+  bool unlock_with_keychain(QString* error_out = nullptr);
+  bool store_current_passphrase_in_keychain(QString* error_out = nullptr);
+  bool forget_saved_passphrase(QString* message_out = nullptr);
+  QLabel* network_badge() const { return network_badge_; }
+  QPushButton* unlock_keychain_button() const { return unlock_keychain_button_; }
 
   bool is_encrypted() const { return encrypted_; }
   bool is_locked() const { return locked_; }
@@ -109,6 +129,12 @@ class MainWindow : public QMainWindow {
   void save_as();
   void save_encrypted_dialog();
   void change_passphrase_dialog();
+  void create_backup_dialog();
+  void export_report_dialog(bool force_encrypted);
+  void privacy_preferences_dialog();
+  void load_privacy_policy();
+  void save_privacy_policy() const;
+  bool has_keychain_entry_for_current_plan() const;
   void try_unlock_from_panel();
   void update_security_ui();
   void reset_idle_timer();
@@ -188,6 +214,7 @@ class MainWindow : public QMainWindow {
   QLabel* summary_notes_ = nullptr;
   QLabel* status_ = nullptr;
   QLabel* security_badge_ = nullptr;
+  QLabel* network_badge_ = nullptr;
 
   // Encrypted plan & auto-lock state.
   bool encrypted_ = false;
@@ -205,12 +232,21 @@ class MainWindow : public QMainWindow {
   QLabel* lock_reason_label_ = nullptr;
   QLineEdit* unlock_input_ = nullptr;
   QLabel* unlock_error_ = nullptr;
+  QPushButton* unlock_keychain_button_ = nullptr;
 
   // Security menu actions.
   QAction* save_encrypted_action_ = nullptr;
   QAction* change_passphrase_action_ = nullptr;
   QAction* lock_now_action_ = nullptr;
   QActionGroup* auto_lock_group_ = nullptr;
+  QAction* create_backup_action_ = nullptr;
+  QAction* export_report_action_ = nullptr;
+  QAction* export_encrypted_report_action_ = nullptr;
+  QAction* forget_keychain_action_ = nullptr;
+
+  // Privacy policy and optional OS keychain.
+  PrivacyPolicy privacy_policy_{};
+  std::unique_ptr<KeychainStore> keychain_;
 };
 
 }  // namespace retiretier::app

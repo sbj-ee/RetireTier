@@ -32,6 +32,8 @@ class PassphraseDialog : public QDialog {
   ~PassphraseDialog() override;
 
   void set_error(const QString& message);
+  void set_keychain_option(bool available, const QString& backend_name = {});
+  bool remember_in_keychain() const;
 
   // Move out the entered passphrase(s) after exec() == QDialog::Accepted.
   SecureBuffer take_passphrase();
@@ -47,6 +49,7 @@ class PassphraseDialog : public QDialog {
   QLineEdit* pass_edit_ = nullptr;
   QLineEdit* confirm_edit_ = nullptr;
   QCheckBox* show_check_ = nullptr;
+  QCheckBox* keychain_check_ = nullptr;
   SecureBuffer passphrase_;
   SecureBuffer current_passphrase_;
 };

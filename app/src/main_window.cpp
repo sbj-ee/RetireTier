@@ -37,6 +37,8 @@
 
 #include "format.hpp"
 #include "passphrase_dialog.hpp"
+#include "privacy_dialog.hpp"
+#include "retiretier/report.hpp"
 
 namespace retiretier::app {
 
@@ -65,7 +67,11 @@ QTableView* make_table(QWidget* parent, QSortFilterProxyModel* proxy) {
 }  // namespace
 
 MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
-    : QMainWindow(parent), session_(rules_dir), returns_file_(default_returns_file(QCoreApplication::applicationDirPath())) {
+    : QMainWindow(parent),
+      session_(rules_dir),
+      returns_file_(default_returns_file(QCoreApplication::applicationDirPath())),
+      keychain_(create_os_keychain_store()) {
+  load_privacy_policy();
   setWindowTitle(QStringLiteral("RetireTier"));
   resize(1280, 780);
 
@@ -82,8 +88,22 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   save_as_action->setShortcut(QKeySequence::SaveAs);
   save_encrypted_action_ = file->addAction(tr("Save &Encrypted…"), this, [this] { save_encrypted_dialog(); });
   save_encrypted_action_->setEnabled(false);
+  create_backup_action_ = file->addAction(tr("Create Encrypted &Backup…"), this, [this] { create_backup_dialog(); });
+  create_backup_action_->setEnabled(false);
+  export_report_action_ = file->addAction(tr("Export HTML &Report…"), this, [this] { export_report_dialog(false); });
+  export_report_action_->setEnabled(false);
+  export_encrypted_report_action_ =
+      file->addAction(tr("Export Encrypted HTML Report…"), this, [this] { export_report_dialog(true); });
+  export_encrypted_report_action_->setEnabled(false);
+  file->addSeparator();
   change_passphrase_action_ = file->addAction(tr("Change &Passphrase…"), this, [this] { change_passphrase_dialog(); });
   change_passphrase_action_->setEnabled(false);
+  forget_keychain_action_ = file->addAction(tr("&Forget Saved Passphrase"), this, [this] {
+    QString msg;
+    forget_saved_passphrase(&msg);
+    if (!msg.isEmpty()) status_->setText(msg);
+  });
+  forget_keychain_action_->setEnabled(false);
   lock_now_action_ = file->addAction(tr("&Lock Plan Now"), this, [this] { lock_plan(tr("Plan locked.")); });
   lock_now_action_->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_L));
   lock_now_action_->setEnabled(false);
@@ -103,6 +123,7 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   auto* reload = file->addAction(tr("&Run again"), this, [this] { session_.rerun(); });
   reload->setShortcut(QKeySequence::Refresh);
   file->addAction(tr("Rules &folder…"), this, [this] { choose_rules(); });
+  file->addAction(tr("Pri&vacy Preferences…"), this, [this] { privacy_preferences_dialog(); });
   file->addSeparator();
   auto* quit = file->addAction(tr("&Quit"), this, [this] { close(); });
   quit->setShortcut(QKeySequence::Quit);
@@ -175,6 +196,10 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
     auto* unlock_btn = new QPushButton(tr("Unlock"), box);
     connect(unlock_btn, &QPushButton::clicked, this, [this] { try_unlock_from_panel(); });
     box_layout->addWidget(unlock_btn);
+    unlock_keychain_button_ = new QPushButton(tr("Unlock with OS Keychain"), box);
+    unlock_keychain_button_->hide();
+    connect(unlock_keychain_button_, &QPushButton::clicked, this, [this] { unlock_with_keychain(); });
+    box_layout->addWidget(unlock_keychain_button_);
     auto* hcenter = new QHBoxLayout();
     hcenter->addStretch(1);
     hcenter->addWidget(box);
@@ -421,10 +446,15 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   });
   status_ = new QLabel(this);
   statusBar()->addWidget(status_, 1);
+  network_badge_ = new QLabel(this);
+  network_badge_->setObjectName(QStringLiteral("network_badge"));
+  network_badge_->setContentsMargins(6, 0, 6, 0);
+  statusBar()->addPermanentWidget(network_badge_);
   security_badge_ = new QLabel(this);
   security_badge_->setObjectName(QStringLiteral("security_badge"));
   security_badge_->setContentsMargins(6, 0, 6, 0);
   statusBar()->addPermanentWidget(security_badge_);
+  update_security_ui();
   busy_ = new QProgressBar(this);
   busy_->setRange(0, 0);  // no measure of progress: just busy
   busy_->setMaximumWidth(120);
@@ -507,16 +537,37 @@ void MainWindow::open(const QString& path) {
     return;
   }
 
-  // Prompt interactively for the passphrase, retrying on wrong passphrase until accepted or canceled.
+  // If a passphrase was previously saved in the OS keychain for this plan, try it first.
   QString last_error;
+  if (keychain_ && keychain_->is_available()) {
+    QString kc_err;
+    if (open_with_keychain(path, &kc_err)) {
+      status_->setText(tr("Unlocked from OS keychain."));
+      return;
+    }
+    if (!kc_err.isEmpty()) {
+      last_error = kc_err;
+    }
+  }
+
+  // Prompt interactively for the passphrase, retrying on wrong passphrase until accepted or canceled.
   while (true) {
     PassphraseDialog dlg(PassphraseDialog::Mode::Unlock, tr("Unlock encrypted plan"),
                          tr("Enter the passphrase for %1:").arg(QFileInfo(path).fileName()), this);
+    if (keychain_) {
+      dlg.set_keychain_option(keychain_->is_available(), QString::fromStdString(keychain_->backend_name()));
+    }
     if (!last_error.isEmpty()) dlg.set_error(last_error);
     if (dlg.exec() != QDialog::Accepted) return;
+    const bool remember = dlg.remember_in_keychain();
     SecureBuffer pass = dlg.take_passphrase();
     QString err;
-    if (open_encrypted(path, std::move(pass), &err)) return;
+    if (open_encrypted(path, std::move(pass), &err)) {
+      if (remember) {
+        store_current_passphrase_in_keychain();
+      }
+      return;
+    }
     last_error = err;
   }
 }
@@ -604,6 +655,17 @@ bool MainWindow::change_passphrase(SecureBuffer old_pass, SecureBuffer new_pass,
   passphrase_ = std::move(new_pass);
   editor_->set_encryption(true, &*passphrase_, kdf_profile_);
   session_.set_passphrase(passphrase_->clone());
+  if (keychain_ && keychain_->is_available()) {
+    const auto plan_p = QFile::encodeName(session_.path()).toStdString();
+    auto existing = retrieve_plan_passphrase(*keychain_, plan_p);
+    if (existing.secret) existing.secret->clear();
+    if (existing.status == KeychainStatus::Ok) {
+      const auto updated = store_plan_passphrase(*keychain_, plan_p, *passphrase_);
+      if (!updated.ok()) {
+        (void)remove_plan_passphrase(*keychain_, plan_p);
+      }
+    }
+  }
   status_->setText(tr("Passphrase updated."));
   reset_idle_timer();
   return true;
@@ -664,6 +726,11 @@ void MainWindow::lock_plan(const QString& reason) {
   clear_line_edit_secure(unlock_input_);
   unlock_error_->hide();
   lock_reason_label_->setText(reason.isEmpty() ? tr("Plan locked.") : reason);
+  if (unlock_keychain_button_) {
+    const bool can_kc = has_keychain_entry_for_current_plan();
+    unlock_keychain_button_->setVisible(can_kc);
+    unlock_keychain_button_->setEnabled(can_kc);
+  }
   lock_panel_->show();
   unlock_input_->setFocus();
   status_->setText(tr("Locked."));
@@ -759,9 +826,24 @@ void MainWindow::reset_idle_timer() {
 
 void MainWindow::update_security_ui() {
   const bool has_plan = !session_.path().isEmpty();
+  const bool has_results = result_ != nullptr;
   if (save_encrypted_action_) save_encrypted_action_->setEnabled(has_plan && !locked_);
+  if (create_backup_action_) create_backup_action_->setEnabled(has_plan && !locked_);
+  if (export_report_action_) export_report_action_->setEnabled(has_results && !locked_);
+  if (export_encrypted_report_action_) export_encrypted_report_action_->setEnabled(has_results && !locked_);
   if (change_passphrase_action_) change_passphrase_action_->setEnabled(has_plan && encrypted_ && !locked_);
+  if (forget_keychain_action_) {
+    forget_keychain_action_->setEnabled(has_plan && encrypted_ && keychain_ && keychain_->is_available());
+  }
   if (lock_now_action_) lock_now_action_->setEnabled(has_plan && encrypted_ && !locked_);
+  if (network_badge_) {
+    if (privacy_policy_.network.is_fully_offline()) {
+      network_badge_->setText(privacy_policy_.encrypted_only_exports ? tr("Offline | Encrypted-Only") : tr("Offline"));
+    } else {
+      network_badge_->setText(privacy_policy_.encrypted_only_exports ? tr("Online checks | Encrypted-Only")
+                                                                     : tr("Online checks enabled"));
+    }
+  }
   if (security_badge_) {
     if (!has_plan) {
       security_badge_->clear();
@@ -794,24 +876,38 @@ void MainWindow::update_window_title() {
 
 void MainWindow::save_as() {
   if (session_.path().isEmpty() || locked_) return;
-  const QString filter = tr("Encrypted plan (*.rtplan);;Plain JSON plan (*.json)");
-  QString selected_filter = encrypted_ ? tr("Encrypted plan (*.rtplan)") : tr("Plain JSON plan (*.json)");
+  const QString filter = privacy_policy_.encrypted_only_exports
+                             ? tr("Encrypted plan (*.rtplan)")
+                             : tr("Encrypted plan (*.rtplan);;Plain JSON plan (*.json)");
+  QString selected_filter =
+      (encrypted_ || privacy_policy_.encrypted_only_exports) ? tr("Encrypted plan (*.rtplan)")
+                                                             : tr("Plain JSON plan (*.json)");
   const QString path = QFileDialog::getSaveFileName(this, tr("Save plan as"), session_.path(), filter, &selected_filter);
   if (path.isEmpty()) return;
-  const bool want_encrypted =
-      path.endsWith(QStringLiteral(".rtplan"), Qt::CaseInsensitive) || selected_filter.contains(QStringLiteral("*.rtplan"));
+  const bool want_encrypted = privacy_policy_.encrypted_only_exports ||
+                              path.endsWith(QStringLiteral(".rtplan"), Qt::CaseInsensitive) ||
+                              selected_filter.contains(QStringLiteral("*.rtplan"));
   if (want_encrypted) {
     if (encrypted_ && passphrase_) {
       save_encrypted_to(path, passphrase_->clone());
     } else {
       PassphraseDialog dlg(PassphraseDialog::Mode::SetNew, tr("Encrypt plan"),
                            tr("Choose a passphrase to encrypt %1:").arg(QFileInfo(path).fileName()), this);
+      if (keychain_) {
+        dlg.set_keychain_option(keychain_->is_available(), QString::fromStdString(keychain_->backend_name()));
+      }
       if (dlg.exec() != QDialog::Accepted) return;
-      save_encrypted_to(path, dlg.take_passphrase());
+      const bool remember = dlg.remember_in_keychain();
+      if (save_encrypted_to(path, dlg.take_passphrase()) && remember) {
+        store_current_passphrase_in_keychain();
+      }
     }
     return;
   }
-  if (editor_->save_as_plain(path)) open(path);
+  QString err;
+  if (!save_plain_to(path, &err) && !err.isEmpty()) {
+    QMessageBox::warning(this, tr("Save blocked"), err);
+  }
 }
 
 void MainWindow::save_encrypted_dialog() {
@@ -828,8 +924,14 @@ void MainWindow::save_encrypted_dialog() {
   if (path.isEmpty()) return;
   PassphraseDialog dlg(PassphraseDialog::Mode::SetNew, tr("Encrypt plan"),
                        tr("Choose a passphrase to encrypt %1:").arg(QFileInfo(path).fileName()), this);
+  if (keychain_) {
+    dlg.set_keychain_option(keychain_->is_available(), QString::fromStdString(keychain_->backend_name()));
+  }
   if (dlg.exec() != QDialog::Accepted) return;
-  save_encrypted_to(path, dlg.take_passphrase());
+  const bool remember = dlg.remember_in_keychain();
+  if (save_encrypted_to(path, dlg.take_passphrase()) && remember) {
+    store_current_passphrase_in_keychain();
+  }
 }
 
 void MainWindow::change_passphrase_dialog() {
@@ -930,6 +1032,7 @@ void MainWindow::finished(std::shared_ptr<const SessionResult> result) {
   }
   tabs_->setTabEnabled(tabs_->indexOf(compare_page_), result_->plans.size() > 1);
   show_selection();
+  update_security_ui();
   const auto n = result_->plans.size();
   QString ran = n == 1 ? tr("Ran 1 plan") : tr("Ran %1 plans").arg(n);
   if (result_->search) ran += tr(", %1 strategies").arg(result_->search->combinations);
@@ -1182,6 +1285,12 @@ void MainWindow::fill_scenario_compare() {
 }
 
 void MainWindow::export_chart_png(const QString& suggested_name, const std::function<bool(const QString&)>& saver) {
+  try {
+    require_plaintext_export_allowed(privacy_policy_, "unencrypted PNG chart export");
+  } catch (const EncryptedOnlyExportError& e) {
+    QMessageBox::warning(this, tr("Export blocked"), QString::fromUtf8(e.what()));
+    return;
+  }
   const QString dir = session_.path().isEmpty() ? QDir::homePath() : QFileInfo(session_.path()).absolutePath();
   const QString dest = QFileDialog::getSaveFileName(this, tr("Export chart as PNG"),
                                                     QDir(dir).filePath(suggested_name),
@@ -1277,6 +1386,299 @@ void MainWindow::fill_summary(const Plan& plan, const PlanResult& r) {
   }
   if (real) notes << tr("The year-by-year notes quote nominal amounts.");
   summary_notes_->setText(notes.isEmpty() ? tr("None.") : notes.join(QLatin1Char('\n')));
+}
+
+
+void MainWindow::load_privacy_policy() {
+  QSettings s;
+  privacy_policy_.network.allow_update_checks = s.value(QStringLiteral("privacy/allow_update_checks"), false).toBool();
+  privacy_policy_.network.allow_rules_update_checks =
+      s.value(QStringLiteral("privacy/allow_rules_update_checks"), false).toBool();
+  privacy_policy_.encrypted_only_exports = s.value(QStringLiteral("privacy/encrypted_only_exports"), false).toBool();
+}
+
+void MainWindow::save_privacy_policy() const {
+  QSettings s;
+  s.setValue(QStringLiteral("privacy/allow_update_checks"), privacy_policy_.network.allow_update_checks);
+  s.setValue(QStringLiteral("privacy/allow_rules_update_checks"), privacy_policy_.network.allow_rules_update_checks);
+  s.setValue(QStringLiteral("privacy/encrypted_only_exports"), privacy_policy_.encrypted_only_exports);
+}
+
+void MainWindow::set_privacy_policy(const PrivacyPolicy& policy) {
+  privacy_policy_ = policy;
+  save_privacy_policy();
+  update_security_ui();
+}
+
+bool MainWindow::check_network_allowed(NetworkFeature feature, QString* error_out) const {
+  try {
+    require_network_allowed(privacy_policy_.network, feature);
+    return true;
+  } catch (const NetworkDisabledError& e) {
+    if (error_out) *error_out = QString::fromUtf8(e.what());
+    return false;
+  }
+}
+
+bool MainWindow::save_plain_to(const QString& path, QString* error_out) {
+  if (session_.path().isEmpty() || locked_) {
+    if (error_out) *error_out = tr("No unlocked plan is open.");
+    return false;
+  }
+  try {
+    require_plaintext_export_allowed(privacy_policy_, "plain JSON Save As");
+  } catch (const EncryptedOnlyExportError& e) {
+    if (error_out) *error_out = QString::fromUtf8(e.what());
+    return false;
+  }
+  if (!editor_->save_as_plain(path)) {
+    if (error_out) *error_out = tr("Failed to save plain JSON plan.");
+    return false;
+  }
+  open(path);
+  return true;
+}
+
+bool MainWindow::create_encrypted_backup(const QString& out_path, SecureBuffer backup_passphrase, QString* error_out) {
+  if (session_.path().isEmpty() || locked_) {
+    backup_passphrase.clear();
+    if (error_out) *error_out = tr("No unlocked plan is open.");
+    return false;
+  }
+  if (editor_->is_dirty() && !editor_->commit_pending()) {
+    backup_passphrase.clear();
+    if (error_out) *error_out = tr("Fix or revert uncommitted edits before creating a backup.");
+    return false;
+  }
+  try {
+    create_encrypted_plan_backup(QFile::encodeName(session_.path()).toStdString(),
+                                 QFile::encodeName(out_path).toStdString(),
+                                 (encrypted_ && passphrase_) ? &*passphrase_ : nullptr, backup_passphrase,
+                                 kdf_profile_);
+  } catch (const std::exception& e) {
+    backup_passphrase.clear();
+    if (error_out) *error_out = QString::fromUtf8(e.what());
+    return false;
+  }
+  backup_passphrase.clear();
+  status_->setText(tr("Created encrypted backup: %1").arg(QFileInfo(out_path).fileName()));
+  return true;
+}
+
+bool MainWindow::export_report_to(const QString& out_path, bool encrypt, const SecureBuffer* passphrase,
+                                  QString* error_out) {
+  if (!result_ || locked_) {
+    if (error_out) *error_out = tr("No unlocked plan results are available to export.");
+    return false;
+  }
+  if (!encrypt) {
+    try {
+      require_plaintext_export_allowed(privacy_policy_, "unencrypted HTML report export");
+    } catch (const EncryptedOnlyExportError& e) {
+      if (error_out) *error_out = QString::fromUtf8(e.what());
+      return false;
+    }
+  }
+
+  std::optional<ReportStress> rep_stress;
+  if (result_->stress) {
+    rep_stress = ReportStress{result_->stress->spec, result_->stress->history_first, result_->stress->history_last,
+                              result_->stress->result};
+  }
+  std::optional<ReportSearch> rep_search;
+  if (result_->search) {
+    rep_search = ReportSearch{*result_->search, result_->search_real};
+  }
+  const Decimal infl = result_->inflation.value_or(Decimal{});
+  const std::string html =
+      report_html(report_data(result_->plans, result_->nominal, rep_stress ? &*rep_stress : nullptr, nullptr, infl,
+                              rep_search ? &*rep_search : nullptr));
+
+  try {
+    if (encrypt) {
+      const SecureBuffer* eff_pass = passphrase ? passphrase : (passphrase_ ? &*passphrase_ : nullptr);
+      if (!eff_pass || eff_pass->empty()) {
+        if (error_out) *error_out = tr("A passphrase is required to write an encrypted report.");
+        return false;
+      }
+      write_encrypted_export_file(QFile::encodeName(out_path).toStdString(), html, "text/html", *eff_pass,
+                                  kdf_profile_);
+      status_->setText(tr("Exported encrypted HTML report: %1").arg(QFileInfo(out_path).fileName()));
+    } else {
+      QFile f(out_path);
+      if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate) ||
+          f.write(html.data(), static_cast<qint64>(html.size())) != static_cast<qint64>(html.size())) {
+        if (error_out) *error_out = tr("Cannot write report file: %1").arg(out_path);
+        return false;
+      }
+      status_->setText(tr("Exported HTML report: %1").arg(QFileInfo(out_path).fileName()));
+    }
+  } catch (const std::exception& e) {
+    if (error_out) *error_out = QString::fromUtf8(e.what());
+    return false;
+  }
+  return true;
+}
+
+void MainWindow::create_backup_dialog() {
+  if (session_.path().isEmpty() || locked_) return;
+  const QFileInfo fi(session_.path());
+  const QString suggested = QDir(fi.absolutePath()).filePath(fi.completeBaseName() + QStringLiteral("-backup.rtplan"));
+  const QString out =
+      QFileDialog::getSaveFileName(this, tr("Create encrypted backup"), suggested, tr("Encrypted plan (*.rtplan)"));
+  if (out.isEmpty()) return;
+
+  SecureBuffer backup_pass;
+  if (encrypted_ && passphrase_) {
+    backup_pass = passphrase_->clone();
+  } else {
+    PassphraseDialog dlg(PassphraseDialog::Mode::SetNew, tr("Encrypted backup passphrase"),
+                         tr("Choose a passphrase to encrypt backup %1:").arg(QFileInfo(out).fileName()), this);
+    if (dlg.exec() != QDialog::Accepted) return;
+    backup_pass = dlg.take_passphrase();
+  }
+  QString err;
+  if (!create_encrypted_backup(out, std::move(backup_pass), &err)) {
+    QMessageBox::warning(this, tr("Backup failed"), err);
+  }
+}
+
+void MainWindow::export_report_dialog(bool force_encrypted) {
+  if (!result_ || locked_) return;
+  const bool encrypt = force_encrypted || privacy_policy_.encrypted_only_exports;
+  const QFileInfo fi(session_.path());
+  const QString suggested = QDir(fi.absolutePath())
+                                .filePath(fi.completeBaseName() +
+                                          (encrypt ? QStringLiteral("-report.html.enc") : QStringLiteral("-report.html")));
+  const QString filter = encrypt ? tr("Encrypted HTML report (*.html.enc)") : tr("HTML report (*.html)");
+  const QString out = QFileDialog::getSaveFileName(
+      this, encrypt ? tr("Export encrypted HTML report") : tr("Export HTML report"), suggested, filter);
+  if (out.isEmpty()) return;
+
+  std::optional<SecureBuffer> pass;
+  if (encrypt && (!encrypted_ || !passphrase_)) {
+    PassphraseDialog dlg(PassphraseDialog::Mode::SetNew, tr("Encrypted report passphrase"),
+                         tr("Choose a passphrase to encrypt %1:").arg(QFileInfo(out).fileName()), this);
+    if (dlg.exec() != QDialog::Accepted) return;
+    pass = dlg.take_passphrase();
+  }
+  QString err;
+  if (!export_report_to(out, encrypt, pass ? &*pass : nullptr, &err)) {
+    QMessageBox::warning(this, tr("Export failed"), err);
+  }
+  if (pass) pass->clear();
+}
+
+void MainWindow::privacy_preferences_dialog() {
+  const QString backend =
+      keychain_ ? QString::fromStdString(keychain_->backend_name()) : tr("Unavailable");
+  const bool available = keychain_ && keychain_->is_available();
+  PrivacyDialog dlg(privacy_policy_, backend, available, encrypted_ && !session_.path().isEmpty(), this);
+  connect(&dlg, &PrivacyDialog::forget_keychain_requested, this, [this] {
+    QString msg;
+    forget_saved_passphrase(&msg);
+    if (!msg.isEmpty()) status_->setText(msg);
+  });
+  if (dlg.exec() == QDialog::Accepted) {
+    set_privacy_policy(dlg.policy());
+  }
+}
+
+void MainWindow::set_keychain_store_for_test(std::unique_ptr<KeychainStore> store) {
+  keychain_ = std::move(store);
+  update_security_ui();
+}
+
+bool MainWindow::has_keychain_entry_for_current_plan() const {
+  if (!keychain_ || !keychain_->is_available() || session_.path().isEmpty()) return false;
+  auto lookup = retrieve_plan_passphrase(*keychain_, QFile::encodeName(session_.path()).toStdString());
+  const bool found = lookup.ok();
+  if (lookup.secret) lookup.secret->clear();
+  return found;
+}
+
+bool MainWindow::open_with_keychain(const QString& path, QString* error_out) {
+  if (!keychain_ || !keychain_->is_available()) return false;
+  auto lookup = retrieve_plan_passphrase(*keychain_, QFile::encodeName(path).toStdString());
+  if (!lookup.ok()) return false;
+  QString err;
+  if (open_encrypted(path, std::move(*lookup.secret), &err)) {
+    return true;
+  }
+  // Stale or wrong passphrase in keychain: report clearly so caller falls back to interactive prompt.
+  if (error_out) {
+    *error_out = tr("Saved keychain passphrase did not unlock this plan. Enter your passphrase.");
+  }
+  return false;
+}
+
+bool MainWindow::unlock_with_keychain(QString* error_out) {
+  if (!encrypted_ || !locked_ || session_.path().isEmpty()) return false;
+  if (!keychain_ || !keychain_->is_available()) {
+    const QString msg = tr("OS keychain is not available.");
+    if (error_out) *error_out = msg;
+    unlock_error_->setText(msg);
+    unlock_error_->show();
+    return false;
+  }
+  auto lookup = retrieve_plan_passphrase(*keychain_, QFile::encodeName(session_.path()).toStdString());
+  if (!lookup.ok()) {
+    const QString msg = tr("No saved passphrase found in OS keychain.");
+    if (error_out) *error_out = msg;
+    unlock_error_->setText(msg);
+    unlock_error_->show();
+    return false;
+  }
+  QString err;
+  if (unlock_plan(std::move(*lookup.secret), &err)) {
+    status_->setText(tr("Unlocked from OS keychain."));
+    return true;
+  }
+  const QString msg = tr("Saved keychain passphrase did not unlock this plan. Enter your passphrase.");
+  if (error_out) *error_out = msg;
+  unlock_error_->setText(msg);
+  unlock_error_->show();
+  return false;
+}
+
+bool MainWindow::store_current_passphrase_in_keychain(QString* error_out) {
+  if (!encrypted_ || locked_ || !passphrase_ || session_.path().isEmpty()) {
+    if (error_out) *error_out = tr("No unlocked encrypted plan is open.");
+    return false;
+  }
+  if (!keychain_ || !keychain_->is_available()) {
+    if (error_out) *error_out = tr("OS keychain is not available.");
+    return false;
+  }
+  const auto res = store_plan_passphrase(*keychain_, QFile::encodeName(session_.path()).toStdString(), *passphrase_);
+  if (!res.ok()) {
+    if (error_out) *error_out = QString::fromStdString(res.message);
+    return false;
+  }
+  return true;
+}
+
+bool MainWindow::forget_saved_passphrase(QString* message_out) {
+  if (session_.path().isEmpty()) {
+    if (message_out) *message_out = tr("No plan is open.");
+    return false;
+  }
+  if (!keychain_ || !keychain_->is_available()) {
+    if (message_out) *message_out = tr("OS keychain is not available.");
+    return false;
+  }
+  const auto res = remove_plan_passphrase(*keychain_, QFile::encodeName(session_.path()).toStdString());
+  if (res.ok()) {
+    if (unlock_keychain_button_) unlock_keychain_button_->hide();
+    if (message_out) *message_out = tr("Removed saved passphrase from OS keychain.");
+    return true;
+  }
+  if (res.status == KeychainStatus::NotFound) {
+    if (message_out) *message_out = tr("No saved passphrase was stored for this plan.");
+    return true;
+  }
+  if (message_out) *message_out = QString::fromStdString(res.message);
+  return false;
 }
 
 }  // namespace retiretier::app
