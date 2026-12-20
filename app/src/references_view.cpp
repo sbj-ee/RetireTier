@@ -72,11 +72,16 @@ ReferencesView::ReferencesView(QWidget* parent) : QWidget(parent) {
   jurisdiction_filter_->setObjectName(QStringLiteral("citations_jurisdiction_filter"));
   jurisdiction_filter_->addItem(tr("All jurisdictions"), QString{});
   filter_row->addWidget(jurisdiction_filter_);
+  // Let the filter row shrink with the window instead of setting its minimum width.
+  jurisdiction_filter_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+  jurisdiction_filter_->setMinimumContentsLength(10);
 
   topic_filter_ = new QComboBox(this);
   topic_filter_->setObjectName(QStringLiteral("citations_topic_filter"));
   topic_filter_->addItem(tr("All topics"), QString{});
   filter_row->addWidget(topic_filter_);
+  topic_filter_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+  topic_filter_->setMinimumContentsLength(10);
 
   count_label_ = new QLabel(this);
   filter_row->addWidget(count_label_);
@@ -101,6 +106,7 @@ ReferencesView::ReferencesView(QWidget* parent) : QWidget(parent) {
 
   auto* detail_bar = new QHBoxLayout;
   auto* detail_heading = new QLabel(tr("Citation Details (offline — links are never fetched automatically)"), detail_box);
+  detail_heading->setWordWrap(true);
   detail_heading->setFont(heading_font);
   detail_bar->addWidget(detail_heading, 1);
   copy_url_button_ = new QPushButton(tr("Copy reference URL"), detail_box);

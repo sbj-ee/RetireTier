@@ -6,6 +6,18 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.13.2] - 2026-12-20
+
+### Fixed
+
+- **Main window wider than the screen:** the window could not be made narrower than about 1176 px once a plan was loaded, and wider still after the Charts tab had been shown, so on smaller screens it ran off the right edge. Causes and fixes:
+  - The Strategy search and Stress test check boxes had long captions that do not wrap. Each caption is now a wrapping label beside its check box.
+  - The Stress test controls row and the Scenario Comparison "Scenarios" row are now in horizontal scroll areas, so their one-row width no longer sets the window's minimum width.
+  - The References filter drop-downs and the Scenario Comparison metric drop-down no longer insist on the width of their longest item.
+  - The status bar labels (run status, the stale-rules warning, and the rules badge) now shrink with the window and show their text elided, with the full text in the tooltip.
+  - The window now opens no larger than about 90% of the screen and is kept on screen, both at startup and after a plan loads.
+  - With a multi-plan file and a stale-rules warning, the minimum window width went from 1176 px (1045 px after opening Charts) to 878 px on every tab. Added a headless Qt test that checks it stays at or below 1000 px on every tab.
+
 ## [0.13.1] - 2026-12-20
 
 ### Fixed
