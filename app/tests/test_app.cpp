@@ -662,7 +662,7 @@ class AppTest : public QObject {
     QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner);
     const auto file = [&] {
       QFile f(path);
-      f.open(QIODevice::ReadOnly);
+      if (!f.open(QIODevice::ReadOnly)) return QString();
       return QString::fromUtf8(f.readAll());
     };
     const QString original = file();
@@ -2660,6 +2660,132 @@ class AppTest : public QObject {
       ++checked;
     }
     QCOMPARE(checked, 4);
+  }
+
+  void summary_best_indicator_hidden_for_single_plan() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("plan.json"));
+    write(path, read(kSource + QStringLiteral("/docs/example-claiming.json")));
+    MainWindow w(kRules);
+    w.show();
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    w.open(path);
+    QVERIFY(done.wait(20000));
+    QVERIFY(w.result());
+    QCOMPARE(w.result()->plans.size(), std::size_t{1});
+    QVERIFY(w.summary_best() != nullptr);
+    QVERIFY(w.summary_best()->isHidden());
+    QVERIFY(w.summary_best()->text().isEmpty());
+    QVERIFY(!w.findChild<QLabel*>(QStringLiteral("summary_title"))->text().startsWith(QStringLiteral("Best")));
+    QVERIFY(!w.summary_value()->text().isEmpty());
+  }
+
+  void summary_best_indicator_names_best_plan_in_both_units() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("plan.json"));
+    write(path, read(kSource + QStringLiteral("/docs/example-aca.json")));
+    MainWindow w(kRules);
+    w.show();
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    w.open(path);
+    QVERIFY(done.wait(20000));
+    QVERIFY(w.result());
+    QCOMPARE(w.result()->plans.size(), std::size_t{4});
+    QCOMPARE(w.units_picker()->count(), 2);
+    QVERIFY(w.result()->plans.front().plan.ending_traditional_tax_rate.has_value());
+
+    // Expected winners from the engine's own figures, in the units on show.
+    const auto expected = [&](const std::vector<PlanResult>& results) {
+      Money best = ending_value(results[0]);
+      for (const auto& r : results) best = std::max(best, ending_value(r));
+      QStringList names;
+      for (std::size_t i = 0; i < results.size(); ++i) {
+        if (ending_value(results[i]) == best) names << QString::fromStdString(w.result()->plans[i].name);
+      }
+      return std::pair<Money, QStringList>{best, names};
+    };
+    const auto check_units = [&](const std::vector<PlanResult>& results, const QString& units) {
+      const auto [best, names] = expected(results);
+      QVERIFY(!w.summary_best()->isHidden());
+      const QString text = w.summary_best()->text();
+      for (const QString& name : names) QVERIFY2(text.contains(name.toHtmlEscaped()), qPrintable(text));
+      QVERIFY2(text.contains(dollars(best)), qPrintable(text));
+      QVERIFY2(text.contains(units), qPrintable(text));
+      QVERIFY2(text.contains(QStringLiteral("after-tax ending value")), qPrintable(text));
+      if (names.size() == 1) {
+        QVERIFY2(text.contains(QStringLiteral("Best:")), qPrintable(text));
+      } else {
+        QVERIFY2(text.contains(QStringLiteral("Tie for best:")), qPrintable(text));
+      }
+      // The badge on the title follows the plan on show.
+      for (int i = 0; i < w.plan_picker()->count(); ++i) {
+        w.plan_picker()->setCurrentIndex(i);
+        const QString name = QString::fromStdString(w.result()->plans[static_cast<std::size_t>(i)].name);
+        const bool wins = ending_value(results[static_cast<std::size_t>(i)]) == best;
+        const QString title = w.findChild<QLabel*>(QStringLiteral("summary_title"))->text();
+        QVERIFY2(title.contains(name), qPrintable(title));
+        QCOMPARE(title.startsWith(QStringLiteral("Best · ")), wins);
+        QCOMPARE(w.summary_best()->text().contains(QStringLiteral("This plan")), wins);
+      }
+      w.plan_picker()->setCurrentIndex(0);
+    };
+
+    w.units_picker()->setCurrentIndex(0);
+    QVERIFY(!w.showing_real());
+    check_units(w.result()->nominal, QStringLiteral("in nominal dollars"));
+    const QString nominal_text = w.summary_best()->text();
+
+    w.units_picker()->setCurrentIndex(1);
+    QVERIFY(w.showing_real());
+    check_units(w.result()->real,
+                QStringLiteral("in %1 dollars").arg(w.result()->plans.front().plan.start_year));
+    QVERIFY(w.summary_best()->text() != nominal_text);
+
+    w.units_picker()->setCurrentIndex(0);
+    QCOMPARE(w.summary_best()->text(), nominal_text);
+
+    // Switching to a single-plan file hides it again.
+    const QString single = dir.filePath(QStringLiteral("single.json"));
+    write(single, read(kSource + QStringLiteral("/docs/example-claiming.json")));
+    w.open(single);
+    QVERIFY(done.wait(20000));
+    QCOMPARE(w.result()->plans.size(), std::size_t{1});
+    QVERIFY(w.summary_best()->isHidden());
+  }
+
+  void summary_best_indicator_reports_ties() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("plan.json"));
+    auto doc = read(kSource + QStringLiteral("/docs/example-aca.json"));
+    // A variant identical to the third variant ties with it for the best value.
+    auto copy = doc["variants"][1];
+    copy["name"] = "same as the third variant";
+    doc["variants"].push_back(copy);
+    write(path, doc);
+    MainWindow w(kRules);
+    w.show();
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    w.open(path);
+    QVERIFY(done.wait(20000));
+    QVERIFY(w.result());
+    QCOMPARE(w.result()->plans.size(), std::size_t{5});
+    const auto& res = w.result()->nominal;
+    QCOMPARE(ending_value(res[2]), ending_value(res[4]));
+    Money best = ending_value(res[0]);
+    for (const auto& r : res) best = std::max(best, ending_value(r));
+    QCOMPARE(ending_value(res[2]), best);
+    const QString text = w.summary_best()->text();
+    QVERIFY2(text.contains(QStringLiteral("Tie for best:")), qPrintable(text));
+    QVERIFY2(text.contains(QString::fromStdString(w.result()->plans[2].name).toHtmlEscaped()), qPrintable(text));
+    QVERIFY2(text.contains(QStringLiteral("same as the third variant")), qPrintable(text));
+    QVERIFY2(text.contains(dollars(best)), qPrintable(text));
+    // Both tied plans get the title badge; the others do not.
+    auto* title = w.findChild<QLabel*>(QStringLiteral("summary_title"));
+    w.plan_picker()->setCurrentIndex(4);
+    QVERIFY(title->text().startsWith(QStringLiteral("Best · ")));
+    QVERIFY(w.summary_best()->text().contains(QStringLiteral("This plan ties for best.")));
+    w.plan_picker()->setCurrentIndex(0);
+    QVERIFY(!title->text().startsWith(QStringLiteral("Best")));
   }
 
   void main_window_minimum_width_stays_compact() {

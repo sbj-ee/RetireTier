@@ -108,6 +108,7 @@ class MainWindow : public QMainWindow {
   QComboBox* units_picker() const { return units_picker_; }
   QLabel* error_banner() const { return error_; }
   QLabel* summary_value() const { return summary_value_; }
+  QLabel* summary_best() const { return summary_best_; }
   const YearTableModel& years_model() const { return years_; }
   const CompareModel& compare_model() const { return compare_; }
   const SearchModel& search_model() const { return search_model_; }
@@ -176,6 +177,7 @@ class MainWindow : public QMainWindow {
   void failed(const QString& message);
   void show_selection();
   void fill_summary(const Plan& plan, const PlanResult& r);
+  void fill_summary_best();
   void fill_charts(const Plan& plan, const PlanResult& r);
   void fill_scenario_compare();
   void rebuild_variant_toggles();
@@ -236,6 +238,7 @@ class MainWindow : public QMainWindow {
   QLabel* empty_ = nullptr;
   QLabel* summary_title_ = nullptr;
   QLabel* summary_units_ = nullptr;
+  QLabel* summary_best_ = nullptr;
   QLabel* summary_value_ = nullptr;
   QLabel* summary_value_note_ = nullptr;
   QLabel* summary_tax_ = nullptr;

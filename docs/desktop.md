@@ -48,6 +48,12 @@ The status bar shows the folder in use.
   federal, state and IRMAA tax, whether spending was fully funded (and if not,
   by how much and from when), ending balances, and notes such as projected
   rules or an unknown IRMAA.
+  When the file has two or more plans, a framed line under the units names
+  the plan with the highest ending value (after tax when the plan sets
+  `ending_traditional_tax_rate`), in the dollars the **Dollars** toggle shows,
+  or every plan that ties for it. The title of the plan on show starts with
+  **Best ·** when that plan is the best or ties for best. A single plan shows
+  no such line.
 - **Charts**: three sub-tabs, all following the **Dollars** toggle (nominal
   or start-year dollars) and light/dark desktop theme:
   - **Balances & Tax**: balances at the end of each year by account
