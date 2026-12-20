@@ -643,8 +643,9 @@ be written with those limits in mind. Each linked section has the details.
   caps), from the account `conversions.source` chooses.
 - **Federal tax**: brackets with 0/15/20% on qualified dividends and
   long-term gains, the standard deduction or Schedule A, the senior
-  deduction, the net investment income tax, capital loss carryovers, and
-  the taxable part of Social Security.
+  deduction, the net investment income tax, the alternative minimum tax
+  ([Alternative minimum tax](#alternative-minimum-tax)), capital loss
+  carryovers, and the taxable part of Social Security.
 - **Wisconsin tax**: the brackets, the 67+ retirement subtraction or the
   credits (whichever leaves less tax), the married-couple credit, the
   itemized deduction credit, the school property tax and homestead credits,
