@@ -549,7 +549,7 @@ void validate_plan(const Plan& p) {
     check_carryover(d.charitable_carryover, "deductions.charitable_carryover");
     if (d.wi_mortgage_interest) {
       if (!p.state) throw std::invalid_argument("deductions.wi_mortgage_interest needs state us-wi");
-      check_amount("deductions.wi_mortgage_interest", *d.wi_mortgage_interest);
+      check_yearly_amount("deductions.wi_mortgage_interest", *d.wi_mortgage_interest);
     }
     if (d.wi_charitable_carryover) {
       if (!p.state && !d.wi_charitable_carryover->empty()) {
