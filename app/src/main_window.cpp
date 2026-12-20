@@ -231,7 +231,6 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
     sb_layout->addWidget(jump_refs);
   }
   stale_rules_banner_->hide();
-  layout->addWidget(stale_rules_banner_);
 
   tabs_ = new QTabWidget(central);
   layout->addWidget(tabs_, 1);
@@ -492,6 +491,8 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   });
   status_ = new QLabel(this);
   statusBar()->addWidget(status_, 1);
+  // Kept in the status bar so showing it never resizes the results above.
+  statusBar()->addWidget(stale_rules_banner_, 2);
   rules_badge_ = new QLabel(this);
   rules_badge_->setObjectName(QStringLiteral("rules_badge"));
   rules_badge_->setContentsMargins(6, 0, 6, 0);
