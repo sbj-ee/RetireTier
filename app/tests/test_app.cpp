@@ -783,6 +783,70 @@ class AppTest : public QObject {
     QVERIFY(run_plan_file(path, kRules)->plans.front().plan.deductions);
   }
 
+  void editor_edits_charitable_carryover() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("plan.json"));
+    QVERIFY(QFile::copy(kSource + QStringLiteral("/docs/example-plan.json"), path));
+    QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner);
+    const auto file = [&] { return read(path); };
+    PlanEditor ed;
+    ed.load(path);
+    // One row for each of the 5 years before start_year (2026), named by year.
+    for (int y = 2021; y <= 2025; ++y) {
+      QVERIFY(ed.has_field(QStringLiteral("deductions/charitable_carryover/%1").arg(y)));
+    }
+    QVERIFY(!ed.has_field(QStringLiteral("deductions/charitable_carryover/2026")));
+    QVERIFY(!ed.has_field(QStringLiteral("deductions/charitable_carryover/2020")));
+    const auto labels = [&] {
+      QStringList out;
+      for (auto* l : ed.findChildren<QLabel*>()) out << l->text();
+      return out;
+    };
+    // The rows are labeled by the year the gifts were made, oldest first.
+    for (int y = 2021; y <= 2025; ++y) QVERIFY(labels().contains(QStringLiteral("Carryover from %1").arg(y)));
+    QVERIFY(!labels().contains(QStringLiteral("Carryover from 2020")));
+    QVERIFY(!labels().contains(QStringLiteral("Carryover, 1 years back")));
+
+    QVERIFY(ed.edit(QStringLiteral("deductions/charitable_carryover/2025"), QStringLiteral("$4,200")));
+    QVERIFY(ed.edit(QStringLiteral("deductions/charitable_carryover/2024"), QStringLiteral("1800")));
+    QCOMPARE(file()["deductions"]["charitable_carryover"],
+             (nlohmann::json{{"2025", "4200"}, {"2024", "1800"}}));
+    const auto r = run_plan_file(path, kRules);
+    const auto& carry = r->plans.front().plan.deductions->charitable_carryover;
+    QCOMPARE(carry.size(), std::size_t{2});
+    QCOMPARE(carry[0].year, 2024);  // oldest first
+    QCOMPARE(carry[0].amount, Money::dollars(1800));
+    QCOMPARE(carry[1].amount, Money::dollars(4200));
+
+    // The rows are the 5 years before start_year and follow it: a move that
+    // keeps the carryover's years in that window is fine, one that leaves
+    // one out is refused.
+    QVERIFY(ed.edit(QStringLiteral("deductions/charitable_carryover/2021"), QStringLiteral("300")));
+    QVERIFY(!ed.edit(QStringLiteral("start_year"), QStringLiteral("2027")));
+    QVERIFY(ed.message()->text().contains(QStringLiteral("charitable_carryover")));
+    QVERIFY(ed.edit(QStringLiteral("deductions/charitable_carryover/2021"), QString()));
+    QVERIFY(ed.edit(QStringLiteral("start_year"), QStringLiteral("2027")));
+    QVERIFY(!ed.has_field(QStringLiteral("deductions/charitable_carryover/2021")));
+    QCOMPARE(ed.field_text(QStringLiteral("deductions/charitable_carryover/2025")), QStringLiteral("4200"));
+    QVERIFY(labels().contains(QStringLiteral("Carryover from 2026")));  // labels follow start_year
+    QVERIFY(!labels().contains(QStringLiteral("Carryover from 2021")));
+    QCOMPARE(ed.field_text(QStringLiteral("deductions/charitable_carryover/2026")), QString());
+    QVERIFY(ed.edit(QStringLiteral("start_year"), QStringLiteral("2026")));
+
+    // Clearing every year removes the object.
+    QVERIFY(ed.edit(QStringLiteral("deductions/charitable_carryover/2025"), QString()));
+    QCOMPARE(file()["deductions"]["charitable_carryover"], (nlohmann::json{{"2024", "1800"}}));
+    QVERIFY(ed.edit(QStringLiteral("deductions/charitable_carryover/2024"), QString()));
+    QVERIFY(!file()["deductions"].contains("charitable_carryover"));
+
+    // Without a carryover, the first year can move, and the rows follow it.
+    QVERIFY(ed.edit(QStringLiteral("start_year"), QStringLiteral("2027")));
+    QVERIFY(ed.has_field(QStringLiteral("deductions/charitable_carryover/2026")));
+    QVERIFY(!ed.has_field(QStringLiteral("deductions/charitable_carryover/2021")));
+    QVERIFY(ed.edit(QStringLiteral("deductions/charitable_carryover/2026"), QStringLiteral("500")));
+    QCOMPARE(file()["deductions"]["charitable_carryover"]["2026"], nlohmann::json("500"));
+  }
+
   void editor_edits_deductions_where_an_older_file_keeps_them() {
     QTemporaryDir dir;
     const QString path = dir.filePath(QStringLiteral("plan.json"));
@@ -801,6 +865,7 @@ class AppTest : public QObject {
     // Premiums are new: they go in `deductions`, so an older file has no field for them.
     QVERIFY(!ed.has_field(QStringLiteral("wisconsin_credits/medical_insurance_premiums")));
     QVERIFY(!ed.has_field(QStringLiteral("deductions/medical_insurance_premiums")));
+    QVERIFY(!ed.has_field(QStringLiteral("deductions/charitable_carryover/2025")));
     QCOMPARE(ed.field_text(QStringLiteral("wisconsin_credits/growth")), QStringLiteral("2"));
     QVERIFY(ed.edit(QStringLiteral("wisconsin_credits/medical_expenses"), QStringLiteral("7000")));
     QCOMPARE(file()["wisconsin_credits"]["medical_expenses"], nlohmann::json("7000"));

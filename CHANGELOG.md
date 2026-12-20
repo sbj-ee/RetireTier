@@ -6,6 +6,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.14.1] - 2026-12-20
+
+### Added
+
+- **Desktop app: charitable carryover in the Edit plan panel:** the **Plan** tab's Deductions section has a row for each of the 5 years before the plan's first year (**Carryover from 2025**, and so on), oldest first, for `deductions.charitable_carryover`. The rows' labels and keys follow `start_year`; moving `start_year` is refused while a carryover year would fall more than 5 years before it. Clearing every row removes the object. Files that keep their deductions in `wisconsin_credits` get no carryover rows. Added a Qt test.
+
 ## [0.14.0] - 2026-12-20
 
 ### Changed
