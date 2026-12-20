@@ -60,6 +60,16 @@ void YearTableModel::set_plan(const Plan& plan, const PlanResult& result) {
         [](const PlanYear& y) { return y.federal.total_federal_tax(); });
   money("State", "", [](const PlanYear& y) { return y.state ? y.state->tax : Money{}; });
   money("IRMAA", "Medicare Part B and D surcharges", [](const PlanYear& y) { return y.irmaa_surcharge; });
+  bool has_payroll = false;
+  for (const auto& y : result.years) {
+    if (y.payroll_tax > Money{}) {
+      has_payroll = true;
+      break;
+    }
+  }
+  if (has_payroll) {
+    money("Payroll", "Employee FICA payroll tax (OASDI + Medicare)", [](const PlanYear& y) { return y.payroll_tax; });
+  }
   money("Total tax", "Federal, state, IRMAA, and payroll (FICA)", [](const PlanYear& y) { return y.total_tax; });
   bool marketplace = false;
   for (const auto& p : plan.people) marketplace = marketplace || p.marketplace_benchmark_premium.has_value();
@@ -110,6 +120,20 @@ int YearTableModel::columnCount(const QModelIndex& parent) const {
   return parent.isValid() ? 0 : static_cast<int>(columns_.size());
 }
 
+std::optional<MetricKey> YearTableModel::metric_for_column(int column) const {
+  if (column < 0 || static_cast<std::size_t>(column) >= columns_.size()) return std::nullopt;
+  return metric_key_from_column_header(columns_[static_cast<std::size_t>(column)].header.toStdString());
+}
+
+int YearTableModel::column_for_metric(MetricKey metric) const {
+  for (std::size_t i = 0; i < columns_.size(); ++i) {
+    if (metric_key_from_column_header(columns_[i].header.toStdString()) == metric) {
+      return static_cast<int>(i);
+    }
+  }
+  return -1;
+}
+
 QVariant YearTableModel::data(const QModelIndex& index, int role) const {
   if (!index.isValid()) return {};
   const auto& y = years_.at(static_cast<std::size_t>(index.row()));
@@ -125,8 +149,8 @@ QVariant YearTableModel::data(const QModelIndex& index, int role) const {
       case Qt::TextAlignmentRole:
         return QVariant(Qt::AlignRight | Qt::AlignVCenter);
       case Qt::ToolTipRole:
-        return irmaa_unknown ? QStringLiteral("Someone on Medicare had no MAGI on record for the lookback year")
-                             : QString::fromStdString(m.to_string());
+        return irmaa_unknown ? QStringLiteral("Someone on Medicare had no MAGI on record for the lookback year — click to explain")
+                             : QStringLiteral("%1 — click to explain & view citations").arg(QString::fromStdString(m.to_string()));
       default:
         return {};
     }

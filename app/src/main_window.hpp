@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QMainWindow>
+#include <QPointer>
 #include <functional>
 #include <memory>
 #include <vector>
@@ -12,6 +13,9 @@
 #include "plan_session.hpp"
 #include "retiretier/keychain.hpp"
 #include "retiretier/privacy.hpp"
+#include "retiretier/citations.hpp"
+#include "explain_dialog.hpp"
+#include "references_view.hpp"
 
 class QAction;
 class QActionGroup;
@@ -66,6 +70,16 @@ class MainWindow : public QMainWindow {
   bool store_current_passphrase_in_keychain(QString* error_out = nullptr);
   bool forget_saved_passphrase(QString* message_out = nullptr);
   QLabel* network_badge() const { return network_badge_; }
+  QLabel* rules_badge() const { return rules_badge_; }
+  QWidget* stale_rules_banner() const { return stale_rules_banner_; }
+  QLabel* stale_rules_label() const { return stale_rules_label_; }
+  ReferencesView* references_view() const { return references_view_; }
+  QTableView* years_view() const { return years_view_; }
+  ExplainDialog* active_explain_dialog() const { return active_explain_dialog_; }
+  const RuleFreshnessSummary& rule_freshness() const { return rule_freshness_; }
+  void set_rules_reference_year_for_test(int year, const QString& date = {});
+  bool explain_year_cell(int proxy_row, int proxy_column);
+  bool explain_summary_metric(MetricKey metric);
   QPushButton* unlock_keychain_button() const { return unlock_keychain_button_; }
 
   bool is_encrypted() const { return encrypted_; }
@@ -143,6 +157,8 @@ class MainWindow : public QMainWindow {
   bool confirm_unsaved();
   void update_window_title();
   void choose_rules();
+  void refresh_rules_info();
+  void open_explain_dialog(const CalculationExplanation& explanation);
   void finished(std::shared_ptr<const SessionResult> result);
   void failed(const QString& message);
   void show_selection();
@@ -215,6 +231,17 @@ class MainWindow : public QMainWindow {
   QLabel* status_ = nullptr;
   QLabel* security_badge_ = nullptr;
   QLabel* network_badge_ = nullptr;
+  QLabel* rules_badge_ = nullptr;
+  QWidget* stale_rules_banner_ = nullptr;
+  QLabel* stale_rules_label_ = nullptr;
+  ReferencesView* references_view_ = nullptr;
+  QTableView* years_view_ = nullptr;
+  QPointer<ExplainDialog> active_explain_dialog_;
+  QString loaded_catalog_rules_dir_;
+  CitationCatalog citation_catalog_;
+  RuleFreshnessSummary rule_freshness_;
+  int rules_ref_year_override_ = 0;
+  QString rules_ref_date_override_;
 
   // Encrypted plan & auto-lock state.
   bool encrypted_ = false;

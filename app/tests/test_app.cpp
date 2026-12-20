@@ -29,6 +29,9 @@
 #include "chart.hpp"
 #include "format.hpp"
 #include "main_window.hpp"
+#include <QListWidget>
+#include <QTableWidget>
+#include <QTextBrowser>
 #include "passphrase_dialog.hpp"
 #include "privacy_dialog.hpp"
 #ifndef _WIN32
@@ -2275,6 +2278,115 @@ class AppTest : public QObject {
     w2.set_keychain_store_for_test(std::make_unique<retiretier::UnavailableKeychainStore>("no keyring"));
     QVERIFY(!w2.store_current_passphrase_in_keychain(&err));
     QVERIFY(!w2.forget_saved_passphrase(&msg));
+  }
+
+
+  void rule_status_and_stale_warning() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString fed_plan_path = dir.filePath(QStringLiteral("fed-2026.json"));
+    {
+      QFile f(fed_plan_path);
+      QVERIFY(f.open(QIODevice::WriteOnly));
+      f.write(R"({
+        "start_year": 2026,
+        "end_year": 2027,
+        "filing_status": "mfj",
+        "investment_return": "0.05",
+        "people": [
+          {"name": "Alex", "birth_date": "1955-03-15", "traditional_balance": "400000"},
+          {"name": "Jordan", "birth_date": "1957-08-20", "traditional_balance": "200000"}
+        ]
+      })");
+    }
+
+    MainWindow w(QStringLiteral(RETIRETIER_SOURCE_DIR "/rules"));
+    w.set_rules_reference_year_for_test(2026, QStringLiteral("2026-12-20"));
+    w.show();
+
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    w.open(fed_plan_path);
+    QVERIFY(done.wait(20000));
+
+    // Fresh state: status bar displays active rule years and no stale banner.
+    QVERIFY(w.rules_badge()->text().contains(QStringLiteral("US 2026")));
+    QVERIFY(!w.rules_badge()->text().contains(QStringLiteral("(stale)")));
+    QVERIFY(!w.stale_rules_banner()->isVisible());
+
+    // Stale state: advance reference year past loaded rules -> warning banner + badge appear.
+    w.set_rules_reference_year_for_test(2029, QStringLiteral("2029-06-30"));
+    QVERIFY(w.rule_freshness().has_warnings());
+    QVERIFY(w.rules_badge()->text().contains(QStringLiteral("(stale)")));
+    QVERIFY(w.stale_rules_banner()->isVisible());
+    QVERIFY(w.stale_rules_label()->text().contains(QStringLiteral("Stale rules:")));
+
+    // Back to fresh clears warning banner cleanly.
+    w.set_rules_reference_year_for_test(2026, QStringLiteral("2026-12-20"));
+    QVERIFY(!w.rule_freshness().has_warnings());
+    QVERIFY(!w.stale_rules_banner()->isVisible());
+  }
+
+  void references_tab_and_filtering() {
+    MainWindow w(QStringLiteral(RETIRETIER_SOURCE_DIR "/rules"));
+    w.set_rules_reference_year_for_test(2026, QStringLiteral("2026-12-20"));
+    w.show();
+
+    auto* refs = w.references_view();
+    QVERIFY(refs != nullptr);
+    QVERIFY(w.tabs()->indexOf(refs) >= 0);
+    QVERIFY(refs->packs_table()->rowCount() >= 2);
+    const int total = refs->visible_citation_count();
+    QVERIFY(total > 50);
+
+    // Search narrows results.
+    refs->search_edit()->setText(QStringLiteral("IRMAA"));
+    const int irmaa_count = refs->visible_citation_count();
+    QVERIFY(irmaa_count > 0);
+    QVERIFY(irmaa_count < total);
+    QVERIFY(!refs->detail_view()->toPlainText().isEmpty());
+
+    // Jurisdiction filter narrows to us-wi.
+    refs->search_edit()->clear();
+    const int wi_idx = refs->jurisdiction_filter()->findData(QStringLiteral("us-wi"));
+    QVERIFY(wi_idx >= 0);
+    refs->jurisdiction_filter()->setCurrentIndex(wi_idx);
+    const int wi_count = refs->visible_citation_count();
+    QVERIFY(wi_count > 0);
+    QVERIFY(wi_count < total);
+  }
+
+  void click_to_explain_year_and_summary() {
+    MainWindow w(QStringLiteral(RETIRETIER_SOURCE_DIR "/rules"));
+    w.set_rules_reference_year_for_test(2026, QStringLiteral("2026-12-20"));
+    w.show();
+
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    w.open(QStringLiteral(RETIRETIER_SOURCE_DIR "/docs/example-plan.json"));
+    QVERIFY(done.wait(20000));
+    QVERIFY(w.years_model().rowCount() >= 3);
+
+    // Click/explain Federal tax column in row 0 (2026).
+    const int fed_col = w.years_model().column_for_metric(retiretier::MetricKey::FederalTax);
+    QVERIFY(fed_col >= 0);
+    QVERIFY(w.explain_year_cell(0, fed_col));
+    QVERIFY(w.active_explain_dialog() != nullptr);
+    QVERIFY(w.active_explain_dialog()->title_label()->text().contains(QStringLiteral("2026")));
+    QVERIFY(w.active_explain_dialog()->steps_table()->rowCount() >= 4);
+    QVERIFY(w.active_explain_dialog()->citations_list()->count() >= 1);
+    QVERIFY(w.active_explain_dialog()->view_in_references_button()->isEnabled());
+
+    // Clicking "View in References" switches to the References tab and selects the citation.
+    w.active_explain_dialog()->view_in_references_button()->click();
+    QCOMPARE(w.tabs()->currentWidget(), static_cast<QWidget*>(w.references_view()));
+    QVERIFY(w.references_view()->citations_table()->currentRow() >= 0);
+
+    // Explain a Summary metric (Lifetime tax).
+    QVERIFY(w.explain_summary_metric(retiretier::MetricKey::SummaryLifetimeTax));
+    QVERIFY(w.active_explain_dialog() != nullptr);
+    QVERIFY(w.active_explain_dialog()->title_label()->text().contains(QStringLiteral("Lifetime Tax")));
+    QVERIFY(w.active_explain_dialog()->steps_table()->rowCount() >= 4);
+    QVERIFY(w.active_explain_dialog()->citations_list()->count() >= 1);
+    w.active_explain_dialog()->close();
   }
 
  private:

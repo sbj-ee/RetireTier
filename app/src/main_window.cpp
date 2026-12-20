@@ -210,6 +210,29 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   lock_panel_->hide();
   layout->addWidget(lock_panel_, 1);
 
+  stale_rules_banner_ = new QFrame(central);
+  stale_rules_banner_->setObjectName(QStringLiteral("stale_rules_banner"));
+  stale_rules_banner_->setStyleSheet(
+      QStringLiteral("QFrame#stale_rules_banner { background: #fff3cd; border: 1px solid #e6c25b; border-radius: 4px; }"));
+  {
+    auto* sb_layout = new QHBoxLayout(stale_rules_banner_);
+    sb_layout->setContentsMargins(10, 6, 10, 6);
+    stale_rules_label_ = new QLabel(stale_rules_banner_);
+    stale_rules_label_->setWordWrap(true);
+    stale_rules_label_->setStyleSheet(QStringLiteral("QLabel { color: #5c3c00; }"));
+    sb_layout->addWidget(stale_rules_label_, 1);
+    auto* jump_refs = new QPushButton(tr("View References"), stale_rules_banner_);
+    connect(jump_refs, &QPushButton::clicked, this, [this] {
+      if (tabs_ && references_view_) {
+        tabs_->show();
+        tabs_->setCurrentWidget(references_view_);
+      }
+    });
+    sb_layout->addWidget(jump_refs);
+  }
+  stale_rules_banner_->hide();
+  layout->addWidget(stale_rules_banner_);
+
   tabs_ = new QTabWidget(central);
   layout->addWidget(tabs_, 1);
   tabs_->hide();
@@ -237,13 +260,29 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   value_layout->setSpacing(2);
   value_layout->addWidget(summary_value_);
   value_layout->addWidget(summary_value_note_);
-  form->addRow(tr("Ending value"), value_box);
+  const auto with_explain = [&](QWidget* content, MetricKey metric, const char* obj_name) {
+    auto* row_w = new QWidget(summary_page_);
+    auto* hl = new QHBoxLayout(row_w);
+    hl->setContentsMargins(0, 0, 0, 0);
+    hl->setSpacing(8);
+    hl->addWidget(content, 1);
+    auto* btn = new QPushButton(tr("Explainâ¦"), row_w);
+    btn->setObjectName(QString::fromLatin1(obj_name));
+    btn->setFlat(true);
+    btn->setCursor(Qt::PointingHandCursor);
+    btn->setToolTip(tr("Show step-by-step calculation breakdown and official citations"));
+    connect(btn, &QPushButton::clicked, this, [this, metric] { explain_summary_metric(metric); });
+    hl->addWidget(btn, 0, Qt::AlignTop);
+    return row_w;
+  };
+  form->addRow(tr("Ending value"), with_explain(value_box, MetricKey::SummaryEndingValue, "explain_summary_value"));
   summary_tax_ = make_label(summary_page_);
-  form->addRow(tr("Lifetime tax"), summary_tax_);
+  form->addRow(tr("Lifetime tax"), with_explain(summary_tax_, MetricKey::SummaryLifetimeTax, "explain_summary_tax"));
   summary_funded_ = make_label(summary_page_);
-  form->addRow(tr("Spending"), summary_funded_);
+  form->addRow(tr("Spending"), with_explain(summary_funded_, MetricKey::SummarySpending, "explain_summary_spending"));
   summary_balances_ = make_label(summary_page_);
-  form->addRow(tr("Ending balances"), summary_balances_);
+  form->addRow(tr("Ending balances"),
+               with_explain(summary_balances_, MetricKey::SummaryEndingBalances, "explain_summary_balances"));
   summary_notes_ = make_label(summary_page_);
   form->addRow(tr("Notes"), summary_notes_);
   tabs_->addTab(summary_page_, tr("Summary"));
@@ -334,7 +373,12 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   // Year by year.
   years_sorted_ = new QSortFilterProxyModel(this);
   years_sorted_->setSourceModel(&years_);
-  tabs_->addTab(make_table(tabs_, years_sorted_), tr("Year by year"));
+  years_view_ = make_table(tabs_, years_sorted_);
+  years_view_->setToolTip(tr("Click any calculated cell to explain & view citations"));
+  connect(years_view_, &QTableView::clicked, this, [this](const QModelIndex& proxy_idx) {
+    if (proxy_idx.isValid()) explain_year_cell(proxy_idx.row(), proxy_idx.column());
+  });
+  tabs_->addTab(years_view_, tr("Year by year"));
 
   // Strategies compared.
   compare_sorted_ = new QSortFilterProxyModel(this);
@@ -411,6 +455,8 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   stress_view_ = make_table(stress_page_, stress_sorted_);
   stress_layout->addWidget(stress_view_, 1);
   tabs_->addTab(stress_page_, tr("Stress test"));
+  references_view_ = new ReferencesView(tabs_);
+  tabs_->addTab(references_view_, tr("References"));
   for (QSpinBox* spin : {stress_stocks_, stress_runs_, stress_seed_}) {
     spin->setKeyboardTracking(false);  // run once the number is typed, not on every digit
     connect(spin, qOverload<int>(&QSpinBox::valueChanged), this, [this] { apply_stress(); });
@@ -446,6 +492,10 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   });
   status_ = new QLabel(this);
   statusBar()->addWidget(status_, 1);
+  rules_badge_ = new QLabel(this);
+  rules_badge_->setObjectName(QStringLiteral("rules_badge"));
+  rules_badge_->setContentsMargins(6, 0, 6, 0);
+  statusBar()->addPermanentWidget(rules_badge_);
   network_badge_ = new QLabel(this);
   network_badge_->setObjectName(QStringLiteral("network_badge"));
   network_badge_->setContentsMargins(6, 0, 6, 0);
@@ -479,6 +529,7 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   });
   connect(&session_, &PlanSession::finished, this, [this](std::shared_ptr<const SessionResult> r) { finished(std::move(r)); });
   connect(&session_, &PlanSession::failed, this, [this](const QString& m) { failed(m); });
+  refresh_rules_info();
 }
 
 MainWindow::~MainWindow() {
@@ -672,6 +723,7 @@ bool MainWindow::change_passphrase(SecureBuffer old_pass, SecureBuffer new_pass,
 }
 
 void MainWindow::wipe_displayed_data() {
+  if (active_explain_dialog_) active_explain_dialog_->close();
   result_.reset();
   years_.clear();
   compare_.clear();
@@ -989,6 +1041,7 @@ void MainWindow::choose_rules() {
   if (dir.isEmpty()) return;
   QSettings().setValue(QStringLiteral("rules_dir"), dir);
   session_.set_rules_dir(dir);
+  refresh_rules_info();
 }
 
 bool MainWindow::showing_real() const {
@@ -1066,6 +1119,7 @@ void MainWindow::show_selection() {
   fill_charts(np.plan, r);
   fill_search();
   fill_stress();
+  refresh_rules_info();
 }
 
 void MainWindow::set_returns_file(const QString& path) {
@@ -1679,6 +1733,125 @@ bool MainWindow::forget_saved_passphrase(QString* message_out) {
   }
   if (message_out) *message_out = QString::fromStdString(res.message);
   return false;
+}
+
+
+void MainWindow::set_rules_reference_year_for_test(int year, const QString& date) {
+  rules_ref_year_override_ = year;
+  rules_ref_date_override_ = date;
+  refresh_rules_info();
+}
+
+void MainWindow::refresh_rules_info() {
+  const QString dir = session_.rules_dir();
+  if (dir != loaded_catalog_rules_dir_) {
+    loaded_catalog_rules_dir_ = dir;
+    citation_catalog_ =
+        dir.isEmpty() ? CitationCatalog{} : load_citation_catalog(QFile::encodeName(dir).toStdString());
+  }
+
+  RuleFreshnessOptions opts;
+  if (rules_ref_year_override_ > 0) opts.reference_year = rules_ref_year_override_;
+  if (!rules_ref_date_override_.isEmpty()) opts.reference_date = rules_ref_date_override_.toStdString();
+
+  std::string plan_state;
+  if (result_ && !result_->plans.empty()) {
+    const int i = std::max(0, plan_picker_->currentIndex());
+    const auto idx = static_cast<std::size_t>(std::min<int>(i, static_cast<int>(result_->plans.size()) - 1));
+    const Plan& plan = result_->plans[idx].plan;
+    opts.plan_start_year = plan.start_year;
+    opts.plan_end_year = plan.end_year;
+    if (plan.state && !plan.state->empty()) {
+      plan_state = *plan.state;
+      opts.plan_state = plan_state;
+    }
+  }
+
+  rule_freshness_ =
+      dir.isEmpty() ? RuleFreshnessSummary{} : assess_rule_freshness(QFile::encodeName(dir).toStdString(), opts);
+
+  if (rules_badge_) {
+    rules_badge_->setText(QString::fromStdString(rule_freshness_.status_bar_text(plan_state)));
+    if (rule_freshness_.has_warnings()) {
+      QStringList tips;
+      for (const auto& w : rule_freshness_.warnings) tips.append(QString::fromStdString(w.message));
+      rules_badge_->setToolTip(tips.join(QLatin1Char('\n')));
+      rules_badge_->setStyleSheet(QStringLiteral(
+          "QLabel { background: #fff3cd; color: #5c3c00; border: 1px solid #e6c25b; border-radius: 3px; padding: 1px 6px; }"));
+    } else {
+      rules_badge_->setToolTip(tr("All loaded tax rule packs are current."));
+      rules_badge_->setStyleSheet(QString{});
+    }
+  }
+
+  if (stale_rules_banner_ && stale_rules_label_) {
+    if (rule_freshness_.has_warnings()) {
+      QString msg = QString::fromStdString(rule_freshness_.warnings.front().message);
+      if (rule_freshness_.warnings.size() > 1) {
+        msg += tr(" (+%1 more)").arg(rule_freshness_.warnings.size() - 1);
+      }
+      stale_rules_label_->setText(tr("Stale rules: %1").arg(msg));
+      stale_rules_banner_->show();
+    } else {
+      stale_rules_label_->clear();
+      stale_rules_banner_->hide();
+    }
+  }
+
+  if (references_view_) {
+    references_view_->set_data(citation_catalog_, rule_freshness_);
+  }
+}
+
+bool MainWindow::explain_year_cell(int proxy_row, int proxy_column) {
+  if (!result_ || locked_ || !years_sorted_) return false;
+  const QModelIndex proxy_idx = years_sorted_->index(proxy_row, proxy_column);
+  if (!proxy_idx.isValid()) return false;
+  const QModelIndex src_idx = years_sorted_->mapToSource(proxy_idx);
+  if (!src_idx.isValid()) return false;
+
+  const auto metric = years_.metric_for_column(src_idx.column());
+  if (!metric) return false;
+
+  const auto& results = shown_results();
+  const int i = std::max(0, plan_picker_->currentIndex());
+  const auto idx = static_cast<std::size_t>(std::min<int>(i, static_cast<int>(result_->plans.size()) - 1));
+  const Plan& plan = result_->plans[idx].plan;
+  const PlanResult& r = results[idx];
+  const auto year_idx = static_cast<std::size_t>(src_idx.row());
+  if (year_idx >= r.years.size()) return false;
+
+  const auto ex = ::retiretier::explain_year_metric(plan, r, year_idx, *metric, citation_catalog_);
+  open_explain_dialog(ex);
+  return true;
+}
+
+bool MainWindow::explain_summary_metric(MetricKey metric) {
+  if (!result_ || locked_) return false;
+  const auto& results = shown_results();
+  const int i = std::max(0, plan_picker_->currentIndex());
+  const auto idx = static_cast<std::size_t>(std::min<int>(i, static_cast<int>(result_->plans.size()) - 1));
+  const Plan& plan = result_->plans[idx].plan;
+  const PlanResult& r = results[idx];
+
+  const auto ex = ::retiretier::explain_summary_metric(plan, r, metric, citation_catalog_);
+  open_explain_dialog(ex);
+  return true;
+}
+
+void MainWindow::open_explain_dialog(const CalculationExplanation& explanation) {
+  if (active_explain_dialog_) active_explain_dialog_->close();
+  auto* dlg = new ExplainDialog(explanation, this);
+  dlg->setAttribute(Qt::WA_DeleteOnClose);
+  connect(dlg, &ExplainDialog::jump_to_citation, this,
+          [this](const QString& jur, int tax_year, const QString& ref_id) {
+            if (tabs_ && references_view_) {
+              tabs_->setCurrentWidget(references_view_);
+              references_view_->focus_citation(jur, tax_year, ref_id);
+            }
+          });
+  active_explain_dialog_ = dlg;
+  dlg->show();
 }
 
 }  // namespace retiretier::app

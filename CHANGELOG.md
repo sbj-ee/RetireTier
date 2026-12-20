@@ -6,6 +6,22 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-20
+
+### Added
+
+- **Rule year in the status bar and stale-rule warnings (WBS 2.3):**
+  - Added `retiretier::assess_rule_freshness()` in `core/` (`retiretier/citations.hpp`): an offline inventory of each loaded rule pack (jurisdiction, published/partial/pending rule years, latest status, newest verification date, rule and reference counts) with non-fatal, human-readable warnings when a plan starts past the latest published rule year, a pack's latest year is older than the reference calendar year, a rule year within reach is pending, a pack is partial/provisional, its latest verification date is over 18 months old, or a citation is marked stale or superseded. The reference year and date can be passed in for deterministic tests and default to the current date.
+  - `retiretier-cli plan` and `compare` print stale-rule warnings on stderr and add a `rule_freshness` object to `--json`; `--csv` and table output on stdout are unchanged.
+  - Desktop: a permanent status-bar badge shows the active rule years (e.g. `Rules: US 2026–2027 · WI 2026`, with `(stale)` and a tooltip listing warnings), and an amber stale-rule banner with a **View References** button appears above the results when warnings are present.
+- **References view and click-to-explain citations (WBS 4.4):**
+  - Added an offline citation catalog (`load_citation_catalog()`) built from every rules file's `references`, with topic and the rule IDs that cite each source, plus search and jurisdiction/topic filters.
+  - Added `explain_year_metric()` and `explain_summary_metric()`: for a plan year and metric (federal tax and NIIT, state tax, payroll, IRMAA, total tax, AGI, RMDs, QCDs, withdrawals, conversions, Social Security, premium credit, health premiums, spending, cash, brokerage, ending balances, after-tax value) or a Summary figure, they return the formatted value, a step-by-step breakdown with that year's numbers, the rule year used (and whether it was projected from an earlier year), and the official citations.
+  - Desktop: a **References** tab lists loaded rule packs and all official citations, with search, jurisdiction and topic filters, citation details, and **Copy reference URL** (links are never fetched).
+  - Desktop: clicking a calculated cell in **Year by year** (tooltip: "click to explain & view citations") or an **Explain…** button beside the Summary's ending value, lifetime tax, spending, and ending balances opens an explanation dialog with **View in References**, which selects that citation in the References tab.
+  - The **Year by year** table now shows a **Payroll** column when any year has employee FICA payroll tax.
+- **Tests:** Synthetic Catch2 tests (`tests/unit/test_citations.cpp`), CLI tests (`tests/cli_output.py`), and headless Qt desktop tests for rule freshness, the citation catalog, explanations, the status-bar rule year, the stale-rule banner, the References tab, and click-to-explain.
+
 ## [0.11.0] - 2026-12-19
 
 ### Added

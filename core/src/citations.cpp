@@ -666,7 +666,7 @@ std::optional<MetricKey> metric_key_from_column_header(const std::string& header
   if (header == "Sold") return MetricKey::BrokerageSale;
   if (header == "Gain/loss") return MetricKey::RealizedGain;
   if (header == "Brokerage end") return MetricKey::BrokerageEnd;
-  if (header == "Trad. end") return MetricKey::TraditionalEnd;
+  if (header == "Trad. end" || header == "Traditional end") return MetricKey::TraditionalEnd;
   if (header == "Roth end") return MetricKey::RothEnd;
   if (header == "After tax") return MetricKey::AfterTaxValue;
   return std::nullopt;
