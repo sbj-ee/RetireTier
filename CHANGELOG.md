@@ -6,6 +6,17 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-20
+
+### Added
+
+- Estate tax warning: each plan year compares the estate (the plan's balances, traditional at full value, plus a new `estate.other_assets`, grown by `estate.growth`) with the federal basic exclusion (IRC 2010(c): $15,000,000 in 2026, $15,480,000 in 2027; rules `fed.estate.basic_exclusion` and `fed.estate.top_rate`, from Rev. Proc. 2025-32 and 2026-35), two for a couple while both live, the survivor's plus the spouse's after a death, and a one-person plan's plus `estate.unused_exclusion_from_spouse`. A year over it gets a note; `retiretier-cli plan`, the report and the desktop app's summary say from which year. Estate tax itself is not figured. Wisconsin's estate tax (s. 72.02) is the federal credit for state death taxes, which federal law no longer allows. Years report `estate` and `estate_exclusion`.
+- Desktop app: an Accounts section on the Edit plan panel's Plan tab with the starting balances: each person's traditional and Roth balances (moved from the People tab), cash and its return (moved from Spending and cash), and the estate's other assets, their growth and, for one person, a late spouse's unused exclusion. The brokerage account stays on the Brokerage tab. Clearing the last field of an object now removes the object from the file (an emptied `wisconsin_credits` used to stay as `{}`).
+
+### Fixed
+
+- Plans refuse an `estate.growth` of -1 or less, which would turn other assets negative and understate the estate.
+
 ## [0.15.0] - 2026-12-20
 
 ### Added
