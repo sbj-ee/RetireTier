@@ -6,6 +6,18 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-20
+
+### Fixed
+
+- **UTF-8 mojibake in the desktop app:** some strings added in 0.12.0 were stored double-encoded (UTF-8 read as Latin-1), so the Summary `Explain…` buttons showed `Explainâ¦`, the status-bar rule pill showed `Â·` and a broken en dash in `2026–2027`, and Explain dialog titles and the References view showed broken dashes and bullets. Restored the intended `…`, `·`, `–`, `—`, and `•` characters, and added a Qt test that fails if mojibake returns.
+- **Edit plan dock clipped on the right:** the long cash-bucket checkbox labels made the Plan tab wider than the dock, and with the horizontal scrollbar off the fields (including Spending) were cut off at the default window size. Shortened those two labels (the full wording is in their tooltips), set the dock minimum and default width to 440 px, and turned on tab-bar scroll buttons. The Summary `Explain…` buttons now keep a 20 px right margin. Added a headless Qt test for both.
+- **Updater downgrade protection:** the in-app updater verified the minisign signature on `SHA256SUMS` and the package checksum, but did not check which version the signed files belonged to. It now also requires the signed trusted comment to be exactly `RetireTier v<offered version> SHA256SUMS` (the format written by the release workflow), the package name to be a `retiretier-<offered version>-...` package listed in `SHA256SUMS`, and the offered version to be newer than the running version. Otherwise the update is refused before the package is downloaded. Added unit and Qt tests for a matching release and for downgrade and mix-and-match attempts.
+
+### Changed
+
+- **README and SECURITY.md:** download instructions now describe the signed `.deb` and `.dmg` packages released from v0.13.0 and how to verify them with `SHA256SUMS` and `SHA256SUMS.minisig`. SECURITY.md no longer says there is no supported release.
+
 ## [0.13.0] - 2026-12-20
 
 ### Added

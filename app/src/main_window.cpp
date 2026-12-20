@@ -251,6 +251,8 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   // Summary.
   summary_page_ = new QWidget(tabs_);
   auto* form = new QFormLayout(summary_page_);
+  // Keep the Explain buttons clear of the splitter / dock edge on wide windows.
+  form->setContentsMargins(9, 9, 20, 9);
   summary_title_ = make_label(summary_page_);
   QFont big = summary_title_->font();
   big.setPointSizeF(big.pointSizeF() * 1.3);
@@ -277,7 +279,7 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
     hl->setContentsMargins(0, 0, 0, 0);
     hl->setSpacing(8);
     hl->addWidget(content, 1);
-    auto* btn = new QPushButton(tr("Explainâ¦"), row_w);
+    auto* btn = new QPushButton(tr("Explain…"), row_w);
     btn->setObjectName(QString::fromLatin1(obj_name));
     btn->setFlat(true);
     btn->setCursor(Qt::PointingHandCursor);
@@ -485,7 +487,7 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   editor_ = new PlanEditor(editor_dock_);
   editor_dock_->setWidget(editor_);
   addDockWidget(Qt::RightDockWidgetArea, editor_dock_);
-  resizeDocks({editor_dock_}, {420}, Qt::Horizontal);
+  resizeDocks({editor_dock_}, {440}, Qt::Horizontal);
   auto* toggle_editor = editor_dock_->toggleViewAction();
   toggle_editor->setText(tr("Edit plan"));
   toggle_editor->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_E));

@@ -107,6 +107,31 @@ ChecksumResult verify_file_sha256(const std::filesystem::path& file_path,
                                   std::string_view sha256sums_text,
                                   std::string_view expected_filename);
 
+// Downgrade / mix-and-match protection for a signed release.
+// The minisign signature only proves that *some* RetireTier SHA256SUMS is
+// authentic; it does not by itself prove which version it belongs to. This
+// binds the signed data to the release the update check offered:
+//   1. offered_version is a valid version strictly newer than current_version;
+//   2. the signed minisign trusted comment is exactly
+//      "RetireTier v<offered_version> SHA256SUMS" (as written by release.yml);
+//   3. package_filename is a release package for offered_version
+//      (retiretier-<offered_version>-Linux-<arch>.deb or
+//       retiretier-<offered_version>-Darwin-<arch>.dmg);
+//   4. SHA256SUMS lists package_filename.
+struct ReleaseBindingResult {
+  bool ok = false;
+  std::string message;
+};
+
+ReleaseBindingResult verify_release_binding(std::string_view trusted_comment,
+                                            std::string_view sha256sums_text,
+                                            std::string_view package_filename,
+                                            std::string_view offered_version,
+                                            std::string_view current_version);
+
+// The trusted comment the release workflow signs for a version.
+std::string expected_release_trusted_comment(std::string_view offered_version);
+
 // ---------------------------------------------------------------------------
 // GitHub Release metadata parsing & URL allowlist
 // ---------------------------------------------------------------------------

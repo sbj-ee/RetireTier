@@ -14,13 +14,13 @@ claiming, RMDs and QCDs, year by year, with side-by-side scenarios.
   rules file with its official source cited (see [rules/](rules/README.md)).
 - **Explainable.** Every number can be traced to the rules and sources used.
 
-> **Status:** 0.13.0, early development: the calculation library and its
+> **Status:** 0.13.1, early development: the calculation library and its
 > tests, a command-line tool, and a desktop app (Qt 6).
 >
 > **Not tax, legal or investment advice.** RetireTier produces planning
 > estimates only.
 
-## What 0.13.0 contains
+## What 0.13.1 contains
 
 - retiretier-core: a Qt-free C++20 library.
   - Integer-cent money and exact decimal rates (no floating point).
@@ -98,14 +98,22 @@ retiretier ~/.local/share/doc/retiretier/docs/example-aca.json
 
 A test (`install:smoke`) installs each build into a scratch folder and runs the installed programs from there.
 
-### Prebuilt archives
+### Downloads and verifying a release
 
-Each [release](https://github.com/sbj-ee/RetireTier/releases) has archives made the same way, with `SHA256SUMS`:
+Each [release](https://github.com/sbj-ee/RetireTier/releases) from `v0.13.0` on has signed packages:
 
-- `retiretier-<version>-linux-x86_64.tar.gz`: the CLI and the desktop app, built on Ubuntu 22.04. The app needs Qt 6.2 or later from the system: on Debian or Ubuntu, `libqt6widgets6` (`libqt6widgets6t64` on newer releases) and `qt6-qpa-plugins`.
-- `retiretier-<version>-macos-arm64.tar.gz`: the CLI only, for Apple silicon.
+- `retiretier-<version>-Linux-amd64.deb`: the CLI and the desktop app for Debian or Ubuntu (x86-64). The app needs Qt 6.2 or later from the system: `libqt6widgets6` (`libqt6widgets6t64` on newer releases) and `qt6-qpa-plugins`. Install it with `sudo apt install ./retiretier-<version>-Linux-amd64.deb`.
+- `retiretier-<version>-Darwin-arm64.dmg`: the desktop app for Apple silicon Macs.
+- `SHA256SUMS` and `SHA256SUMS.minisig`: the checksums of the packages and their minisign signature.
 
-Unpack one anywhere; the programs find the rules and market history in the archive's own `share/retiretier`. To install it for your user, copy its `bin/` and `share/` into `~/.local`.
+Verify a download before installing it. Check the minisign signature on `SHA256SUMS` with the RetireTier release public key (the same key compiled into the app, see [docs/releasing.md](docs/releasing.md)), then check the package checksums:
+
+```sh
+minisign -Vm SHA256SUMS -P RWSWHv7FLAk/ncw/pUmD3WZxk4VCcwMQaXI0z9PGs2neR9WnlxaHeg88
+sha256sum -c --ignore-missing SHA256SUMS
+```
+
+Also check that the signed trusted comment printed by `minisign` names the version you downloaded (`RetireTier v<version> SHA256SUMS`), so an older signed release cannot be passed off as a newer one. The desktop app's Help > Check for Updates does these checks itself, and only runs when you ask it to (RetireTier is offline by default).
 
 ### Releasing
 

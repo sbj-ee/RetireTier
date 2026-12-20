@@ -323,7 +323,7 @@ std::string RuleFreshnessSummary::status_bar_text(const std::string& plan_state)
       if (p.earliest_published_year == p.latest_published_year) {
         range = std::to_string(p.latest_published_year);
       } else {
-        range = std::to_string(p.earliest_published_year) + "â" + std::to_string(p.latest_published_year);
+        range = std::to_string(p.earliest_published_year) + "–" + std::to_string(p.latest_published_year);
       }
     } else if (!p.all_years.empty()) {
       range = std::to_string(p.all_years.back()) + " (" + p.latest_status + ")";
@@ -339,7 +339,7 @@ std::string RuleFreshnessSummary::status_bar_text(const std::string& plan_state)
   }
   std::string out = "Rules: ";
   for (std::size_t i = 0; i < parts.size(); ++i) {
-    if (i > 0) out += " Â· ";
+    if (i > 0) out += " · ";
     out += parts[i];
   }
   if (has_warnings()) out += " (stale)";
@@ -692,7 +692,7 @@ CalculationExplanation explain_year_metric(const Plan& plan, const PlanResult& r
 
   switch (metric) {
     case MetricKey::FederalTax: {
-      ex.title = "Federal Income Tax & NIIT â " + std::to_string(y.year);
+      ex.title = "Federal Income Tax & NIIT — " + std::to_string(y.year);
       ex.formatted_value = format_usd(y.federal.total_federal_tax());
       ex.formula_summary =
           "Regular federal income tax (ordinary brackets plus stacked 0%/15%/20% preferential capital gains & "
@@ -730,7 +730,7 @@ CalculationExplanation explain_year_metric(const Plan& plan, const PlanResult& r
     }
 
     case MetricKey::StateTax: {
-      ex.title = "State Income Tax â " + std::to_string(y.year);
+      ex.title = "State Income Tax — " + std::to_string(y.year);
       ex.formatted_value = format_usd(y.state ? y.state->tax : Money{});
       ex.rule_year_note = state_note.empty() ? "No state income tax configured" : state_note;
       if (!y.state) {
@@ -779,7 +779,7 @@ CalculationExplanation explain_year_metric(const Plan& plan, const PlanResult& r
     }
 
     case MetricKey::PayrollTax: {
-      ex.title = "Employee Payroll Tax (FICA) â " + std::to_string(y.year);
+      ex.title = "Employee Payroll Tax (FICA) — " + std::to_string(y.year);
       ex.formatted_value = format_usd(y.payroll_tax);
       ex.formula_summary =
           "Employee FICA taxes on working-year wages: Social Security (OASDI 6.2% up to the annual taxable wage base "
@@ -797,7 +797,7 @@ CalculationExplanation explain_year_metric(const Plan& plan, const PlanResult& r
     }
 
     case MetricKey::Irmaa: {
-      ex.title = "Medicare IRMAA Surcharges â " + std::to_string(y.year);
+      ex.title = "Medicare IRMAA Surcharges — " + std::to_string(y.year);
       ex.formatted_value = format_usd(y.irmaa_surcharge);
       ex.formula_summary =
           "Income-Related Monthly Adjustment Amount (IRMAA) surcharges on Medicare Part B and Part D, determined from "
@@ -832,9 +832,9 @@ CalculationExplanation explain_year_metric(const Plan& plan, const PlanResult& r
     }
 
     case MetricKey::TotalTax: {
-      ex.title = "Total Annual Tax â " + std::to_string(y.year);
+      ex.title = "Total Annual Tax — " + std::to_string(y.year);
       ex.formatted_value = format_usd(y.total_tax);
-      if (!state_note.empty()) ex.rule_year_note = fed_note + " Â· " + state_note;
+      if (!state_note.empty()) ex.rule_year_note = fed_note + " · " + state_note;
       ex.formula_summary =
           "Sum of federal income tax + NIIT, state income tax, Medicare IRMAA surcharges (Parts B & D), and employee "
           "FICA payroll taxes for the year.";
@@ -856,7 +856,7 @@ CalculationExplanation explain_year_metric(const Plan& plan, const PlanResult& r
     }
 
     case MetricKey::Agi: {
-      ex.title = "Federal Adjusted Gross Income (AGI) â " + std::to_string(y.year);
+      ex.title = "Federal Adjusted Gross Income (AGI) — " + std::to_string(y.year);
       ex.formatted_value = format_usd(y.federal.agi);
       ex.formula_summary =
           "Total taxable income (wages, interest, dividends, net capital gains/losses, pensions, taxable IRA "
@@ -876,7 +876,7 @@ CalculationExplanation explain_year_metric(const Plan& plan, const PlanResult& r
 
     case MetricKey::Rmd: {
       const Money total_rmd = sum_people_money(y, [](const PlanPersonYear& p) { return p.rmd; });
-      ex.title = "Required Minimum Distributions (RMDs) â " + std::to_string(y.year);
+      ex.title = "Required Minimum Distributions (RMDs) — " + std::to_string(y.year);
       ex.formatted_value = format_usd(total_rmd);
       ex.formula_summary =
           "Prior year-end traditional retirement balance divided by the IRS Uniform Lifetime Table distribution "
@@ -896,7 +896,7 @@ CalculationExplanation explain_year_metric(const Plan& plan, const PlanResult& r
 
     case MetricKey::Qcd: {
       const Money total_qcd = sum_people_money(y, [](const PlanPersonYear& p) { return p.qcd; });
-      ex.title = "Qualified Charitable Distributions (QCDs) â " + std::to_string(y.year);
+      ex.title = "Qualified Charitable Distributions (QCDs) — " + std::to_string(y.year);
       ex.formatted_value = format_usd(total_qcd);
       ex.formula_summary =
           "Direct transfers from a traditional IRA to qualified charities (age 70.5+, up to the annual indexed limit) "
@@ -911,7 +911,7 @@ CalculationExplanation explain_year_metric(const Plan& plan, const PlanResult& r
       const Money total_rmd = sum_people_money(y, [](const PlanPersonYear& p) { return p.rmd; });
       const Money total_qcd = sum_people_money(y, [](const PlanPersonYear& p) { return p.qcd; });
       const Money total_sp = sum_people_money(y, [](const PlanPersonYear& p) { return p.spending_withdrawal; });
-      ex.title = "Traditional Withdrawals â " + std::to_string(y.year);
+      ex.title = "Traditional Withdrawals — " + std::to_string(y.year);
       ex.formatted_value = format_usd(total_w);
       ex.formula_summary =
           "Total gross distributions from traditional IRA/401(k) accounts, including RMDs, QCDs, planned withdrawals, "
@@ -926,7 +926,7 @@ CalculationExplanation explain_year_metric(const Plan& plan, const PlanResult& r
 
     case MetricKey::Conversion: {
       const Money total_conv = sum_people_money(y, [](const PlanPersonYear& p) { return p.conversion; });
-      ex.title = "Roth Conversions â " + std::to_string(y.year);
+      ex.title = "Roth Conversions — " + std::to_string(y.year);
       ex.formatted_value = format_usd(total_conv);
       ex.formula_summary =
           "Amount converted from traditional retirement accounts to Roth accounts according to the plan's conversion "
@@ -940,7 +940,7 @@ CalculationExplanation explain_year_metric(const Plan& plan, const PlanResult& r
 
     case MetricKey::SocialSecurity: {
       const Money total_ss = sum_people_money(y, [](const PlanPersonYear& p) { return p.social_security; });
-      ex.title = "Social Security Benefits â " + std::to_string(y.year);
+      ex.title = "Social Security Benefits — " + std::to_string(y.year);
       ex.formatted_value = format_usd(total_ss);
       ex.formula_summary =
           "Gross Social Security benefits received during the year and the federally taxable share (0%, up to 50%, or "
@@ -962,7 +962,7 @@ CalculationExplanation explain_year_metric(const Plan& plan, const PlanResult& r
 
     case MetricKey::PremiumCredit: {
       const Money ptc = y.premium_tax_credit ? y.premium_tax_credit->credit : Money{};
-      ex.title = "ACA Premium Tax Credit â " + std::to_string(y.year);
+      ex.title = "ACA Premium Tax Credit — " + std::to_string(y.year);
       ex.formatted_value = format_usd(ptc);
       ex.formula_summary =
           "Form 8962 Marketplace Premium Tax Credit based on household income as a percentage of the Federal Poverty "
@@ -983,7 +983,7 @@ CalculationExplanation explain_year_metric(const Plan& plan, const PlanResult& r
     }
 
     case MetricKey::HealthPremiums: {
-      ex.title = "Net Marketplace Health Premiums â " + std::to_string(y.year);
+      ex.title = "Net Marketplace Health Premiums — " + std::to_string(y.year);
       ex.formatted_value = format_usd(y.health_premiums);
       ex.formula_summary = "Marketplace enrollment premiums minus the Form 8962 Premium Tax Credit.";
       if (y.premium_tax_credit) {
@@ -996,7 +996,7 @@ CalculationExplanation explain_year_metric(const Plan& plan, const PlanResult& r
     }
 
     case MetricKey::Spending: {
-      ex.title = "Annual Spending â " + std::to_string(y.year);
+      ex.title = "Annual Spending — " + std::to_string(y.year);
       ex.formatted_value = format_usd(y.spending);
       ex.formula_summary =
           "Planned household living expenses for the year (after inflation growth and any survivor spending adjustment).";
@@ -1010,7 +1010,7 @@ CalculationExplanation explain_year_metric(const Plan& plan, const PlanResult& r
     }
 
     case MetricKey::CashEnd: {
-      ex.title = "Ending Cash Balance â " + std::to_string(y.year);
+      ex.title = "Ending Cash Balance — " + std::to_string(y.year);
       ex.formatted_value = format_usd(y.cash_end);
       ex.formula_summary =
           "Starting cash balance plus interest and net inflows minus outflows used to fund spending and taxes (excluding "
@@ -1022,7 +1022,7 @@ CalculationExplanation explain_year_metric(const Plan& plan, const PlanResult& r
     }
 
     case MetricKey::Unfunded: {
-      ex.title = "Unfunded Shortfall â " + std::to_string(y.year);
+      ex.title = "Unfunded Shortfall — " + std::to_string(y.year);
       ex.formatted_value = format_usd(y.unfunded);
       ex.formula_summary = "Spending, health premiums, and taxes that available liquid accounts could not cover.";
       ex.steps.push_back({"Spending", format_usd(y.spending), ""});
@@ -1032,7 +1032,7 @@ CalculationExplanation explain_year_metric(const Plan& plan, const PlanResult& r
     }
 
     case MetricKey::Dividends: {
-      ex.title = "Brokerage Dividends â " + std::to_string(y.year);
+      ex.title = "Brokerage Dividends — " + std::to_string(y.year);
       ex.formatted_value = format_usd(y.dividends);
       ex.formula_summary = "Dividends generated by taxable brokerage holdings during the year.";
       ex.steps.push_back({"Brokerage starting balance", format_usd(y.brokerage_start), ""});
@@ -1042,7 +1042,7 @@ CalculationExplanation explain_year_metric(const Plan& plan, const PlanResult& r
     }
 
     case MetricKey::BrokerageSale: {
-      ex.title = "Brokerage Sales â " + std::to_string(y.year);
+      ex.title = "Brokerage Sales — " + std::to_string(y.year);
       ex.formatted_value = format_usd(y.brokerage_sale);
       ex.formula_summary = "Gross proceeds from taxable brokerage sales needed to fund spending and taxes.";
       ex.steps.push_back({"Gross brokerage sale", format_usd(y.brokerage_sale), ""});
@@ -1052,7 +1052,7 @@ CalculationExplanation explain_year_metric(const Plan& plan, const PlanResult& r
     }
 
     case MetricKey::RealizedGain: {
-      ex.title = "Realized Capital Gain / Loss â " + std::to_string(y.year);
+      ex.title = "Realized Capital Gain / Loss — " + std::to_string(y.year);
       ex.formatted_value = format_usd(y.realized_gain);
       ex.formula_summary =
           "Realized long-term capital gain or loss from brokerage sales (sale proceeds minus proportional cost basis).";
@@ -1068,7 +1068,7 @@ CalculationExplanation explain_year_metric(const Plan& plan, const PlanResult& r
     }
 
     case MetricKey::BrokerageEnd: {
-      ex.title = "Ending Brokerage Balance â " + std::to_string(y.year);
+      ex.title = "Ending Brokerage Balance — " + std::to_string(y.year);
       ex.formatted_value = format_usd(y.brokerage_end);
       ex.formula_summary = "Taxable brokerage account value at year end after sales, dividends, and market return.";
       ex.steps.push_back({"Starting brokerage", format_usd(y.brokerage_start), ""});
@@ -1083,7 +1083,7 @@ CalculationExplanation explain_year_metric(const Plan& plan, const PlanResult& r
       const Money w_t = sum_people_money(y, [](const PlanPersonYear& p) { return p.withdrawal; });
       const Money c_t = sum_people_money(y, [](const PlanPersonYear& p) { return p.conversion; });
       const Money end_t = sum_people_money(y, [](const PlanPersonYear& p) { return p.traditional_end; });
-      ex.title = "Ending Traditional Balance â " + std::to_string(y.year);
+      ex.title = "Ending Traditional Balance — " + std::to_string(y.year);
       ex.formatted_value = format_usd(end_t);
       ex.formula_summary =
           "Year-end pre-tax traditional IRA/401(k) balance: (start - withdrawals - conversions + contributions) grown "
@@ -1100,7 +1100,7 @@ CalculationExplanation explain_year_metric(const Plan& plan, const PlanResult& r
       const Money c_r = sum_people_money(y, [](const PlanPersonYear& p) { return p.conversion; });
       const Money w_r = sum_people_money(y, [](const PlanPersonYear& p) { return p.roth_withdrawal; });
       const Money end_r = sum_people_money(y, [](const PlanPersonYear& p) { return p.roth_end; });
-      ex.title = "Ending Roth Balance â " + std::to_string(y.year);
+      ex.title = "Ending Roth Balance — " + std::to_string(y.year);
       ex.formatted_value = format_usd(end_r);
       ex.formula_summary =
           "Year-end tax-free Roth balance: (start + conversions + contributions - Roth withdrawals) grown at the "
@@ -1117,7 +1117,7 @@ CalculationExplanation explain_year_metric(const Plan& plan, const PlanResult& r
       const Money val = atv.value_or(Money{});
       const Money end_t = sum_people_money(y, [](const PlanPersonYear& p) { return p.traditional_end; });
       const Money end_r = sum_people_money(y, [](const PlanPersonYear& p) { return p.roth_end; });
-      ex.title = "After-Tax Ending Wealth â " + std::to_string(y.year);
+      ex.title = "After-Tax Ending Wealth — " + std::to_string(y.year);
       ex.formatted_value = format_usd(val);
       ex.formula_summary =
           "Cash + Roth + traditional balance discounted by ending_traditional_tax_rate + brokerage minus unrealized "
@@ -1151,10 +1151,10 @@ CalculationExplanation explain_summary_metric(const Plan& plan, const PlanResult
       result.years.empty() ? plan.start_year : parse_rule_year_from_note(result.years.front().year, result.years.front().federal_rules);
   const std::string state_jur = (plan.state && !plan.state->empty()) ? *plan.state : std::string("us-wi");
   ex.rule_year_note = result.any_projected_rules
-                          ? ("Rules span " + std::to_string(plan.start_year) + "â" +
+                          ? ("Rules span " + std::to_string(plan.start_year) + "–" +
                              std::to_string(plan.end_year) + " (later years indexed from latest published rules)")
                           : ("Published rules used for all plan years (" + std::to_string(plan.start_year) +
-                             "â" + std::to_string(plan.end_year) + ")");
+                             "–" + std::to_string(plan.end_year) + ")");
 
   const Money total_bal =
       result.ending_traditional + result.ending_roth + result.ending_cash + result.ending_brokerage;
@@ -1180,7 +1180,7 @@ CalculationExplanation explain_summary_metric(const Plan& plan, const PlanResult
     }
 
     case MetricKey::SummaryLifetimeTax: {
-      ex.title = "Lifetime Tax Breakdown (" + std::to_string(plan.start_year) + "â" +
+      ex.title = "Lifetime Tax Breakdown (" + std::to_string(plan.start_year) + "–" +
                  std::to_string(plan.end_year) + ")";
       ex.formatted_value = format_usd(result.total);
       ex.formula_summary =
@@ -1205,7 +1205,7 @@ CalculationExplanation explain_summary_metric(const Plan& plan, const PlanResult
     case MetricKey::SummarySpending: {
       Money total_spending;
       for (const auto& y : result.years) total_spending += y.spending;
-      ex.title = "Lifetime Spending & Funding (" + std::to_string(plan.start_year) + "â" +
+      ex.title = "Lifetime Spending & Funding (" + std::to_string(plan.start_year) + "–" +
                  std::to_string(plan.end_year) + ")";
       ex.formatted_value = format_usd(total_spending);
       ex.formula_summary =

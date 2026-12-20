@@ -354,9 +354,10 @@ PlanEditor::PlanEditor(QWidget* parent) : QWidget(parent) {
   tabs_ = new QTabWidget(this);
   tabs_->setObjectName(QStringLiteral("editor_tabs"));
   tabs_->setDocumentMode(true);
+  tabs_->setUsesScrollButtons(true);
   outer->addWidget(tabs_, 1);
 
-  setMinimumWidth(360);
+  setMinimumWidth(440);
   show_message(tr("Open a plan file to edit it."), false);
 }
 
@@ -800,7 +801,8 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
                            QStringLiteral("i_bond")}) {
     cash_bucket_tax_->addItem(c);
   }
-  cash_bucket_state_exempt_ = new QCheckBox(tr("In-state municipal (state tax-exempt)"), cb_box);
+  cash_bucket_state_exempt_ = new QCheckBox(tr("In-state municipal (tax-exempt)"), cb_box);
+  cash_bucket_state_exempt_->setToolTip(tr("In-state municipal (state tax-exempt)"));
   cash_bucket_state_exempt_->setObjectName(QStringLiteral("cash_bucket_state_exempt"));
   cash_bucket_state_exempt_->setEnabled(false);
   cash_bucket_accrued_ = new QLineEdit(cb_box);
@@ -810,7 +812,8 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
   cash_bucket_priority_ = new QLineEdit(cb_box);
   cash_bucket_priority_->setObjectName(QStringLiteral("cash_bucket_priority"));
   cash_bucket_priority_->setPlaceholderText(tr("0 (lower drawn first)"));
-  cash_bucket_exclude_ = new QCheckBox(tr("Exclude from automatic withdrawals (ring-fence)"), cb_box);
+  cash_bucket_exclude_ = new QCheckBox(tr("Ring-fence from withdrawals"), cb_box);
+  cash_bucket_exclude_->setToolTip(tr("Exclude from automatic withdrawals (ring-fence)"));
   cash_bucket_exclude_->setObjectName(QStringLiteral("cash_bucket_exclude"));
   cb_form->addRow(tr("Name"), cash_bucket_name_);
   cb_form->addRow(tr("Balance"), cash_bucket_balance_);

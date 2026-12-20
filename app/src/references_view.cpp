@@ -21,7 +21,7 @@ namespace {
 QString join_years(const std::vector<int>& years) {
   QStringList list;
   for (int y : years) list.append(QString::number(y));
-  return list.isEmpty() ? QStringLiteral("â") : list.join(QStringLiteral(", "));
+  return list.isEmpty() ? QStringLiteral("—") : list.join(QStringLiteral(", "));
 }
 
 QString html_escape(const std::string& s) { return QString::fromStdString(s).toHtmlEscaped(); }
@@ -150,7 +150,7 @@ void ReferencesView::set_data(const CitationCatalog& catalog, const RuleFreshnes
     packs_table_->setItem(row, 2, new QTableWidgetItem(join_years(non_pub)));
     packs_table_->setItem(
         row, 3,
-        new QTableWidgetItem(p.latest_retrieved_date.empty() ? QStringLiteral("â")
+        new QTableWidgetItem(p.latest_retrieved_date.empty() ? QStringLiteral("—")
                                                              : QString::fromStdString(p.latest_retrieved_date)));
     packs_table_->setItem(row, 4, new QTableWidgetItem(status_text));
   }
@@ -160,7 +160,7 @@ void ReferencesView::set_data(const CitationCatalog& catalog, const RuleFreshnes
   if (freshness.has_warnings()) {
     QStringList lines;
     for (const auto& w : freshness.warnings) {
-      lines.append(QStringLiteral("â¢ ") + QString::fromStdString(w.message));
+      lines.append(QStringLiteral("• ") + QString::fromStdString(w.message));
     }
     warnings_label_->setText(tr("Stale-rule warnings:\n%1").arg(lines.join(QLatin1Char('\n'))));
     warnings_label_->show();
@@ -224,7 +224,7 @@ void ReferencesView::apply_filter() {
     const CitationEntry* e = visible_[static_cast<std::size_t>(row)];
     QString doc_title = QString::fromStdString(e->document_id);
     if (!e->title.empty()) {
-      if (!doc_title.isEmpty()) doc_title += QStringLiteral(" â ");
+      if (!doc_title.isEmpty()) doc_title += QStringLiteral(" — ");
       doc_title += QString::fromStdString(e->title);
     }
     auto* topic_item = new QTableWidgetItem(QString::fromStdString(e->topic));
@@ -278,8 +278,8 @@ void ReferencesView::show_selected_detail() {
   }
   if (!e.published.empty() || !e.retrieved.empty()) {
     html += QStringLiteral("<b>Published:</b> %1 &nbsp;&nbsp; <b>Verified:</b> %2<br/>")
-                .arg(e.published.empty() ? QStringLiteral("â") : html_escape(e.published),
-                     e.retrieved.empty() ? QStringLiteral("â") : html_escape(e.retrieved));
+                .arg(e.published.empty() ? QStringLiteral("—") : html_escape(e.published),
+                     e.retrieved.empty() ? QStringLiteral("—") : html_escape(e.retrieved));
   }
   if (!e.url.empty()) {
     html += QStringLiteral("<b>Official URL:</b> <code>%1</code><br/>").arg(html_escape(e.url));
