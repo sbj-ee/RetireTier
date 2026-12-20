@@ -16,6 +16,10 @@
 #include <QLabel>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QMouseEvent>
+#include <QScreen>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QSettings>
@@ -25,13 +29,17 @@
 #include <QTabWidget>
 #include <QTableView>
 #include <QTime>
+#include <QToolTip>
 #include <QToolBar>
+#include <QHelpEvent>
 #include <QVBoxLayout>
 #include <limits>
 
 #include <QActionGroup>
 #include <QApplication>
 #include <QEvent>
+#include <QGuiApplication>
+#include <QShowEvent>
 #include <QLineEdit>
 #include <QTimer>
 
@@ -65,6 +73,95 @@ QTableView* make_table(QWidget* parent, QSortFilterProxyModel* proxy) {
   return view;
 }
 
+
+// A status-bar label that never asks for the width of its text: it shrinks with
+// the window and draws its text elided ("...") when it does not fit. text()
+// keeps the full text. Unless a tooltip was set explicitly, hovering shows the
+// full text.
+class ElidedLabel : public QLabel {
+ public:
+  explicit ElidedLabel(QWidget* parent = nullptr) : QLabel(parent) {
+    setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+  }
+
+  QSize minimumSizeHint() const override {
+    const QSize m = QLabel::minimumSizeHint();
+    return {std::min(m.width(), kMinWidth), m.height()};
+  }
+
+ protected:
+  bool event(QEvent* event) override {
+    // Show the full text on hover, unless the label has a tooltip of its own
+    // (the rules badge explains why the rules are stale).
+    if (event->type() == QEvent::ToolTip && toolTip().isEmpty() && !text().isEmpty()) {
+      QToolTip::showText(static_cast<QHelpEvent*>(event)->globalPos(), text(), this);
+      return true;
+    }
+    return QLabel::event(event);
+  }
+
+  void paintEvent(QPaintEvent* event) override {
+    // Let QLabel draw the frame and any style sheet background, with the text
+    // swapped for the elided version while it paints.
+    const QString full = text();
+    const QRect r = contentsRect();
+    const QString shown = fontMetrics().elidedText(full, Qt::ElideRight, r.width());
+    if (shown == full) {
+      QLabel::paintEvent(event);
+      return;
+    }
+    const bool blocked = signalsBlocked();
+    blockSignals(true);
+    QLabel::setText(shown);
+    QLabel::paintEvent(event);
+    QLabel::setText(full);
+    blockSignals(blocked);
+  }
+
+ private:
+  static constexpr int kMinWidth = 24;
+};
+
+// A wrapping label that carries a check box's long caption, so the check box
+// itself stays narrow. Clicking the caption toggles the check box.
+class CheckBoxCaption : public QLabel {
+ public:
+  CheckBoxCaption(QCheckBox* box, const QString& text) : QLabel(text, box->parentWidget()), box_(box) {
+    setWordWrap(true);
+    setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
+    setBuddy(box);
+  }
+
+  QSize minimumSizeHint() const override {
+    const QSize m = QLabel::minimumSizeHint();
+    return {std::min(m.width(), 120), m.height()};
+  }
+
+ protected:
+  void mouseReleaseEvent(QMouseEvent* event) override {
+    if (event->button() == Qt::LeftButton && box_->isEnabled()) box_->toggle();
+    QLabel::mouseReleaseEvent(event);
+  }
+
+ private:
+  QCheckBox* box_;
+};
+
+// Moves a check box's long caption into a wrapping label beside it and returns
+// a row widget holding both.
+QWidget* wrapping_checkbox_row(QCheckBox* box, QWidget* parent) {
+  auto* row = new QWidget(parent);
+  auto* layout = new QHBoxLayout(row);
+  layout->setContentsMargins(0, 0, 0, 0);
+  layout->setSpacing(6);
+  auto* caption = new CheckBoxCaption(box, box->text());
+  box->setAccessibleName(box->text());
+  box->setText(QString());
+  layout->addWidget(box, 0, Qt::AlignTop);
+  layout->addWidget(caption, 1);
+  return row;
+}
+
 }  // namespace
 
 MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
@@ -75,6 +172,7 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   load_privacy_policy();
   setWindowTitle(QStringLiteral("RetireTier"));
   resize(1280, 780);
+  fit_to_screen();
 
 #ifndef Q_OS_MACOS
   // Some Linux desktops advertise a global menu they never show; keep it in the window.
@@ -225,7 +323,7 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   {
     auto* sb_layout = new QHBoxLayout(stale_rules_banner_);
     sb_layout->setContentsMargins(6, 0, 6, 0);
-    stale_rules_label_ = new QLabel(stale_rules_banner_);
+    stale_rules_label_ = new ElidedLabel(stale_rules_banner_);
     stale_rules_label_->setWordWrap(false);
     stale_rules_label_->setStyleSheet(QStringLiteral("QLabel { color: #5c3c00; }"));
     sb_layout->addWidget(stale_rules_label_, 1);
@@ -350,6 +448,8 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
                                   static_cast<int>(ComparisonMetric::AnnualMagi));
   compare_metric_picker_->addItem(comparison_metric_label(ComparisonMetric::SpendingCashFlow),
                                   static_cast<int>(ComparisonMetric::SpendingCashFlow));
+  compare_metric_picker_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+  compare_metric_picker_->setMinimumContentsLength(10);
   connect(compare_metric_picker_, qOverload<int>(&QComboBox::currentIndexChanged), this,
           [this] { fill_scenario_compare(); });
   sc_bar->addWidget(compare_metric_picker_);
@@ -373,7 +473,23 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   variant_toggles_layout_ = new QHBoxLayout(variant_toggles_bar_);
   variant_toggles_layout_->setContentsMargins(0, 0, 0, 0);
   variant_toggles_layout_->setSpacing(10);
-  sc_layout->addWidget(variant_toggles_bar_);
+  // Many scenarios make this row wide; keep it in a horizontal scroll area so
+  // it never sets the window's minimum width.
+  auto* variant_scroll = new QScrollArea(sc_page);
+  variant_scroll->setObjectName(QStringLiteral("variant_toggles_scroll"));
+  variant_scroll->setFrameShape(QFrame::NoFrame);
+  variant_scroll->setWidgetResizable(true);
+  variant_scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  variant_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+  variant_scroll->setWidget(variant_toggles_bar_);
+  variant_scroll->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+  variant_scroll->setMinimumWidth(120);
+  variant_scroll->hide();
+  sc_layout->addWidget(variant_scroll);
+  QTimer::singleShot(0, variant_scroll, [variant_scroll, bar = variant_toggles_bar_] {
+    const int bar_h = variant_scroll->horizontalScrollBar()->sizeHint().height();
+    variant_scroll->setFixedHeight(std::max(bar->sizeHint().height(), 24) + bar_h);
+  });
 
   scenario_compare_chart_ = new ScenarioCompareChart(sc_page);
   scenario_compare_note_ = make_label(sc_page);
@@ -405,7 +521,7 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   search_toggle_ = new QCheckBox(tr("Search strategies: run the base plan with every combination of conversion and "
                                     "withdrawal settings, now and on each save"),
                                  search_page_);
-  search_layout->addWidget(search_toggle_);
+  search_layout->addWidget(wrapping_checkbox_row(search_toggle_, search_page_));
   search_summary_ = make_label(search_page_);
   search_layout->addWidget(search_summary_);
   search_sorted_ = new QSortFilterProxyModel(this);
@@ -425,7 +541,7 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   stress_toggle_ = new QCheckBox(tr("Stress test: run every plan on sequences of returns from US market history, "
                                     "now and on each save"),
                                  stress_page_);
-  stress_layout->addWidget(stress_toggle_);
+  stress_layout->addWidget(wrapping_checkbox_row(stress_toggle_, stress_page_));
   auto* stress_controls = new QHBoxLayout;
   stress_controls->addWidget(new QLabel(tr("Stocks"), stress_page_));
   stress_stocks_ = new QSpinBox(stress_page_);
@@ -458,7 +574,26 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   stress_seed_->setToolTip(tr("The same seed draws the same years on every computer"));
   stress_controls->addWidget(stress_seed_);
   stress_controls->addStretch(1);
-  stress_layout->addLayout(stress_controls);
+  // The controls sit in a horizontal scroll area, so their one-row width never
+  // sets the window's minimum width; on a narrow window they scroll sideways.
+  auto* stress_controls_host = new QWidget(stress_page_);
+  stress_controls_host->setLayout(stress_controls);
+  auto* stress_controls_scroll = new QScrollArea(stress_page_);
+  stress_controls_scroll->setObjectName(QStringLiteral("stress_controls_scroll"));
+  stress_controls_scroll->setFrameShape(QFrame::NoFrame);
+  stress_controls_scroll->setWidgetResizable(true);
+  stress_controls_scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  stress_controls_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+  stress_controls_scroll->setWidget(stress_controls_host);
+  stress_controls_scroll->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+  stress_controls_scroll->setMinimumWidth(160);
+  stress_layout->addWidget(stress_controls_scroll);
+  // Size the strip once the controls exist, so it is exactly one row tall
+  // (plus room for a horizontal scroll bar when one is needed).
+  QTimer::singleShot(0, stress_controls_scroll, [stress_controls_scroll, stress_controls_host] {
+    const int bar_h = stress_controls_scroll->horizontalScrollBar()->sizeHint().height();
+    stress_controls_scroll->setFixedHeight(stress_controls_host->sizeHint().height() + bar_h);
+  });
   stress_summary_ = make_label(stress_page_);
   stress_layout->addWidget(stress_summary_);
   stress_chart_ = new RangeChart(stress_page_);
@@ -503,11 +638,13 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
     revert->setEnabled(dirty);
     update_window_title();
   });
-  status_ = new QLabel(this);
+  status_ = new ElidedLabel(this);
   statusBar()->addWidget(status_, 1);
-  // Kept in the status bar so showing it never resizes the results above.
+  // Kept in the status bar so showing it never resizes the results above. Its
+  // text elides instead of widening the window.
+  stale_rules_banner_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
   statusBar()->addWidget(stale_rules_banner_, 2);
-  rules_badge_ = new QLabel(this);
+  rules_badge_ = new ElidedLabel(this);
   rules_badge_->setObjectName(QStringLiteral("rules_badge"));
   rules_badge_->setContentsMargins(6, 0, 6, 0);
   statusBar()->addPermanentWidget(rules_badge_);
@@ -1015,6 +1152,44 @@ void MainWindow::change_passphrase_dialog() {
   }
 }
 
+void MainWindow::fit_to_screen() {
+  const QScreen* scr = screen() ? screen() : QGuiApplication::primaryScreen();
+  if (scr == nullptr) return;
+  // The offscreen platform used by the headless tests has a fixed 800x800
+  // screen that says nothing about the user's display; leave sizes alone there.
+  if (QGuiApplication::platformName() == QLatin1String("offscreen")) return;
+  const QRect avail = scr->availableGeometry();
+  if (avail.isEmpty()) return;
+  // Leave room for the window frame and title bar, and never ask for more
+  // than about 90% of the usable screen.
+  const int frame_w = 16;
+  const int frame_h = 48;
+  const int max_w = std::max(320, std::min(avail.width() * 9 / 10, avail.width() - frame_w));
+  const int max_h = std::max(240, std::min(avail.height() * 9 / 10, avail.height() - frame_h));
+  const QSize target(std::min(width(), max_w), std::min(height(), max_h));
+  if (target != size()) resize(target);
+
+  // Keep the whole frame on screen (a restored position may be off-screen).
+  QRect frame = frameGeometry();
+  frame.setSize(QSize(target.width() + (frame.width() - width()), target.height() + (frame.height() - height())));
+  int x = frame.x();
+  int y = frame.y();
+  if (frame.right() > avail.right()) x = avail.right() - frame.width() + 1;
+  if (frame.bottom() > avail.bottom()) y = avail.bottom() - frame.height() + 1;
+  x = std::max(x, avail.left());
+  y = std::max(y, avail.top());
+  if (x != frame.x() || y != frame.y()) move(x + (geometry().x() - frameGeometry().x()),
+                                             y + (geometry().y() - frameGeometry().y()));
+}
+
+void MainWindow::showEvent(QShowEvent* event) {
+  QMainWindow::showEvent(event);
+  if (!fitted_once_) {
+    fitted_once_ = true;
+    fit_to_screen();
+  }
+}
+
 void MainWindow::closeEvent(QCloseEvent* event) {
   if (!locked_ && !confirm_unsaved()) {
     event->ignore();
@@ -1077,6 +1252,9 @@ void MainWindow::finished(std::shared_ptr<const SessionResult> result) {
   error_->hide();
   empty_->hide();
   tabs_->show();
+  // Showing the results (and the Edit plan dock) can raise the minimum size, so
+  // check again that the window still fits on the screen.
+  if (isVisible()) QTimer::singleShot(0, this, [this] { fit_to_screen(); });
 
   {
     const QSignalBlocker block_plans(plan_picker_);
@@ -1303,6 +1481,7 @@ void MainWindow::rebuild_variant_toggles() {
 
   const bool multi = result_->plans.size() > 1;
   variant_toggles_bar_->setVisible(multi);
+  if (auto* vs = findChild<QScrollArea*>(QStringLiteral("variant_toggles_scroll"))) vs->setVisible(multi);
   if (!multi) return;
 
   variant_toggles_layout_->addWidget(new QLabel(tr("Scenarios:"), variant_toggles_bar_));

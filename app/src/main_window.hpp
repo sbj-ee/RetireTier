@@ -24,6 +24,7 @@ class QCheckBox;
 class QLineEdit;
 class QTimer;
 class QCloseEvent;
+class QShowEvent;
 class QComboBox;
 class QDockWidget;
 class QHBoxLayout;
@@ -143,6 +144,7 @@ class MainWindow : public QMainWindow {
 
  protected:
   void closeEvent(QCloseEvent* event) override;
+  void showEvent(QShowEvent* event) override;
   bool eventFilter(QObject* watched, QEvent* event) override;
 
  private:
@@ -165,6 +167,8 @@ class MainWindow : public QMainWindow {
   // Asks about uncommitted editor edits (Save / Discard / Cancel); false means stay.
   bool confirm_unsaved();
   void update_window_title();
+  // Shrinks and moves the window so it fits inside the current screen.
+  void fit_to_screen();
   void choose_rules();
   void refresh_rules_info();
   void open_explain_dialog(const CalculationExplanation& explanation);
@@ -181,6 +185,7 @@ class MainWindow : public QMainWindow {
   void apply_stress();
   const std::vector<PlanResult>& shown_results() const;
 
+  bool fitted_once_ = false;
   PlanSession session_;
   std::shared_ptr<const SessionResult> result_;
   YearTableModel years_;

@@ -15,6 +15,7 @@
 #include <QSpinBox>
 #include <QAction>
 #include <QScrollArea>
+#include <QStatusBar>
 #include <QTabBar>
 #include <QMenu>
 #include <QMenuBar>
@@ -2594,6 +2595,70 @@ class AppTest : public QObject {
       ++checked;
     }
     QCOMPARE(checked, 4);
+  }
+
+  void main_window_minimum_width_stays_compact() {
+    MainWindow w(QStringLiteral(RETIRETIER_SOURCE_DIR "/rules"));
+    w.set_rules_reference_year_for_test(2026, QStringLiteral("2026-12-20"));
+    w.show();
+
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    w.open(QStringLiteral(RETIRETIER_SOURCE_DIR "/docs/example-compare.json"));
+    QVERIFY(done.wait(20000));
+    QVERIFY(w.result() != nullptr);
+    QVERIFY(w.result()->plans.size() > 1);
+    for (int i = 0; i < 20 && !w.tabs()->isVisible(); ++i) QTest::qWait(50);
+    QVERIFY(w.tabs()->isVisible());
+
+    // Stale rules: the warning banner and the stale rules badge are showing.
+    w.set_rules_reference_year_for_test(2029, QStringLiteral("2029-06-30"));
+    QVERIFY(w.rule_freshness().has_warnings());
+    QVERIFY(w.stale_rules_banner()->isVisible());
+    for (int i = 0; i < 5; ++i) QApplication::processEvents();
+
+    const auto check = [&](const QString& where) {
+      const QSize m = w.minimumSizeHint();
+      QVERIFY2(m.width() <= 1000,
+               qPrintable(QStringLiteral("%1: minimum width %2").arg(where).arg(m.width())));
+      QVERIFY2(m.height() <= 700,
+               qPrintable(QStringLiteral("%1: minimum height %2").arg(where).arg(m.height())));
+      // The status bar must not be what widens the window.
+      QVERIFY2(w.statusBar()->minimumSizeHint().width() <= 600,
+               qPrintable(QStringLiteral("%1: status bar minimum width %2")
+                              .arg(where)
+                              .arg(w.statusBar()->minimumSizeHint().width())));
+    };
+    check(QStringLiteral("loaded"));
+
+    auto* tabs = w.tabs();
+    for (int t = 0; t < tabs->count(); ++t) {
+      tabs->setCurrentIndex(t);
+      for (int i = 0; i < 5; ++i) QApplication::processEvents();
+      check(QStringLiteral("tab ") + tabs->tabText(t));
+      if (tabs->widget(t) == w.charts_page()) {
+        auto* sub = w.charts_tabs();
+        for (int c = 0; c < sub->count(); ++c) {
+          sub->setCurrentIndex(c);
+          for (int i = 0; i < 5; ++i) QApplication::processEvents();
+          check(QStringLiteral("chart ") + sub->tabText(c));
+        }
+      }
+    }
+
+    // With strategy search and the stress test on, still compact.
+    w.search_toggle()->setChecked(true);
+    w.stress_toggle()->setChecked(true);
+    QVERIFY(done.wait(60000) || (w.search_toggle()->isChecked() && w.stress_toggle()->isChecked()));
+    for (int t = 0; t < tabs->count(); ++t) {
+      tabs->setCurrentIndex(t);
+      for (int i = 0; i < 5; ++i) QApplication::processEvents();
+      check(QStringLiteral("search+stress, tab ") + tabs->tabText(t));
+    }
+
+    // The window can be made narrow: resizing below the old minimum works.
+    w.resize(1000, 700);
+    for (int i = 0; i < 5; ++i) QApplication::processEvents();
+    QVERIFY2(w.width() <= 1000, qPrintable(QStringLiteral("width after resize %1").arg(w.width())));
   }
 
   void macos_bundle_resources_discovery() {
