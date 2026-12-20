@@ -759,6 +759,24 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
   if (!legacy_deductions_) {
     add(wi, parent, tr("Growth %"), QStringLiteral("wisconsin_credits/growth"), Kind::Rate, true,
         tr("Of rent. Empty: the spending growth"));
+    add(wi, parent, tr("WI mortgage interest"), QStringLiteral("deductions/wi_mortgage_interest"), Kind::Money, true,
+        tr("When Wisconsin allows a different amount: from 2026 it uses the IRC as of 2022, with interest on "
+           "up to $1,000,000 of home purchase debt and $100,000 of home equity debt (federal: $750,000, no "
+           "home equity), and no mortgage insurance premiums. Empty: the mortgage interest above. Grown with "
+           "the deductions. Needs Wisconsin as the state."),
+        {}, true);
+    // Wisconsin's own gift carryover (deductions.wi_charitable_carryover):
+    // its limits differ, so its carryover can. Not in the file, it is the
+    // federal one, shown greyed; the first change copies that in.
+    for (int back = 5; back >= 1; --back) {
+      add(wi, parent, tr("WI carryover, %1 years back").arg(back),
+          QStringLiteral("deductions/wi_charitable_carryover/back%1").arg(back), Kind::Money, true,
+          tr("Gifts from that year that your last Wisconsin return carries over (Schedule I: 50% of AGI, no "
+             "0.5% floor). Greyed: the federal carryover, used until you change a year here; then every "
+             "year is Wisconsin's own. Needs Wisconsin as the state."));
+      fields_.back().years_before_start = back;
+      fields_.back().wisconsin = true;
+    }
   }
 
   QFormLayout* rg = add_section(layout, parent, tr("Projected rules growth"));
@@ -1436,20 +1454,41 @@ QString PlanEditor::shown_variant_field(int index, const VariantField& vf) const
   return vf.kind == Kind::Rate ? rate_to_percent(raw) : raw;
 }
 
+namespace {
+const JsonPath kFederalCarryover{std::string("deductions"), std::string("charitable_carryover")};
+const JsonPath kWisconsinCarryover{std::string("deductions"), std::string("wi_charitable_carryover")};
+}  // namespace
+
 void PlanEditor::place_carryover(Field& f) {
   const json* start = text_ ? text_->find(JsonPath{std::string("start_year")}) : nullptr;
   const bool known = start && start->is_number_integer();
   const int year = known ? start->get<int>() - f.years_before_start : 0;
-  f.path = JsonPath{std::string("deductions"), std::string("charitable_carryover"),
-                    known ? std::to_string(year) : std::string()};
-  f.key = known ? QStringLiteral("deductions/charitable_carryover/%1").arg(year)
-                : QStringLiteral("deductions/charitable_carryover/back%1").arg(f.years_before_start);
+  const std::string object = f.wisconsin ? "wi_charitable_carryover" : "charitable_carryover";
+  f.path = JsonPath{std::string("deductions"), object, known ? std::to_string(year) : std::string()};
+  f.key = QStringLiteral("deductions/%1/").arg(QString::fromStdString(object)) +
+          (known ? QString::number(year) : QStringLiteral("back%1").arg(f.years_before_start));
   f.widget->setObjectName(f.key);
-  f.widget->setEnabled(known);
+  bool enabled = known;
+  if (f.wisconsin) {
+    const json* state = text_->find(JsonPath{std::string("state")});
+    enabled = enabled && state && state->is_string() && state->get<std::string>() == "us-wi";
+    // Not in the file: the federal carryover is Wisconsin's, shown greyed.
+    if (auto* line = qobject_cast<QLineEdit*>(f.widget)) {
+      const json* federal = known && !text_->find(kWisconsinCarryover)
+                                ? text_->find(JsonPath{std::string("deductions"), std::string("charitable_carryover"),
+                                                       std::to_string(year)})
+                                : nullptr;
+      line->setPlaceholderText(federal && federal->is_string()
+                                   ? tr("federal: %1").arg(QString::fromStdString(federal->get<std::string>()))
+                                   : tr("not set"));
+    }
+  }
+  f.widget->setEnabled(enabled);
   if (auto* form = qobject_cast<QFormLayout*>(f.widget->parentWidget()->layout())) {
     if (auto* label = qobject_cast<QLabel*>(form->labelForField(f.widget))) {
-      label->setText(known ? tr("Carryover from %1").arg(year)
-                           : tr("Carryover, %1 years back").arg(f.years_before_start));
+      const QString prefix = f.wisconsin ? tr("WI carryover") : tr("Carryover");
+      label->setText(known ? tr("%1 from %2").arg(prefix).arg(year)
+                           : tr("%1, %2 years back").arg(prefix).arg(f.years_before_start));
     }
   }
 }
@@ -1806,6 +1845,12 @@ bool PlanEditor::commit(Field& f) {
 
   JsonText next = *text_;
   try {
+    // Wisconsin's carryover starts as a copy of the federal one, so the
+    // years the form showed greyed stay as they were.
+    if (f.wisconsin && !next.find(kWisconsinCarryover)) {
+      const json* federal = next.find(kFederalCarryover);
+      next.set(kWisconsinCarryover, federal && federal->is_object() ? *federal : json::object());
+    }
     if (value) {
       next.set(f.path, *value);
     } else {
@@ -1819,8 +1864,13 @@ bool PlanEditor::commit(Field& f) {
           }
         }
       }
-      if (f.years_before_start > 0) {  // the last carryover year cleared: drop the empty object too
-        const JsonPath parent(f.path.begin(), f.path.end() - 1);
+      // The last carryover year cleared: drop the empty object too. An
+      // empty Wisconsin one stays while there is a federal one: it means
+      // none, where leaving it out would mean the federal amounts.
+      const JsonPath parent(f.path.begin(), f.path.end() - 1);
+      const json* federal = next.find(kFederalCarryover);
+      const bool keep = f.wisconsin && federal && federal->is_object() && !federal->empty();
+      if (f.years_before_start > 0 && !keep) {
         if (const json* p = next.find(parent); p && p->is_object() && p->empty()) next.remove(parent);
       }
     }

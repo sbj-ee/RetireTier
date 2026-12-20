@@ -537,12 +537,25 @@ void validate_plan(const Plan& p) {
     check_yearly_amount("deductions.property_tax", d.property_tax);
     check_yearly_amount("deductions.mortgage_interest", d.mortgage_interest);
     check_yearly_amount("deductions.charitable_gifts", d.charitable_gifts);
-    for (const auto& gift : d.charitable_carryover) {
-      require_non_negative("deductions.charitable_carryover", gift.amount);
-      if (gift.year >= p.start_year || gift.year < p.start_year - 5) {
-        throw std::invalid_argument("deductions.charitable_carryover: " + std::to_string(gift.year) +
-                                    " is not one of the 5 years before start_year");
+    const auto check_carryover = [&](const std::vector<CharitableCarryover>& carryover, const std::string& what) {
+      for (const auto& gift : carryover) {
+        require_non_negative(what, gift.amount);
+        if (gift.year >= p.start_year || gift.year < p.start_year - 5) {
+          throw std::invalid_argument(what + ": " + std::to_string(gift.year) +
+                                      " is not one of the 5 years before start_year");
+        }
       }
+    };
+    check_carryover(d.charitable_carryover, "deductions.charitable_carryover");
+    if (d.wi_mortgage_interest) {
+      if (!p.state) throw std::invalid_argument("deductions.wi_mortgage_interest needs state us-wi");
+      check_yearly_amount("deductions.wi_mortgage_interest", *d.wi_mortgage_interest);
+    }
+    if (d.wi_charitable_carryover) {
+      if (!p.state && !d.wi_charitable_carryover->empty()) {
+        throw std::invalid_argument("deductions.wi_charitable_carryover needs state us-wi");
+      }
+      check_carryover(*d.wi_charitable_carryover, "deductions.wi_charitable_carryover");
     }
     if (d.growth && !(Decimal::parse("-1") < *d.growth)) {
       throw std::invalid_argument("deductions.growth must be above -1");
@@ -731,18 +744,23 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
   Money brokerage = multi_brokerage ? sum(brok_bal) : (plan.brokerage ? plan.brokerage->balance : Money{});
   Money basis = multi_brokerage ? sum(brok_basis) : (plan.brokerage ? plan.brokerage->basis : Money{});
   CapitalLossCarryovers carry = plan.capital_loss_carryover;
-  std::vector<CharitableCarryover> gift_carry;
-  if (plan.deductions) gift_carry = plan.deductions->charitable_carryover;
+  std::vector<CharitableCarryover> gift_carry, wi_gift_carry;
+  if (plan.deductions) {
+    gift_carry = plan.deductions->charitable_carryover;
+    wi_gift_carry = plan.deductions->wi_charitable_carryover.value_or(gift_carry);
+  }
   // Deductible expenses and Wisconsin rent given as start-year amounts,
   // grown each year.
   struct ExpenseAmounts {
     Money medical_expenses, medical_insurance_premiums, property_tax, mortgage_interest, charitable_gifts;
+    Money wi_mortgage_interest;
   } expense_amounts;
   Decimal expense_growth = plan.spending_growth;
   if (plan.deductions) {
     const auto& d = *plan.deductions;
     expense_amounts = {d.medical_expenses.start, d.medical_insurance_premiums.start, d.property_tax.start,
-                       d.mortgage_interest.start, d.charitable_gifts.start};
+                       d.mortgage_interest.start, d.charitable_gifts.start,
+                       d.wi_mortgage_interest ? d.wi_mortgage_interest->start : Money{}};
     if (d.growth) expense_growth = *d.growth;
   }
   Money rent_amount = plan.wisconsin_credits ? plan.wisconsin_credits->rent.start : Money{};
@@ -788,7 +806,7 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
       spending = grow(spending, plan.spending_growth);
       for (Money* m : {&expense_amounts.medical_expenses, &expense_amounts.medical_insurance_premiums,
                        &expense_amounts.property_tax, &expense_amounts.mortgage_interest,
-                       &expense_amounts.charitable_gifts}) {
+                       &expense_amounts.charitable_gifts, &expense_amounts.wi_mortgage_interest}) {
         *m = grow(*m, expense_growth);
       }
       rent_amount = grow(rent_amount, rent_growth);
@@ -910,8 +928,12 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
       ex.property_tax = this_year(d.property_tax, expense_amounts.property_tax);
       ex.mortgage_interest = this_year(d.mortgage_interest, expense_amounts.mortgage_interest);
       ex.charitable_gifts = this_year(d.charitable_gifts, expense_amounts.charitable_gifts);
+      if (d.wi_mortgage_interest && plan.state) {
+        ex.wi_mortgage_interest = this_year(*d.wi_mortgage_interest, expense_amounts.wi_mortgage_interest);
+      }
     }
     h0.expenses.charitable_carryover = gift_carry;
+    if (plan.state) h0.expenses.wi_charitable_carryover = wi_gift_carry;
     if (plan.wisconsin_credits) {
       const auto& wc = *plan.wisconsin_credits;
       WisconsinCreditInputs& ci = h0.wi_credit_inputs;
@@ -1650,6 +1672,16 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
                             st->homestead_household_income.to_string() + ", property taxes and rent " +
                             st->homestead_property_taxes.to_string() + ")");
       }
+      // IRC 68 as Wisconsin adopts it: the applicable amounts are
+      // RetireTier's estimate until DOR publishes them.
+      if (st->itemized_limitation > Money{}) {
+        out.notes.push_back("Wisconsin IRC 68 limitation: AGI over the " +
+                            st->itemized_limitation_threshold.to_string() +
+                            " applicable amount (estimated) takes " + st->itemized_limitation.to_string() +
+                            " off the limited deductions; Schedule 1's interest and gifts keep " +
+                            st->itemized_limitation_share->to_string() + " (" +
+                            st->itemized_limited_away.to_string() + " less)");
+      }
       if (st->retirement_subtraction_declined > Money{}) {
         out.notes.push_back("Wisconsin 67+ retirement subtraction (" + st->retirement_subtraction_declined.to_string() +
                             ") not claimed: the credits it bars save more (tax " + st->tax.to_string() + " instead of " +
@@ -1716,18 +1748,43 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
         out.notes.push_back(what);
       }
     }
-    if (deceased && year == death_year && !gift_carry.empty()) {
-      const Decimal half = Decimal::parse("0.5");
-      Money before, kept;
-      for (auto& gift : gift_carry) {
-        before += gift.amount;
-        gift.amount = multiply(gift.amount, half);
-        kept += gift.amount;
+    // Wisconsin's own, figured the same way under its limit.
+    wi_gift_carry.clear();
+    if (const auto& st = out.state) {
+      wi_gift_carry = st->gifts_carryover_next;
+      if (st->gifts_carryover_used > Money{} || st->gifts_carryover_expired > Money{} || !wi_gift_carry.empty()) {
+        Money next;
+        for (const auto& gift : wi_gift_carry) next += gift.amount;
+        std::string what = "Wisconsin gifts carried over: " + st->gifts_carryover_used.to_string() + " of " +
+                           st->gifts_carryover_in.to_string() + " used";
+        if (st->gifts_carryover_expired > Money{}) what += ", " + st->gifts_carryover_expired.to_string() + " expired";
+        what += ", " + next.to_string() + " to next year";
+        if (st->gifts_over_limit > Money{}) what += " (" + st->gifts_over_limit.to_string() + " over 50% of AGI this year)";
+        out.notes.push_back(what);
       }
-      out.notes.push_back("the survivor keeps half the gifts carried over (" + kept.to_string() + " of " +
-                          before.to_string() + ")");
+    }
+    if (deceased && year == death_year) {
+      const auto halve = [](std::vector<CharitableCarryover>& carryover, Money& before, Money& kept) {
+        for (auto& gift : carryover) {
+          before += gift.amount;
+          gift.amount = multiply(gift.amount, Decimal::parse("0.5"));
+          kept += gift.amount;
+        }
+      };
+      Money before, kept, wi_before, wi_kept;
+      halve(gift_carry, before, kept);
+      halve(wi_gift_carry, wi_before, wi_kept);
+      if (before > Money{}) {
+        out.notes.push_back("the survivor keeps half the gifts carried over (" + kept.to_string() + " of " +
+                            before.to_string() + ")");
+      }
+      if (wi_before > Money{}) {
+        out.notes.push_back("the survivor keeps half the Wisconsin gifts carried over (" + wi_kept.to_string() +
+                            " of " + wi_before.to_string() + ")");
+      }
     }
     out.charitable_carryover_next = gift_carry;
+    out.wi_charitable_carryover_next = wi_gift_carry;
 
     // Who the extra withdrawal, the conversion and any Roth withdrawal come from.
     const std::vector<Money> extra_from = take_in_order(extra, room, order);
@@ -2226,7 +2283,8 @@ Plan plan_from_json(const json& doc) {
     const auto& c = doc.at("deductions");
     check_keys(c,
                {"medical_expenses", "medical_insurance_premiums", "property_tax", "mortgage_interest",
-                "charitable_gifts", "charitable_carryover", "growth"},
+                "wi_mortgage_interest", "charitable_gifts", "charitable_carryover", "wi_charitable_carryover",
+                "growth"},
                "deductions");
     const std::string w = "deductions.";
     DeductionPlan d;
@@ -2235,12 +2293,20 @@ Plan plan_from_json(const json& doc) {
     d.property_tax = yearly(c, "property_tax", w);
     d.mortgage_interest = yearly(c, "mortgage_interest", w);
     d.charitable_gifts = yearly(c, "charitable_gifts", w);
+    if (c.contains("wi_mortgage_interest")) d.wi_mortgage_interest = yearly(c, "wi_mortgage_interest", w);
     if (c.contains("charitable_carryover")) {
       if (!c.at("charitable_carryover").is_object()) {
         throw std::invalid_argument("deductions.charitable_carryover: amounts by contribution year");
       }
       // Ordered by year: oldest first.
       for (const auto& [y, m] : by_year(c, "charitable_carryover", w)) d.charitable_carryover.push_back({y, m});
+    }
+    if (c.contains("wi_charitable_carryover")) {
+      if (!c.at("wi_charitable_carryover").is_object()) {
+        throw std::invalid_argument("deductions.wi_charitable_carryover: amounts by contribution year");
+      }
+      d.wi_charitable_carryover.emplace();
+      for (const auto& [y, m] : by_year(c, "wi_charitable_carryover", w)) d.wi_charitable_carryover->push_back({y, m});
     }
     if (c.contains("growth")) d.growth = rate_field(c, "growth", w);
     p.deductions = d;

@@ -235,6 +235,29 @@ WisconsinTax figure(Rules rules, const HouseholdYear& h, const HouseholdTax& fed
   out.taxable_income = clamp_zero(out.wisconsin_income - out.standard_deduction - out.exemptions);
   out.tax_before_credits = income_tax(rules, h.filing.status, out.taxable_income);
 
+  // Gifts under the IRC as Wisconsin adopts it (Schedule I line 1c), for
+  // Schedule 1: figured even when the credits are barred, since the
+  // carryovers are used up either way (Reg. 1.170A-10(b)(2)).
+  {
+    const DeductibleExpenses& c = h.expenses;
+    out.gifts = c.charitable_gifts;
+    if (out.gifts > zero || !c.wi_charitable_carryover.empty()) {
+      out.gifts_limit = multiply(clamp_zero(out.federal_agi), rules.decimal("wi.charitable.cash_agi_limit"));
+      const GiftLimit g = gifts_within_limit(out.gifts, c.wi_charitable_carryover, out.gifts_limit, h.tax_year,
+                                             static_cast<int>(rules.integer("wi.charitable.carryover_years")),
+                                             "wi_charitable_carryover");
+      out.gifts_over_limit = g.over_limit;
+      out.gifts_carryover_in = g.carryover_in;
+      out.gifts_carryover_used = g.carryover_used;
+      out.gifts_carryover_expired = g.carryover_expired;
+      out.gifts_allowed = g.allowed + g.carryover_used;
+      out.gifts_carryover_next = g.carryover_next;
+      if (g.over_limit > zero) out.gifts_carryover_next.push_back({h.tax_year, g.over_limit});
+    }
+  }
+
+  out.itemized_interest = h.expenses.wi_mortgage_interest.value_or(h.expenses.mortgage_interest);
+
   if (!out.credits_barred) {
     const DeductibleExpenses& c = h.expenses;
     // Schedule 1, with medical expenses above the federal AGI floor (Form 1
@@ -253,7 +276,26 @@ WisconsinTax figure(Rules rules, const HouseholdYear& h, const HouseholdTax& fed
       out.itemized_medical = (out.itemized_medical - insurance_part) +                          // line 10
                              clamp_zero(insurance_part - out.subtraction_medical_care_insurance);  // line 12
     }
-    out.itemized_total = out.itemized_medical + c.mortgage_interest + c.charitable_gifts;
+    Money interest = out.itemized_interest;
+    Money gifts = out.gifts_allowed;
+    const Money threshold = rules.money("wi.itemized_limitation.applicable_amount." + wi_status_key(h.filing.status));
+    if (out.federal_agi > threshold) {
+      out.itemized_limitation_threshold = threshold;
+      out.itemized_limited_deductions = c.property_tax + out.tax_before_credits + interest + gifts;
+      if (out.itemized_limited_deductions > zero) {
+        out.itemized_limitation =
+            min(multiply(out.federal_agi - threshold, rules.decimal("wi.itemized_limitation.rate")),
+                multiply(out.itemized_limited_deductions, rules.decimal("wi.itemized_limitation.max_share")));
+        const Decimal left = share(out.itemized_limited_deductions - out.itemized_limitation,
+                                   out.itemized_limited_deductions,
+                                   static_cast<int>(rules.integer("wi.itemized_limitation.ratio_places")));
+        out.itemized_limitation_share = left;
+        interest = multiply(interest, left);
+        gifts = multiply(gifts, left);
+        out.itemized_limited_away = (out.itemized_interest + out.gifts_allowed) - (interest + gifts);
+      }
+    }
+    out.itemized_total = out.itemized_medical + interest + gifts;
     out.itemized_deduction_credit = multiply(clamp_zero(out.itemized_total - out.standard_deduction),
                                              rules.decimal("wi.itemized_deduction_credit.rate"));
     out.school_property_tax_credit = school_property_tax_credit(rules, h.filing.status, c.property_tax, h.wi_credit_inputs);
@@ -311,7 +353,9 @@ WisconsinTax wisconsin_household_tax(Rules rules, const HouseholdYear& h, const 
   // The credits are only worth a look when there are some to claim.
   const DeductibleExpenses& c = h.expenses;
   const bool any_credit_inputs = h.wi_credit_inputs.any() || c.property_tax > Money{} || c.medical_expenses > Money{} ||
-                                 c.mortgage_interest > Money{} || c.charitable_gifts > Money{};
+                                 c.mortgage_interest > Money{} || c.charitable_gifts > Money{} ||
+                                 c.wi_mortgage_interest.value_or(Money{}) > Money{} ||
+                                 c.wi_charitable_carryover_total() > Money{};
   if (!any_credit_inputs) return with;
   WisconsinTax without = figure(rules, h, federal, options, false);
   with.credits_given_up = without.credits + without.homestead_credit;

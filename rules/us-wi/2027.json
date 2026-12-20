@@ -4,7 +4,7 @@
   "jurisdiction": "us-wi",
   "tax_year": 2027,
   "status": "pending",
-  "status_note": "Wisconsin DOR had not published 2027 rate schedules as of 2026-12-14; 2026 values are used and flagged stale",
+  "status_note": "Wisconsin DOR had not published 2027 rate schedules as of 2026-12-16 (no 2027 Form 1-ES instructions or 2027 forms page); 2026 values are used and flagged stale",
   "fallback_tax_year": 2026,
   "references": {},
   "rules": []
