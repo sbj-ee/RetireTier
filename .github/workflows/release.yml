@@ -136,9 +136,10 @@ jobs:
           deb="build/retiretier-${version}-Linux-amd64.deb"
           test -f "$deb"
           dpkg-deb -I "$deb"
-          dpkg-deb -c "$deb" | grep -q './usr/bin/retiretier$'
-          dpkg-deb -c "$deb" | grep -q './usr/bin/retiretier-cli$'
-          dpkg-deb -c "$deb" | grep -q './usr/share/retiretier/rules/us-federal/2026.json$'
+          contents=$(dpkg-deb -c "$deb")
+          grep -q './usr/bin/retiretier$' <<< "$contents"
+          grep -q './usr/bin/retiretier-cli$' <<< "$contents"
+          grep -q './usr/share/retiretier/rules/us-federal/2026.json$' <<< "$contents"
           (cd build && sha256sum "retiretier-${version}-Linux-amd64.deb" > SHA256SUMS.linux)
           cat build/SHA256SUMS.linux
 

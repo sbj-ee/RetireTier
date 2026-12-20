@@ -138,6 +138,11 @@ class AppTest : public QObject {
     QVERIFY(settings_.isValid());
     QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, settings_.path());
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settings_.path());
+#ifdef Q_OS_MACOS
+    // On macOS, QSettings::setPath() does not move NativeFormat (plist)
+    // settings, so use the INI format to keep test settings in the temp folder.
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+#endif
     QCoreApplication::setOrganizationName(QStringLiteral("RetireTier-tests"));
   }
 
