@@ -759,7 +759,7 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
   if (!legacy_deductions_) {
     add(wi, parent, tr("Growth %"), QStringLiteral("wisconsin_credits/growth"), Kind::Rate, true,
         tr("Of rent. Empty: the spending growth"));
-    add(wi, tr("WI mortgage interest"), QStringLiteral("deductions/wi_mortgage_interest"), Kind::Money, true,
+    add(wi, parent, tr("WI mortgage interest"), QStringLiteral("deductions/wi_mortgage_interest"), Kind::Money, true,
         tr("When Wisconsin allows a different amount: from 2026 it uses the IRC as of 2022, with interest on "
            "up to $1,000,000 of home purchase debt and $100,000 of home equity debt (federal: $750,000, no "
            "home equity), and no mortgage insurance premiums. Empty: the mortgage interest above. Grown with "
@@ -768,7 +768,7 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
     // its limits differ, so its carryover can. Not in the file, it is the
     // federal one, shown greyed; the first change copies that in.
     for (int back = 5; back >= 1; --back) {
-      add(wi, tr("WI carryover, %1 years back").arg(back),
+      add(wi, parent, tr("WI carryover, %1 years back").arg(back),
           QStringLiteral("deductions/wi_charitable_carryover/back%1").arg(back), Kind::Money, true,
           tr("Gifts from that year that your last Wisconsin return carries over (Schedule I: 50% of AGI, no "
              "0.5% floor). Greyed: the federal carryover, used until you change a year here; then every "
