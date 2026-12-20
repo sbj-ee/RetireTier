@@ -216,13 +216,17 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
       QStringLiteral("QFrame#stale_rules_banner { background: #fff3cd; border: 1px solid #e6c25b; border-radius: 4px; }"));
   {
     auto* sb_layout = new QHBoxLayout(stale_rules_banner_);
-    sb_layout->setContentsMargins(10, 6, 10, 6);
+    sb_layout->setContentsMargins(6, 0, 6, 0);
     stale_rules_label_ = new QLabel(stale_rules_banner_);
-    stale_rules_label_->setWordWrap(true);
+    stale_rules_label_->setWordWrap(false);
     stale_rules_label_->setStyleSheet(QStringLiteral("QLabel { color: #5c3c00; }"));
     sb_layout->addWidget(stale_rules_label_, 1);
-    auto* jump_refs = new QPushButton(tr("View References"), stale_rules_banner_);
-    connect(jump_refs, &QPushButton::clicked, this, [this] {
+    // A link rather than a button, so the banner is no taller than the status bar
+    // and showing it never resizes the results above.
+    auto* jump_refs = new QLabel(QStringLiteral("<a href=\"#refs\">%1</a>").arg(tr("View References")),
+                                 stale_rules_banner_);
+    jump_refs->setObjectName(QStringLiteral("stale_rules_view_references"));
+    connect(jump_refs, &QLabel::linkActivated, this, [this](const QString&) {
       if (tabs_ && references_view_) {
         tabs_->show();
         tabs_->setCurrentWidget(references_view_);
