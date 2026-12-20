@@ -6,11 +6,34 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-## [0.14.0] - 2026-12-20
+## [0.14.1] - 2026-12-20
 
 ### Added
 
 - **Desktop app: charitable carryover in the Edit plan panel:** the **Plan** tab's Deductions section has a row for each of the 5 years before the plan's first year (**Carryover from 2025**, and so on), oldest first, for `deductions.charitable_carryover`. The rows' labels and keys follow `start_year`; moving `start_year` is refused while a carryover year would fall more than 5 years before it. Clearing every row removes the object. Files that keep their deductions in `wisconsin_credits` get no carryover rows. Added a Qt test.
+
+## [0.14.0] - 2026-12-20
+
+### Changed
+
+- **In-app updater UX parity with zmail, zterminal, and zwriter:**
+  - Redesigned `Help > Check for Updates…` with an explicit stage flow (Offline, Checking, Up to Date, Update Available, Downloading, Installing, Restart Ready, Done, Error), rendered Markdown release notes (`QTextBrowser` with HTTPS-only link opening), release date and trusted GitHub release-page link, **Skip This Version**, **Retry**, and clean cancellation.
+  - Added a live download progress bar with human-readable byte counts/percentages and inactivity timeouts instead of a static label.
+  - Added Linux automatic `.deb` installation via `/usr/bin/pkexec /usr/bin/apt install -y <staged .deb>` (no shell, staging into a private `0700` directory with a pre-install SHA-256 TOCTOU re-check), clear handling for dismissed password prompts / authorization / `apt` errors with fallback to keeping the verified `.deb`, and a **Restart Now** prompt that respects unsaved plan edits and relaunches `/usr/bin/retiretier` with the open plan.
+  - Added automatic macOS `.dmg` opening after verification with clear drag-to-Applications guidance and fallback controls.
+  - Preserved offline-by-default behavior (never checks on startup), RetireTier's dedicated minisign public key, strict GitHub host/redirect allowlists, downgrade protection, and trusted-comment/filename binding.
+
+## [0.13.2] - 2026-12-20
+
+### Fixed
+
+- **Main window wider than the screen:** the window could not be made narrower than about 1176 px once a plan was loaded, and wider still after the Charts tab had been shown, so on smaller screens it ran off the right edge. Causes and fixes:
+  - The Strategy search and Stress test check boxes had long captions that do not wrap. Each caption is now a wrapping label beside its check box.
+  - The Stress test controls row and the Scenario Comparison "Scenarios" row are now in horizontal scroll areas, so their one-row width no longer sets the window's minimum width.
+  - The References filter drop-downs and the Scenario Comparison metric drop-down no longer insist on the width of their longest item.
+  - The status bar labels (run status, the stale-rules warning, and the rules badge) now shrink with the window and show their text elided, with the full text in the tooltip.
+  - The window now opens no larger than about 90% of the screen and is kept on screen, both at startup and after a plan loads.
+  - With a multi-plan file and a stale-rules warning, the minimum window width went from 1176 px (1045 px after opening Charts) to 878 px on every tab. Added a headless Qt test that checks it stays at or below 1000 px on every tab.
 
 ## [0.13.1] - 2026-12-20
 
