@@ -184,4 +184,43 @@ TEST_CASE("GitHub release JSON parsing, URL allowlist, and NetworkPolicy gate", 
   set_update_signing_public_key_for_tests({});
 }
 
+TEST_CASE("Signed release binding rejects downgrades and mismatched signed versions", "[updater][binding]") {
+  const std::string hash(64, 'a');
+  const std::string sums_140 = hash + "  retiretier-0.14.0-Linux-amd64.deb\n" +
+                               hash + "  retiretier-0.14.0-Darwin-arm64.dmg\n";
+  const std::string sums_130 = hash + "  retiretier-0.13.0-Linux-amd64.deb\n" +
+                               hash + "  retiretier-0.13.0-Darwin-arm64.dmg\n";
+
+  CHECK(expected_release_trusted_comment("v0.14.0") == "RetireTier v0.14.0 SHA256SUMS");
+  CHECK(expected_release_trusted_comment("0.14.0") == "RetireTier v0.14.0 SHA256SUMS");
+
+  // (a) Valid: signed comment, package name, and SHA256SUMS all name the offered
+  // newer version.
+  CHECK(verify_release_binding("RetireTier v0.14.0 SHA256SUMS", sums_140,
+                               "retiretier-0.14.0-Linux-amd64.deb", "v0.14.0", "0.13.1").ok);
+  CHECK(verify_release_binding("RetireTier v0.14.0 SHA256SUMS", sums_140,
+                               "retiretier-0.14.0-Darwin-arm64.dmg", "0.14.0", "0.13.1").ok);
+
+  // (b) Downgrade attempts: an authentic older signed SHA256SUMS served for a
+  // release that claims to be newer.
+  CHECK(!verify_release_binding("RetireTier v0.13.0 SHA256SUMS", sums_130,
+                                "retiretier-0.13.0-Linux-amd64.deb", "v0.14.0", "0.13.1").ok);
+  // Signed comment matches the offer, but the package itself is older.
+  CHECK(!verify_release_binding("RetireTier v0.14.0 SHA256SUMS", sums_130,
+                                "retiretier-0.13.0-Linux-amd64.deb", "v0.14.0", "0.13.1").ok);
+  // Offered version is not newer than the running version.
+  CHECK(!verify_release_binding("RetireTier v0.13.0 SHA256SUMS", sums_130,
+                                "retiretier-0.13.0-Linux-amd64.deb", "v0.13.0", "0.13.1").ok);
+  CHECK(!verify_release_binding("RetireTier v0.13.1 SHA256SUMS", sums_130,
+                                "retiretier-0.13.1-Linux-amd64.deb", "v0.13.1", "0.13.1").ok);
+  // Package not listed in the signed SHA256SUMS.
+  CHECK(!verify_release_binding("RetireTier v0.14.0 SHA256SUMS", sums_130,
+                                "retiretier-0.14.0-Linux-amd64.deb", "v0.14.0", "0.13.1").ok);
+  // Empty or unrelated trusted comment.
+  CHECK(!verify_release_binding("", sums_140, "retiretier-0.14.0-Linux-amd64.deb", "v0.14.0", "0.13.1").ok);
+  // Invalid offered version.
+  CHECK(!verify_release_binding("RetireTier v SHA256SUMS", sums_140,
+                                "retiretier-0.14.0-Linux-amd64.deb", "not-a-version", "0.13.1").ok);
+}
+
 }  // namespace

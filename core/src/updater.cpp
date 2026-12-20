@@ -569,6 +569,68 @@ bool is_allowed_update_url(std::string_view url) {
          host == "uploads.github.com";
 }
 
+namespace {
+
+std::string normalized_version(std::string_view v) {
+  const SemVer parsed = SemVer::parse(v);
+  return parsed.valid ? parsed.to_string() : std::string{};
+}
+
+std::string trim_copy(std::string_view s) {
+  const auto ws = [](char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; };
+  while (!s.empty() && ws(s.front())) s.remove_prefix(1);
+  while (!s.empty() && ws(s.back())) s.remove_suffix(1);
+  return std::string(s);
+}
+
+}  // namespace
+
+std::string expected_release_trusted_comment(std::string_view offered_version) {
+  return "RetireTier v" + normalized_version(offered_version) + " SHA256SUMS";
+}
+
+ReleaseBindingResult verify_release_binding(std::string_view trusted_comment,
+                                            std::string_view sha256sums_text,
+                                            std::string_view package_filename,
+                                            std::string_view offered_version,
+                                            std::string_view current_version) {
+  ReleaseBindingResult res;
+  const std::string offered = normalized_version(offered_version);
+  if (offered.empty()) {
+    res.message = "The offered release version is not a valid version";
+    return res;
+  }
+  if (!is_newer_version(offered, current_version)) {
+    res.message = "Release " + offered + " is not newer than the installed version " +
+                  std::string(current_version) + " (downgrade refused)";
+    return res;
+  }
+  const std::string expected_comment = expected_release_trusted_comment(offered);
+  if (trim_copy(trusted_comment) != expected_comment) {
+    res.message = "The signed trusted comment does not match release " + offered + " (expected \"" +
+                  expected_comment + "\"); signed files from another release are refused";
+    return res;
+  }
+  const std::string name(package_filename);
+  const std::string deb_prefix = "retiretier-" + offered + "-Linux-";
+  const std::string dmg_prefix = "retiretier-" + offered + "-Darwin-";
+  const bool deb_ok =
+      starts_with(name, deb_prefix) && ends_with(name, ".deb") && name.size() > deb_prefix.size() + 4;
+  const bool dmg_ok =
+      starts_with(name, dmg_prefix) && ends_with(name, ".dmg") && name.size() > dmg_prefix.size() + 4;
+  if (!deb_ok && !dmg_ok) {
+    res.message = "Package '" + name + "' is not a package for release " + offered + " (downgrade refused)";
+    return res;
+  }
+  if (!lookup_sha256sum(sha256sums_text, name)) {
+    res.message = "Package '" + name + "' is not listed in the signed SHA256SUMS";
+    return res;
+  }
+  res.ok = true;
+  res.message = "Signed release " + offered + " matches the offered version";
+  return res;
+}
+
 bool is_trusted_release_page_url(std::string_view url) {
   return starts_with(url, "https://github.com/sbj-ee/RetireTier/releases/");
 }

@@ -13,6 +13,9 @@
 #include <QTableWidget>
 #include <QTimer>
 #include <QSpinBox>
+#include <QAction>
+#include <QScrollArea>
+#include <QTabBar>
 #include <QMenu>
 #include <QMenuBar>
 #include <QFile>
@@ -2397,6 +2400,202 @@ class AppTest : public QObject {
   }
 
 
+  // True if text contains tell-tale mojibake (UTF-8 decoded as Latin-1 and re-encoded),
+  // e.g. U+00C2 U+00B7 ("middle dot" mis-decoded) or U+00E2 U+0080 followed by a Latin-1 continuation byte.
+  static bool has_mojibake(const QString& text) {
+    for (qsizetype i = 0; i < text.size(); ++i) {
+      const char16_t c = text.at(i).unicode();
+      if (c == 0x00C2) return true;                                  // U+00C2
+      if (c == 0x00E2 && i + 1 < text.size()) {
+        const char16_t n = text.at(i + 1).unicode();
+        if (n >= 0x0080 && n <= 0x00BF) return true;                 // "â" + continuation
+      }
+      if (c >= 0x0080 && c <= 0x009F) return true;                   // stray C1 control
+    }
+    return false;
+  }
+
+  void ui_strings_have_no_mojibake() {
+    MainWindow w(QStringLiteral(RETIRETIER_SOURCE_DIR "/rules"));
+    w.set_rules_reference_year_for_test(2026, QStringLiteral("2026-12-20"));
+    w.resize(1280, 780);
+    w.show();
+
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    w.open(QStringLiteral(RETIRETIER_SOURCE_DIR "/docs/example-plan.json"));
+    QVERIFY(done.wait(20000));
+    QVERIFY(w.result() != nullptr);
+
+    // Status-bar rule pill: clean en dash and middle dot.
+    const QString badge = w.rules_badge()->text();
+    QVERIFY2(badge.startsWith(QStringLiteral("Rules: US 2026\u20132027 \u00B7 WI ")), qPrintable(badge));
+    QVERIFY(!has_mojibake(badge));
+    QVERIFY(!has_mojibake(w.rules_badge()->toolTip()));
+
+    // Summary title and the Explain buttons.
+    int explain_count = 0;
+    for (auto* b : w.findChildren<QPushButton*>()) {
+      if (!b->objectName().startsWith(QStringLiteral("explain_"))) continue;
+      ++explain_count;
+      QCOMPARE(b->text(), QStringLiteral("Explain\u2026"));
+      QVERIFY(!has_mojibake(b->text()));
+    }
+    QCOMPARE(explain_count, 4);
+
+    // Summary title uses " · " and "–" separators.
+    bool saw_summary_title = false;
+    for (auto* l : w.tabs()->widget(0)->findChildren<QLabel*>()) {
+      if (l->text().contains(QChar(0x00B7)) && l->text().contains(QChar(0x2013))) saw_summary_title = true;
+    }
+    QVERIFY(saw_summary_title);
+
+    // Every visible text in the main window (labels, buttons, tabs, menus, actions, tooltips).
+    QStringList texts;
+    for (auto* l : w.findChildren<QLabel*>()) texts << l->text() << l->toolTip();
+    for (auto* b : w.findChildren<QPushButton*>()) texts << b->text() << b->toolTip();
+    for (auto* a : w.findChildren<QAction*>()) texts << a->text() << a->toolTip();
+    for (auto* t : w.findChildren<QTabWidget*>())
+      for (int i = 0; i < t->count(); ++i) texts << t->tabText(i);
+    for (auto* c : w.findChildren<QCheckBox*>()) texts << c->text() << c->toolTip();
+    for (auto* t : w.findChildren<QTableWidget*>()) {
+      for (int r = 0; r < t->rowCount(); ++r)
+        for (int c = 0; c < t->columnCount(); ++c)
+          if (t->item(r, c)) texts << t->item(r, c)->text();
+      for (int c = 0; c < t->columnCount(); ++c)
+        if (t->horizontalHeaderItem(c)) texts << t->horizontalHeaderItem(c)->text();
+    }
+    for (auto* l : w.findChildren<QListWidget*>())
+      for (int i = 0; i < l->count(); ++i) texts << l->item(i)->text();
+    QVERIFY(texts.size() > 50);
+    for (const QString& t : texts) QVERIFY2(!has_mojibake(t), qPrintable(t));
+
+    // References view: em dash placeholders and bullet warnings.
+    auto* refs = w.references_view();
+    QVERIFY(refs != nullptr);
+    QStringList ref_texts;
+    for (auto* t : refs->findChildren<QTableWidget*>())
+      for (int r = 0; r < t->rowCount(); ++r)
+        for (int c = 0; c < t->columnCount(); ++c)
+          if (t->item(r, c)) ref_texts << t->item(r, c)->text();
+    for (auto* l : refs->findChildren<QLabel*>()) ref_texts << l->text();
+    if (refs->detail_view()) ref_texts << refs->detail_view()->toPlainText();
+    QVERIFY(!ref_texts.isEmpty());
+    for (const QString& t : ref_texts) QVERIFY2(!has_mojibake(t), qPrintable(t));
+
+    // Explain dialogs (summary metric and a year cell).
+    QVERIFY(w.explain_summary_metric(retiretier::MetricKey::SummaryLifetimeTax));
+    QVERIFY(w.active_explain_dialog() != nullptr);
+    {
+      auto* d = w.active_explain_dialog();
+      QStringList dt{d->windowTitle(), d->title_label()->text(), d->value_label()->text(),
+                     d->rule_year_label()->text()};
+      for (auto* l : d->findChildren<QLabel*>()) dt << l->text();
+      for (int i = 0; i < d->citations_list()->count(); ++i) dt << d->citations_list()->item(i)->text();
+      for (int r = 0; r < d->steps_table()->rowCount(); ++r)
+        for (int c = 0; c < d->steps_table()->columnCount(); ++c)
+          if (d->steps_table()->item(r, c)) dt << d->steps_table()->item(r, c)->text();
+      QVERIFY(d->title_label()->text().contains(QChar(0x2013)));  // "Lifetime Tax Breakdown (start–end)"
+      for (const QString& t : dt) QVERIFY2(!has_mojibake(t), qPrintable(t));
+      d->close();
+    }
+    const int fed_col = w.years_model().column_for_metric(retiretier::MetricKey::FederalTax);
+    QVERIFY(fed_col >= 0);
+    QVERIFY(w.explain_year_cell(0, fed_col));
+    QVERIFY(w.active_explain_dialog() != nullptr);
+    {
+      auto* d = w.active_explain_dialog();
+      QStringList dt{d->windowTitle(), d->title_label()->text(), d->rule_year_label()->text()};
+      for (auto* l : d->findChildren<QLabel*>()) dt << l->text();
+      for (int i = 0; i < d->citations_list()->count(); ++i) dt << d->citations_list()->item(i)->text();
+      bool saw_dash = false;
+      for (const QString& t : dt) {
+        QVERIFY2(!has_mojibake(t), qPrintable(t));
+        if (t.contains(QChar(0x2014))) saw_dash = true;
+      }
+      QVERIFY(saw_dash);
+      d->close();
+    }
+  }
+
+  void editor_dock_and_summary_explain_do_not_clip() {
+    MainWindow w(QStringLiteral(RETIRETIER_SOURCE_DIR "/rules"));
+    w.resize(1280, 780);
+    w.show();
+
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    w.open(QStringLiteral(RETIRETIER_SOURCE_DIR "/docs/example-plan.json"));
+    QVERIFY(done.wait(20000));
+    QVERIFY(w.result() != nullptr);
+    QTRY_VERIFY(w.tabs()->isVisible());
+
+    auto* dock = w.editor_dock();
+    QVERIFY(dock != nullptr);
+    dock->show();
+    for (int i = 0; i < 5; ++i) QApplication::processEvents();
+    QVERIFY(dock->isVisible());
+    QCOMPARE(w.size(), QSize(1280, 780));
+
+    auto* editor_tabs = w.editor()->tabs();
+    QVERIFY(editor_tabs != nullptr);
+    QVERIFY(editor_tabs->count() >= 5);
+
+    // The editor tab bar fits inside the dock.
+    auto* bar = editor_tabs->tabBar();
+    const int bar_right = bar->mapTo(dock, QPoint(bar->width(), 0)).x();
+    QVERIFY2(bar_right <= dock->width(), qPrintable(QStringLiteral("tab bar right %1 dock %2").arg(bar_right).arg(dock->width())));
+    QVERIFY(bar->sizeHint().width() <= bar->width() || bar->usesScrollButtons());
+
+    // Every visible widget on every editor tab stays inside its scroll viewport.
+    for (int t = 0; t < editor_tabs->count(); ++t) {
+      editor_tabs->setCurrentIndex(t);
+      for (int i = 0; i < 5; ++i) QApplication::processEvents();
+      auto* scroll = qobject_cast<QScrollArea*>(editor_tabs->widget(t));
+      QVERIFY(scroll != nullptr);
+      QVERIFY(scroll->widgetResizable());
+      auto* vp = scroll->viewport();
+      QVERIFY2(scroll->widget()->width() <= vp->width(),
+               qPrintable(QStringLiteral("tab %1 content %2 viewport %3")
+                              .arg(editor_tabs->tabText(t)).arg(scroll->widget()->width()).arg(vp->width())));
+      for (auto* c : scroll->widget()->findChildren<QWidget*>()) {
+        if (!c->isVisible()) continue;
+        const int right = c->mapTo(vp, QPoint(c->width(), 0)).x();
+        QVERIFY2(right <= vp->width(),
+                 qPrintable(QStringLiteral("tab %1: %2 [%3] right %4 > viewport %5")
+                                .arg(editor_tabs->tabText(t), QString::fromLatin1(c->metaObject()->className()),
+                                     c->objectName()).arg(right).arg(vp->width())));
+      }
+    }
+
+    // The Spending field on the Plan tab specifically.
+    editor_tabs->setCurrentIndex(0);
+    for (int i = 0; i < 5; ++i) QApplication::processEvents();
+    auto* spending = w.editor()->findChild<QLineEdit*>(QStringLiteral("spending"));
+    QVERIFY(spending != nullptr);
+    QVERIFY(spending->isVisible());
+    auto* plan_scroll = qobject_cast<QScrollArea*>(editor_tabs->widget(0));
+    QVERIFY(plan_scroll != nullptr);
+    const int spending_right = spending->mapTo(plan_scroll->viewport(), QPoint(spending->width(), 0)).x();
+    QVERIFY(spending_right <= plan_scroll->viewport()->width());
+    QVERIFY(spending->width() >= spending->minimumSizeHint().width());
+    const int dock_right = spending->mapTo(dock, QPoint(spending->width(), 0)).x();
+    QVERIFY(dock_right <= dock->width());
+
+    // Summary Explain buttons keep a clean right margin inside the Summary page.
+    w.tabs()->setCurrentIndex(0);
+    for (int i = 0; i < 5; ++i) QApplication::processEvents();
+    auto* summary = w.tabs()->widget(0);
+    int checked = 0;
+    for (auto* b : summary->findChildren<QPushButton*>()) {
+      if (!b->objectName().startsWith(QStringLiteral("explain_"))) continue;
+      QVERIFY(b->isVisible());
+      const int right = b->mapTo(summary, QPoint(b->width(), 0)).x();
+      const int margin = summary->width() - right;
+      QVERIFY2(margin >= 16, qPrintable(QStringLiteral("%1 right margin %2").arg(b->objectName()).arg(margin)));
+      ++checked;
+    }
+    QCOMPARE(checked, 4);
+  }
+
   void macos_bundle_resources_discovery() {
     QTemporaryDir bundle;
     QVERIFY(bundle.isValid());
@@ -2567,6 +2766,54 @@ class AppTest : public QObject {
       QVERIFY(dlg->status_text().contains(QStringLiteral("Checksum verification failed")));
       QVERIFY(!QFile::exists(dl_dir.filePath(QStringLiteral("retiretier-9.9.9-Linux-amd64.deb"))));
       QVERIFY(!QFile::exists(dl_dir.filePath(QStringLiteral("retiretier-9.9.9-Darwin-arm64.dmg"))));
+    }
+
+    // 4b. Downgrade: the release page offers v9.9.9, but serves an authentic
+    // older signed SHA256SUMS (v9.9.8) and older signed packages.
+    {
+      const std::string old_sums = pkg_sha + "  retiretier-9.9.8-Linux-amd64.deb\n" +
+                                   pkg_sha + "  retiretier-9.9.8-Darwin-arm64.dmg\n";
+      const std::string old_sig =
+          retiretier::test::sign_minisign_test(kp, old_sums, "RetireTier v9.9.8 SHA256SUMS", true);
+      auto transport = std::make_shared<MapTransport>();
+      transport->responses[api_url] = {true, release_json.toUtf8(), {}};
+      transport->responses[sums_url] = {true, QByteArray::fromStdString(old_sums), {}};
+      transport->responses[sig_url] = {true, QByteArray::fromStdString(old_sig), {}};
+      transport->responses[deb_url] = {true, pkg_bytes, {}};
+      transport->responses[dmg_url] = {true, pkg_bytes, {}};
+      w.set_update_transport_for_test(transport);
+
+      auto dlg = w.create_update_dialog();
+      dlg->start_check();
+      dlg->start_download_and_verify();
+      QVERIFY(dlg->verified_file_path().isEmpty());
+      QVERIFY2(dlg->status_text().contains(QStringLiteral("Update refused")), qPrintable(dlg->status_text()));
+      QVERIFY(!transport->requested_urls.contains(deb_url));
+      QVERIFY(!transport->requested_urls.contains(dmg_url));
+    }
+
+    // 4c. Mix-and-match: trusted comment names v9.9.9, but the offered package
+    // asset is an older file name.
+    {
+      QString old_pkg_json = release_json;
+      old_pkg_json.replace(QStringLiteral("download/v9.9.9/retiretier-9.9.9-"),
+                           QStringLiteral("download/v9.9.9/retiretier-9.9.8-"));
+      old_pkg_json.replace(QStringLiteral("\"name\": \"retiretier-9.9.9-"), QStringLiteral("\"name\": \"retiretier-9.9.8-"));
+      const std::string mixed_sums = pkg_sha + "  retiretier-9.9.8-Linux-amd64.deb\n" +
+                                     pkg_sha + "  retiretier-9.9.8-Darwin-arm64.dmg\n";
+      const std::string mixed_sig =
+          retiretier::test::sign_minisign_test(kp, mixed_sums, "RetireTier v9.9.9 SHA256SUMS", true);
+      auto transport = std::make_shared<MapTransport>();
+      transport->responses[api_url] = {true, old_pkg_json.toUtf8(), {}};
+      transport->responses[sums_url] = {true, QByteArray::fromStdString(mixed_sums), {}};
+      transport->responses[sig_url] = {true, QByteArray::fromStdString(mixed_sig), {}};
+      w.set_update_transport_for_test(transport);
+
+      auto dlg = w.create_update_dialog();
+      dlg->start_check();
+      dlg->start_download_and_verify();
+      QVERIFY(dlg->verified_file_path().isEmpty());
+      QVERIFY2(dlg->status_text().contains(QStringLiteral("Update refused")), qPrintable(dlg->status_text()));
     }
 
     // 5. Up-to-date release reports up to date.

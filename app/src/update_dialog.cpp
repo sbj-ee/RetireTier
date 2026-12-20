@@ -411,6 +411,27 @@ void UpdateDialog::fetch_signature_and_verify(const QByteArray& sums_bytes) {
                               .arg(QString::fromStdString(sig_res.error)));
                       return;
                     }
+                    // Bind the signed SHA256SUMS to the offered release: the signed
+                    // trusted comment and the package name must name the offered
+                    // version, which must be newer than the running version.
+                    if (!guard->latest_release_) {
+                      guard->finish_with_error(tr("No release information to verify against."));
+                      return;
+                    }
+                    const auto offered_pkg = guard->platform_asset(*guard->latest_release_);
+                    if (!offered_pkg) {
+                      guard->finish_with_error(tr("Release is missing a package for this platform."));
+                      return;
+                    }
+                    const ReleaseBindingResult binding = verify_release_binding(
+                        sig_res.trusted_comment, sums_sv, offered_pkg->name,
+                        guard->latest_release_->tag_name, guard->current_version_.toStdString());
+                    if (!binding.ok) {
+                      guard->finish_with_error(
+                          tr("Update refused: signed release does not match the offered version: %1")
+                              .arg(QString::fromStdString(binding.message)));
+                      return;
+                    }
                     guard->download_package(sums_bytes, sig_res);
                   });
 }

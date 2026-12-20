@@ -80,7 +80,7 @@ ExplainDialog::ExplainDialog(const CalculationExplanation& explanation, QWidget*
   for (const auto& c : explanation_.citations) {
     QString text = QString::fromStdString(c.document_id.empty() ? c.title : c.document_id);
     if (!c.title.empty() && !c.document_id.empty() && c.title != c.document_id) {
-      text += QStringLiteral(" â ") + QString::fromStdString(c.title);
+      text += QStringLiteral(" — ") + QString::fromStdString(c.title);
     }
     text += QStringLiteral(" (%1 %2)").arg(QString::fromStdString(c.jurisdiction)).arg(c.tax_year);
     if (!c.locator.empty()) {

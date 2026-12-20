@@ -354,9 +354,10 @@ PlanEditor::PlanEditor(QWidget* parent) : QWidget(parent) {
   tabs_ = new QTabWidget(this);
   tabs_->setObjectName(QStringLiteral("editor_tabs"));
   tabs_->setDocumentMode(true);
+  tabs_->setUsesScrollButtons(true);
   outer->addWidget(tabs_, 1);
 
-  setMinimumWidth(360);
+  setMinimumWidth(420);
   show_message(tr("Open a plan file to edit it."), false);
 }
 
@@ -800,7 +801,8 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
                            QStringLiteral("i_bond")}) {
     cash_bucket_tax_->addItem(c);
   }
-  cash_bucket_state_exempt_ = new QCheckBox(tr("In-state municipal (state tax-exempt)"), cb_box);
+  cash_bucket_state_exempt_ = new QCheckBox(tr("In-state municipal (tax-exempt)"), cb_box);
+  cash_bucket_state_exempt_->setToolTip(tr("In-state municipal (state tax-exempt)"));
   cash_bucket_state_exempt_->setObjectName(QStringLiteral("cash_bucket_state_exempt"));
   cash_bucket_state_exempt_->setEnabled(false);
   cash_bucket_accrued_ = new QLineEdit(cb_box);
@@ -810,16 +812,17 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
   cash_bucket_priority_ = new QLineEdit(cb_box);
   cash_bucket_priority_->setObjectName(QStringLiteral("cash_bucket_priority"));
   cash_bucket_priority_->setPlaceholderText(tr("0 (lower drawn first)"));
-  cash_bucket_exclude_ = new QCheckBox(tr("Exclude from automatic withdrawals (ring-fence)"), cb_box);
+  cash_bucket_exclude_ = new QCheckBox(tr("Ring-fence from withdrawals"), cb_box);
+  cash_bucket_exclude_->setToolTip(tr("Exclude from automatic withdrawals (ring-fence)"));
   cash_bucket_exclude_->setObjectName(QStringLiteral("cash_bucket_exclude"));
   cb_form->addRow(tr("Name"), cash_bucket_name_);
   cb_form->addRow(tr("Balance"), cash_bucket_balance_);
   cb_form->addRow(tr("Interest rate %"), cash_bucket_rate_);
   cb_form->addRow(tr("Tax treatment"), cash_bucket_tax_);
-  cb_form->addRow(QString(), cash_bucket_state_exempt_);
+  cb_form->addRow(cash_bucket_state_exempt_);  // spans both columns so the label column does not widen the dock
   cb_form->addRow(tr("Accrued interest (I-bond)"), cash_bucket_accrued_);
   cb_form->addRow(tr("Withdrawal priority"), cash_bucket_priority_);
-  cb_form->addRow(QString(), cash_bucket_exclude_);
+  cb_form->addRow(cash_bucket_exclude_);  // spans both columns so the label column does not widen the dock
   cb_v->addLayout(cb_form);
   auto* cb_btns = new QHBoxLayout();
   auto* cb_save = new QPushButton(tr("Add / Update bucket"), cb_box);
