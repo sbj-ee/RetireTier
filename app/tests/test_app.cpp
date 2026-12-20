@@ -4,6 +4,7 @@
 #include <QApplication>
 #include <QComboBox>
 #include <QDockWidget>
+#include <QElapsedTimer>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QListWidget>
@@ -54,6 +55,22 @@ using namespace retiretier;
 using namespace retiretier::app;
 
 namespace {
+// Counts paints and layout requests delivered while the event loop runs.
+struct EventCounter : QObject {
+  int paints = 0;
+  int layouts = 0;
+  int resizes = 0;
+  bool eventFilter(QObject*, QEvent* e) override {
+    switch (e->type()) {
+      case QEvent::Paint: ++paints; break;
+      case QEvent::LayoutRequest: ++layouts; break;
+      case QEvent::Resize: ++resizes; break;
+      default: break;
+    }
+    return false;
+  }
+};
+
 
 const QString kSource = QStringLiteral(RETIRETIER_SOURCE_DIR);
 const QString kRules = kSource + QStringLiteral("/rules");
@@ -2810,6 +2827,54 @@ class AppTest : public QObject {
     w.resize(1000, 700);
     for (int i = 0; i < 5; ++i) QApplication::processEvents();
     QVERIFY2(w.width() <= 1000, qPrintable(QStringLiteral("width after resize %1").arg(w.width())));
+  }
+
+  // Regression: the eliding status bar labels used to swap in their elided text
+  // with setText() while painting, which scheduled another repaint, so once a
+  // label's text was elided the GUI thread repainted forever at 100% CPU.
+  void event_loop_goes_idle_after_show_and_resize() {
+    MainWindow w(QStringLiteral(RETIRETIER_SOURCE_DIR "/rules"));
+    w.set_rules_reference_year_for_test(2029, QStringLiteral("2029-06-30"));
+    w.show();
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    w.open(QStringLiteral(RETIRETIER_SOURCE_DIR "/docs/example-compare.json"));
+    QVERIFY(done.wait(20000));
+    for (int i = 0; i < 20 && !w.tabs()->isVisible(); ++i) QTest::qWait(50);
+    QVERIFY(w.tabs()->isVisible());
+    QVERIFY(!w.statusBar()->findChildren<QLabel*>().isEmpty());
+
+    EventCounter counter;
+    qApp->installEventFilter(&counter);
+    const auto settle = [&](const QString& where) {
+      for (int i = 0; i < 10; ++i) QApplication::processEvents();
+      counter.paints = counter.layouts = counter.resizes = 0;
+      QElapsedTimer t;
+      t.start();
+      while (t.elapsed() < 700) QApplication::processEvents(QEventLoop::AllEvents, 50);
+      qApp->removeEventFilter(&counter);
+      qApp->installEventFilter(&counter);
+      const QString msg = QStringLiteral("%1: %2 paints, %3 layout requests, %4 resizes in 700 ms")
+                              .arg(where)
+                              .arg(counter.paints)
+                              .arg(counter.layouts)
+                              .arg(counter.resizes);
+      qInfo("%s", qPrintable(msg));
+      QVERIFY2(counter.paints < 50 && counter.layouts < 50 && counter.resizes < 50, qPrintable(msg));
+    };
+    settle(QStringLiteral("after show"));
+
+    // Narrow window: the status text and the stale-rules banner are elided.
+    w.resize(700, 600);
+    settle(QStringLiteral("after resize to 700"));
+    w.resize(1100, 720);
+    settle(QStringLiteral("after resize to 1100"));
+    w.resize(480, 500);
+    settle(QStringLiteral("after resize to 480"));
+    qApp->removeEventFilter(&counter);
+
+    // The labels still hold their full text (eliding only affects drawing).
+    QVERIFY(w.rules_badge()->text().contains(QStringLiteral("US")));
+    QVERIFY(w.minimumSizeHint().width() <= 1000);
   }
 
   void macos_bundle_resources_discovery() {

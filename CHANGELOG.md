@@ -6,6 +6,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.14.2] - 2026-12-20
+
 ### Added
 
 - Wisconsin gifts to charity under the IRC Wisconsin adopts (s. 71.01(6)(n): as amended to December 31, 2022; Schedule I Part II line 1c): the itemized deduction credit counts cash gifts up to 50% of federal AGI (IRC 170(b)(1)(A); the 60% limit ran through 2025), with no 0.5% floor, then Wisconsin's own carryovers, oldest first; the excess carries 5 years (IRC 170(d)(1)). Plans take `deductions.wi_charitable_carryover` (default: the federal carryover) and carry it year to year (`wi_charitable_carryover_next`, with a note; the survivor keeps half after a death). `retiretier-cli household` reads it and shows the lines. New rules `wi.charitable.cash_agi_limit` and `wi.charitable.carryover_years` cite the 2022 Edition of IRC 170, s. 71.01(6)(n) and the 2026 Schedule I (SHA-256 recorded).
@@ -18,6 +20,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 - Results: Wisconsin's itemized deduction credit counts cash gifts only up to 50% of federal AGI, so a plan giving more than that owes more Wisconsin tax that year and less in later years. Households with federal AGI over Wisconsin's IRC 68 applicable amount get a smaller itemized deduction credit.
 - Core API: `gifts_within_limit` (household_tax.hpp) figures a limit and carryovers for federal Schedule A and Wisconsin alike; `DeductibleExpenses` gains `wi_charitable_carryover`, `WisconsinTax` the gift lines, `PlanYear` `wi_charitable_carryover_next`.
+
+### Fixed
+
+- **Desktop app using 100% CPU:** the status bar labels that elide long text swapped in the elided text with `setText()` while painting and restored it afterwards. Each `setText()` schedules another repaint, so once a status bar label's text was elided (for example after a plan ran, or in a narrow window) the app repainted without stopping and kept one CPU core busy. The labels now draw their elided text directly and never change their text while painting. Added a Qt regression test that checks the event loop goes idle after the window is shown and resized.
+
 
 ## [0.14.1] - 2026-12-20
 

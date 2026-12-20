@@ -22,7 +22,10 @@
 #include <QScreen>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QPainter>
 #include <QProgressBar>
+#include <QStyle>
+#include <QStyleOption>
 #include <QPushButton>
 #include <QSettings>
 #include <QSortFilterProxyModel>
@@ -103,21 +106,38 @@ class ElidedLabel : public QLabel {
   }
 
   void paintEvent(QPaintEvent* event) override {
-    // Let QLabel draw the frame and any style sheet background, with the text
-    // swapped for the elided version while it paints.
+    // Never change the label's text while painting: QLabel::setText() schedules
+    // another repaint (and a layout update), so swapping the text for the
+    // elided version and back inside paintEvent() repaints forever and pins
+    // the GUI thread at 100% CPU. When the text does not fit, draw the frame
+    // and background here and then draw the elided text with QPainter.
     const QString full = text();
-    const QRect r = contentsRect();
-    const QString shown = fontMetrics().elidedText(full, Qt::ElideRight, r.width());
-    if (shown == full) {
+    const QRect cr = contentsRect();
+    QRect text_rect = cr.adjusted(margin(), margin(), -margin(), -margin());
+    const int ind = indent();
+    if (ind > 0) {
+      if (alignment() & Qt::AlignRight) {
+        text_rect.adjust(0, 0, -ind, 0);
+      } else {
+        text_rect.adjust(ind, 0, 0, 0);
+      }
+    }
+    const QString shown = fontMetrics().elidedText(full, Qt::ElideRight, text_rect.width());
+    if (shown == full || textFormat() == Qt::RichText) {
       QLabel::paintEvent(event);
       return;
     }
-    const bool blocked = signalsBlocked();
-    blockSignals(true);
-    QLabel::setText(shown);
-    QLabel::paintEvent(event);
-    QLabel::setText(full);
-    blockSignals(blocked);
+
+    QPainter painter(this);
+    // Background (including any style sheet) and frame, as QLabel draws them.
+    QStyleOption opt;
+    opt.initFrom(this);
+    style()->drawPrimitive(QStyle::PE_Widget, &opt, &painter, this);
+    if (frameShape() != QFrame::NoFrame) drawFrame(&painter);
+    painter.setPen(palette().color(isEnabled() ? QPalette::Active : QPalette::Disabled,
+                                   foregroundRole()));
+    const int align = static_cast<int>(QStyle::visualAlignment(layoutDirection(), alignment()));
+    painter.drawText(text_rect, align | Qt::TextSingleLine, shown);
   }
 
  private:
