@@ -1666,8 +1666,22 @@ std::unique_ptr<UpdateDialog> MainWindow::create_update_dialog() {
   auto dlg = std::make_unique<UpdateDialog>(
       privacy_policy_, std::move(transport), QString::fromLatin1(kVersion),
       update_download_dir_override_, this);
-  connect(dlg.get(), &UpdateDialog::open_privacy_preferences_requested, this,
-          [this]() { privacy_preferences_dialog(); });
+  UpdateDialog* raw_dlg = dlg.get();
+  connect(raw_dlg, &UpdateDialog::open_privacy_preferences_requested, this, [this, raw_dlg]() {
+    privacy_preferences_dialog();
+    raw_dlg->set_privacy_policy(privacy_policy_);
+    if (privacy_policy_.network.allows(NetworkFeature::AppUpdateCheck)) {
+      raw_dlg->start_check();
+    }
+  });
+  dlg->set_restart_callbacks(
+      [this]() { return !locked_ && editor_ && editor_->is_dirty(); },
+      [this]() { return close(); },
+      [this]() {
+        QStringList args;
+        if (!session_.path().isEmpty()) args << session_.path();
+        return args;
+      });
   return dlg;
 }
 

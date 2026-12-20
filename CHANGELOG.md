@@ -6,6 +6,17 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-20
+
+### Changed
+
+- **In-app updater UX parity with zmail, zterminal, and zwriter:**
+  - Redesigned `Help > Check for Updates…` with an explicit stage flow (Offline, Checking, Up to Date, Update Available, Downloading, Installing, Restart Ready, Done, Error), rendered Markdown release notes (`QTextBrowser` with HTTPS-only link opening), release date and trusted GitHub release-page link, **Skip This Version**, **Retry**, and clean cancellation.
+  - Added a live download progress bar with human-readable byte counts/percentages and inactivity timeouts instead of a static label.
+  - Added Linux automatic `.deb` installation via `/usr/bin/pkexec /usr/bin/apt install -y <staged .deb>` (no shell, staging into a private `0700` directory with a pre-install SHA-256 TOCTOU re-check), clear handling for dismissed password prompts / authorization / `apt` errors with fallback to keeping the verified `.deb`, and a **Restart Now** prompt that respects unsaved plan edits and relaunches `/usr/bin/retiretier` with the open plan.
+  - Added automatic macOS `.dmg` opening after verification with clear drag-to-Applications guidance and fallback controls.
+  - Preserved offline-by-default behavior (never checks on startup), RetireTier's dedicated minisign public key, strict GitHub host/redirect allowlists, downgrade protection, and trusted-comment/filename binding.
+
 ## [0.13.1] - 2026-12-20
 
 ### Fixed
