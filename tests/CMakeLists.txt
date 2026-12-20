@@ -29,7 +29,8 @@ add_executable(retiretier-unit-tests
   unit/test_strategy_search.cpp
   unit/test_json_text.cpp
   unit/test_crypto.cpp
-  unit/test_privacy_keychain.cpp)
+  unit/test_privacy_keychain.cpp
+  unit/test_citations.cpp)
 target_link_libraries(retiretier-unit-tests PRIVATE retiretier-test-support)
 retiretier_set_warnings(retiretier-unit-tests)
 catch_discover_tests(retiretier-unit-tests TEST_PREFIX "unit:")
