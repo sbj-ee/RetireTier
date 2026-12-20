@@ -315,6 +315,8 @@ std::string tax_treatment_key(BucketTaxTreatment t) {
       return "treasury";
     case BucketTaxTreatment::Municipal:
       return "municipal";
+    case BucketTaxTreatment::IBond:
+      return "i_bond";
     case BucketTaxTreatment::TaxableEquity:
       return "taxable_equity";
   }
@@ -325,9 +327,10 @@ BucketTaxTreatment parse_tax_treatment(const std::string& s) {
   if (s == "ordinary") return BucketTaxTreatment::Ordinary;
   if (s == "treasury") return BucketTaxTreatment::Treasury;
   if (s == "municipal") return BucketTaxTreatment::Municipal;
+  if (s == "i_bond") return BucketTaxTreatment::IBond;
   if (s == "taxable_equity") return BucketTaxTreatment::TaxableEquity;
   throw std::invalid_argument("tax_treatment: \"" + s +
-                              "\" (expected ordinary, treasury, municipal, or taxable_equity)");
+                              "\" (expected ordinary, treasury, municipal, i_bond, or taxable_equity)");
 }
 
 void validate_plan(const Plan& p) {
@@ -421,13 +424,25 @@ void validate_plan(const Plan& p) {
       }
     }
     if (person.pension_lump_sum) {
-      require_non_negative(person.name + ".pension_lump_sum.amount", person.pension_lump_sum->amount);
-      if (person.pension_lump_sum->year < p.start_year || person.pension_lump_sum->year > p.end_year) {
+      const auto& pls = *person.pension_lump_sum;
+      require_non_negative(person.name + ".pension_lump_sum.amount", pls.amount);
+      if (pls.year < p.start_year || pls.year > p.end_year) {
         throw std::invalid_argument(person.name + ".pension_lump_sum.year: must be within plan years " +
                                     std::to_string(p.start_year) + "-" + std::to_string(p.end_year));
       }
-      if (person.death_date && person.pension_lump_sum->year > person.death_date->year) {
+      if (person.death_date && pls.year > person.death_date->year) {
         throw std::invalid_argument(person.name + ".pension_lump_sum.year: after death_date");
+      }
+      if (pls.crediting_rate < Decimal{}) {
+        throw std::invalid_argument(person.name + ".pension_lump_sum.crediting_rate must not be negative");
+      }
+      if (pls.as_of_year) {
+        if (*pls.as_of_year > pls.year) {
+          throw std::invalid_argument(person.name + ".pension_lump_sum.as_of_year: after rollover year");
+        }
+        if (pls.year - *pls.as_of_year > 100) {
+          throw std::invalid_argument(person.name + ".pension_lump_sum.as_of_year: more than 100 years before rollover year");
+        }
       }
     }
     if (person.traditional_return) {
@@ -568,12 +583,19 @@ void validate_plan(const Plan& p) {
         throw std::invalid_argument(w + "interest_rate must be above -1");
       }
       if (b.tax_treatment == BucketTaxTreatment::TaxableEquity) {
-        throw std::invalid_argument(w + "tax_treatment: cash buckets support ordinary, treasury, or municipal "
+        throw std::invalid_argument(w + "tax_treatment: cash buckets support ordinary, treasury, municipal, or i_bond "
                                         "(use brokerage_buckets for taxable_equity)");
       }
       if (b.state_tax_exempt && b.tax_treatment != BucketTaxTreatment::Municipal) {
         throw std::invalid_argument(w + "state_tax_exempt: only applies to municipal buckets "
-                                        "(treasury buckets are always state tax-exempt)");
+                                        "(treasury and i_bond buckets are always state tax-exempt)");
+      }
+      require_non_negative(w + "accrued_interest", b.accrued_interest);
+      if (b.accrued_interest > Money{} && b.tax_treatment != BucketTaxTreatment::IBond) {
+        throw std::invalid_argument(w + "accrued_interest: only applies to i_bond buckets");
+      }
+      if (b.accrued_interest > b.balance) {
+        throw std::invalid_argument(w + "accrued_interest: cannot exceed balance");
       }
     }
   }
@@ -605,6 +627,9 @@ void validate_plan(const Plan& p) {
       const std::string w = "brokerage_buckets." + b.name + ".";
       require_non_negative(w + "balance", b.balance);
       require_non_negative(w + "basis", b.basis);
+      if (b.tax_treatment == BucketTaxTreatment::IBond) {
+        throw std::invalid_argument(w + "tax_treatment: i_bond is only supported in cash_buckets");
+      }
       if (b.dividend_yield < Decimal{}) throw std::invalid_argument(w + "dividend_yield must not be negative");
       if (b.tax_treatment == BucketTaxTreatment::TaxableEquity) {
         require_rate(w + "qualified_share", b.qualified_share);
@@ -666,8 +691,35 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
   const bool multi_cash = !plan.cash_buckets.empty();
   const bool multi_brokerage = !plan.brokerage_buckets.empty();
   std::vector<Money> cash_bal;
-  for (const auto& b : plan.cash_buckets) cash_bal.push_back(b.balance);
-  const std::vector<std::size_t> cash_order = priority_order(plan.cash_buckets);
+  std::vector<Money> cash_deferred;
+  for (const auto& b : plan.cash_buckets) {
+    cash_bal.push_back(b.balance);
+    cash_deferred.push_back(b.tax_treatment == BucketTaxTreatment::IBond ? b.accrued_interest : Money{});
+  }
+  std::vector<std::size_t> cash_order;
+  for (std::size_t i : priority_order(plan.cash_buckets)) {
+    if (!plan.cash_buckets[i].exclude_from_withdrawals) cash_order.push_back(i);
+  }
+  std::size_t cash_deposit_idx = 0;
+  if (multi_cash) {
+    bool found_deposit = false;
+    for (std::size_t i = 0; i < plan.cash_buckets.size(); ++i) {
+      if (!plan.cash_buckets[i].exclude_from_withdrawals &&
+          plan.cash_buckets[i].tax_treatment != BucketTaxTreatment::IBond) {
+        cash_deposit_idx = i;
+        found_deposit = true;
+        break;
+      }
+    }
+    if (!found_deposit && !cash_order.empty()) cash_deposit_idx = cash_order[0];
+  }
+  bool has_withdrawable_ibond = false;
+  for (std::size_t i : cash_order) {
+    if (plan.cash_buckets[i].tax_treatment == BucketTaxTreatment::IBond) {
+      has_withdrawable_ibond = true;
+      break;
+    }
+  }
   std::vector<Money> brok_bal, brok_basis;
   for (const auto& b : plan.brokerage_buckets) {
     brok_bal.push_back(b.balance);
@@ -760,6 +812,7 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
     const Money brokerage_year_start = brokerage;
     const Money basis_year_start = basis;
     const std::vector<Money> cash_bal_year_start = cash_bal;
+    const std::vector<Money> cash_deferred_year_start = cash_deferred;
     const std::vector<Money> brok_bal_year_start = brok_bal;
     const std::vector<Money> brok_basis_year_start = brok_basis;
     const CapitalLossCarryovers carry_year_start = carry;
@@ -770,7 +823,7 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
     bool ssa44_first = true;
     PlanYear settled_year;
     Money settled_cash{}, settled_brokerage{}, settled_basis{};
-    std::vector<Money> settled_cash_bal, settled_brok_bal, settled_brok_basis;
+    std::vector<Money> settled_cash_bal, settled_cash_deferred, settled_brok_bal, settled_brok_basis;
     CapitalLossCarryovers settled_carry;
     std::vector<CharitableCarryover> settled_gift_carry;
     std::vector<Money> settled_traditional, settled_roth;
@@ -782,6 +835,7 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
       brokerage = brokerage_year_start;
       basis = basis_year_start;
       cash_bal = cash_bal_year_start;
+      cash_deferred = cash_deferred_year_start;
       brok_bal = brok_bal_year_start;
       brok_basis = brok_basis_year_start;
       carry = carry_year_start;
@@ -863,6 +917,10 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
       WisconsinCreditInputs& ci = h0.wi_credit_inputs;
       (wc.rent_includes_heat ? ci.rent_heat_included : ci.rent_heat_not_included) = this_year(wc.rent, rent_amount);
     }
+    Money spendable_cash_interest;
+    Money withdrawable_cash;
+    std::vector<Money> cash_avail(plan.cash_buckets.size());
+    std::vector<Money> def_avail(plan.cash_buckets.size());
     if (plan.spending) {
       out.spending = spending;
       if (multi_cash) {
@@ -884,16 +942,33 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
             h0.income.tax_exempt_interest += pos;
             if (b.state_tax_exempt) h0.income.tax_exempt_interest_wi_exempt += pos;
           }
+          // I-bond interest compounds inside the bond and defers federal tax
+          // until redemption (always state tax-exempt). Ring-fenced buckets
+          // also retain their interest inside the bucket rather than flowing
+          // into spendable cash_in.
+          if (b.tax_treatment == BucketTaxTreatment::IBond) {
+            cash_avail[i] = max(cash_bal[i] + interest, Money{});
+            def_avail[i] = min(cash_deferred[i] + pos, cash_avail[i]);
+          } else if (b.exclude_from_withdrawals) {
+            cash_avail[i] = max(cash_bal[i] + interest, Money{});
+          } else {
+            spendable_cash_interest += interest;
+            cash_avail[i] = cash_bal[i];
+          }
           auto& cby = out.cash_buckets[i];
           cby.name = b.name;
           cby.tax_treatment = b.tax_treatment;
           cby.state_tax_exempt = b.state_tax_exempt;
+          cby.exclude_from_withdrawals = b.exclude_from_withdrawals;
           cby.start = cash_bal[i];
           cby.interest = interest;
         }
+        for (std::size_t i : cash_order) withdrawable_cash += cash_avail[i];
       } else {
         out.cash_start = cash;
         out.cash_interest = multiply(cash, rates.cash);
+        spendable_cash_interest = out.cash_interest;
+        withdrawable_cash = cash;
         // A negative return (possible in returns_by_year) is a loss of value, not negative interest.
         h0.income.taxable_interest += max(out.cash_interest, Money{});
       }
@@ -985,7 +1060,7 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
 
     // Per person: wages/contributions, RMD, QCD, withdrawal, Social Security.
     const Money qcd_limit = fed.has("qcd.annual_limit") ? fed.money("qcd.annual_limit") : Money{};
-    Money cash_in = out.cash_interest + out.dividends + out.brokerage_interest + h0.income.wages +
+    Money cash_in = spendable_cash_interest + out.dividends + out.brokerage_interest + h0.income.wages +
                     recurring.taxable_interest.for_year(year) +
                     recurring.tax_exempt_interest.for_year(year) + recurring.pensions_annuities.for_year(year) +
                     recurring.other_ordinary_income.for_year(year) + recurring.ordinary_dividends.for_year(year) +
@@ -1012,10 +1087,21 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
       py.roth_contribution = working_amount(person.roth_contribution, year, work_months);
       py.employer_match = working_amount(person.employer_match, year, work_months);
       if (person.pension_lump_sum && year == person.pension_lump_sum->year) {
-        py.pension_lump_sum = person.pension_lump_sum->amount;
+        const auto& pls = *person.pension_lump_sum;
+        Money rolled = pls.amount;
+        const int base_year = pls.as_of_year.value_or(plan.start_year);
+        const int compound_years = pls.year - base_year;
+        if (!pls.crediting_rate.is_zero() && compound_years > 0) {
+          for (int k = 0; k < compound_years; ++k) rolled = grow(rolled, pls.crediting_rate);
+        }
+        py.pension_lump_sum = rolled;
         if (py.pension_lump_sum > Money{}) {
-          out.notes.push_back(person.name + " pension lump-sum rollover " + py.pension_lump_sum.to_string() +
-                              " into traditional IRA (tax-free)");
+          std::string note = person.name + " pension lump-sum rollover " + py.pension_lump_sum.to_string() +
+                             " into traditional IRA (tax-free)";
+          if (rolled != pls.amount) {
+            note += " (grown from " + pls.amount.to_string() + " as of " + std::to_string(base_year) + ")";
+          }
+          out.notes.push_back(std::move(note));
         }
       }
       // Pre-tax traditional deferrals are excluded from W-2 Box 1 wages; both
@@ -1303,14 +1389,33 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
     // Roth withdrawals are not taxed, but they are household income for
     // Wisconsin's homestead credit; set once the year's Roth need is known.
     Money roth_income;
+    // Pro-rata federal ordinary interest recognized when redeeming `drawn` from
+    // an I-bond bucket with total value `avail` and accrued deferred interest
+    // `deferred` (standard TreasuryDirect partial-redemption rule).
+    const auto ibond_redeemed_for = [](Money drawn, Money avail, Money deferred) -> Money {
+      if (drawn <= Money{} || avail <= Money{} || deferred <= Money{}) return Money{};
+      if (drawn >= avail) return deferred;
+      const detail::i128 num = static_cast<detail::i128>(deferred.cents()) * drawn.cents();
+      return Money::from_cents(detail::to_i64(detail::round_div(num, avail.cents())));
+    };
+    // Cash left after spending and tax, before the cash account.
+    const auto net = [&](Money extra, Money sale, const Evaluation& e) {
+      return cash_in + extra + sale - spending - e.tax - out.irmaa_surcharge - out.payroll_tax - e.health;
+    };
     // Taxes, given an extra (spending) traditional withdrawal and brokerage
-    // sale; the conversion is recomputed for them.
-    const auto evaluate = [&](Money extra, Money sale, bool traced) {
+    // sale; the conversion is recomputed for them. When withdrawable I-bond
+    // cash buckets exist, solves the fixed point for pro-rata deferred interest
+    // recognized on any cash redemption needed to cover a shortfall.
+    const auto eval_once = [&](Money extra, Money sale, Money ibond_int, bool traced) {
       Evaluation e;
       e.household = h0;
       e.household.income.roth_distributions = roth_income;
       e.household.income.ira_distributions += extra;
       e.household.income.long_term_capital_gains += gain_of(sale);
+      if (ibond_int > Money{}) {
+        e.household.income.taxable_interest += ibond_int;
+        e.household.income.us_government_interest += ibond_int;
+      }
       Money available = room_total - extra;
       if (c.source) {
         // conversions.source: a named person converts only from their own
@@ -1360,9 +1465,31 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
       e.health = r.health;
       return e;
     };
-    // Cash left after spending and tax, before the cash account.
-    const auto net = [&](Money extra, Money sale, const Evaluation& e) {
-      return cash_in + extra + sale - spending - e.tax - out.irmaa_surcharge - out.payroll_tax - e.health;
+    const auto evaluate = [&](Money extra, Money sale, bool traced) {
+      if (!plan.spending || !has_withdrawable_ibond) return eval_once(extra, sale, Money{}, traced);
+      Money ibond_int;
+      Evaluation e;
+      for (int pass = 0; pass < 20; ++pass) {
+        e = eval_once(extra, sale, ibond_int, false);
+        const Money delta = net(extra, sale, e);
+        Money needed_int;
+        if (delta < Money{}) {
+          const std::vector<Money> drawn = take_in_order(-delta, cash_avail, cash_order);
+          for (std::size_t i : cash_order) {
+            if (plan.cash_buckets[i].tax_treatment == BucketTaxTreatment::IBond) {
+              needed_int += ibond_redeemed_for(drawn[i], cash_avail[i], def_avail[i]);
+            }
+          }
+        }
+        if (needed_int == ibond_int) break;
+        if (pass > 0 && needed_int <= ibond_int) {
+          ibond_int = needed_int;
+          e = eval_once(extra, sale, ibond_int, false);
+          break;
+        }
+        ibond_int = needed_int;
+      }
+      return traced ? eval_once(extra, sale, ibond_int, true) : e;
     };
 
     // Funding: each source in order, at its maximum until one suffices,
@@ -1373,9 +1500,9 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
     Money sale;
     if (plan.spending) {
       const bool brokerage_first = plan.withdrawal_order == WithdrawalOrder::BrokerageFirst;
-      // Funded with `more` on hand beyond the cash account (Roth, in the last step).
+      // Funded with `more` on hand beyond the withdrawable cash account (Roth, in the last step).
       const auto funded = [&](Money x, Money s, Money more) {
-        return net(x, s, evaluate(x, s, false)) + cash + more >= Money{};
+        return net(x, s, evaluate(x, s, false)) + withdrawable_cash + more >= Money{};
       };
       // Raises each source in order from its current amount toward its
       // upper bound; true once the year is funded.
@@ -1466,7 +1593,7 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
         if (out.people[i].alive) roth_available += roth[i];
       }
       for (int pass = 0; pass < 100; ++pass) {
-        const Money need = min(max(-(net(extra, sale, e) + cash), Money{}), roth_available);
+        const Money need = min(max(-(net(extra, sale, e) + withdrawable_cash), Money{}), roth_available);
         if (need <= roth_income) break;
         roth_income = need;
         e = evaluate(extra, sale, true);
@@ -1623,14 +1750,21 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
     }
     if (plan.spending) {
       const Money delta = net(extra, sale, e);
-      Money left = delta + cash;
+      Money left = delta + withdrawable_cash;
       if (multi_cash) {
+        cash_bal = cash_avail;
+        cash_deferred = def_avail;
         if (delta >= Money{}) {
-          cash_bal[0] += delta;
-          out.cash_buckets[0].deposit = delta;
+          cash_bal[cash_deposit_idx] += delta;
+          out.cash_buckets[cash_deposit_idx].deposit = delta;
         } else {
           const std::vector<Money> drawn = take_in_order(-delta, cash_bal, cash_order);
           for (std::size_t i = 0; i < cash_bal.size(); ++i) {
+            if (drawn[i] > Money{} && plan.cash_buckets[i].tax_treatment == BucketTaxTreatment::IBond) {
+              const Money ri = ibond_redeemed_for(drawn[i], cash_avail[i], def_avail[i]);
+              out.cash_buckets[i].redeemed_interest = ri;
+              cash_deferred[i] -= ri;
+            }
             cash_bal[i] -= drawn[i];
             out.cash_buckets[i].withdrawal = drawn[i];
           }
@@ -1667,7 +1801,10 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
         }
       }
       if (multi_cash) {
-        for (std::size_t i = 0; i < cash_bal.size(); ++i) out.cash_buckets[i].end = cash_bal[i];
+        for (std::size_t i = 0; i < cash_bal.size(); ++i) {
+          out.cash_buckets[i].deferred_interest_end = cash_deferred[i];
+          out.cash_buckets[i].end = cash_bal[i];
+        }
         cash = sum(cash_bal);
       } else {
         cash = left;
@@ -1796,6 +1933,7 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
         settled_brokerage = brokerage;
         settled_basis = basis;
         settled_cash_bal = cash_bal;
+        settled_cash_deferred = cash_deferred;
         settled_brok_bal = brok_bal;
         settled_brok_basis = brok_basis;
         settled_carry = carry;
@@ -1819,6 +1957,7 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
         brokerage = settled_brokerage;
         basis = settled_basis;
         cash_bal = settled_cash_bal;
+        cash_deferred = settled_cash_deferred;
         brok_bal = settled_brok_bal;
         brok_basis = settled_brok_basis;
         carry = settled_carry;
@@ -2027,15 +2166,24 @@ Plan plan_from_json(const json& doc) {
     person.employer_match = yearly(j, "employer_match", where);
     if (j.contains("pension_lump_sum") && !j.at("pension_lump_sum").is_null()) {
       const auto& pls = j.at("pension_lump_sum");
-      check_keys(pls, {"year", "amount"}, where + "pension_lump_sum");
+      check_keys(pls, {"year", "amount", "crediting_rate", "as_of_year"}, where + "pension_lump_sum");
       if (!pls.contains("year") || !pls.at("year").is_number_integer()) {
         throw std::invalid_argument(where + "pension_lump_sum.year: a whole number");
       }
       if (!pls.contains("amount")) {
         throw std::invalid_argument(where + "pension_lump_sum.amount: required");
       }
-      person.pension_lump_sum = PlanPerson::PensionLumpSum{
-          pls.at("year").get<int>(), money_field(pls, "amount", where + "pension_lump_sum.")};
+      PlanPerson::PensionLumpSum parsed;
+      parsed.year = pls.at("year").get<int>();
+      parsed.amount = money_field(pls, "amount", where + "pension_lump_sum.");
+      parsed.crediting_rate = rate_field(pls, "crediting_rate", where + "pension_lump_sum.");
+      if (pls.contains("as_of_year") && !pls.at("as_of_year").is_null()) {
+        if (!pls.at("as_of_year").is_number_integer()) {
+          throw std::invalid_argument(where + "pension_lump_sum.as_of_year: a whole number");
+        }
+        parsed.as_of_year = pls.at("as_of_year").get<int>();
+      }
+      person.pension_lump_sum = std::move(parsed);
     }
     if (j.contains("traditional_return") && !j.at("traditional_return").is_null()) {
       person.traditional_return = rate_field(j, "traditional_return", where);
@@ -2220,7 +2368,9 @@ Plan plan_from_json(const json& doc) {
     const auto& arr = doc.at("cash_buckets");
     if (!arr.is_array()) throw std::invalid_argument("cash_buckets: expected an array");
     for (const auto& j : arr) {
-      check_keys(j, {"name", "balance", "interest_rate", "tax_treatment", "state_tax_exempt", "withdrawal_priority"},
+      check_keys(j,
+                 {"name", "balance", "interest_rate", "tax_treatment", "state_tax_exempt", "withdrawal_priority",
+                  "exclude_from_withdrawals", "accrued_interest"},
                  "cash_buckets[]");
       if (!j.contains("name") || !j.at("name").is_string()) {
         throw std::invalid_argument("cash_buckets[].name: required string");
@@ -2244,6 +2394,13 @@ Plan plan_from_json(const json& doc) {
         }
         b.withdrawal_priority = j.at("withdrawal_priority").get<int>();
       }
+      if (j.contains("exclude_from_withdrawals")) {
+        if (!j.at("exclude_from_withdrawals").is_boolean()) {
+          throw std::invalid_argument(w + "exclude_from_withdrawals: true or false");
+        }
+        b.exclude_from_withdrawals = j.at("exclude_from_withdrawals").get<bool>();
+      }
+      b.accrued_interest = money_field(j, "accrued_interest", w);
       p.cash_buckets.push_back(std::move(b));
     }
   }

@@ -11,6 +11,7 @@
 
 #include "retiretier/json_text.hpp"
 
+class QCheckBox;
 class QComboBox;
 class QFormLayout;
 class QGroupBox;
@@ -88,6 +89,13 @@ class PlanEditor : public QWidget {
                         std::optional<bool> lived_with_spouse = std::nullopt);
   bool remove_magi_history(int year);
 
+  // Named cash buckets (cash_buckets) helpers.
+  int cash_bucket_count() const;
+  bool set_cash_bucket(const QString& name, const QString& balance, const QString& interest_rate_pct,
+                       const QString& tax_treatment, bool state_tax_exempt = false, int withdrawal_priority = 0,
+                       bool exclude_from_withdrawals = false, const QString& accrued_interest = QString());
+  bool remove_cash_bucket(const QString& name);
+
   // Scenario variants helpers.
   int variant_count() const;
   int selected_variant() const;
@@ -146,6 +154,7 @@ class PlanEditor : public QWidget {
   void fill();  // fields, MAGI history, and variants from text_
   void fill_magi_history();
   void fill_ssa44();
+  void fill_cash_buckets();
   // Puts the line edit and a "By year..." button side by side in the form row.
   void add_by_year_button(QFormLayout* form, QWidget* parent, const QString& label, QWidget* line, const QString& key,
                           bool variant);
@@ -197,6 +206,18 @@ class PlanEditor : public QWidget {
   QLineEdit* ssa44_year_ = nullptr;
   QPushButton* ssa44_add_ = nullptr;
   QPushButton* ssa44_remove_ = nullptr;
+
+  // Cash buckets controls (on the Plan tab).
+  QListWidget* cash_bucket_list_ = nullptr;
+  QLineEdit* cash_bucket_name_ = nullptr;
+  QLineEdit* cash_bucket_balance_ = nullptr;
+  QLineEdit* cash_bucket_rate_ = nullptr;
+  QComboBox* cash_bucket_tax_ = nullptr;
+  QCheckBox* cash_bucket_state_exempt_ = nullptr;
+  QLineEdit* cash_bucket_accrued_ = nullptr;
+  QLineEdit* cash_bucket_priority_ = nullptr;
+  QCheckBox* cash_bucket_exclude_ = nullptr;
+  QPushButton* cash_bucket_remove_ = nullptr;
 
   // Brokerage controls (on the Brokerage tab).
   QPushButton* brokerage_remove_ = nullptr;

@@ -1,5 +1,6 @@
 #include "plan_editor.hpp"
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -474,6 +475,16 @@ void PlanEditor::build() {
   ssa44_year_ = nullptr;
   ssa44_add_ = nullptr;
   ssa44_remove_ = nullptr;
+  cash_bucket_list_ = nullptr;
+  cash_bucket_name_ = nullptr;
+  cash_bucket_balance_ = nullptr;
+  cash_bucket_rate_ = nullptr;
+  cash_bucket_tax_ = nullptr;
+  cash_bucket_state_exempt_ = nullptr;
+  cash_bucket_accrued_ = nullptr;
+  cash_bucket_priority_ = nullptr;
+  cash_bucket_exclude_ = nullptr;
+  cash_bucket_remove_ = nullptr;
   brokerage_remove_ = nullptr;
   variant_list_ = nullptr;
   variant_add_ = nullptr;
@@ -648,6 +659,134 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
   add(clc, parent, tr("Wisconsin short-term"), QStringLiteral("capital_loss_carryover/wi_short_term"), Kind::Money,
       true, tr("Schedule WD carryover"));
   add(clc, parent, tr("Wisconsin long-term"), QStringLiteral("capital_loss_carryover/wi_long_term"), Kind::Money, true);
+
+  // Named cash buckets (mutually exclusive with cash_balance/cash_return).
+  auto* cb_box = new QGroupBox(tr("Cash buckets"), parent);
+  auto* cb_v = new QVBoxLayout(cb_box);
+  auto* cb_intro = new QLabel(
+      tr("Named cash buckets with per-bucket tax treatment, withdrawal priority, ring-fencing "
+         "(exclude from automatic withdrawals), and Series I bond federal interest deferral. "
+         "Adding a bucket replaces single cash_balance / cash_return."),
+      cb_box);
+  cb_intro->setWordWrap(true);
+  cb_intro->setEnabled(false);
+  cb_v->addWidget(cb_intro);
+  cash_bucket_list_ = new QListWidget(cb_box);
+  cash_bucket_list_->setObjectName(QStringLiteral("cash_bucket_list"));
+  cash_bucket_list_->setMaximumHeight(96);
+  cb_v->addWidget(cash_bucket_list_);
+  auto* cb_form = new QFormLayout();
+  cb_form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+  cash_bucket_name_ = new QLineEdit(cb_box);
+  cash_bucket_name_->setObjectName(QStringLiteral("cash_bucket_name"));
+  cash_bucket_name_->setPlaceholderText(tr("e.g. House Fund"));
+  cash_bucket_balance_ = new QLineEdit(cb_box);
+  cash_bucket_balance_->setObjectName(QStringLiteral("cash_bucket_balance"));
+  cash_bucket_balance_->setPlaceholderText(tr("e.g. 50000"));
+  cash_bucket_rate_ = new QLineEdit(cb_box);
+  cash_bucket_rate_->setObjectName(QStringLiteral("cash_bucket_rate"));
+  cash_bucket_rate_->setPlaceholderText(tr("e.g. 4 (for 4%)"));
+  cash_bucket_tax_ = new QComboBox(cb_box);
+  cash_bucket_tax_->setObjectName(QStringLiteral("cash_bucket_tax"));
+  for (const QString& c : {QStringLiteral("ordinary"), QStringLiteral("treasury"), QStringLiteral("municipal"),
+                           QStringLiteral("i_bond")}) {
+    cash_bucket_tax_->addItem(c);
+  }
+  cash_bucket_state_exempt_ = new QCheckBox(tr("In-state municipal (state tax-exempt)"), cb_box);
+  cash_bucket_state_exempt_->setObjectName(QStringLiteral("cash_bucket_state_exempt"));
+  cash_bucket_state_exempt_->setEnabled(false);
+  cash_bucket_accrued_ = new QLineEdit(cb_box);
+  cash_bucket_accrued_->setObjectName(QStringLiteral("cash_bucket_accrued"));
+  cash_bucket_accrued_->setPlaceholderText(tr("0 (optional I-bond accrued interest)"));
+  cash_bucket_accrued_->setEnabled(false);
+  cash_bucket_priority_ = new QLineEdit(cb_box);
+  cash_bucket_priority_->setObjectName(QStringLiteral("cash_bucket_priority"));
+  cash_bucket_priority_->setPlaceholderText(tr("0 (lower drawn first)"));
+  cash_bucket_exclude_ = new QCheckBox(tr("Exclude from automatic withdrawals (ring-fence)"), cb_box);
+  cash_bucket_exclude_->setObjectName(QStringLiteral("cash_bucket_exclude"));
+  cb_form->addRow(tr("Name"), cash_bucket_name_);
+  cb_form->addRow(tr("Balance"), cash_bucket_balance_);
+  cb_form->addRow(tr("Interest rate %"), cash_bucket_rate_);
+  cb_form->addRow(tr("Tax treatment"), cash_bucket_tax_);
+  cb_form->addRow(QString(), cash_bucket_state_exempt_);
+  cb_form->addRow(tr("Accrued interest (I-bond)"), cash_bucket_accrued_);
+  cb_form->addRow(tr("Withdrawal priority"), cash_bucket_priority_);
+  cb_form->addRow(QString(), cash_bucket_exclude_);
+  cb_v->addLayout(cb_form);
+  auto* cb_btns = new QHBoxLayout();
+  auto* cb_save = new QPushButton(tr("Add / Update bucket"), cb_box);
+  cb_save->setObjectName(QStringLiteral("cash_bucket_save"));
+  cash_bucket_remove_ = new QPushButton(tr("Remove bucket"), cb_box);
+  cash_bucket_remove_->setObjectName(QStringLiteral("cash_bucket_remove"));
+  cb_btns->addWidget(cb_save);
+  cb_btns->addWidget(cash_bucket_remove_);
+  cb_btns->addStretch(1);
+  cb_v->addLayout(cb_btns);
+  layout->addWidget(cb_box);
+
+  const auto sync_cb_controls = [this]() {
+    if (!cash_bucket_tax_) return;
+    const QString tt = cash_bucket_tax_->currentText();
+    const bool is_muni = (tt == QStringLiteral("municipal"));
+    const bool is_ibond = (tt == QStringLiteral("i_bond"));
+    if (cash_bucket_state_exempt_) {
+      cash_bucket_state_exempt_->setEnabled(is_muni);
+      if (!is_muni) cash_bucket_state_exempt_->setChecked(false);
+    }
+    if (cash_bucket_accrued_) {
+      cash_bucket_accrued_->setEnabled(is_ibond);
+      if (!is_ibond) cash_bucket_accrued_->clear();
+    }
+  };
+  connect(cash_bucket_tax_, &QComboBox::currentTextChanged, this, [sync_cb_controls](const QString&) { sync_cb_controls(); });
+  connect(cash_bucket_list_, &QListWidget::currentRowChanged, this, [this, sync_cb_controls](int row) {
+    if (filling_ || !text_ || row < 0) return;
+    if (!text_->value().contains("cash_buckets") || !text_->value()["cash_buckets"].is_array()) return;
+    const auto& arr = text_->value()["cash_buckets"];
+    if (static_cast<std::size_t>(row) >= arr.size()) return;
+    const auto& b = arr[static_cast<std::size_t>(row)];
+    if (!b.is_object()) return;
+    cash_bucket_name_->setText(QString::fromStdString(b.value("name", std::string())));
+    auto str_field = [&](const char* k) -> QString {
+      if (!b.contains(k) || b[k].is_null()) return {};
+      return QString::fromStdString(b[k].is_string() ? b[k].get<std::string>() : b[k].dump());
+    };
+    cash_bucket_balance_->setText(str_field("balance"));
+    const QString rate_raw = str_field("interest_rate");
+    cash_bucket_rate_->setText(rate_raw.isEmpty() ? QString() : rate_to_percent(rate_raw));
+    const QString tt = QString::fromStdString(b.value("tax_treatment", std::string("ordinary")));
+    const int ti = cash_bucket_tax_->findText(tt);
+    if (ti >= 0) cash_bucket_tax_->setCurrentIndex(ti);
+    sync_cb_controls();
+    cash_bucket_state_exempt_->setChecked(b.value("state_tax_exempt", false));
+    cash_bucket_accrued_->setText(str_field("accrued_interest"));
+    cash_bucket_priority_->setText(QString::number(b.value("withdrawal_priority", 0)));
+    cash_bucket_exclude_->setChecked(b.value("exclude_from_withdrawals", false));
+  });
+  connect(cb_save, &QPushButton::clicked, this, [this] {
+    int prio = 0;
+    const QString pt = cash_bucket_priority_->text().trimmed();
+    if (!pt.isEmpty()) {
+      bool ok = false;
+      prio = pt.toInt(&ok);
+      if (!ok) {
+        show_message(tr("Withdrawal priority: a whole number."), true);
+        return;
+      }
+    }
+    set_cash_bucket(cash_bucket_name_->text(), cash_bucket_balance_->text(), cash_bucket_rate_->text(),
+                    cash_bucket_tax_->currentText(), cash_bucket_state_exempt_->isChecked(), prio,
+                    cash_bucket_exclude_->isChecked(), cash_bucket_accrued_->text());
+  });
+  connect(cash_bucket_remove_, &QPushButton::clicked, this, [this] {
+    QString name;
+    if (QListWidgetItem* item = cash_bucket_list_->currentItem()) {
+      name = item->data(Qt::UserRole).toString();
+    } else {
+      name = cash_bucket_name_->text().trimmed();
+    }
+    if (!name.isEmpty()) remove_cash_bucket(name);
+  });
 
   // MAGI history (IRMAA two-year lookback).
   auto* magi_box = new QGroupBox(tr("MAGI history (IRMAA lookback)"), parent);
@@ -1200,11 +1339,41 @@ void PlanEditor::fill() {
     const bool has_br = text_ && text_->value().contains("brokerage") && text_->value()["brokerage"].is_object();
     brokerage_remove_->setEnabled(has_br);
   }
+  fill_cash_buckets();
   fill_magi_history();
   fill_ssa44();
   fill_variants();
   filling_ = false;
   update_dirty();
+}
+
+void PlanEditor::fill_cash_buckets() {
+  if (!cash_bucket_list_) return;
+  const bool prev_filling = filling_;
+  filling_ = true;
+  cash_bucket_list_->clear();
+  if (text_ && text_->value().contains("cash_buckets") && text_->value()["cash_buckets"].is_array()) {
+    for (const auto& b : text_->value()["cash_buckets"]) {
+      if (!b.is_object()) continue;
+      const QString name = QString::fromStdString(b.value("name", std::string()));
+      const QString bal = QString::fromStdString(b.contains("balance") && b["balance"].is_string()
+                                                     ? b["balance"].get<std::string>()
+                                                     : (b.contains("balance") ? b["balance"].dump() : std::string("0")));
+      const QString rate_raw = QString::fromStdString(
+          b.contains("interest_rate") && b["interest_rate"].is_string()
+              ? b["interest_rate"].get<std::string>()
+              : (b.contains("interest_rate") ? b["interest_rate"].dump() : std::string("0")));
+      const QString rate_pct = rate_to_percent(rate_raw);
+      const QString tt = QString::fromStdString(b.value("tax_treatment", std::string("ordinary")));
+      const bool excl = b.value("exclude_from_withdrawals", false);
+      QString label = QStringLiteral("%1: $%2 @ %3% (%4)").arg(name, bal, rate_pct.isEmpty() ? QStringLiteral("0") : rate_pct, tt);
+      if (excl) label += tr(" [ring-fenced]");
+      auto* item = new QListWidgetItem(label, cash_bucket_list_);
+      item->setData(Qt::UserRole, name);
+    }
+  }
+  if (cash_bucket_remove_) cash_bucket_remove_->setEnabled(cash_bucket_list_->count() > 0);
+  filling_ = prev_filling;
 }
 
 void PlanEditor::fill_magi_history() {
@@ -1594,6 +1763,107 @@ bool PlanEditor::remove_brokerage() {
     return false;
   }
   return commit_doc(std::move(next), tr("Removed brokerage account."));
+}
+
+int PlanEditor::cash_bucket_count() const {
+  if (!text_ || !text_->value().contains("cash_buckets") || !text_->value()["cash_buckets"].is_array()) return 0;
+  return static_cast<int>(text_->value()["cash_buckets"].size());
+}
+
+bool PlanEditor::set_cash_bucket(const QString& name, const QString& balance, const QString& interest_rate_pct,
+                                 const QString& tax_treatment, bool state_tax_exempt, int withdrawal_priority,
+                                 bool exclude_from_withdrawals, const QString& accrued_interest) {
+  if (!text_) return false;
+  const QString trimmed_name = name.trimmed();
+  if (trimmed_name.isEmpty()) {
+    show_message(tr("Cash bucket name is required."), true);
+    return false;
+  }
+  QString err;
+  const auto bal_val = parse_typed_value(tr("Balance"), Kind::Money, true, balance.trimmed(), &err);
+  if (!err.isEmpty()) {
+    show_message(err, true);
+    return false;
+  }
+  const auto rate_val = parse_typed_value(tr("Interest rate %"), Kind::Rate, true, interest_rate_pct.trimmed(), &err);
+  if (!err.isEmpty()) {
+    show_message(err, true);
+    return false;
+  }
+  const QString tt = tax_treatment.trimmed().isEmpty() ? QStringLiteral("ordinary") : tax_treatment.trimmed();
+  json entry = {{"name", trimmed_name.toStdString()},
+                {"balance", bal_val ? *bal_val : json("0")},
+                {"interest_rate", rate_val ? *rate_val : json("0")},
+                {"tax_treatment", tt.toStdString()}};
+  if (tt == QStringLiteral("municipal") && state_tax_exempt) {
+    entry["state_tax_exempt"] = true;
+  }
+  if (withdrawal_priority != 0) {
+    entry["withdrawal_priority"] = withdrawal_priority;
+  }
+  if (exclude_from_withdrawals) {
+    entry["exclude_from_withdrawals"] = true;
+  }
+  if (tt == QStringLiteral("i_bond") && !accrued_interest.trimmed().isEmpty()) {
+    const auto acc_val = parse_typed_value(tr("Accrued interest"), Kind::Money, true, accrued_interest.trimmed(), &err);
+    if (!err.isEmpty()) {
+      show_message(err, true);
+      return false;
+    }
+    if (acc_val && acc_val->is_string() && acc_val->get<std::string>() != "0") {
+      entry["accrued_interest"] = *acc_val;
+    }
+  }
+  JsonText next = *text_;
+  try {
+    if (next.value().contains("cash_balance")) next.remove({std::string("cash_balance")});
+    if (next.value().contains("cash_return")) next.remove({std::string("cash_return")});
+    if (next.value().contains("cash_buckets") && next.value()["cash_buckets"].is_array()) {
+      const auto& arr = next.value()["cash_buckets"];
+      std::optional<std::size_t> found;
+      for (std::size_t i = 0; i < arr.size(); ++i) {
+        if (arr[i].is_object() && arr[i].value("name", std::string()) == trimmed_name.toStdString()) {
+          found = i;
+          break;
+        }
+      }
+      if (found) {
+        next.set({std::string("cash_buckets"), *found}, entry);
+      } else {
+        next.set({std::string("cash_buckets"), arr.size()}, entry);
+      }
+    } else {
+      next.set({std::string("cash_buckets")}, json::array({entry}));
+    }
+  } catch (const std::exception& e) {
+    show_message(tr("Not saved: %1").arg(QString::fromUtf8(e.what())), true);
+    return false;
+  }
+  return commit_doc(std::move(next), tr("Saved cash bucket \"%1\".").arg(trimmed_name));
+}
+
+bool PlanEditor::remove_cash_bucket(const QString& name) {
+  if (!text_ || !text_->value().contains("cash_buckets") || !text_->value()["cash_buckets"].is_array()) return false;
+  const std::string target = name.trimmed().toStdString();
+  const auto& arr = text_->value()["cash_buckets"];
+  std::optional<std::size_t> found;
+  for (std::size_t i = 0; i < arr.size(); ++i) {
+    if (arr[i].is_object() && arr[i].value("name", std::string()) == target) {
+      found = i;
+      break;
+    }
+  }
+  if (!found) return false;
+  JsonText next = *text_;
+  try {
+    next.remove({std::string("cash_buckets"), *found});
+    const json* after = next.find({std::string("cash_buckets")});
+    if (after && after->is_array() && after->empty()) next.remove({std::string("cash_buckets")});
+  } catch (const std::exception& e) {
+    show_message(tr("Not saved: %1").arg(QString::fromUtf8(e.what())), true);
+    return false;
+  }
+  return commit_doc(std::move(next), tr("Removed cash bucket \"%1\".").arg(name.trimmed()));
 }
 
 int PlanEditor::magi_history_count() const {

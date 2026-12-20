@@ -1864,6 +1864,77 @@ class AppTest : public QObject {
     QCOMPARE(saved["variants"], doc["variants"]);
   }
 
+  void edits_cash_buckets_ring_fence_and_ibond() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("cash-buckets-edit.json"));
+    const nlohmann::json doc = nlohmann::json::parse(R"({
+      "start_year": 2026,
+      "end_year": 2027,
+      "filing_status": "single",
+      "state": "us-wi",
+      "people": [
+        {"name": "Pat", "birth_date": "1964-06-01", "traditional_balance": "100000", "roth_balance": "20000"}
+      ],
+      "investment_return": "0.05",
+      "ss_cola": "0.02",
+      "spending": "50000",
+      "spending_growth": "0",
+      "cash_balance": "25000",
+      "cash_return": "0.02",
+      "brokerage": {"balance": "200000", "basis": "200000", "dividend_yield": "0", "price_return": "0"}
+    })");
+    write(path, doc);
+
+    MainWindow w(kRules);
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    w.open(path);
+    QVERIFY(done.wait(20000));
+    auto* e = w.editor();
+    QVERIFY(e != nullptr);
+    QCOMPARE(e->cash_bucket_count(), 0);
+
+    // Add a ring-fenced House Fund bucket and a Series I Bond bucket via PlanEditor.
+    QVERIFY(e->set_cash_bucket(QStringLiteral("House Fund"), QStringLiteral("80000"), QStringLiteral("4"),
+                               QStringLiteral("treasury"), false, 1, true));
+    QVERIFY(done.wait(20000));
+    QCOMPARE(e->cash_bucket_count(), 1);
+
+    QVERIFY(e->set_cash_bucket(QStringLiteral("Series I Bonds"), QStringLiteral("30000"), QStringLiteral("4"),
+                               QStringLiteral("i_bond"), false, 2, true, QStringLiteral("3000")));
+    QVERIFY(done.wait(20000));
+    QCOMPARE(e->cash_bucket_count(), 2);
+
+    // Verify JSON persisted cleanly (cash_balance/cash_return removed, buckets written).
+    {
+      QFile f(path);
+      QVERIFY(f.open(QIODevice::ReadOnly));
+      const nlohmann::json saved = nlohmann::json::parse(f.readAll().toStdString());
+      QVERIFY(!saved.contains("cash_balance"));
+      QVERIFY(!saved.contains("cash_return"));
+      QCOMPARE(saved["cash_buckets"].size(), std::size_t{2});
+      QCOMPARE(saved["cash_buckets"][0]["exclude_from_withdrawals"], nlohmann::json(true));
+      QCOMPARE(saved["cash_buckets"][1]["tax_treatment"], nlohmann::json("i_bond"));
+      QCOMPARE(saved["cash_buckets"][1]["accrued_interest"], nlohmann::json("3000"));
+    }
+
+    // Verify the session re-ran with both buckets preserved and I-bond federal interest deferred.
+    QVERIFY(w.result() != nullptr);
+    const auto& y0 = w.result()->nominal[0].years[0];
+    QCOMPARE(y0.cash_buckets.size(), std::size_t{2});
+    QCOMPARE(y0.cash_buckets[0].withdrawal, retiretier::Money{});
+    QCOMPARE(y0.cash_buckets[0].end, retiretier::Money::dollars(83200) + y0.cash_buckets[0].deposit);
+    QVERIFY(y0.cash_buckets[0].deposit < retiretier::Money::dollars(1));
+    QCOMPARE(y0.cash_buckets[1].withdrawal, retiretier::Money{});
+    QCOMPARE(y0.cash_buckets[1].redeemed_interest, retiretier::Money{});
+    QCOMPARE(y0.cash_buckets[1].deferred_interest_end, retiretier::Money::dollars(4200));
+    QCOMPARE(y0.cash_buckets[1].end, retiretier::Money::dollars(31200));
+
+    // Remove the I-bond bucket and verify count drops to 1.
+    QVERIFY(e->remove_cash_bucket(QStringLiteral("Series I Bonds")));
+    QVERIFY(done.wait(20000));
+    QCOMPARE(e->cash_bucket_count(), 1);
+  }
+
  private:
   QTemporaryDir settings_;
 };

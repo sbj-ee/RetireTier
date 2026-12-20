@@ -96,7 +96,8 @@ PlanResult to_base_year_dollars(const Plan& plan, const PlanResult& result, cons
       e(*m);
     }
     for (auto& cb : y.cash_buckets) {
-      for (Money* m : {&cb.start, &cb.interest, &cb.withdrawal, &cb.deposit}) f(*m);
+      for (Money* m : {&cb.start, &cb.interest, &cb.withdrawal, &cb.deposit, &cb.redeemed_interest}) f(*m);
+      e(cb.deferred_interest_end);
       e(cb.end);
     }
     for (auto& bb : y.brokerage_buckets) {

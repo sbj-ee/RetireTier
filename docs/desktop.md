@@ -153,6 +153,13 @@ charitable carryover from before the plan
 A file written before `deductions` keeps those amounts in `wisconsin_credits`;
 the panel edits them there.
 
+The **Plan** tab also includes a **Cash buckets** group to add, update, or
+remove named `cash_buckets` entries (replacing single `cash_balance` /
+`cash_return`), including per-bucket `tax_treatment` (`ordinary`, `treasury`,
+`municipal`, or `i_bond`), optional `accrued_interest` for Series I savings
+bonds, `withdrawal_priority`, and the **Exclude from automatic withdrawals
+(ring-fence)** checkbox (`exclude_from_withdrawals`).
+
 - A change is saved when you leave the field, press Enter, or choose
   **File > Save** (Ctrl+S), and the plan runs again; watch the summary or
   charts move. Uncommitted edits mark the window title with `*` and can be

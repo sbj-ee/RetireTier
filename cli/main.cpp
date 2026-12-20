@@ -1286,16 +1286,27 @@ int main(int argc, char** argv) {
           first = std::min(first, np.plan.start_year);
           last = std::max(last, np.plan.end_year);
         }
+        bool has_payroll = false;
+        for (const auto& [name, r] : runs) {
+          if (r.total_payroll > retiretier::Money{}) {
+            has_payroll = true;
+            break;
+          }
+        }
         std::cout << "compare " << first << "-" << last << "  ("
                   << units_label(real ? base_year : plans[0].plan.start_year, inflation) << ")\n";
         std::cout << "  " << std::left << std::setw(static_cast<int>(width)) << "plan" << std::right
-                  << "    federal      state      IRMAA  total tax   unfunded  trad. end   Roth end   cash end  brokerage  after tax\n";
+                  << "    federal      state      IRMAA";
+        if (has_payroll) std::cout << "    payroll";
+        std::cout << "  total tax   unfunded  trad. end   Roth end   cash end  brokerage  after tax\n";
         bool unknown = false;
         bool no_rate = false;
         for (const auto& [name, r] : runs) {
           std::cout << "  " << std::left << std::setw(static_cast<int>(width)) << name << std::right << ' ';
-          for (auto m : {r.total_federal, r.total_state, r.total_irmaa, r.total, r.total_unfunded, r.ending_traditional,
-                         r.ending_roth, r.ending_cash, r.ending_brokerage}) {
+          for (auto m : {r.total_federal, r.total_state, r.total_irmaa}) cell(m);
+          if (has_payroll) cell(r.total_payroll);
+          for (auto m : {r.total, r.total_unfunded, r.ending_traditional, r.ending_roth, r.ending_cash,
+                         r.ending_brokerage}) {
             cell(m);
           }
           if (r.ending_after_tax) {
