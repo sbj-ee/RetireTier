@@ -2,6 +2,7 @@
 
 #include <optional>
 
+#include "retiretier/decimal.hpp"
 #include "retiretier/household_tax.hpp"
 #include "retiretier/money.hpp"
 #include "retiretier/rules.hpp"
@@ -56,6 +57,35 @@ struct WisconsinTax {
   // medical expenses above the AGI floor, the qualifying itemized total
   // (line 5), and 5% of what exceeds the standard deduction (line 9).
   Money itemized_medical;  // less the insurance subtracted on Schedule SB
+  // Gifts to charity as the IRC Wisconsin adopts allows them (Schedule I
+  // Part II line 1c; s. 71.01(6)(n): the IRC as amended to December 31,
+  // 2022): cash within 50% of federal AGI (the 60% limit ran through 2025),
+  // with no 0.5% floor; then Wisconsin's own carryovers, oldest first,
+  // within what is left; the excess carries 5 years. Figured every year,
+  // whether or not the credits are claimed, as the federal carryover is.
+  Money gifts;                // the year's cash gifts
+  Money gifts_limit;          // 50% of federal AGI
+  Money gifts_over_limit;     // carried to the next 5 years
+  Money gifts_carryover_in;   // Wisconsin's carryovers from earlier years
+  Money gifts_carryover_used;
+  Money gifts_carryover_expired;
+  Money gifts_allowed;        // Schedule 1: the year's within the limit plus carryovers used
+  // Mortgage interest under Wisconsin's limits (wi_mortgage_interest, or
+  // else mortgage_interest).
+  Money itemized_interest;
+  std::vector<CharitableCarryover> gifts_carryover_next;  // to next year, oldest first
+  // IRC 68 as Wisconsin adopts it (Wisconsin Tax Bulletin 234: the version
+  // before P.L. 115-97). Over the applicable amount of federal AGI, the
+  // limited deductions (state and local taxes, mortgage interest, gifts;
+  // not medical expenses) lose the lesser of 3% of AGI over it or 80% of
+  // them. Schedule 1's interest and gifts keep the share left, to 4 places
+  // (DOR's 2016 worksheet). The taxes are property tax and Wisconsin's tax
+  // before credits; the 2022 IRC has no SALT limit from 2026.
+  Money itemized_limitation_threshold;  // the applicable amount, when AGI is over it
+  Money itemized_limited_deductions;    // what the limitation applies to
+  Money itemized_limitation;            // the reduction of them
+  std::optional<Decimal> itemized_limitation_share;  // the share left
+  Money itemized_limited_away;          // interest and gifts it took off Schedule 1
   Money itemized_total;
   Money itemized_deduction_credit;
   Money school_property_tax_credit;  // line 17: renter's and homeowner's

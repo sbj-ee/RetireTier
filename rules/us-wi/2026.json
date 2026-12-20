@@ -4,7 +4,7 @@
   "jurisdiction": "us-wi",
   "tax_year": 2026,
   "status": "published",
-  "description": "Wisconsin 2026 individual income tax: rate schedules, sliding-scale standard deduction, exemptions, and the 67+ retirement income subtraction, and the itemized deduction and school property tax credits.",
+  "description": "Wisconsin 2026 individual income tax: rate schedules, sliding-scale standard deduction, exemptions, and the 67+ retirement income subtraction, and the itemized deduction and school property tax credits, with gifts to charity under the IRC Wisconsin adopts.",
   "references": {
     "wi-dor-taxrates": {
       "ref_id": "wi-dor-taxrates",
@@ -130,7 +130,7 @@
       "url": "https://www.revenue.wi.gov/TaxForms2026/2026-Form1-Inst.pdf",
       "effective_tax_year": 2026,
       "retrieved": "2026-12-15",
-      "locator": "Line 13 Itemized Deduction Credit (Schedule 1; medical expenses after the 7.5% federal AGI floor, example); Line 17 Renter's and Homeowner's School Property Tax Credit (Special Cases: $300 total, $150 married filing separately; Renter's table in $100 steps, Homeowner's table in $25 steps); Line 22 (credits not more than the tax)",
+      "locator": "Line 2 (federal law as amended to December 31, 2022; later laws only if adopted; P.L. 119-21 changes mostly do not apply); Line 13 Itemized Deduction Credit (Schedule 1; medical expenses after the 7.5% federal AGI floor, example); Line 17 Renter's and Homeowner's School Property Tax Credit (Special Cases: $300 total, $150 married filing separately; Renter's table in $100 steps, Homeowner's table in $25 steps); Line 22 (credits not more than the tax)",
       "content_sha256": "ddb2e5b03180967c308e1d46d2f477ae28762ee41355567784746a788f85c3c5"
     },
     "wi-dor-2026-schedule-sb-inst": {
@@ -239,6 +239,114 @@
       "effective_tax_year": 2026,
       "retrieved": "2026-12-19",
       "locator": "s. 71.07(6)(am)2.d.: 3% of the lesser-earning spouse's qualified earned income up to $16,000 (max $480), nonrefundable"
+    },
+    "wi-stat-71-01-6-n": {
+      "ref_id": "wi-stat-71-01-6-n",
+      "source_type": "other_official",
+      "title": "Wis. Stat. s. 71.01(6)(n): the Internal Revenue Code for individuals",
+      "document_id": "Wis. Stat. 71.01(6)(n)",
+      "publisher": "Wisconsin State Legislature",
+      "url": "https://docs.legis.wisconsin.gov/statutes/statutes/71/i/01",
+      "effective_tax_year": 2026,
+      "retrieved": "2026-12-16",
+      "locator": "s. 71.01(6)(n)1.: for taxable years beginning after December 31, 2022, the federal Internal Revenue Code as amended to December 31, 2022, except as provided; (n)2. (provisions not adopted, none of them in IRC 170); (n)3.: amendments enacted after December 31, 2022 are not included",
+      "content_sha256": "08c2d9457319979c8d2139e84f1f3663407e96f8ed5ba8676203498c567f78c6"
+    },
+    "usc-26-170-2022": {
+      "ref_id": "usc-26-170-2022",
+      "source_type": "irc_section",
+      "title": "26 U.S.C. 170: charitable contributions (United States Code, 2022 Edition)",
+      "document_id": "IRC 170 (2022 Edition)",
+      "publisher": "Office of the Law Revision Counsel (via GovInfo)",
+      "url": "https://www.govinfo.gov/content/pkg/USCODE-2022-title26/html/USCODE-2022-title26-subtitleA-chap1-subchapB-partVI-sec170.htm",
+      "effective_tax_year": 2026,
+      "retrieved": "2026-12-16",
+      "locator": "170(b)(1)(A): cash to public charities allowed up to 50 percent of the contribution base; 170(b)(1)(G)(i): 60 percent only for taxable years beginning after December 31, 2017, and before January 1, 2026; 170(b)(1)(H): contribution base is AGI; 170(d)(1)(A): the excess over 50 percent is treated as paid in each of the 5 succeeding taxable years in order of time, within what 50 percent of that year's contribution base leaves after its own contributions and older carryovers. No 0.5 percent floor (added later by P.L. 119-21).",
+      "content_sha256": "8b6ab058e8114259b7ba34576a3db3c4987356301068359466c5544b79b48a42"
+    },
+    "wi-dor-2026-schedule-i": {
+      "ref_id": "wi-dor-2026-schedule-i",
+      "source_type": "wi_dor_document",
+      "title": "2026 Wisconsin Schedule I: Adjustments to Convert Federal Adjusted Gross Income, Itemized Deductions, and Credits to the Amounts Allowable for Wisconsin",
+      "document_id": "Wisconsin DOR I-028 (2026)",
+      "publisher": "Wisconsin Department of Revenue",
+      "url": "https://www.revenue.wi.gov/TaxForms2026/2026-ScheduleI.pdf",
+      "effective_tax_year": 2026,
+      "retrieved": "2026-12-16",
+      "locator": "Part II, line 1c Gifts to Charity: Col. II, amount determined under IRC in effect for Wisconsin, used to compute the itemized deduction credit (Schedule 1 of Form 1)",
+      "content_sha256": "980ddfb105b57c026d39e2e75f63514c4010e122554d3b5571e743f8f1cde531"
+    },
+    "usc-26-68-2022": {
+      "ref_id": "usc-26-68-2022",
+      "source_type": "irc_section",
+      "title": "26 U.S.C. 68: overall limitation on itemized deductions (United States Code, 2022 Edition)",
+      "document_id": "IRC 68 (2022 Edition)",
+      "publisher": "Office of the Law Revision Counsel (via GovInfo)",
+      "url": "https://www.govinfo.gov/content/pkg/USCODE-2022-title26/html/USCODE-2022-title26-subtitleA-chap1-subchapB-partI-sec68.htm",
+      "effective_tax_year": 2026,
+      "retrieved": "2026-12-16",
+      "locator": "68(a): itemized deductions reduced by the lesser of 3 percent of AGI over the applicable amount or 80 percent of the itemized deductions; 68(b)(1): $300,000 joint or surviving spouse, $275,000 head of household, $250,000 other unmarried, half the joint amount married filing separately; 68(b)(2): indexed after 2013 by the 1(f)(3) cost-of-living adjustment with 2012 for 2016, rounded down to $50; 68(c): not medical expenses, investment interest, or casualty, theft and gambling losses; 68(d): applied after every other limitation; 68(f): not for taxable years 2018 through 2025",
+      "content_sha256": "dce45cdbde2d713695fceedd25de3a352ce2bf5442e98d40234398ab9396d885"
+    },
+    "usc-26-1-2022": {
+      "ref_id": "usc-26-1-2022",
+      "source_type": "irc_section",
+      "title": "26 U.S.C. 1: tax imposed (United States Code, 2022 Edition)",
+      "document_id": "IRC 1 (2022 Edition)",
+      "publisher": "Office of the Law Revision Counsel (via GovInfo)",
+      "url": "https://www.govinfo.gov/content/pkg/USCODE-2022-title26/html/USCODE-2022-title26-subtitleA-chap1-subchapA-partI-sec1.htm",
+      "effective_tax_year": 2026,
+      "retrieved": "2026-12-16",
+      "locator": "1(f)(3): the cost-of-living adjustment is the percentage by which the C-CPI-U for the preceding calendar year exceeds the CPI for the base year multiplied by (C-CPI-U for 2016 / CPI for 2016); 1(f)(4): the CPI for a calendar year is the average over the 12 months ending August 31; 1(f)(6): the C-CPI-U likewise, using the values published as of BLS's initial August value for the preceding year",
+      "content_sha256": "2a39497a91ab7f1b758ebbf0a3c5959a40291adb5eb47e2587e6c2b970ac3e39"
+    },
+    "bls-cpi-u-c-cpi-u-2011-2016": {
+      "ref_id": "bls-cpi-u-c-cpi-u-2011-2016",
+      "source_type": "other_official",
+      "title": "BLS CPI-U (CUUR0000SA0) and Chained CPI-U (SUUR0000SA0), all items, U.S. city average, 2011-2016",
+      "document_id": "BLS Public Data API v2: CUUR0000SA0, SUUR0000SA0, 2011-2016",
+      "publisher": "U.S. Bureau of Labor Statistics",
+      "url": "https://api.bls.gov/publicAPI/v2/timeseries/data/",
+      "effective_tax_year": 2026,
+      "retrieved": "2026-12-16",
+      "locator": "Monthly index values: CPI-U averaged September 2011-August 2012 (228.1494) and September 2015-August 2016 (238.6490); C-CPI-U averaged September 2015-August 2016 (135.9930). Request: POST {\"seriesid\":[\"CUUR0000SA0\",\"SUUR0000SA0\"],\"startyear\":\"2011\",\"endyear\":\"2016\"}",
+      "content_sha256": "9e1c11e7ffc2c4c640b263bcefa9bebf65a9a3a11f168996011968b317e0c507"
+    },
+    "bls-c-cpi-u-2024-2026": {
+      "ref_id": "bls-c-cpi-u-2024-2026",
+      "source_type": "other_official",
+      "title": "BLS Chained CPI-U (SUUR0000SA0), all items, U.S. city average, 2024-2026",
+      "document_id": "BLS Public Data API v1: SUUR0000SA0",
+      "publisher": "U.S. Bureau of Labor Statistics",
+      "url": "https://api.bls.gov/publicAPI/v1/timeseries/data/SUUR0000SA0",
+      "effective_tax_year": 2026,
+      "retrieved": "2026-12-16",
+      "locator": "C-CPI-U averaged September 2024-August 2025: 177.2058 (final values as of December 2026; IRC 1(f)(6)(A) uses those published as of September 2025, then interim)",
+      "content_sha256": "fb9918a8672cee3c7b4a2ee08218617eb8d92989064a7aec32685eb87379f222"
+    },
+    "wi-dor-wtb-234": {
+      "ref_id": "wi-dor-wtb-234",
+      "source_type": "wi_dor_document",
+      "title": "Wisconsin Tax Bulletin 234 (July 2026): federal and Wisconsin tax law differences for 2026",
+      "document_id": "Wisconsin Tax Bulletin 234",
+      "publisher": "Wisconsin Department of Revenue",
+      "url": "https://www.revenue.wi.gov/WisconsinTaxBulletin/234-07-31-WTB.pdf",
+      "effective_tax_year": 2026,
+      "retrieved": "2026-12-16",
+      "locator": "7. Mortgage Interest Deduction (sec. 163(h)(3), IRC, excluding subparagraph (F); no mortgage insurance premiums); 8. Charitable Contribution Limitations (50% of the contribution base; the 0.5% floor not adopted); 12. Itemized Deduction Limitation (sec. 68, IRC, as before the 2017 Tax Cuts and Jobs Act: the lesser of 80% or 3% of income over a threshold by filing status; over $200,000 of federal AGI, see the 2026 Schedule I instructions)",
+      "content_sha256": "f7d575f5d68cd0c85731b5a81e61a3df31671a403e8557c6343bfaeef669c823"
+    },
+    "wi-dor-2016-form1-inst": {
+      "ref_id": "wi-dor-2016-form1-inst",
+      "source_type": "wi_dor_document",
+      "title": "2016 Wisconsin Form 1 Instructions",
+      "document_id": "Wisconsin DOR I-111 (2016)",
+      "publisher": "Wisconsin Department of Revenue",
+      "url": "https://www.revenue.wi.gov/dorforms/2016-form1-inst.pdf",
+      "effective_tax_year": 2016,
+      "retrieved": "2026-12-16",
+      "locator": "Line 20 Itemized Deduction Credit, Worksheet for Limited Itemized Deductions: the share of the federal Itemized Deductions Worksheet's limitable deductions left after the limitation (line 4, to 4 places) times home mortgage interest (line 6) and gifts to charity (line 10); medical expenses and investment interest not reduced; a filer owing federal AMT need not limit",
+      "content_sha256": "ce170af2c8e0824572d4e2a42bd2ccbb7f6ecfbc6a1ebaea71fa3a6a6fbf29eb"
     }
   },
   "rules": [
@@ -691,6 +799,165 @@
       ],
       "locator": "Line 13 instructions, example ($20,000 - ($80,000 x 7.5%))",
       "note": "Medical expenses count above this share of federal AGI (IRC 213(a), as on federal Schedule A line 3)."
+    },
+    {
+      "rule_id": "wi.charitable.cash_agi_limit",
+      "value": "0.50",
+      "unit": "rate",
+      "effective_year": 2026,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-170-2022",
+        "wi-stat-71-01-6-n",
+        "wi-dor-2026-schedule-i",
+        "wi-dor-2026-form1-inst",
+        "wi-dor-wtb-234"
+      ],
+      "locator": "IRC 170(b)(1)(A), (G)(i), (H) as amended to December 31, 2022 (s. 71.01(6)(n)); Schedule I Part II line 1c",
+      "note": "Gifts to charity for Schedule 1: cash gifts to public charities up to this share of federal AGI, under the IRC Wisconsin adopts. Its 60% limit ran only through 2025, and it has no 0.5% floor (P.L. 119-21 is not adopted). The excess carries over (wi.charitable.carryover_years)."
+    },
+    {
+      "rule_id": "wi.charitable.carryover_years",
+      "value": "5",
+      "unit": "integer",
+      "effective_year": 2026,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-170-2022",
+        "wi-stat-71-01-6-n",
+        "wi-dor-wtb-234"
+      ],
+      "locator": "IRC 170(d)(1)(A) as amended to December 31, 2022 (s. 71.01(6)(n))",
+      "note": "Gifts over Wisconsin's limit are treated as paid in each of this many succeeding years, oldest first, within what that year's own gifts leave of the limit; what is left after that expires. Wisconsin's carryovers are its own, kept apart from the federal ones."
+    },
+    {
+      "rule_id": "wi.itemized_limitation.applicable_amount.mfj",
+      "value": "408900",
+      "unit": "usd",
+      "effective_year": 2026,
+      "kind": "projected",
+      "method": "Computed by RetireTier, DOR not having published it: $300,000 x (CPI 2016 238.6490 / CPI 2012 228.1494) x (C-CPI-U 2025 177.2058 / C-CPI-U 2016 135.9930) = $408905.52, rounded down to $50 (IRC 68(b)(2), 1(f)(3)-(6) as amended to December 31, 2022). C-CPI-U 2025 uses today's final values, not those of September 2025 the statute names, so DOR's figure may differ by a $50 step or a little more.",
+      "indexing": {
+        "index": "chained_cpi_u",
+        "round": "down",
+        "to": "50"
+      },
+      "refs": [
+        "usc-26-68-2022",
+        "usc-26-1-2022",
+        "bls-cpi-u-c-cpi-u-2011-2016",
+        "bls-c-cpi-u-2024-2026",
+        "wi-dor-wtb-234"
+      ],
+      "locator": "IRC 68(b)(1)(A), (b)(2) as amended to December 31, 2022 (s. 71.01(6)(n))",
+      "note": "Wisconsin's itemized deductions (for the itemized deduction credit) are limited when federal AGI is over this amount (married filing jointly)."
+    },
+    {
+      "rule_id": "wi.itemized_limitation.applicable_amount.hoh",
+      "value": "374800",
+      "unit": "usd",
+      "effective_year": 2026,
+      "kind": "projected",
+      "method": "Computed by RetireTier, DOR not having published it: $275,000 x (CPI 2016 238.6490 / CPI 2012 228.1494) x (C-CPI-U 2025 177.2058 / C-CPI-U 2016 135.9930) = $374830.06, rounded down to $50 (IRC 68(b)(2), 1(f)(3)-(6) as amended to December 31, 2022). C-CPI-U 2025 uses today's final values, not those of September 2025 the statute names, so DOR's figure may differ by a $50 step or a little more.",
+      "indexing": {
+        "index": "chained_cpi_u",
+        "round": "down",
+        "to": "50"
+      },
+      "refs": [
+        "usc-26-68-2022",
+        "usc-26-1-2022",
+        "bls-cpi-u-c-cpi-u-2011-2016",
+        "bls-c-cpi-u-2024-2026",
+        "wi-dor-wtb-234"
+      ],
+      "locator": "IRC 68(b)(1)(B), (b)(2) as amended to December 31, 2022 (s. 71.01(6)(n))",
+      "note": "Wisconsin's itemized deductions (for the itemized deduction credit) are limited when federal AGI is over this amount (head of household)."
+    },
+    {
+      "rule_id": "wi.itemized_limitation.applicable_amount.single",
+      "value": "340750",
+      "unit": "usd",
+      "effective_year": 2026,
+      "kind": "projected",
+      "method": "Computed by RetireTier, DOR not having published it: $250,000 x (CPI 2016 238.6490 / CPI 2012 228.1494) x (C-CPI-U 2025 177.2058 / C-CPI-U 2016 135.9930) = $340754.60, rounded down to $50 (IRC 68(b)(2), 1(f)(3)-(6) as amended to December 31, 2022). C-CPI-U 2025 uses today's final values, not those of September 2025 the statute names, so DOR's figure may differ by a $50 step or a little more.",
+      "indexing": {
+        "index": "chained_cpi_u",
+        "round": "down",
+        "to": "50"
+      },
+      "refs": [
+        "usc-26-68-2022",
+        "usc-26-1-2022",
+        "bls-cpi-u-c-cpi-u-2011-2016",
+        "bls-c-cpi-u-2024-2026",
+        "wi-dor-wtb-234"
+      ],
+      "locator": "IRC 68(b)(1)(C), (b)(2) as amended to December 31, 2022 (s. 71.01(6)(n))",
+      "note": "Wisconsin's itemized deductions (for the itemized deduction credit) are limited when federal AGI is over this amount (single)."
+    },
+    {
+      "rule_id": "wi.itemized_limitation.applicable_amount.mfs",
+      "value": "204450",
+      "unit": "usd",
+      "effective_year": 2026,
+      "kind": "projected",
+      "method": "Half of wi.itemized_limitation.applicable_amount.mfj ($408,900) after its adjustment (IRC 68(b)(1)(D)); computed by RetireTier, DOR not having published it.",
+      "indexing": {
+        "index": "chained_cpi_u",
+        "round": "down",
+        "to": "25"
+      },
+      "refs": [
+        "usc-26-68-2022",
+        "wi-dor-wtb-234"
+      ],
+      "locator": "IRC 68(b)(1)(D) as amended to December 31, 2022",
+      "note": "Married filing separately: half the joint amount. Projected years index it on its own, rounded down to $25 (IRC 1(f)(7)(B)), which can differ from half the projected joint amount by a step."
+    },
+    {
+      "rule_id": "wi.itemized_limitation.rate",
+      "value": "0.03",
+      "unit": "rate",
+      "effective_year": 2026,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-68-2022",
+        "wi-dor-wtb-234"
+      ],
+      "locator": "IRC 68(a)(1) as amended to December 31, 2022",
+      "note": "The reduction is this share of federal AGI over the applicable amount, unless the 80% cap (wi.itemized_limitation.max_share) is less."
+    },
+    {
+      "rule_id": "wi.itemized_limitation.max_share",
+      "value": "0.80",
+      "unit": "rate",
+      "effective_year": 2026,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-68-2022",
+        "wi-dor-wtb-234"
+      ],
+      "locator": "IRC 68(a)(2) as amended to December 31, 2022",
+      "note": "The reduction is at most this share of the deductions it applies to (not medical expenses, investment interest, or casualty, theft and gambling losses: 68(c))."
+    },
+    {
+      "rule_id": "wi.itemized_limitation.ratio_places",
+      "value": "4",
+      "unit": "integer",
+      "effective_year": 2026,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "wi-dor-2016-form1-inst",
+        "wi-dor-wtb-234"
+      ],
+      "locator": "2016 Form 1 instructions, Worksheet for Limited Itemized Deductions, line 4 (\"Carry the decimal to 4 places\")",
+      "note": "Schedule 1's mortgage interest and gifts are multiplied by the share of the limited deductions left after the limitation, to this many places, as DOR's last worksheet for it (2016) did. DOR's 2026 Schedule I instructions, which will give its method, were not yet published on 2026-12-16."
     },
     {
       "rule_id": "wi.school_property_tax_credit.rate",

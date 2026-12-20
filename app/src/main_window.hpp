@@ -109,6 +109,7 @@ class MainWindow : public QMainWindow {
   QLabel* error_banner() const { return error_; }
   QLabel* summary_value() const { return summary_value_; }
   QLabel* summary_best() const { return summary_best_; }
+  QLabel* summary_notes() const { return summary_notes_; }
   const YearTableModel& years_model() const { return years_; }
   const CompareModel& compare_model() const { return compare_; }
   const SearchModel& search_model() const { return search_model_; }

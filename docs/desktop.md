@@ -47,7 +47,9 @@ The status bar shows the folder in use.
   `ending_traditional_tax_rate`, otherwise the balances' total), lifetime
   federal, state and IRMAA tax, whether spending was fully funded (and if not,
   by how much and from when), ending balances, and notes such as projected
-  rules or an unknown IRMAA.
+  rules, an unknown IRMAA, or Wisconsin's IRC 68 limitation (its applicable
+  amounts are RetireTier's estimate until DOR publishes them; the year's
+  note gives the amount, the reduction and what it took off Schedule 1).
   When the file has two or more plans, a framed line under the units names
   the plan with the highest ending value (after tax when the plan sets
   `ending_traditional_tax_rate`), in the dollars the **Dollars** toggle shows,
@@ -125,6 +127,22 @@ first year. Clearing every row removes the object. A file written before
 `deductions` keeps those amounts in `wisconsin_credits`; the panel edits
 them there, and has no insurance premium or carryover rows (they belong in
 `deductions`).
+
+**Wisconsin credits** has the same rows for Wisconsin's own carryover,
+**WI carryover from** each year (`deductions.wi_charitable_carryover`):
+Wisconsin limits gifts to 50% of AGI with no 0.5% floor, so its carryover
+can differ. They are on only when the plan's state is Wisconsin. While the
+file has no Wisconsin carryover, Wisconsin uses the federal one, and each
+row shows that year's federal amount greyed ("federal: 1800"). The first
+change copies the federal years in and then sets that year, so the others
+keep what the form showed. Clearing every row leaves an empty object (no
+Wisconsin carryover) while there is a federal one.
+
+**WI mortgage interest** (`deductions.wi_mortgage_interest`) is the
+interest Wisconsin's limits allow, when it differs from the mortgage
+interest above ($1,000,000 of debt and $100,000 of home equity debt from
+2026, against $750,000 federally). Empty, Wisconsin uses the federal
+amount.
 
 - **Plan**: plan years, description, filing status, survivor filing status,
   state, returns, Social Security COLA, health premium growth, inflation,

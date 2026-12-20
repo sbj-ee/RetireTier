@@ -386,13 +386,25 @@ retiretier::HouseholdYear read_household(const std::string& path) {
       {"mortgage_interest", &Expenses::mortgage_interest},
       {"charitable_gifts", &Expenses::charitable_gifts}};
   const json deductions = j.value("deductions", json::object());
+  // Gifts carried over from earlier years: amounts by contribution year,
+  // oldest first.
+  const auto carryover = [&](const std::string& k, const json& v) {
+    if (!v.is_object()) throw std::invalid_argument("deductions." + k + ": amounts by contribution year");
+    std::map<int, retiretier::Money> years;
+    for (const auto& [y, amount] : v.items()) years[std::stoi(y)] = money(amount);
+    std::vector<retiretier::CharitableCarryover> out;
+    for (const auto& [y, amount] : years) out.push_back({y, amount});
+    return out;
+  };
   for (const auto& [k, v] : deductions.items()) {
-    // Gifts carried over from earlier years: amounts by contribution year.
     if (k == "charitable_carryover") {
-      if (!v.is_object()) throw std::invalid_argument("deductions.charitable_carryover: amounts by contribution year");
-      std::map<int, retiretier::Money> years;
-      for (const auto& [y, amount] : v.items()) years[std::stoi(y)] = money(amount);
-      for (const auto& [y, amount] : years) h.expenses.charitable_carryover.push_back({y, amount});
+      h.expenses.charitable_carryover = carryover(k, v);
+      continue;
+    }
+    if (k == "wi_charitable_carryover") continue;  // below
+    // Wisconsin's deductible mortgage interest, when its limits differ.
+    if (k == "wi_mortgage_interest") {
+      h.expenses.wi_mortgage_interest = money(v);
       continue;
     }
     // Medical care insurance premiums, as in a plan: medical expenses too.
@@ -404,6 +416,10 @@ retiretier::HouseholdYear read_household(const std::string& path) {
     if (it == expense_slots.end()) throw std::invalid_argument("unknown deductions field '" + k + "'");
     h.expenses.*(it->second) = money(v);
   }
+  // Wisconsin's own carryover (its limits differ); not given: the federal.
+  h.expenses.wi_charitable_carryover = deductions.contains("wi_charitable_carryover")
+                                           ? carryover("wi_charitable_carryover", deductions["wi_charitable_carryover"])
+                                           : h.expenses.charitable_carryover;
   // Wisconsin credit inputs: rent; and, in files written before
   // `deductions`, the expenses (interest_paid is mortgage_interest).
   const json credits = j.value("wisconsin_credits", json::object());
@@ -1382,6 +1398,32 @@ int main(int argc, char** argv) {
       line("exemptions", w.exemptions);
       line("taxable income", w.taxable_income);
       line("Wisconsin tax (before credits)", w.tax_before_credits);
+      // Gifts under the IRC Wisconsin adopts, when they differ from the
+      // year's gifts (Schedule I line 1c).
+      if (w.gifts_over_limit > zero || w.gifts_carryover_in > zero) {
+        line("  WI gifts (Sch. I line 1c)", w.gifts);
+        if (w.gifts_over_limit > zero) line("  - over 50% of AGI", w.gifts_over_limit);
+        if (w.gifts_carryover_in > zero) {
+          line("  WI carryover available", w.gifts_carryover_in);
+          line("  WI carryover used", w.gifts_carryover_used);
+        }
+        line("  WI gifts allowed", w.gifts_allowed);
+        if (w.gifts_carryover_expired > zero) line("  WI carryover expired", w.gifts_carryover_expired);
+        for (const auto& c : w.gifts_carryover_next) {
+          line(("  WI carried to next year from " + std::to_string(c.year)).c_str(), c.amount);
+        }
+      }
+      if (h.expenses.wi_mortgage_interest) line("  WI mortgage interest", w.itemized_interest);
+      // IRC 68 as Wisconsin adopts it, over the applicable amount.
+      if (w.itemized_limitation > zero) {
+        line("  WI IRC 68 applicable amount", w.itemized_limitation_threshold);
+        line("  WI limited deductions", w.itemized_limited_deductions);
+        line("  WI IRC 68 reduction", w.itemized_limitation);
+        const std::string share_label = "  WI share left";
+        std::cout << "  " << share_label << std::string(34 - share_label.size(), ' ')
+                  << w.itemized_limitation_share->to_string() << '\n';
+        line("  - interest and gifts limited", w.itemized_limited_away);
+      }
       if (w.itemized_total > zero || w.itemized_deduction_credit > zero) {
         line("  itemized total (Sch. 1 line 5)", w.itemized_total);
         line("- itemized deduction credit", w.itemized_deduction_credit);

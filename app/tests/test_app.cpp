@@ -847,6 +847,90 @@ class AppTest : public QObject {
     QCOMPARE(file()["deductions"]["charitable_carryover"]["2026"], nlohmann::json("500"));
   }
 
+  void summary_notes_wisconsin_irc_68_estimate() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("plan.json"));
+    auto doc = read(kSource + QStringLiteral("/docs/example-plan.json"));
+    doc.erase("variants");
+    MainWindow w(kRules);
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    write(path, doc);
+    w.open(path);
+    QVERIFY(done.wait(20000));
+    QVERIFY(!w.summary_notes()->text().contains(QStringLiteral("IRC 68")));
+
+    // Over the applicable amount: the summary says the amounts are estimates,
+    // and the year's note shows the limitation.
+    doc["recurring_income"]["pensions_annuities"] = "600000";
+    doc["deductions"] = {{"mortgage_interest", "60000"}, {"charitable_gifts", "60000"}};
+    write(path, doc);
+    QVERIFY(done.wait(20000));
+    QVERIFY(w.result());
+    QVERIFY(w.summary_notes()->text().contains(QStringLiteral("Wisconsin's IRC 68 limitation")));
+    QVERIFY(w.summary_notes()->text().contains(QStringLiteral("RetireTier's estimate")));
+    bool noted = false;
+    for (const auto& s : w.result()->nominal[0].years[0].notes) {
+      noted = noted || s.find("Wisconsin IRC 68 limitation") != std::string::npos;
+    }
+    QVERIFY(noted);
+  }
+
+  void editor_edits_wisconsin_charitable_carryover() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("plan.json"));
+    QVERIFY(QFile::copy(kSource + QStringLiteral("/docs/example-plan.json"), path));
+    QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner);
+    const auto file = [&] { return read(path); };
+    PlanEditor ed;
+    ed.load(path);
+    const QString wi25 = QStringLiteral("deductions/wi_charitable_carryover/2025");
+    const auto row = [&](const QString& key) { return ed.findChild<QLineEdit*>(key); };
+    QVERIFY(ed.has_field(wi25));
+    QVERIFY(ed.has_field(QStringLiteral("deductions/wi_charitable_carryover/2021")));
+    QVERIFY(row(wi25)->isEnabled());  // the plan is in Wisconsin
+
+    // Not in the file, Wisconsin's is the federal carryover: shown greyed.
+    QVERIFY(ed.edit(QStringLiteral("deductions/charitable_carryover/2025"), QStringLiteral("4200")));
+    QVERIFY(ed.edit(QStringLiteral("deductions/charitable_carryover/2024"), QStringLiteral("1800")));
+    QCOMPARE(ed.field_text(wi25), QString());
+    QCOMPARE(row(wi25)->placeholderText(), QStringLiteral("federal: 4200"));
+    QVERIFY(!file()["deductions"].contains("wi_charitable_carryover"));
+
+    // The first change copies the federal years in, then sets this one.
+    QVERIFY(ed.edit(wi25, QStringLiteral("$5,100")));
+    QCOMPARE(file()["deductions"]["wi_charitable_carryover"], (nlohmann::json{{"2024", "1800"}, {"2025", "5100"}}));
+    QCOMPARE(ed.field_text(QStringLiteral("deductions/wi_charitable_carryover/2024")), QStringLiteral("1800"));
+    QCOMPARE(row(wi25)->placeholderText(), QStringLiteral("not set"));
+    const auto r = run_plan_file(path, kRules);
+    const auto& wi = r->plans.front().plan.deductions->wi_charitable_carryover;
+    QVERIFY(wi.has_value());
+    QCOMPARE(wi->size(), std::size_t{2});
+    QCOMPARE(wi->back().amount, Money::dollars(5100));
+
+    // Cleared, an empty one stays while there is a federal one: none, not
+    // the federal amounts.
+    QVERIFY(ed.edit(wi25, QString()));
+    QVERIFY(ed.edit(QStringLiteral("deductions/wi_charitable_carryover/2024"), QString()));
+    QCOMPARE(file()["deductions"]["wi_charitable_carryover"], nlohmann::json::object());
+    QCOMPARE(row(wi25)->placeholderText(), QStringLiteral("not set"));
+
+    // Wisconsin's own mortgage interest, in deductions.
+    QVERIFY(ed.edit(QStringLiteral("deductions/wi_mortgage_interest"), QStringLiteral("$38,000")));
+    QCOMPARE(file()["deductions"]["wi_mortgage_interest"], nlohmann::json("38000"));
+    QCOMPARE(run_plan_file(path, kRules)->plans.front().plan.deductions->wi_mortgage_interest->start,
+             Money::dollars(38000));
+    // It needs Wisconsin: the state cannot go while it is there.
+    QVERIFY(!ed.edit(QStringLiteral("state"), QString()));
+    QVERIFY(ed.message()->text().contains(QStringLiteral("wi_mortgage_interest")));
+    QVERIFY(ed.edit(QStringLiteral("deductions/wi_mortgage_interest"), QString()));
+    QVERIFY(!file()["deductions"].contains("wi_mortgage_interest"));
+
+    // Without Wisconsin as the state, the rows are off.
+    QVERIFY(ed.edit(QStringLiteral("state"), QString()));
+    QVERIFY(!row(wi25)->isEnabled());
+    QVERIFY(row(QStringLiteral("deductions/charitable_carryover/2025"))->isEnabled());
+  }
+
   void editor_edits_deductions_where_an_older_file_keeps_them() {
     QTemporaryDir dir;
     const QString path = dir.filePath(QStringLiteral("plan.json"));
@@ -866,6 +950,8 @@ class AppTest : public QObject {
     QVERIFY(!ed.has_field(QStringLiteral("wisconsin_credits/medical_insurance_premiums")));
     QVERIFY(!ed.has_field(QStringLiteral("deductions/medical_insurance_premiums")));
     QVERIFY(!ed.has_field(QStringLiteral("deductions/charitable_carryover/2025")));
+    QVERIFY(!ed.has_field(QStringLiteral("deductions/wi_charitable_carryover/2025")));
+    QVERIFY(!ed.has_field(QStringLiteral("deductions/wi_mortgage_interest")));
     QCOMPARE(ed.field_text(QStringLiteral("wisconsin_credits/growth")), QStringLiteral("2"));
     QVERIFY(ed.edit(QStringLiteral("wisconsin_credits/medical_expenses"), QStringLiteral("7000")));
     QCOMPARE(file()["wisconsin_credits"]["medical_expenses"], nlohmann::json("7000"));

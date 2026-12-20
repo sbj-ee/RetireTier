@@ -11,6 +11,7 @@
 
 using Catch::Matchers::ContainsSubstring;
 using retiretier::Date;
+using retiretier::Decimal;
 using retiretier::Filer;
 using retiretier::Filing;
 using retiretier::FilingStatus;
@@ -267,12 +268,107 @@ TEST_CASE("itemized deduction credit: Schedule 1", "[wisconsin][credits]") {
   CHECK(t.tax == Money::parse("1050.14"));
   CHECK_FALSE(t.credits_barred);
   CHECK_FALSE(t.other_choice_tax);
+  CHECK(t.itemized_interest == Money::dollars(12000));
+
+  // Wisconsin's own mortgage interest, when its limits allow more (the IRC
+  // as amended to December 31, 2022: $1,000,000 and home equity debt).
+  h.expenses.wi_mortgage_interest = Money::dollars(15000);
+  CHECK(both(h).itemized_interest == Money::dollars(15000));
+  CHECK(both(h).itemized_total == Money::dollars(58250));
+  CHECK(both(h).itemized_deduction_credit == Money::parse("2633.78"));  // 5% x (58,250 - 5,574.40)
+  h.expenses.wi_mortgage_interest = Money::dollars(-1);
+  CHECK_THROWS_WITH(both(h), ContainsSubstring("wi_mortgage_interest"));
+  h.expenses.wi_mortgage_interest.reset();
 
   // Below the standard deduction, no itemized credit.
   h.expenses.medical_expenses = Money{};
   h.expenses.mortgage_interest = Money{};
   h.expenses.charitable_gifts = Money::dollars(5000);
   CHECK(both(h).itemized_deduction_credit == Money{});
+}
+
+TEST_CASE("gifts to charity under the IRC Wisconsin adopts: 50% of AGI, no floor, own carryovers", "[wisconsin][credits][gifts]") {
+  // Wisconsin uses the IRC as amended to December 31, 2022 (s. 71.01(6)(n)):
+  // for 2026 cash gifts count up to 50% of federal AGI (the 60% limit ran
+  // through 2025), with no 0.5% floor (Schedule I Part II line 1c).
+  auto h = single_2026(Date{1970, 6, 1});
+  h.income.wages = Money::dollars(90000);  // limit 45,000
+  h.expenses.charitable_gifts = Money::dollars(60000);
+  h.expenses.wi_charitable_carryover = {{2021, Money::dollars(3000)}, {2024, Money::dollars(2000)}};
+  auto t = both(h);
+  CHECK(t.gifts == Money::dollars(60000));
+  CHECK(t.gifts_limit == Money::dollars(45000));
+  CHECK(t.gifts_over_limit == Money::dollars(15000));
+  CHECK(t.gifts_carryover_in == Money::dollars(5000));
+  CHECK(t.gifts_carryover_used == Money{});      // the year's own gifts fill the limit
+  CHECK(t.gifts_carryover_expired == Money::dollars(3000));  // 2021's last year
+  CHECK(t.gifts_allowed == Money::dollars(45000));
+  REQUIRE(t.gifts_carryover_next.size() == 2);
+  CHECK(t.gifts_carryover_next[0].year == 2024);
+  CHECK(t.gifts_carryover_next[0].amount == Money::dollars(2000));
+  CHECK(t.gifts_carryover_next[1].year == 2026);
+  CHECK(t.gifts_carryover_next[1].amount == Money::dollars(15000));
+  CHECK(t.itemized_total == Money::dollars(45000));
+  CHECK(t.itemized_deduction_credit == Money::parse("1971.28"));  // 5% x (45,000 - 5,574.40)
+
+  // Under the limit, the carryovers fill what is left, oldest first; no
+  // floor takes any of it.
+  h.expenses.charitable_gifts = Money::dollars(41000);
+  t = both(h);
+  CHECK(t.gifts_carryover_used == Money::dollars(4000));
+  CHECK(t.gifts_allowed == Money::dollars(45000));
+  CHECK(t.gifts_carryover_expired == Money{});  // 2021's 3,000 used
+  REQUIRE(t.gifts_carryover_next.size() == 1);
+  CHECK(t.gifts_carryover_next[0].year == 2024);
+  CHECK(t.gifts_carryover_next[0].amount == Money::dollars(1000));
+
+  // The federal carryover is the federal return's: Wisconsin's own is used.
+  h.expenses.charitable_carryover = {{2025, Money::dollars(9000)}};
+  CHECK(both(h).gifts_carryover_in == Money::dollars(5000));
+
+  // A Wisconsin carryover older than 5 years has expired.
+  h.expenses.wi_charitable_carryover = {{2020, Money::dollars(1)}};
+  CHECK_THROWS_WITH(both(h), ContainsSubstring("wi_charitable_carryover: 2020 has expired"));
+}
+
+TEST_CASE("IRC 68 as Wisconsin adopts it limits Schedule 1's interest and gifts", "[wisconsin][credits][limitation]") {
+  // Wisconsin Tax Bulletin 234: sec. 68 as before P.L. 115-97. Single,
+  // AGI 400,000, over the computed 2026 applicable amount of 340,750.
+  auto h = single_2026(Date{1970, 6, 1});
+  h.income.wages = Money::dollars(400000);
+  h.expenses.property_tax = Money::dollars(10000);
+  h.expenses.mortgage_interest = Money::dollars(30000);
+  h.expenses.charitable_gifts = Money::dollars(20000);
+  h.expenses.medical_expenses = Money::dollars(40000);
+  auto t = both(h);
+  CHECK(t.itemized_limitation_threshold == Money::dollars(340750));
+  // The taxes count: property tax and Wisconsin's tax before credits (no
+  // SALT limit under the 2022 IRC). Medical expenses do not (68(c)).
+  CHECK(t.itemized_limited_deductions == Money::dollars(60000) + t.tax_before_credits);
+  CHECK(t.tax_before_credits == Money::parse("22123.99"));
+  CHECK(t.itemized_limitation == Money::parse("1777.50"));  // 3% x 59,250, under 80%
+  REQUIRE(t.itemized_limitation_share);
+  CHECK(*t.itemized_limitation_share == Decimal::parse("0.9784"));  // 80,346.49 / 82,123.99
+  CHECK(t.itemized_limited_away == Money::dollars(1080));
+  CHECK(t.itemized_medical == Money::dollars(10000));  // 40,000 - 7.5% x 400,000: not limited
+  CHECK(t.itemized_total == Money::dollars(10000 + 29352 + 19568));
+  CHECK(t.itemized_deduction_credit == Money::parse("2946.00"));  // 5% x 58,920 (standard deduction 0)
+
+  // The 80% cap does not bind here: Wisconsin's own tax (about 7.65% of
+  // income at the top) is among the limited deductions, so 80% of them is
+  // more than 3% of the excess even at $5,000,000.
+  h.income.wages = Money::dollars(5000000);
+  h.expenses.property_tax = Money{};
+  t = both(h);
+  CHECK(t.itemized_limitation == multiply(Money::dollars(5000000 - 340750), Decimal::parse("0.03")));
+  CHECK(t.itemized_limitation < multiply(t.itemized_limited_deductions, Decimal::parse("0.80")));
+
+  // At or under the applicable amount, nothing is limited.
+  h.income.wages = Money::dollars(340750);
+  t = both(h);
+  CHECK(t.itemized_limitation == Money{});
+  CHECK_FALSE(t.itemized_limitation_share);
+  CHECK(t.itemized_total == t.itemized_medical + Money::dollars(50000));
 }
 
 TEST_CASE("credits are not more than the tax", "[wisconsin][credits]") {
