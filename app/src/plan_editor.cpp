@@ -357,7 +357,7 @@ PlanEditor::PlanEditor(QWidget* parent) : QWidget(parent) {
   tabs_->setUsesScrollButtons(true);
   outer->addWidget(tabs_, 1);
 
-  setMinimumWidth(440);
+  setMinimumWidth(480);
   show_message(tr("Open a plan file to edit it."), false);
 }
 
