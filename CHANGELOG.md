@@ -6,6 +6,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.14.2] - 2026-12-20
+
+### Fixed
+
+- **Desktop app using 100% CPU:** the status bar labels that elide long text swapped in the elided text with `setText()` while painting and restored it afterwards. Each `setText()` schedules another repaint, so once a status bar label's text was elided (for example after a plan ran, or in a narrow window) the app repainted without stopping and kept one CPU core busy. The labels now draw their elided text directly and never change their text while painting. Added a Qt regression test that checks the event loop goes idle after the window is shown and resized.
+
 ## [0.14.1] - 2026-12-20
 
 ### Added
