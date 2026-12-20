@@ -2787,6 +2787,7 @@ class AppTest : public QObject {
       w.set_update_transport_for_test(transport);
 
       auto dlg = w.create_update_dialog();
+      dlg->set_auto_install_for_test(false);
       dlg->start_check();
       dlg->start_download_and_verify();
       QVERIFY(!dlg->verified_file_path().isEmpty());
@@ -2892,6 +2893,277 @@ class AppTest : public QObject {
       auto dlg = w.create_update_dialog();
       dlg->start_check();
       QVERIFY(dlg->status_text().contains(QStringLiteral("up to date")));
+    }
+
+    retiretier::set_update_signing_public_key_for_tests({});
+  }
+
+
+  void updater_ux_progress_cancel_skip_and_linux_install_relaunch() {
+    using namespace retiretier;
+    using namespace retiretier::app;
+
+    const auto kp = retiretier::test::make_minisign_test_keypair(0xFEDCBA9876543210ULL);
+    retiretier::set_update_signing_public_key_for_tests(kp.pubkey_b64);
+
+    // 1. Verify Linux install command uses absolute paths only (never a shell).
+    {
+      const QStringList cmd = UpdateDialog::linux_install_command(QStringLiteral("/tmp/retiretier-9.9.9-Linux-amd64.deb"));
+      QCOMPARE(cmd.size(), 5);
+      QCOMPARE(cmd.at(0), QStringLiteral("/usr/bin/pkexec"));
+      QCOMPARE(cmd.at(1), QStringLiteral("/usr/bin/apt"));
+      QCOMPARE(cmd.at(2), QStringLiteral("install"));
+      QCOMPARE(cmd.at(3), QStringLiteral("-y"));
+      QVERIFY(QFileInfo(cmd.at(4)).isAbsolute());
+      QVERIFY(cmd.at(4).endsWith(QStringLiteral("retiretier-9.9.9-Linux-amd64.deb")));
+    }
+
+    // 2. Verify format_download_progress formatting.
+    QCOMPARE(UpdateDialog::format_download_progress(512, 1024), QStringLiteral("512 B / 1.0 KB (50%)"));
+    QCOMPARE(UpdateDialog::format_download_progress(2048, -1), QStringLiteral("2.0 KB downloaded"));
+    QCOMPARE(UpdateDialog::format_download_progress(0, 0), QStringLiteral("Connecting\u2026"));
+
+    // 3. Verify stage_verified_package rejects tampered SHA-256 (TOCTOU protection).
+    {
+      QTemporaryDir src_dir;
+      QVERIFY(src_dir.isValid());
+      const QString src_file = src_dir.filePath(QStringLiteral("pkg.deb"));
+      {
+        QFile f(src_file);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("authentic-deb-bytes");
+      }
+      const QString good_sha = QString::fromStdString(sha256_hex("authentic-deb-bytes"));
+
+      QTemporaryDir good_stage;
+      QString err;
+      const QString staged = UpdateDialog::stage_verified_package(src_file, good_sha, good_stage, &err);
+      QVERIFY2(!staged.isEmpty(), qPrintable(err));
+      QVERIFY(QFile::exists(staged));
+
+      QTemporaryDir bad_stage;
+      QString bad_err;
+      const QString bad_staged = UpdateDialog::stage_verified_package(
+          src_file, QStringLiteral("0000000000000000000000000000000000000000000000000000000000000000"),
+          bad_stage, &bad_err);
+      QVERIFY(bad_staged.isEmpty());
+      QVERIFY(bad_err.contains(QStringLiteral("changed after it was verified")));
+    }
+
+    // Synthetic release fixture with Markdown notes and signed SHA256SUMS.
+    const QByteArray pkg_bytes("synthetic-signed-deb-payload-v9.9.9");
+    const std::string pkg_sha = sha256_hex(
+        std::string_view(pkg_bytes.constData(), static_cast<std::size_t>(pkg_bytes.size())));
+    const std::string sums_text =
+        pkg_sha + "  retiretier-9.9.9-Linux-amd64.deb\n" +
+        pkg_sha + "  retiretier-9.9.9-Linux-arm64.deb\n" +
+        pkg_sha + "  retiretier-9.9.9-Darwin-arm64.dmg\n";
+    const std::string sig_text =
+        retiretier::test::sign_minisign_test(kp, sums_text, "RetireTier v9.9.9 SHA256SUMS", true);
+
+    const QString api_url = QString::fromLatin1(kDefaultReleaseApiUrl);
+    const QString sums_url = QStringLiteral("https://github.com/sbj-ee/RetireTier/releases/download/v9.9.9/SHA256SUMS");
+    const QString sig_url = QStringLiteral("https://github.com/sbj-ee/RetireTier/releases/download/v9.9.9/SHA256SUMS.minisig");
+    const QString deb_url = QStringLiteral("https://github.com/sbj-ee/RetireTier/releases/download/v9.9.9/retiretier-9.9.9-Linux-amd64.deb");
+    const QString deb_arm_url = QStringLiteral("https://github.com/sbj-ee/RetireTier/releases/download/v9.9.9/retiretier-9.9.9-Linux-arm64.deb");
+    const QString dmg_url = QStringLiteral("https://github.com/sbj-ee/RetireTier/releases/download/v9.9.9/retiretier-9.9.9-Darwin-arm64.dmg");
+
+    const QString release_json = QStringLiteral(
+        "{"
+        "\"tag_name\": \"v9.9.9\","
+        "\"name\": \"RetireTier v9.9.9\","
+        "\"body\": \"## Highlights\\n\\n- **Faster** updater UX\\n- Clean relaunch\","
+        "\"html_url\": \"https://github.com/sbj-ee/RetireTier/releases/tag/v9.9.9\","
+        "\"published_at\": \"2026-12-20T18:00:00Z\","
+        "\"draft\": false,"
+        "\"prerelease\": false,"
+        "\"assets\": ["
+        "{\"name\": \"retiretier-9.9.9-Linux-amd64.deb\", \"browser_download_url\": \"%1\", \"size\": %6},"
+        "{\"name\": \"retiretier-9.9.9-Linux-arm64.deb\", \"browser_download_url\": \"%2\", \"size\": %6},"
+        "{\"name\": \"retiretier-9.9.9-Darwin-arm64.dmg\", \"browser_download_url\": \"%3\", \"size\": %6},"
+        "{\"name\": \"SHA256SUMS\", \"browser_download_url\": \"%4\", \"size\": 120},"
+        "{\"name\": \"SHA256SUMS.minisig\", \"browser_download_url\": \"%5\", \"size\": 250}"
+        "]}")
+        .arg(deb_url, deb_arm_url, dmg_url, sums_url, sig_url)
+        .arg(pkg_bytes.size());
+
+    struct ProgressTransport final : UpdateTransport {
+      QMap<QString, UpdateFetchResult> responses;
+      bool emit_progress = true;
+      bool hold_package_for_cancel = false;
+      bool canceled = false;
+      std::function<void(UpdateFetchResult)> held_done;
+
+      void get(const QUrl& url, int, std::function<void(UpdateFetchResult)> done) override {
+        done(responses.value(url.toString(), {false, {}, QStringLiteral("404")}));
+      }
+      void get_with_progress(const QUrl& url, int, UpdateProgressCallback progress,
+                             std::function<void(UpdateFetchResult)> done) override {
+        const auto res = responses.value(url.toString(), {false, {}, QStringLiteral("404")});
+        if (emit_progress && progress && res.ok) {
+          progress(res.body.size() / 2, res.body.size());
+          if (hold_package_for_cancel) {
+            held_done = std::move(done);
+            return;
+          }
+          progress(res.body.size(), res.body.size());
+        }
+        done(res);
+      }
+      void cancel() override {
+        canceled = true;
+        held_done = nullptr;
+      }
+    };
+
+    auto make_transport = [&]() {
+      auto t = std::make_shared<ProgressTransport>();
+      t->responses[api_url] = {true, release_json.toUtf8(), {}};
+      t->responses[sums_url] = {true, QByteArray::fromStdString(sums_text), {}};
+      t->responses[sig_url] = {true, QByteArray::fromStdString(sig_text), {}};
+      t->responses[deb_url] = {true, pkg_bytes, {}};
+      t->responses[deb_arm_url] = {true, pkg_bytes, {}};
+      t->responses[dmg_url] = {true, pkg_bytes, {}};
+      return t;
+    };
+
+    MainWindow w(QStringLiteral(RETIRETIER_SOURCE_DIR "/rules"));
+    PrivacyPolicy policy = w.privacy_policy();
+    policy.network.allow_update_checks = true;
+    w.set_privacy_policy(policy);
+    QTemporaryDir dl_dir;
+    QVERIFY(dl_dir.isValid());
+    w.set_update_download_dir_for_test(dl_dir.path());
+
+    // 4. Offering state: Markdown notes rendered, Install enabled, Skip persists to QSettings.
+    {
+      UpdateDialog::set_skipped_version({});
+      auto t = make_transport();
+      w.set_update_transport_for_test(t);
+      auto dlg = w.create_update_dialog();
+      dlg->start_check();
+      QCOMPARE(dlg->stage(), UpdateStage::Offering);
+      QVERIFY(dlg->install_button()->isEnabled());
+      QVERIFY(dlg->notes_browser()->toPlainText().contains(QStringLiteral("Highlights")));
+      QVERIFY(dlg->notes_browser()->toPlainText().contains(QStringLiteral("Faster")));
+
+      dlg->skip_button()->click();
+      QCOMPARE(UpdateDialog::skipped_version(), QStringLiteral("v9.9.9"));
+      UpdateDialog::set_skipped_version({});
+    }
+
+    // 5. Download progress bar updates and Cancel returns cleanly to Offering.
+    {
+      auto t = make_transport();
+      t->hold_package_for_cancel = true;
+      w.set_update_transport_for_test(t);
+      auto dlg = w.create_update_dialog();
+      dlg->start_check();
+      dlg->start_download_and_verify();
+      QCOMPARE(dlg->stage(), UpdateStage::Downloading);
+      QCOMPARE(dlg->progress_bar()->maximum(), 1000);
+      QVERIFY(dlg->progress_bar()->value() > 0);
+      QVERIFY(dlg->status_text().contains(QStringLiteral("%")));
+
+      dlg->cancel_active();
+      QVERIFY(t->canceled);
+      QCOMPARE(dlg->stage(), UpdateStage::Offering);
+      QVERIFY(dlg->status_text().contains(QStringLiteral("cancelled")));
+    }
+
+    // 6. Mocked Linux installer success (exit 0) -> RestartReady -> Restart handler invoked.
+    {
+      auto t = make_transport();
+      w.set_update_transport_for_test(t);
+      auto dlg = w.create_update_dialog();
+      dlg->set_installer_for_test(QStringLiteral("/bin/sh"),
+                                  {QStringLiteral("-c"), QStringLiteral("test -f \"$1\" && exit 0"),
+                                   QStringLiteral("sh")});
+      bool restarted = false;
+      dlg->set_restart_callbacks([]() { return false; }, []() { return true; },
+                                 []() { return QStringList(); });
+      dlg->set_restart_handler_for_test([&restarted]() { restarted = true; });
+
+      dlg->start_check();
+      dlg->start_download_and_verify();
+      QTRY_COMPARE(dlg->stage(), UpdateStage::RestartReady);
+      QVERIFY(dlg->status_text().contains(QStringLiteral("Restart RetireTier now")));
+      QVERIFY(dlg->restart_button()->isVisibleTo(dlg.get()));
+
+      dlg->restart_now();
+      QVERIFY(restarted);
+    }
+
+    // 7. Mocked Linux installer exit 126 (password prompt dismissed) -> fallback keeps verified .deb.
+    {
+      auto t = make_transport();
+      w.set_update_transport_for_test(t);
+      auto dlg = w.create_update_dialog();
+      dlg->set_installer_for_test(QStringLiteral("/bin/sh"),
+                                  {QStringLiteral("-c"), QStringLiteral("exit 126"), QStringLiteral("sh")});
+      dlg->start_check();
+      dlg->start_download_and_verify();
+      QTRY_COMPARE(dlg->stage(), UpdateStage::Error);
+      QVERIFY(dlg->status_text().contains(QStringLiteral("password prompt was dismissed")));
+      QVERIFY(QFile::exists(dlg->verified_file_path()));
+      QVERIFY(dlg->open_folder_button()->isVisibleTo(dlg.get()));
+      QVERIFY(dlg->retry_button()->isVisibleTo(dlg.get()));
+    }
+
+    // 8. Mocked Linux installer exit 1 (apt failure) -> includes output and keeps verified .deb.
+    {
+      auto t = make_transport();
+      w.set_update_transport_for_test(t);
+      auto dlg = w.create_update_dialog();
+      dlg->set_installer_for_test(QStringLiteral("/bin/sh"),
+                                  {QStringLiteral("-c"),
+                                   QStringLiteral("echo 'dpkg: dependency error'; exit 1"),
+                                   QStringLiteral("sh")});
+      dlg->start_check();
+      dlg->start_download_and_verify();
+      QTRY_COMPARE(dlg->stage(), UpdateStage::Error);
+      QVERIFY(dlg->status_text().contains(QStringLiteral("apt couldn't install")));
+      QVERIFY(dlg->status_text().contains(QStringLiteral("dependency error")));
+      QVERIFY(QFile::exists(dlg->verified_file_path()));
+    }
+
+    // 9. macOS .dmg mode: verifies SHA-256 and opens the .dmg cleanly.
+    {
+      auto t = make_transport();
+      w.set_update_transport_for_test(t);
+      auto dlg = w.create_update_dialog();
+      dlg->set_macos_mode_for_test(true);
+      QString opened_path;
+      dlg->set_open_file_handler_for_test([&opened_path](const QString& path) {
+        opened_path = path;
+        return true;
+      });
+      dlg->start_check();
+      dlg->start_download_and_verify();
+      QCOMPARE(dlg->stage(), UpdateStage::Done);
+      QVERIFY(opened_path.endsWith(QStringLiteral("retiretier-9.9.9-Darwin-arm64.dmg")));
+      QVERIFY(QFile::exists(opened_path));
+      QVERIFY(dlg->status_text().contains(QStringLiteral("disk image is open")));
+    }
+
+    // 10. Release missing platform package disables Install and explains why.
+    {
+      auto t = std::make_shared<ProgressTransport>();
+      const QString no_pkg_json = QStringLiteral(
+          "{"
+          "\"tag_name\": \"v9.9.9\","
+          "\"name\": \"RetireTier v9.9.9\","
+          "\"body\": \"Notes\","
+          "\"html_url\": \"https://github.com/sbj-ee/RetireTier/releases/tag/v9.9.9\","
+          "\"draft\": false,"
+          "\"prerelease\": false,"
+          "\"assets\": []}");
+      t->responses[api_url] = {true, no_pkg_json.toUtf8(), {}};
+      w.set_update_transport_for_test(t);
+      auto dlg = w.create_update_dialog();
+      dlg->start_check();
+      QCOMPARE(dlg->stage(), UpdateStage::Offering);
+      QVERIFY(!dlg->install_button()->isEnabled());
     }
 
     retiretier::set_update_signing_public_key_for_tests({});
