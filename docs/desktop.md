@@ -203,3 +203,9 @@ and save; the error goes.
 - **Change passphrase:** `File > Change Passphrase…` verifies the current passphrase and re-encrypts the file atomically with a fresh salt and nonce.
 - **Lock and auto-lock:** Choose `File > Lock Plan Now` (`Ctrl+L`) or configure `File > Auto-Lock Timeout` (default 15 minutes) to automatically wipe in-memory keys, plaintext, tables, and charts after inactivity and require your passphrase to unlock.
 - See [docs/encryption.md](encryption.md) for the envelope format, CLI commands, and memory-hygiene details.
+
+## Privacy preferences, encrypted-only exports, and OS keychain
+
+- **Offline by default:** The status bar displays `Offline` when both optional network switches (`Allow app update checks` and `Allow tax-rule update checks`) are off. Configure them under `File > Privacy Preferences…`.
+- **Encrypted-only exports and backups:** Enable **Encrypted-only exports and backups** in `File > Privacy Preferences…` to block plaintext JSON `Save As`, PNG chart exports, and unencrypted HTML report exports. Use `File > Create Encrypted Backup…` (writes a `.rtplan` backup with `0600` permissions) and `File > Export Encrypted HTML Report…` (writes an authenticated `.html.enc` envelope).
+- **Optional OS keychain unlock:** When an OS keychain backend is available (macOS Keychain or Linux Secret Service), unlock and Save Encrypted dialogs show an unchecked-by-default **Remember passphrase in OS keychain** option. Saved passphrases unlock the plan on open, rotate automatically when you use `File > Change Passphrase…`, can be cleared with `File > Forget Saved Passphrase`, and appear as an explicit **Unlock with OS Keychain** button on the lock screen (never auto-unlocking right after locking).

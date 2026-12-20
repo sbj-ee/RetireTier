@@ -1,6 +1,6 @@
 # Plan file format
 
-> Plans may be stored as plain JSON or encrypted with a passphrase (`.rtplan`, Argon2id + XChaCha20-Poly1305). See [docs/encryption.md](encryption.md).
+> Plans may be stored as plain JSON or encrypted with a passphrase (`.rtplan`, Argon2id + XChaCha20-Poly1305), with optional encrypted backups/exports, offline-by-default privacy controls, and opt-in OS keychain unlock. See [docs/encryption.md](encryption.md).
 
 `retiretier-cli plan <rules-dir> <plan.json>` runs a plan year by year.
 `retiretier-cli compare <rules-dir> <plan.json>` runs it and its variants side
