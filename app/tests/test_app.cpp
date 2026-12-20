@@ -4,6 +4,7 @@
 #include <QApplication>
 #include <QComboBox>
 #include <QDockWidget>
+#include <QElapsedTimer>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QListWidget>
@@ -54,6 +55,22 @@ using namespace retiretier;
 using namespace retiretier::app;
 
 namespace {
+// Counts paints and layout requests delivered while the event loop runs.
+struct EventCounter : QObject {
+  int paints = 0;
+  int layouts = 0;
+  int resizes = 0;
+  bool eventFilter(QObject*, QEvent* e) override {
+    switch (e->type()) {
+      case QEvent::Paint: ++paints; break;
+      case QEvent::LayoutRequest: ++layouts; break;
+      case QEvent::Resize: ++resizes; break;
+      default: break;
+    }
+    return false;
+  }
+};
+
 
 const QString kSource = QStringLiteral(RETIRETIER_SOURCE_DIR);
 const QString kRules = kSource + QStringLiteral("/rules");
@@ -662,7 +679,7 @@ class AppTest : public QObject {
     QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner);
     const auto file = [&] {
       QFile f(path);
-      f.open(QIODevice::ReadOnly);
+      if (!f.open(QIODevice::ReadOnly)) return QString();
       return QString::fromUtf8(f.readAll());
     };
     const QString original = file();
@@ -2815,6 +2832,132 @@ class AppTest : public QObject {
     QCOMPARE(checked, 4);
   }
 
+  void summary_best_indicator_hidden_for_single_plan() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("plan.json"));
+    write(path, read(kSource + QStringLiteral("/docs/example-claiming.json")));
+    MainWindow w(kRules);
+    w.show();
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    w.open(path);
+    QVERIFY(done.wait(20000));
+    QVERIFY(w.result());
+    QCOMPARE(w.result()->plans.size(), std::size_t{1});
+    QVERIFY(w.summary_best() != nullptr);
+    QVERIFY(w.summary_best()->isHidden());
+    QVERIFY(w.summary_best()->text().isEmpty());
+    QVERIFY(!w.findChild<QLabel*>(QStringLiteral("summary_title"))->text().startsWith(QStringLiteral("Best")));
+    QVERIFY(!w.summary_value()->text().isEmpty());
+  }
+
+  void summary_best_indicator_names_best_plan_in_both_units() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("plan.json"));
+    write(path, read(kSource + QStringLiteral("/docs/example-aca.json")));
+    MainWindow w(kRules);
+    w.show();
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    w.open(path);
+    QVERIFY(done.wait(20000));
+    QVERIFY(w.result());
+    QCOMPARE(w.result()->plans.size(), std::size_t{4});
+    QCOMPARE(w.units_picker()->count(), 2);
+    QVERIFY(w.result()->plans.front().plan.ending_traditional_tax_rate.has_value());
+
+    // Expected winners from the engine's own figures, in the units on show.
+    const auto expected = [&](const std::vector<PlanResult>& results) {
+      Money best = ending_value(results[0]);
+      for (const auto& r : results) best = std::max(best, ending_value(r));
+      QStringList names;
+      for (std::size_t i = 0; i < results.size(); ++i) {
+        if (ending_value(results[i]) == best) names << QString::fromStdString(w.result()->plans[i].name);
+      }
+      return std::pair<Money, QStringList>{best, names};
+    };
+    const auto check_units = [&](const std::vector<PlanResult>& results, const QString& units) {
+      const auto [best, names] = expected(results);
+      QVERIFY(!w.summary_best()->isHidden());
+      const QString text = w.summary_best()->text();
+      for (const QString& name : names) QVERIFY2(text.contains(name.toHtmlEscaped()), qPrintable(text));
+      QVERIFY2(text.contains(dollars(best)), qPrintable(text));
+      QVERIFY2(text.contains(units), qPrintable(text));
+      QVERIFY2(text.contains(QStringLiteral("after-tax ending value")), qPrintable(text));
+      if (names.size() == 1) {
+        QVERIFY2(text.contains(QStringLiteral("Best:")), qPrintable(text));
+      } else {
+        QVERIFY2(text.contains(QStringLiteral("Tie for best:")), qPrintable(text));
+      }
+      // The badge on the title follows the plan on show.
+      for (int i = 0; i < w.plan_picker()->count(); ++i) {
+        w.plan_picker()->setCurrentIndex(i);
+        const QString name = QString::fromStdString(w.result()->plans[static_cast<std::size_t>(i)].name);
+        const bool wins = ending_value(results[static_cast<std::size_t>(i)]) == best;
+        const QString title = w.findChild<QLabel*>(QStringLiteral("summary_title"))->text();
+        QVERIFY2(title.contains(name), qPrintable(title));
+        QCOMPARE(title.startsWith(QStringLiteral("Best · ")), wins);
+        QCOMPARE(w.summary_best()->text().contains(QStringLiteral("This plan")), wins);
+      }
+      w.plan_picker()->setCurrentIndex(0);
+    };
+
+    w.units_picker()->setCurrentIndex(0);
+    QVERIFY(!w.showing_real());
+    check_units(w.result()->nominal, QStringLiteral("in nominal dollars"));
+    const QString nominal_text = w.summary_best()->text();
+
+    w.units_picker()->setCurrentIndex(1);
+    QVERIFY(w.showing_real());
+    check_units(w.result()->real,
+                QStringLiteral("in %1 dollars").arg(w.result()->plans.front().plan.start_year));
+    QVERIFY(w.summary_best()->text() != nominal_text);
+
+    w.units_picker()->setCurrentIndex(0);
+    QCOMPARE(w.summary_best()->text(), nominal_text);
+
+    // Switching to a single-plan file hides it again.
+    const QString single = dir.filePath(QStringLiteral("single.json"));
+    write(single, read(kSource + QStringLiteral("/docs/example-claiming.json")));
+    w.open(single);
+    QVERIFY(done.wait(20000));
+    QCOMPARE(w.result()->plans.size(), std::size_t{1});
+    QVERIFY(w.summary_best()->isHidden());
+  }
+
+  void summary_best_indicator_reports_ties() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("plan.json"));
+    auto doc = read(kSource + QStringLiteral("/docs/example-aca.json"));
+    // A variant identical to the third variant ties with it for the best value.
+    auto copy = doc["variants"][1];
+    copy["name"] = "same as the third variant";
+    doc["variants"].push_back(copy);
+    write(path, doc);
+    MainWindow w(kRules);
+    w.show();
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    w.open(path);
+    QVERIFY(done.wait(20000));
+    QVERIFY(w.result());
+    QCOMPARE(w.result()->plans.size(), std::size_t{5});
+    const auto& res = w.result()->nominal;
+    QCOMPARE(ending_value(res[2]), ending_value(res[4]));
+    Money best = ending_value(res[0]);
+    for (const auto& r : res) best = std::max(best, ending_value(r));
+    QCOMPARE(ending_value(res[2]), best);
+    const QString text = w.summary_best()->text();
+    QVERIFY2(text.contains(QStringLiteral("Tie for best:")), qPrintable(text));
+    QVERIFY2(text.contains(QString::fromStdString(w.result()->plans[2].name).toHtmlEscaped()), qPrintable(text));
+    QVERIFY2(text.contains(QStringLiteral("same as the third variant")), qPrintable(text));
+    QVERIFY2(text.contains(dollars(best)), qPrintable(text));
+    // Both tied plans get the title badge; the others do not.
+    auto* title = w.findChild<QLabel*>(QStringLiteral("summary_title"));
+    w.plan_picker()->setCurrentIndex(4);
+    QVERIFY(title->text().startsWith(QStringLiteral("Best · ")));
+    QVERIFY(w.summary_best()->text().contains(QStringLiteral("This plan ties for best.")));
+    w.plan_picker()->setCurrentIndex(0);
+    QVERIFY(!title->text().startsWith(QStringLiteral("Best")));
+  }
+
   void main_window_minimum_width_stays_compact() {
     MainWindow w(QStringLiteral(RETIRETIER_SOURCE_DIR "/rules"));
     w.set_rules_reference_year_for_test(2026, QStringLiteral("2026-12-20"));
@@ -2877,6 +3020,54 @@ class AppTest : public QObject {
     w.resize(1000, 700);
     for (int i = 0; i < 5; ++i) QApplication::processEvents();
     QVERIFY2(w.width() <= 1000, qPrintable(QStringLiteral("width after resize %1").arg(w.width())));
+  }
+
+  // Regression: the eliding status bar labels used to swap in their elided text
+  // with setText() while painting, which scheduled another repaint, so once a
+  // label's text was elided the GUI thread repainted forever at 100% CPU.
+  void event_loop_goes_idle_after_show_and_resize() {
+    MainWindow w(QStringLiteral(RETIRETIER_SOURCE_DIR "/rules"));
+    w.set_rules_reference_year_for_test(2029, QStringLiteral("2029-06-30"));
+    w.show();
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    w.open(QStringLiteral(RETIRETIER_SOURCE_DIR "/docs/example-compare.json"));
+    QVERIFY(done.wait(20000));
+    for (int i = 0; i < 20 && !w.tabs()->isVisible(); ++i) QTest::qWait(50);
+    QVERIFY(w.tabs()->isVisible());
+    QVERIFY(!w.statusBar()->findChildren<QLabel*>().isEmpty());
+
+    EventCounter counter;
+    qApp->installEventFilter(&counter);
+    const auto settle = [&](const QString& where) {
+      for (int i = 0; i < 10; ++i) QApplication::processEvents();
+      counter.paints = counter.layouts = counter.resizes = 0;
+      QElapsedTimer t;
+      t.start();
+      while (t.elapsed() < 700) QApplication::processEvents(QEventLoop::AllEvents, 50);
+      qApp->removeEventFilter(&counter);
+      qApp->installEventFilter(&counter);
+      const QString msg = QStringLiteral("%1: %2 paints, %3 layout requests, %4 resizes in 700 ms")
+                              .arg(where)
+                              .arg(counter.paints)
+                              .arg(counter.layouts)
+                              .arg(counter.resizes);
+      qInfo("%s", qPrintable(msg));
+      QVERIFY2(counter.paints < 50 && counter.layouts < 50 && counter.resizes < 50, qPrintable(msg));
+    };
+    settle(QStringLiteral("after show"));
+
+    // Narrow window: the status text and the stale-rules banner are elided.
+    w.resize(700, 600);
+    settle(QStringLiteral("after resize to 700"));
+    w.resize(1100, 720);
+    settle(QStringLiteral("after resize to 1100"));
+    w.resize(480, 500);
+    settle(QStringLiteral("after resize to 480"));
+    qApp->removeEventFilter(&counter);
+
+    // The labels still hold their full text (eliding only affects drawing).
+    QVERIFY(w.rules_badge()->text().contains(QStringLiteral("US")));
+    QVERIFY(w.minimumSizeHint().width() <= 1000);
   }
 
   void macos_bundle_resources_discovery() {

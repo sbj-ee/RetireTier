@@ -52,6 +52,12 @@ The status bar shows the folder in use.
   Wisconsin's IRC 68 limitation (its applicable
   amounts are RetireTier's estimate until DOR publishes them; the year's
   note gives the amount, the reduction and what it took off Schedule 1).
+  When the file has two or more plans, a framed line under the units names
+  the plan with the highest ending value (after tax when the plan sets
+  `ending_traditional_tax_rate`), in the dollars the **Dollars** toggle shows,
+  or every plan that ties for it. The title of the plan on show starts with
+  **Best ·** when that plan is the best or ties for best. A single plan shows
+  no such line.
 - **Charts**: three sub-tabs, all following the **Dollars** toggle (nominal
   or start-year dollars) and light/dark desktop theme:
   - **Balances & Tax**: balances at the end of each year by account
