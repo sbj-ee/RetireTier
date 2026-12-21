@@ -23,6 +23,7 @@
 #include <QMouseEvent>
 #include <QScreen>
 #include <QScrollArea>
+#include <QSlider>
 #include <QScrollBar>
 #include <QPainter>
 #include <QProgressBar>
@@ -56,6 +57,7 @@
 #include "passphrase_dialog.hpp"
 #include "privacy_dialog.hpp"
 #include "retiretier/report.hpp"
+#include "retiretier/sankey.hpp"
 #include "retiretier/version.hpp"
 
 namespace retiretier::app {
@@ -646,6 +648,71 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   sc_layout->addWidget(scenario_compare_note_);
   charts_tabs_->addTab(sc_page, tr("Scenario Comparison"));
 
+  // Cashflow Sankey sub-tab.
+  auto* sankey_page = new QWidget(charts_tabs_);
+  auto* sankey_layout = new QVBoxLayout(sankey_page);
+  sankey_layout->setContentsMargins(12, 12, 12, 10);
+  sankey_layout->setSpacing(8);
+  auto* sankey_bar = new QHBoxLayout();
+  sankey_bar->setContentsMargins(0, 0, 0, 0);
+  sankey_bar->setSpacing(6);
+  sankey_bar->addWidget(new QLabel(tr("Year:"), sankey_page));
+  sankey_prev_btn_ = new QPushButton(tr("Prev"), sankey_page);
+  sankey_prev_btn_->setToolTip(tr("Previous plan year"));
+  sankey_year_picker_ = new QComboBox(sankey_page);
+  sankey_year_picker_->setMinimumWidth(84);
+  sankey_next_btn_ = new QPushButton(tr("Next"), sankey_page);
+  sankey_next_btn_->setToolTip(tr("Next plan year"));
+  sankey_year_slider_ = new QSlider(Qt::Horizontal, sankey_page);
+  sankey_year_slider_->setMinimum(0);
+  sankey_year_slider_->setMaximum(0);
+  sankey_year_slider_->setMinimumWidth(60);
+  sankey_year_slider_->setToolTip(tr("Scrub through simulated plan years"));
+  auto* sankey_export = new QPushButton(tr("Export PNG…"), sankey_page);
+  sankey_bar->addWidget(sankey_prev_btn_);
+  sankey_bar->addWidget(sankey_year_picker_);
+  sankey_bar->addWidget(sankey_next_btn_);
+  sankey_bar->addWidget(sankey_year_slider_, 1);
+  sankey_bar->addWidget(sankey_export);
+  sankey_layout->addLayout(sankey_bar);
+
+  sankey_chart_ = new SankeyChartWidget(sankey_page);
+  sankey_note_ = make_label(sankey_page);
+  sankey_note_->setProperty("mutedNote", true);
+  sankey_note_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+  sankey_layout->addWidget(sankey_chart_, 1);
+  sankey_layout->addWidget(sankey_note_);
+  charts_tabs_->addTab(sankey_page, tr("Cashflow Sankey"));
+
+  auto sync_sankey_year = [this](int idx) {
+    if (!sankey_chart_ || sankey_chart_->year_count() == 0) return;
+    const int count = sankey_chart_->year_count();
+    const int clamped = std::clamp(idx, 0, count - 1);
+    {
+      const QSignalBlocker b1(sankey_year_picker_);
+      const QSignalBlocker b2(sankey_year_slider_);
+      sankey_year_picker_->setCurrentIndex(clamped);
+      sankey_year_slider_->setValue(clamped);
+    }
+    sankey_prev_btn_->setEnabled(clamped > 0);
+    sankey_next_btn_->setEnabled(clamped + 1 < count);
+    sankey_chart_->set_year_index(clamped);
+  };
+  connect(sankey_year_picker_, qOverload<int>(&QComboBox::currentIndexChanged), this, sync_sankey_year);
+  connect(sankey_year_slider_, &QSlider::valueChanged, this, sync_sankey_year);
+  connect(sankey_prev_btn_, &QPushButton::clicked, this, [this, sync_sankey_year] {
+    sync_sankey_year(sankey_chart_->year_index() - 1);
+  });
+  connect(sankey_next_btn_, &QPushButton::clicked, this, [this, sync_sankey_year] {
+    sync_sankey_year(sankey_chart_->year_index() + 1);
+  });
+  connect(sankey_export, &QPushButton::clicked, this, [this] {
+    const auto* cur = sankey_chart_->current_sankey();
+    const QString name = cur ? QStringLiteral("cashflow-sankey-%1.png").arg(cur->year)
+                             : QStringLiteral("cashflow-sankey.png");
+    export_chart_png(name, [this](const QString& path) { return sankey_chart_->export_png(path); });
+  });
+
   tabs_->addTab(charts_page_, tr("Charts"));
 
   // Year by year.
@@ -1089,6 +1156,18 @@ void MainWindow::wipe_displayed_data() {
   if (magi_irmaa_chart_) magi_irmaa_chart_->clear();
   if (scenario_compare_chart_) scenario_compare_chart_->clear();
   if (stress_fan_chart_) stress_fan_chart_->clear();
+  if (sankey_chart_) sankey_chart_->clear();
+  if (sankey_year_picker_) {
+    const QSignalBlocker b(sankey_year_picker_);
+    sankey_year_picker_->clear();
+  }
+  if (sankey_year_slider_) {
+    const QSignalBlocker b(sankey_year_slider_);
+    sankey_year_slider_->setRange(0, 0);
+    sankey_year_slider_->setValue(0);
+  }
+  if (sankey_prev_btn_) sankey_prev_btn_->setEnabled(false);
+  if (sankey_next_btn_) sankey_next_btn_->setEnabled(false);
   if (stress_chart_) stress_chart_->clear();
   summary_title_->clear();
   summary_units_->clear();
@@ -1724,6 +1803,36 @@ void MainWindow::fill_charts(const Plan& plan, const PlanResult& r) {
   // Scenario Comparison chart.
   rebuild_variant_toggles();
   fill_scenario_compare();
+
+  // Cashflow Sankey chart.
+  if (sankey_chart_) {
+    const int prev_year = sankey_chart_->current_sankey() ? sankey_chart_->current_sankey()->year : -1;
+    std::vector<CashflowSankey> sankeys;
+    sankeys.reserve(r.years.size());
+    int selected_idx = 0;
+    {
+      const QSignalBlocker b1(sankey_year_picker_);
+      const QSignalBlocker b2(sankey_year_slider_);
+      sankey_year_picker_->clear();
+      for (std::size_t i = 0; i < r.years.size(); ++i) {
+        sankeys.push_back(build_year_sankey(r.years[i]));
+        sankey_year_picker_->addItem(QString::number(r.years[i].year), r.years[i].year);
+        if (r.years[i].year == prev_year) selected_idx = static_cast<int>(i);
+      }
+      const int max_idx = sankeys.empty() ? 0 : static_cast<int>(sankeys.size()) - 1;
+      sankey_year_slider_->setRange(0, max_idx);
+      sankey_year_slider_->setValue(selected_idx);
+      if (!sankeys.empty()) sankey_year_picker_->setCurrentIndex(selected_idx);
+    }
+    sankey_chart_->set_data(tr("Household cashflow") + units, std::move(sankeys));
+    if (sankey_chart_->year_count() > 0) sankey_chart_->set_year_index(selected_idx);
+    const int count = sankey_chart_->year_count();
+    sankey_prev_btn_->setEnabled(count > 0 && selected_idx > 0);
+    sankey_next_btn_->setEnabled(count > 0 && selected_idx + 1 < count);
+    sankey_note_->setText(
+        tr("Sources (left) balance Uses (right) through total household cashflow. "
+           "Step through years above or hover any ribbon for exact figures."));
+  }
 }
 
 void MainWindow::rebuild_variant_toggles() {

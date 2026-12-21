@@ -7,6 +7,7 @@ set(CMAKE_AUTOMOC ON)
 
 add_library(retiretier-app-lib STATIC
   src/annotated_charts.cpp
+  src/sankey_chart.cpp
   src/chart.cpp
   src/format.cpp
   src/models.cpp
