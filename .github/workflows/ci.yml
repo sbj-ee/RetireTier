@@ -1,9 +1,15 @@
 name: CI
 
-# To save runner minutes: changes only to Markdown or to the release
-# workflow skip CI (docs/ also holds the example plans the tests run, so it
-# is not skipped); and macOS (billed at 10x) and the sanitizer build run on
-# pushes to main and by hand, not on pull requests.
+# To save runner minutes: a push to main that changes only Markdown or the
+# release workflow skips CI (docs/ also holds the example plans the tests
+# run, so it is not skipped); and macOS (billed at 10x) and the sanitizer
+# build run on pushes to main and by hand, not on pull requests.
+#
+# Pull requests always run, because main requires the "ubuntu-22.04" and
+# "ubuntu-22.04 (Qt desktop app)" checks and GitHub counts only runs that a
+# pull request starts. When a pull request changes only Markdown or the
+# release workflow, those two jobs still run under the same names but skip
+# their build steps, so they pass in seconds.
 on:
   push:
     branches: [main]
@@ -11,9 +17,6 @@ on:
       - '**/*.md'
       - '.github/workflows/release.yml'
   pull_request:
-    paths-ignore:
-      - '**/*.md'
-      - '.github/workflows/release.yml'
   workflow_dispatch:
 
 permissions:
@@ -24,8 +27,44 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: Changed files
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      code: ${{ steps.files.outputs.code }}
+    steps:
+      - name: Does this change anything besides Markdown and the release workflow?
+        id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" != pull_request ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename')
+          echo "$files"
+          # An empty list, or any file that is not Markdown or the release
+          # workflow, runs the full build.
+          other=$(printf '%s\n' "$files" | grep -vE '\.md$|^\.github/workflows/release\.yml$' || true)
+          if [ -z "$files" ] || [ -n "$other" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Only Markdown or the release workflow changed: the build steps are skipped."
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          fi
+
   build-test:
     name: ${{ matrix.os }}
+    needs: changes
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -34,18 +73,19 @@ jobs:
         os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-22.04"]' || '["ubuntu-22.04", "macos-latest"]') }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+        if: needs.changes.outputs.code == 'true'
         with:
           persist-credentials: false
 
       - name: Install tools (Linux)
-        if: runner.os == 'Linux'
+        if: needs.changes.outputs.code == 'true' && runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ninja-build g++-12 python3-jsonschema libsodium-dev pkg-config
           echo "CXX=g++-12" >> "$GITHUB_ENV"
 
       - name: Install tools (macOS)
-        if: runner.os == 'macOS'
+        if: needs.changes.outputs.code == 'true' && runner.os == 'macOS'
         run: |
           brew list ninja >/dev/null 2>&1 || brew install ninja
           brew list libsodium >/dev/null 2>&1 || brew install libsodium
@@ -54,18 +94,23 @@ jobs:
           echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
 
       - name: Validate rules against JSON Schema
+        if: needs.changes.outputs.code == 'true'
         run: python3 tools/validate_rules_schema.py
 
       - name: Configure
+        if: needs.changes.outputs.code == 'true'
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DRETIRETIER_WERROR=ON
 
       - name: Build
+        if: needs.changes.outputs.code == 'true'
         run: cmake --build build --parallel
 
       - name: Test
+        if: needs.changes.outputs.code == 'true'
         run: ctest --test-dir build --output-on-failure
 
       - name: Rules provenance report
+        if: needs.changes.outputs.code == 'true'
         run: ./build/cli/retiretier-cli validate rules/us-federal/*.json rules/us-wi/*.json
 
   sanitizers:
@@ -99,14 +144,17 @@ jobs:
 
   desktop:
     name: ubuntu-22.04 (Qt desktop app)
+    needs: changes
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+        if: needs.changes.outputs.code == 'true'
         with:
           persist-credentials: false
 
       - name: Install tools and Qt 6
+        if: needs.changes.outputs.code == 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ninja-build g++-12 dpkg-dev \
@@ -114,15 +162,19 @@ jobs:
           echo "CXX=g++-12" >> "$GITHUB_ENV"
 
       - name: Configure
+        if: needs.changes.outputs.code == 'true'
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DRETIRETIER_WERROR=ON -DRETIRETIER_BUILD_QT=ON
 
       - name: Build
+        if: needs.changes.outputs.code == 'true'
         run: cmake --build build --parallel
 
       - name: Test
+        if: needs.changes.outputs.code == 'true'
         run: ctest --test-dir build --output-on-failure
 
       - name: Verify .deb package build
+        if: needs.changes.outputs.code == 'true'
         run: |
           set -euo pipefail
           (cd build && cpack -G DEB)
