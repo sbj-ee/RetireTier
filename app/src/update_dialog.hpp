@@ -101,8 +101,10 @@ class UpdateDialog : public QDialog {
   bool is_busy() const { return busy_; }
 
   // Exposed for unit/UI tests and verification.
-  // Absolute paths only: {"/usr/bin/pkexec", "/usr/bin/apt", "install", "-y", <abs .deb>}.
-  static QStringList linux_install_command(const QString& deb_path);
+  // Absolute paths only:
+  // {"/usr/bin/pkexec", "/usr/lib/retiretier/install-update", <abs .deb>, <sha256>}.
+  static QStringList linux_install_command(const QString& deb_path,
+                                           const QString& expected_sha256);
 
   // Copies a verified package into a fresh private (0700) directory and
   // re-verifies its SHA-256 immediately before handing it to the installer.

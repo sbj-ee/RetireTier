@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(RetireTier
-  VERSION 0.19.0
+  VERSION 0.19.1
   DESCRIPTION "Local, private retirement scenario planner"
   LANGUAGES CXX)
 

@@ -508,8 +508,9 @@ little tax.
 Not modeled: on Schedule A, general sales taxes (instead of income tax),
 personal property taxes, the mortgage interest limits (enter the deductible
 amount), investment interest, gifts of property and their 30% and 50% limits,
-casualty losses and other itemized deductions; in Wisconsin, other credits (earned income credit and so on), the long-term
-care insurance subtraction. For the
+casualty losses and other itemized deductions; in Wisconsin, other credits
+(earned income credit and so on) and the long-term care insurance
+subtraction. For the
 homestead credit: a claimant under 62 who is disabled (only wages qualify
 one under 62), dependents ($500 each), married filing separately, a year of
 marriage, separation or a death (the plan uses the year's return as it is),
@@ -643,8 +644,9 @@ be written with those limits in mind. Each linked section has the details.
   caps), from the account `conversions.source` chooses.
 - **Federal tax**: brackets with 0/15/20% on qualified dividends and
   long-term gains, the standard deduction or Schedule A, the senior
-  deduction, the net investment income tax, capital loss carryovers, and
-  the taxable part of Social Security.
+  deduction, the net investment income tax, the alternative minimum tax
+  ([Alternative minimum tax](#alternative-minimum-tax)), capital loss
+  carryovers, and the taxable part of Social Security.
 - **Wisconsin tax**: the brackets, the 67+ retirement subtraction or the
   credits (whichever leaves less tax), the married-couple credit, the
   itemized deduction credit, the school property tax and homestead credits,
