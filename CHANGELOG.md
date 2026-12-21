@@ -7,6 +7,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Edit Plan… modal dialog & comprehensive plain-English tooltips (Qt 6 desktop app):**
+  - Replaced the permanently docked right-hand `PlanEditor` side panel with a dedicated, resizable modal `EditPlanDialog` opened via **Edit Plan…** (toolbar button, **Edit > Edit Plan…**, or `Ctrl+E`), giving Summary, Years, Charts (including Sankey and Monte Carlo fan chart), and Compare the full main-window width.
+  - Added staged **Apply**, **OK**, and **Cancel** semantics: edits stage and validate in memory without mutating the active plan or file on disk until **Apply** (saves and updates live views while keeping the dialog open) or **OK** (saves and closes); **Cancel** discards unapplied edits cleanly (preserving any prior **Apply**).
+  - Added plain-English tooltips to all 6 editor tabs, every input field, checkbox, selector, list, and action button inside the Edit Plan dialog (255 interactive controls + 6 tabs), plus the **Edit Plan…** toolbar button/action, verified by a recursive headless Qt tooltip-coverage test.
 - **Pre-59½ withdrawal rules (IRC § 72(t), IRS Notice 2022-6, IRC § 408A(d)(4))** across rule packs, core engine, CLI, HTML report, and Qt 6 desktop app:
   - Cited statutory rules added to `rules/us-federal/{2025,2026,2027}.json`: `early_withdrawal.penalty_rate` (10%), `early_withdrawal.penalty_free_age` (59½), `early_withdrawal.rule_of_55_age` (55), `early_withdrawal.sepp_min_years` (5), `early_withdrawal.sepp_max_rate_floor` (5%), and `early_withdrawal.roth_ordering`.
   - **10% early-withdrawal penalty**: applies to pre-59½ traditional distributions and non-qualified Roth earnings, integrated into `PlanYear::early_withdrawal_penalty`, `total_tax`, cashflow funding gross-up, Sankey outflows, `--real` deflation, report JSON/HTML, CLI tables/CSV, and click-to-explain citations.

@@ -9,7 +9,6 @@
 #include <QCloseEvent>
 #include <QComboBox>
 #include <QCoreApplication>
-#include <QDockWidget>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -893,27 +892,26 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
 
   setCentralWidget(central);
 
-  // The plan editor, beside the results so a change shows as it runs.
-  editor_dock_ = new QDockWidget(tr("Edit plan"), this);
-  editor_dock_->setObjectName(QStringLiteral("editor_dock"));
-  editor_dock_->setFeatures(QDockWidget::DockWidgetClosable | QDockWidget::DockWidgetMovable);
-  editor_ = new PlanEditor(editor_dock_);
-  editor_dock_->setWidget(editor_);
-  addDockWidget(Qt::RightDockWidgetArea, editor_dock_);
-  resizeDocks({editor_dock_}, {420}, Qt::Horizontal);
-  auto* toggle_editor = editor_dock_->toggleViewAction();
-  toggle_editor->setText(tr("Edit plan"));
-  toggle_editor->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_E));
+  // Modal Edit Plan dialog so Summary, Years, Charts, and Compare always get the full window width.
+  edit_plan_dialog_ = new EditPlanDialog(this);
+  editor_ = edit_plan_dialog_->editor();
+  edit_plan_action_ = new QAction(tr("Edit Plan…"), this);
+  edit_plan_action_->setIconText(tr("Edit Plan…"));
+  edit_plan_action_->setObjectName(QStringLiteral("action_edit_plan"));
+  edit_plan_action_->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_E));
+  edit_plan_action_->setToolTip(
+      tr("Open the Edit Plan dialog (Ctrl+E) to modify plan settings, people, income, brokerage, "
+         "real estate & life events, and scenario variants."));
+  connect(edit_plan_action_, &QAction::triggered, this, &MainWindow::open_edit_plan_dialog);
   edit_menu->addSeparator();
-  edit_menu->addAction(toggle_editor);
-  view_menu->addSeparator();
-  view_menu->addAction(toggle_editor);
+  edit_menu->addAction(edit_plan_action_);
   auto* bar_spacer = new QWidget(bar);
   bar_spacer->setFixedWidth(12);
   bar->addWidget(bar_spacer);
   edit_plan_button_ = new QToolButton(bar);
   edit_plan_button_->setObjectName(QStringLiteral("edit_plan_button"));
-  edit_plan_button_->setDefaultAction(toggle_editor);
+  edit_plan_button_->setDefaultAction(edit_plan_action_);
+  edit_plan_button_->setToolTip(edit_plan_action_->toolTip());
   edit_plan_button_->setAutoRaise(false);
   edit_plan_button_->setToolButtonStyle(Qt::ToolButtonTextOnly);
   edit_plan_button_->setCursor(Qt::PointingHandCursor);
@@ -1087,7 +1085,6 @@ bool MainWindow::open_encrypted(const QString& path, SecureBuffer passphrase, QS
   locked_ = false;
   locked_dirty_envelope_.reset();
   lock_panel_->hide();
-  editor_dock_->setVisible(true);
 
   QSettings().setValue(QStringLiteral("last_plan"), QFileInfo(path).absoluteFilePath());
   if (session_.rules_dir().isEmpty()) {
@@ -1220,7 +1217,9 @@ void MainWindow::lock_plan(const QString& reason) {
     passphrase_.reset();
   }
 
-  editor_was_visible_before_lock_ = editor_dock_->isVisible();
+  if (edit_plan_dialog_ && edit_plan_dialog_->isVisible()) {
+    edit_plan_dialog_->hide();
+  }
   editor_->clear_sensitive_state();
   wipe_displayed_data();
 
@@ -1228,7 +1227,6 @@ void MainWindow::lock_plan(const QString& reason) {
   tabs_->hide();
   error_->hide();
   empty_->hide();
-  editor_dock_->hide();
   clear_line_edit_secure(unlock_input_);
   unlock_error_->hide();
   lock_reason_label_->setText(reason.isEmpty() ? tr("Plan locked.") : reason);
@@ -1268,7 +1266,6 @@ bool MainWindow::unlock_plan(SecureBuffer passphrase, QString* error_out) {
   unlock_error_->hide();
   clear_line_edit_secure(unlock_input_);
   lock_panel_->hide();
-  if (editor_was_visible_before_lock_) editor_dock_->show();
 
   editor_->set_encryption(true, &*passphrase_, kdf_profile_);
   editor_->load(path);
@@ -1343,6 +1340,7 @@ void MainWindow::update_security_ui() {
     forget_keychain_action_->setEnabled(has_plan && encrypted_ && keychain_ && keychain_->is_available());
   }
   if (lock_now_action_) lock_now_action_->setEnabled(has_plan && encrypted_ && !locked_);
+  if (edit_plan_action_) edit_plan_action_->setEnabled(!locked_);
   if (network_badge_) {
     if (privacy_policy_.network.is_fully_offline()) {
       network_badge_->setText(privacy_policy_.encrypted_only_exports ? tr("Offline | Encrypted-Only") : tr("Offline"));
@@ -1517,6 +1515,12 @@ bool MainWindow::confirm_unsaved() {
   if (choice == QMessageBox::Save) return editor_->commit_pending();
   editor_->revert_pending();
   return true;
+}
+
+void MainWindow::open_edit_plan_dialog() {
+  if (locked_ || !edit_plan_dialog_) return;
+  const QString display_name = session_.path().isEmpty() ? QString() : QFileInfo(session_.path()).fileName();
+  edit_plan_dialog_->open_for_editing(display_name);
 }
 
 void MainWindow::choose_file() {

@@ -401,6 +401,9 @@ void PlanEditor::update_dirty() {
       }
     }
   }
+  if (!now_dirty && staged_mode_ && staged_baseline_ && text_ && text_->text() != *staged_baseline_) {
+    now_dirty = true;
+  }
   if (now_dirty != dirty_) {
     dirty_ = now_dirty;
     emit dirty_changed(dirty_);
@@ -434,6 +437,11 @@ void PlanEditor::clear_sensitive_state(bool emit_signals) {
     if (!s.empty()) secure_zero(s.data(), s.size());
   }
   redo_.clear();
+  if (staged_baseline_) {
+    if (!staged_baseline_->empty()) secure_zero(staged_baseline_->data(), staged_baseline_->size());
+    staged_baseline_.reset();
+  }
+  staged_mode_ = false;
   if (passphrase_) {
     passphrase_->clear();
     passphrase_.reset();
@@ -541,6 +549,10 @@ void PlanEditor::load(const QString& path) {
   if (path == path_ && text_ && content_buf.as_string_view() == text_->text()) {
     content_buf.clear();
     return;  // ours, or unchanged
+  }
+  if (staged_mode_ && path == path_ && staged_baseline_ && content_buf.as_string_view() == *staged_baseline_) {
+    content_buf.clear();
+    return;  // keep in-memory staged edits while modal dialog is open
   }
   path_ = path;
   encrypted_ = was_encrypted;
@@ -655,32 +667,57 @@ void PlanEditor::build() {
   QVBoxLayout* plan_layout = nullptr;
   QWidget* plan_tab = make_scroll_tab(tabs_, &plan_layout);
   build_plan_tab(plan_layout);
-  tabs_->addTab(plan_tab, tr("Plan"));
+  const int plan_idx = tabs_->addTab(plan_tab, tr("Plan"));
+  tabs_->setTabToolTip(
+      plan_idx,
+      tr("Core plan years, filing status, state tax rules (WI, AZ, FL, TN, TX), returns, spending, Roth "
+         "conversions, withdrawal limits, deductions, cash buckets, MAGI history, and Form SSA-44 overrides."));
 
   QVBoxLayout* people_layout = nullptr;
   QWidget* people_tab = make_scroll_tab(tabs_, &people_layout);
   build_people_tab(people_layout);
-  tabs_->addTab(people_tab, tr("People"));
+  const int people_idx = tabs_->addTab(people_tab, tr("People"));
+  tabs_->setTabToolTip(
+      people_idx,
+      tr("Birth dates, retirement and death dates, starting Traditional and Roth balances, Social Security, "
+         "Medicare, workplace wages and 401(k) contributions, and pre-59½ withdrawal rules (Rule of 55, "
+         "72(t) SEPP, and Roth contribution basis)."));
 
   QVBoxLayout* income_layout = nullptr;
   QWidget* income_tab = make_scroll_tab(tabs_, &income_layout);
   build_income_tab(income_layout);
-  tabs_->addTab(income_tab, tr("Income"));
+  const int income_idx = tabs_->addTab(income_tab, tr("Income"));
+  tabs_->setTabToolTip(
+      income_idx,
+      tr("Recurring annual income outside Social Security and account withdrawals: pensions, annuities, wages, "
+         "adjustments to income, taxable/U.S. government/municipal interest, dividends, and realized capital gains."));
 
   QVBoxLayout* brokerage_layout = nullptr;
   QWidget* brokerage_tab = make_scroll_tab(tabs_, &brokerage_layout);
   build_brokerage_tab(brokerage_layout);
-  tabs_->addTab(brokerage_tab, tr("Brokerage"));
+  const int brokerage_idx = tabs_->addTab(brokerage_tab, tr("Brokerage"));
+  tabs_->setTabToolTip(
+      brokerage_idx,
+      tr("Taxable brokerage account market value, cost basis, dividend yield, qualified share, price return, "
+         "step-up in basis at death, and planned annual sales."));
 
   QVBoxLayout* events_layout = nullptr;
   QWidget* events_tab = make_scroll_tab(tabs_, &events_layout);
   build_events_tab(events_layout);
-  tabs_->addTab(events_tab, tr("Real Estate && Events"));
+  const int events_idx = tabs_->addTab(events_tab, tr("Real Estate && Events"));
+  tabs_->setTabToolTip(
+      events_idx,
+      tr("Pre-existing mortgages and year-specific life events: home purchases, home sales (IRC § 121 "
+         "primary-residence exclusion), mortgage payoffs, one-off expenses or inflows, and cash-to-brokerage transfers."));
 
   QVBoxLayout* variants_layout = nullptr;
   QWidget* variants_tab = make_scroll_tab(tabs_, &variants_layout);
   build_variants_tab(variants_layout);
-  tabs_->addTab(variants_tab, tr("Variants"));
+  const int variants_idx = tabs_->addTab(variants_tab, tr("Variants"));
+  tabs_->setTabToolTip(
+      variants_idx,
+      tr("Create and edit scenario variants (JSON merge patches over the base plan) to compare strategies "
+         "side by side in the Compare tab."));
 
   if (prev_tab >= 0 && prev_tab < tabs_->count()) {
     tabs_->setCurrentIndex(prev_tab);
@@ -703,9 +740,12 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
   add(plan, parent, tr("Name"), QStringLiteral("name"), Kind::Text, true, tr("Shown when comparing with the variants"));
   add(plan, parent, tr("Description"), QStringLiteral("description"), Kind::Text, true,
       tr("Optional note about this plan"));
-  add(plan, parent, tr("First year"), QStringLiteral("start_year"), Kind::Year, false);
-  add(plan, parent, tr("Last year"), QStringLiteral("end_year"), Kind::Year, false);
-  add(plan, parent, tr("Filing status"), QStringLiteral("filing_status"), Kind::Choice, false, {},
+  add(plan, parent, tr("First year"), QStringLiteral("start_year"), Kind::Year, false,
+      tr("First four-digit calendar year of the projection (e.g. 2026). Starting balances are as of December 31 of the prior year."));
+  add(plan, parent, tr("Last year"), QStringLiteral("end_year"), Kind::Year, false,
+      tr("Final four-digit calendar year of the projection (e.g. 2055). Must be on or after First year."));
+  add(plan, parent, tr("Filing status"), QStringLiteral("filing_status"), Kind::Choice, false,
+      tr("Federal tax filing status: single, mfj (married filing jointly), mfs (married filing separately), hoh (head of household), or qss (qualifying surviving spouse). Determines tax brackets, standard deduction, IRMAA tiers, and ACA thresholds."),
       {QStringLiteral("single"), QStringLiteral("mfj"), QStringLiteral("mfs"), QStringLiteral("hoh"),
        QStringLiteral("qss")});
   add(plan, parent, tr("Lived with spouse"), QStringLiteral("lived_with_spouse"), Kind::Flag, true,
@@ -714,7 +754,8 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
   add(plan, parent, tr("Survivor filing status"), QStringLiteral("survivor_filing_status"), Kind::Choice, true,
       tr("After a death in a joint plan: single (default) or qss"),
       {QString(), QStringLiteral("single"), QStringLiteral("qss")});
-  add(plan, parent, tr("State"), QStringLiteral("state"), Kind::Choice, true, tr("Empty: federal only"),
+  add(plan, parent, tr("State"), QStringLiteral("state"), Kind::Choice, true,
+      tr("State income tax rule pack: us-wi (Wisconsin), us-az (Arizona), us-fl (Florida, no state income tax), us-tn (Tennessee, no state income tax), or us-tx (Texas, no state income tax). Leave empty for federal taxes only."),
       {QString(), QStringLiteral("us-wi"), QStringLiteral("us-az"), QStringLiteral("us-fl"), QStringLiteral("us-tn"),
        QStringLiteral("us-tx")});
   add(plan, parent, tr("WI exclude conversions"), QStringLiteral("wisconsin_exclude_conversions"), Kind::Flag, true,
@@ -732,9 +773,12 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
   QFormLayout* money = add_section(layout, parent, tr("Spending and cash"));
   add(money, parent, tr("Spending"), QStringLiteral("spending"), Kind::Money, true,
       tr("After-tax spending in first-year dollars. Empty: taxes are only reported"));
-  add(money, parent, tr("Spending growth %"), QStringLiteral("spending_growth"), Kind::Rate, true);
-  add(money, parent, tr("Cash balance"), QStringLiteral("cash_balance"), Kind::Money, true);
-  add(money, parent, tr("Cash return %"), QStringLiteral("cash_return"), Kind::Rate, true);
+  add(money, parent, tr("Spending growth %"), QStringLiteral("spending_growth"), Kind::Rate, true,
+      tr("Annual percentage rate that after-tax spending grows each year (e.g. 2.5 for 2.5%). Leave empty for 0%."));
+  add(money, parent, tr("Cash balance"), QStringLiteral("cash_balance"), Kind::Money, true,
+      tr("Starting taxable cash balance in dollars on December 31 before First year (leave empty if using named Cash buckets below)."));
+  add(money, parent, tr("Cash return %"), QStringLiteral("cash_return"), Kind::Rate, true,
+      tr("Annual interest yield percentage earned on the single Cash balance (e.g. 4 for 4%), taxed as ordinary interest. Leave empty for 0%."));
   add(money, parent, tr("Withdrawal order"), QStringLiteral("withdrawal_order"), Kind::Choice, true,
       tr("What pays spending first after income and cash. Empty: brokerage first"),
       {QString(), QStringLiteral("brokerage_first"), QStringLiteral("traditional_first")});
@@ -753,9 +797,12 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
   add(conv, parent, tr("Strategy"), QStringLiteral("conversions/strategy"), Kind::Choice, true,
       tr("fill_bracket fills a tax bracket each year; fixed amounts by year are edited in the file"),
       {QString(), QStringLiteral("none"), QStringLiteral("fill_bracket"), QStringLiteral("fixed")});
-  add(conv, parent, tr("Fill up to bracket %"), QStringLiteral("conversions/fill_rate"), Kind::Rate, true);
-  add(conv, parent, tr("From year"), QStringLiteral("conversions/first_year"), Kind::Year, true);
-  add(conv, parent, tr("Through year"), QStringLiteral("conversions/last_year"), Kind::Year, true);
+  add(conv, parent, tr("Fill up to bracket %"), QStringLiteral("conversions/fill_rate"), Kind::Rate, true,
+      tr("Target federal marginal tax bracket percentage to fill with Roth conversions each year (e.g. 22 or 24) when Strategy is fill_bracket."));
+  add(conv, parent, tr("From year"), QStringLiteral("conversions/first_year"), Kind::Year, true,
+      tr("First four-digit calendar year to perform Roth conversions (leave empty to start in First year)."));
+  add(conv, parent, tr("Through year"), QStringLiteral("conversions/last_year"), Kind::Year, true,
+      tr("Last four-digit calendar year to perform Roth conversions (leave empty to continue through Last year)."));
   add(conv, parent, tr("Stay within IRMAA tier"), QStringLiteral("conversions/max_irmaa_tier"), Kind::Integer, true,
       tr("0 is no surcharge"));
   add(conv, parent, tr("Keep income under % of poverty line"), QStringLiteral("conversions/max_aca_income_percent"),
@@ -853,10 +900,12 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
   QFormLayout* clc = add_section(layout, parent, tr("Capital loss carryovers"));
   add(clc, parent, tr("Federal short-term"), QStringLiteral("capital_loss_carryover/short_term"), Kind::Money, true,
       tr("Positive amount carried into the first year (Schedule D)"));
-  add(clc, parent, tr("Federal long-term"), QStringLiteral("capital_loss_carryover/long_term"), Kind::Money, true);
+  add(clc, parent, tr("Federal long-term"), QStringLiteral("capital_loss_carryover/long_term"), Kind::Money, true,
+      tr("Positive federal long-term capital loss carryover in dollars carried into First year (Schedule D)."));
   add(clc, parent, tr("Wisconsin short-term"), QStringLiteral("capital_loss_carryover/wi_short_term"), Kind::Money,
-      true, tr("Schedule WD carryover"));
-  add(clc, parent, tr("Wisconsin long-term"), QStringLiteral("capital_loss_carryover/wi_long_term"), Kind::Money, true);
+      true, tr("Positive Wisconsin short-term capital loss carryover in dollars carried into First year (Schedule WD)."));
+  add(clc, parent, tr("Wisconsin long-term"), QStringLiteral("capital_loss_carryover/wi_long_term"), Kind::Money, true,
+      tr("Positive Wisconsin long-term capital loss carryover in dollars carried into First year (Schedule WD)."));
 
   // The estate tax warning: what the estate holds beyond the plan's accounts.
   QFormLayout* estate = add_section(layout, parent, tr("Estate"));
@@ -883,6 +932,7 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
   cb_v->addWidget(cb_intro);
   cash_bucket_list_ = new QListWidget(cb_box);
   cash_bucket_list_->setObjectName(QStringLiteral("cash_bucket_list"));
+  cash_bucket_list_->setToolTip(tr("Configured named cash buckets. Select a bucket to edit or remove it."));
   cash_bucket_list_->setMaximumHeight(96);
   cb_v->addWidget(cash_bucket_list_);
   auto* cb_form = new QFormLayout();
@@ -890,14 +940,20 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
   cash_bucket_name_ = new QLineEdit(cb_box);
   cash_bucket_name_->setObjectName(QStringLiteral("cash_bucket_name"));
   cash_bucket_name_->setPlaceholderText(tr("e.g. House Fund"));
+  cash_bucket_name_->setToolTip(tr("Unique name identifying this cash bucket (e.g. Emergency Fund or Treasury Ladder)."));
   cash_bucket_balance_ = new QLineEdit(cb_box);
   cash_bucket_balance_->setObjectName(QStringLiteral("cash_bucket_balance"));
   cash_bucket_balance_->setPlaceholderText(tr("e.g. 50000"));
+  cash_bucket_balance_->setToolTip(tr("Starting balance of this cash bucket in dollars on December 31 before First year."));
   cash_bucket_rate_ = new QLineEdit(cb_box);
   cash_bucket_rate_->setObjectName(QStringLiteral("cash_bucket_rate"));
   cash_bucket_rate_->setPlaceholderText(tr("e.g. 4 (for 4%)"));
+  cash_bucket_rate_->setToolTip(tr("Annual interest yield percentage earned on this cash bucket (e.g. 4 for 4%)."));
   cash_bucket_tax_ = new QComboBox(cb_box);
   cash_bucket_tax_->setObjectName(QStringLiteral("cash_bucket_tax"));
+  cash_bucket_tax_->setToolTip(
+      tr("Tax treatment of this bucket's interest: ordinary (federal + state taxable), treasury (state tax-exempt), "
+         "municipal (federal tax-exempt; counts in IRMAA/SS provisional income), or i_bond (federal tax deferred until redeemed)."));
   for (const QString& c : {QStringLiteral("ordinary"), QStringLiteral("treasury"), QStringLiteral("municipal"),
                            QStringLiteral("i_bond")}) {
     cash_bucket_tax_->addItem(c);
@@ -909,10 +965,14 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
   cash_bucket_accrued_ = new QLineEdit(cb_box);
   cash_bucket_accrued_->setObjectName(QStringLiteral("cash_bucket_accrued"));
   cash_bucket_accrued_->setPlaceholderText(tr("0 (optional I-bond accrued interest)"));
+  cash_bucket_accrued_->setToolTip(
+      tr("Prior deferred Series I bond interest in dollars already accrued before First year (taxed federally when redeemed; state tax-exempt)."));
   cash_bucket_accrued_->setEnabled(false);
   cash_bucket_priority_ = new QLineEdit(cb_box);
   cash_bucket_priority_->setObjectName(QStringLiteral("cash_bucket_priority"));
   cash_bucket_priority_->setPlaceholderText(tr("0 (lower drawn first)"));
+  cash_bucket_priority_->setToolTip(
+      tr("Whole-number withdrawal priority for spending shortfalls: lower numbers are drawn first (default 0)."));
   cash_bucket_exclude_ = new QCheckBox(tr("Ring-fence from withdrawals"), cb_box);
   cash_bucket_exclude_->setToolTip(tr("Exclude from automatic withdrawals (ring-fence)"));
   cash_bucket_exclude_->setObjectName(QStringLiteral("cash_bucket_exclude"));
@@ -928,8 +988,10 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
   auto* cb_btns = new QHBoxLayout();
   auto* cb_save = new QPushButton(tr("Add / Update bucket"), cb_box);
   cb_save->setObjectName(QStringLiteral("cash_bucket_save"));
+  cb_save->setToolTip(tr("Add a new named cash bucket or update the bucket with the matching Name."));
   cash_bucket_remove_ = new QPushButton(tr("Remove bucket"), cb_box);
   cash_bucket_remove_->setObjectName(QStringLiteral("cash_bucket_remove"));
+  cash_bucket_remove_->setToolTip(tr("Remove the selected cash bucket from the plan."));
   cb_btns->addWidget(cb_save);
   cb_btns->addWidget(cash_bucket_remove_);
   cb_btns->addStretch(1);
@@ -1006,19 +1068,25 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
   magi_list_ = new QListWidget(magi_box);
   magi_list_->setObjectName(QStringLiteral("magi_history_list"));
   magi_list_->setMaximumHeight(90);
+  magi_list_->setToolTip(
+      tr("Prior tax-year MAGI entries used for Medicare IRMAA's two-year lookback (e.g. 2024 and 2025 for a 2026 start year). Select a year to edit or remove it."));
   magi_v->addWidget(magi_list_);
   auto* magi_form = new QFormLayout();
   magi_form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
   magi_year_ = new QLineEdit(magi_box);
   magi_year_->setPlaceholderText(tr("e.g. 2024"));
+  magi_year_->setToolTip(tr("Four-digit prior tax year for the IRMAA two-year lookback (e.g. 2024)."));
   magi_amount_ = new QLineEdit(magi_box);
   magi_amount_->setPlaceholderText(tr("e.g. 140000"));
+  magi_amount_->setToolTip(tr("Modified Adjusted Gross Income (AGI plus tax-exempt interest) in dollars for that prior tax year."));
   magi_filing_ = new QComboBox(magi_box);
+  magi_filing_->setToolTip(tr("Federal filing status on that prior year's tax return (used to select the IRMAA tier table)."));
   for (const QString& c : {QStringLiteral("mfj"), QStringLiteral("single"), QStringLiteral("mfs"),
                            QStringLiteral("hoh"), QStringLiteral("qss")}) {
     magi_filing_->addItem(c);
   }
   magi_lived_ = new QComboBox(magi_box);
+  magi_lived_->setToolTip(tr("For married filing separately (mfs) in that prior year: whether you lived with your spouse at any time during the year (affects IRMAA tiers)."));
   magi_lived_->addItem(tr("(not set)"));
   magi_lived_->addItem(QStringLiteral("true"));
   magi_lived_->addItem(QStringLiteral("false"));
@@ -1029,7 +1097,9 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
   magi_v->addLayout(magi_form);
   auto* magi_btns = new QHBoxLayout();
   auto* magi_save = new QPushButton(tr("Add / Update year"), magi_box);
+  magi_save->setToolTip(tr("Add or update the MAGI history entry for the four-digit Year entered above."));
   magi_remove_ = new QPushButton(tr("Remove year"), magi_box);
+  magi_remove_->setToolTip(tr("Remove the selected MAGI history year from the plan."));
   magi_btns->addWidget(magi_save);
   magi_btns->addWidget(magi_remove_);
   magi_btns->addStretch(1);
@@ -1094,16 +1164,21 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
   ssa_v->addWidget(ssa_intro);
   ssa44_list_ = new QListWidget(ssa_box);
   ssa44_list_->setObjectName(QStringLiteral("ssa44_list"));
+  ssa44_list_->setToolTip(
+      tr("Calendar years where Form SSA-44 life-changing event relief is claimed, so Medicare IRMAA uses that year's MAGI instead of the two-year lookback."));
   ssa44_list_->setMaximumHeight(70);
   ssa_v->addWidget(ssa44_list_);
   auto* ssa_row = new QHBoxLayout();
   ssa44_year_ = new QLineEdit(ssa_box);
   ssa44_year_->setObjectName(QStringLiteral("ssa44_year"));
   ssa44_year_->setPlaceholderText(tr("year, e.g. 2028"));
+  ssa44_year_->setToolTip(tr("Four-digit calendar year in which to apply Form SSA-44 IRMAA lookback override (e.g. retirement year)."));
   ssa44_add_ = new QPushButton(tr("Add year"), ssa_box);
   ssa44_add_->setObjectName(QStringLiteral("ssa44_add"));
+  ssa44_add_->setToolTip(tr("Add the four-digit year entered on the left as a Form SSA-44 IRMAA override year."));
   ssa44_remove_ = new QPushButton(tr("Remove year"), ssa_box);
   ssa44_remove_->setObjectName(QStringLiteral("ssa44_remove"));
+  ssa44_remove_->setToolTip(tr("Remove the selected Form SSA-44 override year from the plan."));
   ssa_row->addWidget(ssa44_year_, 1);
   ssa_row->addWidget(ssa44_add_);
   ssa_row->addWidget(ssa44_remove_);
@@ -1135,9 +1210,9 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
   });
 
   auto* note = new QLabel(
-      tr("Changes are saved to the plan file when you leave a field or press Enter (or Ctrl+S), after the whole "
-         "plan checks out; only the changed value is rewritten in the file. Leave an optional field empty to remove "
-         "it. Rates are percentages. Variants patch the base plan, so base changes reach them unless overridden."),
+      tr("Click Apply to save changes and update the results while keeping this dialog open, OK to save and close, "
+         "or Cancel to discard unapplied edits. Leave an optional field empty to remove it. Rates are percentages. "
+         "Variants patch the base plan, so base changes reach them unless overridden."),
       parent);
   note->setWordWrap(true);
   note->setEnabled(false);
@@ -1152,14 +1227,17 @@ void PlanEditor::build_people_tab(QVBoxLayout* layout) {
         text_->value()["people"][static_cast<std::size_t>(i)].value("name", std::string()));
     QFormLayout* p = add_section(layout, parent, name.isEmpty() ? tr("Person %1").arg(i + 1) : name);
     const QString at = QStringLiteral("people/%1/").arg(i);
-    add(p, parent, tr("Name"), at + QStringLiteral("name"), Kind::Text, false);
-    add(p, parent, tr("Birth date"), at + QStringLiteral("birth_date"), Kind::Date, false, tr("YYYY-MM-DD"));
+    add(p, parent, tr("Name"), at + QStringLiteral("name"), Kind::Text, false,
+        tr("Display name for this person in reports and tables (e.g. Alex or Spouse)."));
+    add(p, parent, tr("Birth date"), at + QStringLiteral("birth_date"), Kind::Date, false,
+        tr("Date of birth in YYYY-MM-DD format. Determines age for RMDs, Medicare eligibility at 65, age-59½ early-withdrawal penalty, and Social Security full retirement age."));
     add(p, parent, tr("Blind"), at + QStringLiteral("blind"), Kind::Flag, true,
         tr("Adds the additional standard deduction for blindness"),
         {QString(), QStringLiteral("true"), QStringLiteral("false")});
     add(p, parent, tr("Traditional balance"), at + QStringLiteral("traditional_balance"), Kind::Money, true,
         tr("On December 31 before the first year"));
-    add(p, parent, tr("Roth balance"), at + QStringLiteral("roth_balance"), Kind::Money, true);
+    add(p, parent, tr("Roth balance"), at + QStringLiteral("roth_balance"), Kind::Money, true,
+        tr("Starting Roth IRA / Roth 401(k) balance in dollars on December 31 before First year. Qualified withdrawals are tax-free and do not affect IRMAA or ACA MAGI."));
     add(p, parent, tr("Social Security PIA (monthly)"), at + QStringLiteral("social_security_pia"), Kind::Money, true,
         tr("With a claiming age; or use the annual benefit and start year instead"));
     add(p, parent, tr("Claiming age"), at + QStringLiteral("social_security_claim_age"), Kind::Text, true,
@@ -1168,7 +1246,8 @@ void PlanEditor::build_people_tab(QVBoxLayout* layout) {
         tr("Joint plan with PIA: age to start survivor benefits (at least 60, or e.g. 66y6m)"));
     add(p, parent, tr("Social Security a year"), at + QStringLiteral("social_security_annual"), Kind::Money, true,
         tr("In first-year dollars, instead of a PIA"));
-    add(p, parent, tr("Social Security from year"), at + QStringLiteral("social_security_start_year"), Kind::Year, true);
+    add(p, parent, tr("Social Security from year"), at + QStringLiteral("social_security_start_year"), Kind::Year, true,
+        tr("Four-digit calendar year when the flat annual Social Security benefit begins (used with Social Security a year, instead of PIA + Claiming age)."));
     add(p, parent, tr("RMD applicable age"), at + QStringLiteral("rmd_applicable_age"), Kind::Integer, true,
         tr("Required for birth year 1959 (73 or 75)"));
     add(p, parent, tr("Annual QCD"), at + QStringLiteral("qcd_annual"), Kind::Money, true,
@@ -1249,7 +1328,7 @@ void PlanEditor::build_income_tab(QVBoxLayout* layout) {
   add(ordinary, parent, tr("Wages"), QStringLiteral("recurring_income/wages"), Kind::Money, true,
       tr("Annual wages or salary"), {}, true);
   add(ordinary, parent, tr("Other ordinary income"), QStringLiteral("recurring_income/other_ordinary_income"),
-      Kind::Money, true, QString(), {}, true);
+      Kind::Money, true, tr("Annual taxable ordinary income in dollars not covered elsewhere (e.g. rental net income, royalties, or alimony)."), {}, true);
   add(ordinary, parent, tr("Adjustments to income"), QStringLiteral("recurring_income/adjustments"), Kind::Money, true,
       tr("Above-the-line deductions reducing AGI"), {}, true);
 
@@ -1270,9 +1349,9 @@ void PlanEditor::build_income_tab(QVBoxLayout* layout) {
   add(inv, parent, tr("Qualified dividends"), QStringLiteral("recurring_income/qualified_dividends"), Kind::Money, true,
       tr("Portion of ordinary dividends taxed at capital-gains rates"), {}, true);
   add(inv, parent, tr("Long-term capital gains"), QStringLiteral("recurring_income/long_term_capital_gains"),
-      Kind::Money, true, QString(), {}, true);
+      Kind::Money, true, tr("Annual realized long-term capital gains in dollars outside the modeled brokerage account (taxed at preferential LTCG rates)."), {}, true);
   add(inv, parent, tr("Short-term capital gains"), QStringLiteral("recurring_income/short_term_capital_gains"),
-      Kind::Money, true, QString(), {}, true);
+      Kind::Money, true, tr("Annual realized short-term capital gains in dollars outside the modeled brokerage account (taxed at ordinary income rates)."), {}, true);
 
   layout->addStretch(1);
 }
@@ -1319,6 +1398,7 @@ void PlanEditor::build_brokerage_tab(QVBoxLayout* layout) {
   auto* btn_row = new QHBoxLayout();
   brokerage_remove_ = new QPushButton(tr("Remove brokerage account"), parent);
   brokerage_remove_->setObjectName(QStringLiteral("brokerage_remove"));
+  brokerage_remove_->setToolTip(tr("Remove the entire taxable brokerage account section from the plan."));
   btn_row->addWidget(brokerage_remove_);
   btn_row->addStretch(1);
   layout->addLayout(btn_row);
@@ -1340,15 +1420,19 @@ void PlanEditor::build_variants_tab(QVBoxLayout* layout) {
   variant_list_ = new QListWidget(parent);
   variant_list_->setObjectName(QStringLiteral("variant_list"));
   variant_list_->setMaximumHeight(120);
+  variant_list_->setToolTip(tr("Scenario variants defined in this plan. Select a variant to edit its overrides or JSON merge patch."));
   layout->addWidget(variant_list_);
 
   auto* btns = new QHBoxLayout();
   variant_add_ = new QPushButton(tr("Add"), parent);
   variant_add_->setObjectName(QStringLiteral("variant_add"));
+  variant_add_->setToolTip(tr("Add a new empty scenario variant that starts identical to the base plan."));
   variant_dup_ = new QPushButton(tr("Duplicate"), parent);
   variant_dup_->setObjectName(QStringLiteral("variant_duplicate"));
+  variant_dup_->setToolTip(tr("Create a copy of the currently selected scenario variant."));
   variant_remove_ = new QPushButton(tr("Remove"), parent);
   variant_remove_->setObjectName(QStringLiteral("variant_remove"));
+  variant_remove_->setToolTip(tr("Delete the currently selected scenario variant from the plan."));
   btns->addWidget(variant_add_);
   btns->addWidget(variant_dup_);
   btns->addWidget(variant_remove_);
@@ -1363,6 +1447,7 @@ void PlanEditor::build_variants_tab(QVBoxLayout* layout) {
 
   variant_name_ = new QLineEdit(variant_box_);
   variant_name_->setObjectName(QStringLiteral("variant_name"));
+  variant_name_->setToolTip(tr("Display name of this scenario variant in the plan selector, charts, and Compare table."));
   form->addRow(tr("Variant name"), variant_name_);
 
   add_variant_field(form, variant_box_, tr("Spending"), QStringLiteral("spending"), Kind::Money,
@@ -1382,20 +1467,23 @@ void PlanEditor::build_variants_tab(QVBoxLayout* layout) {
   add_variant_field(form, variant_box_, tr("Max ACA % of poverty line"),
                     QStringLiteral("conversions/max_aca_income_percent"), Kind::Integer, tr("e.g. 400"));
   add_variant_field(form, variant_box_, tr("Conversions from year"), QStringLiteral("conversions/first_year"),
-                    Kind::Year);
+                    Kind::Year, tr("Override the first four-digit calendar year for Roth conversions in this variant (empty: inherit from base)."));
   add_variant_field(form, variant_box_, tr("Conversions through year"), QStringLiteral("conversions/last_year"),
-                    Kind::Year);
+                    Kind::Year, tr("Override the last four-digit calendar year for Roth conversions in this variant (empty: inherit from base)."));
   add_variant_field(form, variant_box_, tr("Withdrawal max bracket %"),
-                    QStringLiteral("withdrawal_limits/max_bracket_rate"), Kind::Rate);
+                    QStringLiteral("withdrawal_limits/max_bracket_rate"), Kind::Rate,
+                    tr("Override the maximum federal tax bracket percentage for taxable withdrawals before tapping Roth (empty: inherit from base)."));
   add_variant_field(form, variant_box_, tr("Withdrawal max IRMAA tier"),
-                    QStringLiteral("withdrawal_limits/max_irmaa_tier"), Kind::Integer);
+                    QStringLiteral("withdrawal_limits/max_irmaa_tier"), Kind::Integer,
+                    tr("Override the maximum Medicare IRMAA tier (0 = no surcharge) for taxable withdrawals before tapping Roth (empty: inherit from base)."));
   add_variant_field(form, variant_box_, tr("Withdrawal max ACA %"),
-                    QStringLiteral("withdrawal_limits/max_aca_income_percent"), Kind::Integer);
+                    QStringLiteral("withdrawal_limits/max_aca_income_percent"), Kind::Integer,
+                    tr("Override the maximum ACA income percentage of the federal poverty line (e.g. 400) before tapping Roth (empty: inherit from base)."));
   add_variant_field(form, variant_box_, tr("Pensions / annuities"),
                     QStringLiteral("recurring_income/pensions_annuities"), Kind::Money,
-                    tr("Override annual pension/annuity income"), {}, true);
+                    tr("Override annual pension/annuity income in dollars for this variant (empty: inherit from base)."), {}, true);
   add_variant_field(form, variant_box_, tr("Tax rate on trad. left %"), QStringLiteral("ending_traditional_tax_rate"),
-                    Kind::Rate);
+                    Kind::Rate, tr("Override the assumed tax rate percentage on remaining Traditional balances for after-tax ending value (empty: inherit from base)."));
   vbox->addLayout(form);
 
   auto* patch_label = new QLabel(tr("Patch JSON (advanced — supports any plan field):"), variant_box_);
@@ -1403,11 +1491,15 @@ void PlanEditor::build_variants_tab(QVBoxLayout* layout) {
   variant_patch_ = new QPlainTextEdit(variant_box_);
   variant_patch_->setObjectName(QStringLiteral("variant_patch"));
   variant_patch_->setMaximumHeight(110);
+  variant_patch_->setToolTip(
+      tr("Advanced RFC 7386 JSON merge patch object applied on top of the base plan for this variant. Supports overriding any plan field."));
   vbox->addWidget(variant_patch_);
 
   auto* patch_btns = new QHBoxLayout();
   variant_patch_apply_ = new QPushButton(tr("Apply patch JSON"), variant_box_);
+  variant_patch_apply_->setToolTip(tr("Validate and stage the JSON merge patch edited above onto the selected variant."));
   variant_patch_revert_ = new QPushButton(tr("Revert patch"), variant_box_);
+  variant_patch_revert_->setToolTip(tr("Discard unsaved edits in the Patch JSON box and restore the variant's current patch."));
   patch_btns->addWidget(variant_patch_apply_);
   patch_btns->addWidget(variant_patch_revert_);
   patch_btns->addStretch(1);
@@ -1924,6 +2016,13 @@ bool PlanEditor::commit_doc(JsonText next, const QString& success_message) {
   }
   const std::string before = text_->text();
   if (next.text() == before) return true;
+  if (staged_mode_) {
+    *text_ = std::move(next);
+    fill();
+    show_message(tr("%1 (staged — click Apply or OK to save).").arg(success_message), false);
+    update_dirty();
+    return true;
+  }
   if (!write_to(path_, next.text())) return false;
   undo_.push_back(before);
   redo_.clear();
@@ -2006,6 +2105,14 @@ bool PlanEditor::commit(Field& f) {
     return refuse(tr("Not saved: %1").arg(QString::fromUtf8(e.what())));
   }
   const std::string before = text_->text();
+  if (staged_mode_) {
+    *text_ = std::move(next);
+    if (line) line->setStyleSheet({});
+    fill();
+    show_message(tr("Staged %1 (click Apply or OK to save).").arg(f.key), false);
+    update_dirty();
+    return true;
+  }
   if (!write_to(path_, next.text())) return false;
   undo_.push_back(before);
   redo_.clear();
@@ -2058,13 +2165,89 @@ bool PlanEditor::commit_pending() {
     }
   }
   update_dirty();
-  return all_ok && !dirty_;
+  return staged_mode_ ? all_ok : (all_ok && !dirty_);
 }
 
 void PlanEditor::revert_pending() {
   if (!text_) return;
   fill();
   show_message(tr("Reverted unsaved changes."), false);
+}
+
+void PlanEditor::begin_staged_session() {
+  staged_mode_ = true;
+  if (staged_baseline_) {
+    if (!staged_baseline_->empty()) secure_zero(staged_baseline_->data(), staged_baseline_->size());
+    staged_baseline_.reset();
+  }
+  if (text_) {
+    staged_baseline_ = text_->text();
+  }
+  update_dirty();
+}
+
+bool PlanEditor::has_staged_changes() const {
+  if (!staged_mode_ || !text_ || !staged_baseline_) return false;
+  return text_->text() != *staged_baseline_;
+}
+
+bool PlanEditor::apply_staged() {
+  if (!text_) return true;
+  if (!commit_pending()) return false;
+  if (!staged_mode_) return true;
+  if (staged_baseline_ && text_->text() != *staged_baseline_) {
+    if (!write_to(path_, text_->text())) return false;
+    undo_.push_back(*staged_baseline_);
+    redo_.clear();
+    if (!staged_baseline_->empty()) secure_zero(staged_baseline_->data(), staged_baseline_->size());
+    staged_baseline_ = text_->text();
+    show_message(tr("Applied changes to plan."), false);
+    update_dirty();
+    emit saved();
+    emit undo_changed();
+  } else {
+    update_dirty();
+  }
+  return true;
+}
+
+void PlanEditor::discard_staged() {
+  const bool was_staged = staged_mode_;
+  staged_mode_ = false;
+  if (was_staged && staged_baseline_) {
+    try {
+      auto restored = std::make_unique<JsonText>(std::string(*staged_baseline_));
+      if (text_) text_->wipe();
+      text_ = std::move(restored);
+      for (const auto& f : fields_) {
+        if (auto* line = qobject_cast<QLineEdit*>(f.widget)) line->setStyleSheet({});
+      }
+      fill();
+      show_message(tr("Discarded unapplied edits."), false);
+    } catch (const std::exception&) {
+      // Fall back to reloading from disk if baseline parse ever failed.
+      if (!path_.isEmpty()) load(path_);
+    }
+  } else if (text_) {
+    for (const auto& f : fields_) {
+      if (auto* line = qobject_cast<QLineEdit*>(f.widget)) line->setStyleSheet({});
+    }
+    fill();
+  }
+  if (staged_baseline_) {
+    if (!staged_baseline_->empty()) secure_zero(staged_baseline_->data(), staged_baseline_->size());
+    staged_baseline_.reset();
+  }
+  update_dirty();
+}
+
+void PlanEditor::end_staged_session() {
+  staged_mode_ = false;
+  if (staged_baseline_) {
+    if (!staged_baseline_->empty()) secure_zero(staged_baseline_->data(), staged_baseline_->size());
+    staged_baseline_.reset();
+  }
+  update_dirty();
 }
 
 bool PlanEditor::save_as(const QString& target_path) {
@@ -2658,6 +2841,7 @@ void PlanEditor::build_events_tab(QVBoxLayout* layout) {
   mortgage_list_ = new QListWidget(mort_box);
   mortgage_list_->setObjectName(QStringLiteral("mortgage_list"));
   mortgage_list_->setMaximumHeight(88);
+  mortgage_list_->setToolTip(tr("Pre-existing mortgages active before First year. Select a mortgage to edit or remove it."));
   mort_v->addWidget(mortgage_list_);
 
   auto* mort_form = new QFormLayout();
@@ -2666,26 +2850,32 @@ void PlanEditor::build_events_tab(QVBoxLayout* layout) {
   mortgage_id_ = new QLineEdit(mort_box);
   mortgage_id_->setObjectName(QStringLiteral("mortgage_id"));
   mortgage_id_->setPlaceholderText(tr("primary"));
+  mortgage_id_->setToolTip(tr("Unique identifier for this mortgage (e.g. primary). Referenced by home_sale or mortgage_payoff events."));
   mort_form->addRow(tr("Mortgage ID"), mortgage_id_);
   mortgage_principal_ = new QLineEdit(mort_box);
   mortgage_principal_->setObjectName(QStringLiteral("mortgage_principal"));
   mortgage_principal_->setPlaceholderText(tr("300000"));
+  mortgage_principal_->setToolTip(tr("Remaining loan principal balance in dollars as of December 31 before First year."));
   mort_form->addRow(tr("Remaining principal"), mortgage_principal_);
   mortgage_rate_ = new QLineEdit(mort_box);
   mortgage_rate_->setObjectName(QStringLiteral("mortgage_rate"));
   mortgage_rate_->setPlaceholderText(tr("4.5"));
+  mortgage_rate_->setToolTip(tr("Fixed annual mortgage interest rate as a percentage (e.g. 4.5 for 4.5%). Interest counts toward Schedule A mortgage interest."));
   mort_form->addRow(tr("Interest rate %"), mortgage_rate_);
   mortgage_term_ = new QLineEdit(mort_box);
   mortgage_term_->setObjectName(QStringLiteral("mortgage_term"));
   mortgage_term_->setPlaceholderText(tr("15"));
+  mortgage_term_->setToolTip(tr("Remaining amortization term in whole years (e.g. 15 or 30)."));
   mort_form->addRow(tr("Remaining term (years)"), mortgage_term_);
   mort_v->addLayout(mort_form);
 
   auto* mort_btns = new QHBoxLayout();
   auto* mort_add = new QPushButton(tr("Add / update mortgage"), mort_box);
   mort_add->setObjectName(QStringLiteral("mortgage_add"));
+  mort_add->setToolTip(tr("Add a new pre-existing mortgage or update the mortgage with the matching Mortgage ID."));
   mortgage_remove_ = new QPushButton(tr("Remove selected"), mort_box);
   mortgage_remove_->setObjectName(QStringLiteral("mortgage_remove"));
+  mortgage_remove_->setToolTip(tr("Remove the selected pre-existing mortgage from the plan."));
   mort_btns->addWidget(mort_add);
   mort_btns->addWidget(mortgage_remove_);
   mort_btns->addStretch(1);
@@ -2734,6 +2924,7 @@ void PlanEditor::build_events_tab(QVBoxLayout* layout) {
   event_list_ = new QListWidget(ev_box);
   event_list_->setObjectName(QStringLiteral("life_event_list"));
   event_list_->setMaximumHeight(112);
+  event_list_->setToolTip(tr("Configured real estate and one-off life events. Select an event to edit, update, or remove it."));
   ev_v->addWidget(event_list_);
 
   auto* ev_form = new QFormLayout();
@@ -2742,15 +2933,20 @@ void PlanEditor::build_events_tab(QVBoxLayout* layout) {
   event_year_ = new QLineEdit(ev_box);
   event_year_->setObjectName(QStringLiteral("event_year"));
   event_year_->setPlaceholderText(tr("2028"));
+  event_year_->setToolTip(tr("Four-digit calendar year when this life event occurs (must be within the plan's start and end years)."));
   ev_form->addRow(tr("Year"), event_year_);
 
   event_label_ = new QLineEdit(ev_box);
   event_label_->setObjectName(QStringLiteral("event_label"));
   event_label_->setPlaceholderText(tr("Downsize primary home"));
+  event_label_->setToolTip(tr("Short plain-English description of this event shown in lists and reports."));
   ev_form->addRow(tr("Label"), event_label_);
 
   event_kind_ = new QComboBox(ev_box);
   event_kind_->setObjectName(QStringLiteral("event_kind"));
+  event_kind_->setToolTip(
+      tr("Type of life event: Home purchase, Home sale (with optional IRC § 121 exclusion), Mortgage payoff, "
+         "One-off expense, One-off inflow, or Cash to brokerage transfer."));
   event_kind_->addItem(tr("Home purchase"), QStringLiteral("home_purchase"));
   event_kind_->addItem(tr("Home sale"), QStringLiteral("home_sale"));
   event_kind_->addItem(tr("Mortgage payoff"), QStringLiteral("mortgage_payoff"));
@@ -2762,77 +2958,97 @@ void PlanEditor::build_events_tab(QVBoxLayout* layout) {
   event_amount_ = new QLineEdit(ev_box);
   event_amount_->setObjectName(QStringLiteral("event_amount"));
   event_amount_->setPlaceholderText(tr("100000"));
+  event_amount_->setToolTip(tr("Dollar amount for a one-off expense, one-off inflow, or cash-to-brokerage transfer."));
   ev_form->addRow(tr("Amount"), event_amount_);
 
   event_dest_ = new QComboBox(ev_box);
   event_dest_->setObjectName(QStringLiteral("event_destination"));
+  event_dest_->setToolTip(tr("Account receiving net proceeds from a home sale or one-off inflow: Cash or Brokerage (adds to cost basis)."));
   event_dest_->addItem(tr("Cash"), QStringLiteral("cash"));
   event_dest_->addItem(tr("Brokerage"), QStringLiteral("brokerage"));
   ev_form->addRow(tr("Proceeds destination"), event_dest_);
 
   event_purchase_price_ = new QLineEdit(ev_box);
   event_purchase_price_->setObjectName(QStringLiteral("event_purchase_price"));
+  event_purchase_price_->setToolTip(tr("Total contract purchase price of the home in dollars."));
   ev_form->addRow(tr("Purchase price"), event_purchase_price_);
 
   event_down_payment_ = new QLineEdit(ev_box);
   event_down_payment_->setObjectName(QStringLiteral("event_down_payment"));
+  event_down_payment_->setToolTip(tr("Cash down payment in dollars funded from accounts at purchase (leave empty for an all-cash purchase)."));
   ev_form->addRow(tr("Down payment"), event_down_payment_);
 
   event_closing_costs_ = new QLineEdit(ev_box);
   event_closing_costs_->setObjectName(QStringLiteral("event_closing_costs"));
+  event_closing_costs_->setToolTip(tr("Buyer closing costs in dollars paid at purchase (default $0)."));
   ev_form->addRow(tr("Closing costs"), event_closing_costs_);
 
   event_new_mort_id_ = new QLineEdit(ev_box);
   event_new_mort_id_->setObjectName(QStringLiteral("event_new_mortgage_id"));
+  event_new_mort_id_->setToolTip(tr("Optional unique ID for a new mortgage taken out with this home purchase."));
   ev_form->addRow(tr("New mortgage ID"), event_new_mort_id_);
 
   event_new_mort_principal_ = new QLineEdit(ev_box);
   event_new_mort_principal_->setObjectName(QStringLiteral("event_new_mortgage_principal"));
+  event_new_mort_principal_->setToolTip(tr("Initial principal amount in dollars of the new mortgage (leave empty for all-cash purchase)."));
   ev_form->addRow(tr("New mortgage principal"), event_new_mort_principal_);
 
   event_new_mort_rate_ = new QLineEdit(ev_box);
   event_new_mort_rate_->setObjectName(QStringLiteral("event_new_mortgage_rate"));
+  event_new_mort_rate_->setToolTip(tr("Fixed annual interest rate percentage for the new mortgage (e.g. 6.25 for 6.25%)."));
   ev_form->addRow(tr("New mortgage rate %"), event_new_mort_rate_);
 
   event_new_mort_term_ = new QLineEdit(ev_box);
   event_new_mort_term_->setObjectName(QStringLiteral("event_new_mortgage_term"));
   event_new_mort_term_->setPlaceholderText(tr("30"));
+  event_new_mort_term_->setToolTip(tr("Amortization term in whole years for the new mortgage (e.g. 15 or 30)."));
   ev_form->addRow(tr("New mortgage term (yr)"), event_new_mort_term_);
 
   event_sale_price_ = new QLineEdit(ev_box);
   event_sale_price_->setObjectName(QStringLiteral("event_sale_price"));
+  event_sale_price_->setToolTip(tr("Gross sale price of the home in dollars."));
   ev_form->addRow(tr("Sale price"), event_sale_price_);
 
   event_adjusted_basis_ = new QLineEdit(ev_box);
   event_adjusted_basis_->setObjectName(QStringLiteral("event_adjusted_basis"));
+  event_adjusted_basis_->setToolTip(tr("Adjusted cost basis of the home in dollars (original purchase price plus capital improvements). Gain above basis may be taxed as long-term capital gain."));
   ev_form->addRow(tr("Adjusted basis"), event_adjusted_basis_);
 
   event_selling_costs_ = new QLineEdit(ev_box);
   event_selling_costs_->setObjectName(QStringLiteral("event_selling_costs"));
+  event_selling_costs_->setToolTip(tr("Realtor commissions and seller closing costs in dollars (reduces both net proceeds and realized gain)."));
   ev_form->addRow(tr("Selling costs"), event_selling_costs_);
 
   event_primary_res_ = new QCheckBox(tr("Primary residence"), ev_box);
   event_primary_res_->setObjectName(QStringLiteral("event_primary_residence"));
+  event_primary_res_->setToolTip(tr("Check if the home being sold was your primary residence (required for the IRC § 121 exclusion)."));
   event_primary_res_->setChecked(true);
   ev_form->addRow(QString(), event_primary_res_);
 
   event_sec121_ = new QCheckBox(tr("IRC 121 eligible (2 of last 5 years)"), ev_box);
   event_sec121_->setObjectName(QStringLiteral("event_section_121_eligible"));
+  event_sec121_->setToolTip(
+      tr("Check if you meet the IRC § 121 2-of-5-year ownership and use test to exclude up to $250,000 ($500,000 married filing jointly) of capital gain on the sale."));
   event_sec121_->setChecked(true);
   ev_form->addRow(QString(), event_sec121_);
 
   event_linked_mort_id_ = new QLineEdit(ev_box);
   event_linked_mort_id_->setObjectName(QStringLiteral("event_linked_mortgage_id"));
+  event_linked_mort_id_->setToolTip(
+      tr("Optional Mortgage ID to pay off automatically when this home sale or mortgage payoff event executes."));
   ev_form->addRow(tr("Linked mortgage ID"), event_linked_mort_id_);
   ev_v->addLayout(ev_form);
 
   auto* ev_btns = new QHBoxLayout();
   auto* ev_add = new QPushButton(tr("Add event"), ev_box);
   ev_add->setObjectName(QStringLiteral("life_event_add"));
+  ev_add->setToolTip(tr("Add a new life event using the fields above."));
   event_update_ = new QPushButton(tr("Update selected"), ev_box);
   event_update_->setObjectName(QStringLiteral("life_event_update"));
+  event_update_->setToolTip(tr("Replace the selected life event with the values currently entered above."));
   event_remove_ = new QPushButton(tr("Remove selected"), ev_box);
   event_remove_->setObjectName(QStringLiteral("life_event_remove"));
+  event_remove_->setToolTip(tr("Remove the selected life event from the plan."));
   ev_btns->addWidget(ev_add);
   ev_btns->addWidget(event_update_);
   ev_btns->addWidget(event_remove_);
