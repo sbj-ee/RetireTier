@@ -6,6 +6,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-21
+
 ### Added
 
 - **Desktop app: PDF report** (`File > Export PDF Report…`). The plan the window shows, in the dollars it shows, as a landscape US Letter PDF: the summary and the strategies compared, the Balances and Tax charts, and every year's figures in two tables (income and tax; spending and balances) with each year's notes. Everything is sized to the page: the tables span its width with lined-up columns and shrink their type only when a plan has too many columns, long tables continue between rows with the heading and header row repeated, and headings never sit apart from their tables. Refused while exports must be encrypted, since a PDF can't be.
