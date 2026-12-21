@@ -90,7 +90,8 @@ PlanResult to_base_year_dollars(const Plan& plan, const PlanResult& result, cons
                      &y.health_premiums, &y.roth_for_limit}) {
       f(*m);
     }
-    for (Money* m : {&y.cash_end, &y.brokerage_end, &y.brokerage_basis_end, &y.capital_loss_carryover_next.short_term,
+    for (Money* m : {&y.cash_end, &y.brokerage_end, &y.brokerage_basis_end, &y.estate, &y.estate_exclusion,
+                     &y.capital_loss_carryover_next.short_term,
                      &y.capital_loss_carryover_next.long_term, &y.capital_loss_carryover_next.wi_short_term,
                      &y.capital_loss_carryover_next.wi_long_term}) {
       e(*m);

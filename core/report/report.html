@@ -652,6 +652,10 @@ table.heat td.short { background: var(--muted-mark); color: var(--text-primary);
     let detail = "At the end of " + p.end_year + ", in " + (showReal ? real.start_year + " dollars." : "that year's dollars.");
     if (afterTax) detail += " Traditional money counted after " + pct(Number(p.ending_traditional_tax_rate)) + " tax.";
     el("div", { class: "detail" }, hero, detail);
+    if (p.estate_over_exclusion_from !== null && p.estate_over_exclusion_from !== undefined) {
+      el("div", { class: "detail" }, hero, "From " + p.estate_over_exclusion_from +
+        ", the estate is over the federal estate tax exclusion. Estate tax isn't modeled: see the notes, and an estate attorney.");
+    }
 
     const tax = el("div", { class: "card tile" }, tiles);
     el("div", { class: "label" }, tax, "Lifetime tax");

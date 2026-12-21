@@ -799,6 +799,18 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
       true, tr("Schedule WD carryover"));
   add(clc, parent, tr("Wisconsin long-term"), QStringLiteral("capital_loss_carryover/wi_long_term"), Kind::Money, true);
 
+  // The estate tax warning: what the estate holds beyond the plan's accounts.
+  QFormLayout* estate = add_section(layout, parent, tr("Estate"));
+  add(estate, parent, tr("Other assets"), QStringLiteral("estate/other_assets"), Kind::Money, true,
+      tr("For the estate tax warning only: a home, life insurance and other property, net of debts, in the "
+         "first year. The plan doesn't spend or tax it"));
+  add(estate, parent, tr("Other assets growth %"), QStringLiteral("estate/growth"), Kind::Rate, true, tr("Empty: 0"));
+  if (people_ == 1) {
+    add(estate, parent, tr("Spouse's unused estate exclusion"), QStringLiteral("estate/unused_exclusion_from_spouse"),
+        Kind::Money, true,
+        tr("From a spouse who died before the first year, as elected on their estate tax return (Form 706)"));
+  }
+
   // Named cash buckets (mutually exclusive with cash_balance/cash_return).
   auto* cb_box = new QGroupBox(tr("Cash buckets"), parent);
   auto* cb_v = new QVBoxLayout(cb_box);
@@ -1864,13 +1876,15 @@ bool PlanEditor::commit(Field& f) {
           }
         }
       }
-      // The last carryover year cleared: drop the empty object too. An
-      // empty Wisconsin one stays while there is a federal one: it means
-      // none, where leaving it out would mean the federal amounts.
+      // The last field of an object cleared (a carryover's last year, the
+      // brokerage account's last field): drop the empty object too, so
+      // the file says there is none. An empty Wisconsin carryover stays
+      // while there is a federal one: it means none, where leaving it out
+      // would mean the federal amounts.
       const JsonPath parent(f.path.begin(), f.path.end() - 1);
       const json* federal = next.find(kFederalCarryover);
       const bool keep = f.wisconsin && federal && federal->is_object() && !federal->empty();
-      if (f.years_before_start > 0 && !keep) {
+      if (!parent.empty() && !keep) {
         if (const json* p = next.find(parent); p && p->is_object() && p->empty()) next.remove(parent);
       }
     }
