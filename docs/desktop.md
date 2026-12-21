@@ -238,6 +238,29 @@ error appears above the figures, and the figures from the last run that
 worked stay, so a half-finished edit doesn't blank the window. Fix the file
 and save; the error goes.
 
+## PDF report
+
+**File > Export PDF Report…** writes the plan the window shows, in the
+dollars it shows (nominal or start-year), as a landscape US Letter PDF to
+print or hand to an accountant:
+
+- the summary (ending value, lifetime tax, whether spending was funded, the
+  ending balances and the notes) and, for a file with variants, the
+  strategies compared;
+- the **Balances** and **Tax** charts, one page;
+- every year's figures in two tables, income and tax, then spending and
+  balances, followed by each year's notes.
+
+Everything is sized to the page: the tables are as wide as the page, their
+type shrinks (to 6.5 pt at the least) only when a plan has too many columns
+for the full size, a long table carries on to the next page between rows
+with its heading and header row repeated, and a heading never sits at the
+foot of a page apart from its table. Every page has the RetireTier version,
+the plan, the date and its page number.
+
+A PDF can't be encrypted, so with **Encrypted-only exports and backups** on
+the export is refused; use **Export Encrypted HTML Report…** instead.
+
 ## Notes
 
 - Saves are watched both ways editors make them: writing the file in place,
@@ -263,7 +286,7 @@ and save; the error goes.
 ## Privacy preferences, encrypted-only exports, and OS keychain
 
 - **Offline by default:** The status bar displays `Offline` when both optional network switches (`Allow app update checks` and `Allow tax-rule update checks`) are off. Configure them under `File > Privacy Preferences…`.
-- **Encrypted-only exports and backups:** Enable **Encrypted-only exports and backups** in `File > Privacy Preferences…` to block plaintext JSON `Save As`, PNG chart exports, and unencrypted HTML report exports. Use `File > Create Encrypted Backup…` (writes a `.rtplan` backup with `0600` permissions) and `File > Export Encrypted HTML Report…` (writes an authenticated `.html.enc` envelope).
+- **Encrypted-only exports and backups:** Enable **Encrypted-only exports and backups** in `File > Privacy Preferences…` to block plaintext JSON `Save As`, PNG chart exports, PDF reports, and unencrypted HTML report exports. Use `File > Create Encrypted Backup…` (writes a `.rtplan` backup with `0600` permissions) and `File > Export Encrypted HTML Report…` (writes an authenticated `.html.enc` envelope).
 - **Optional OS keychain unlock:** When an OS keychain backend is available (macOS Keychain or Linux Secret Service), unlock and Save Encrypted dialogs show an unchecked-by-default **Remember passphrase in OS keychain** option. Saved passphrases unlock the plan on open, rotate automatically when you use `File > Change Passphrase…`, can be cleared with `File > Forget Saved Passphrase`, and appear as an explicit **Unlock with OS Keychain** button on the lock screen (never auto-unlocking right after locking).
 
 

@@ -11,6 +11,7 @@ add_library(retiretier-app-lib STATIC
   src/format.cpp
   src/models.cpp
   src/passphrase_dialog.cpp
+  src/pdf_report.cpp
   src/plan_editor.cpp
   src/plan_session.cpp
   src/privacy_dialog.cpp

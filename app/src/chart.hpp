@@ -5,6 +5,8 @@
 #include <utility>
 #include <vector>
 
+#include "retiretier/plan.hpp"
+
 namespace retiretier::app {
 
 struct ChartSeries {
@@ -113,6 +115,15 @@ class RangeChart : public QWidget {
   std::vector<RangeRow> rows_;
   int hovered_ = -1;
 };
+
+// A plan's two yearly charts: balances by account (brokerage and cash only
+// when the plan has them) and tax (federal, state, IRMAA).
+struct ChartPair {
+  std::vector<int> years;
+  std::vector<ChartSeries> balances;
+  std::vector<ChartSeries> taxes;
+};
+ChartPair chart_series(const Plan& plan, const PlanResult& r);
 
 // Short dollars for axes: "$0", "$250K", "$1.5M".
 QString compact_dollars(qint64 cents);
