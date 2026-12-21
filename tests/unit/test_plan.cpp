@@ -7,6 +7,7 @@
 #include "../test_support.hpp"
 #include "retiretier/plan.hpp"
 #include "retiretier/real_dollars.hpp"
+#include "retiretier/report.hpp"
 
 using namespace retiretier;
 using Catch::Matchers::ContainsSubstring;
@@ -3073,4 +3074,269 @@ TEST_CASE("plan: estate input is checked", "[plan][estate]") {
   CHECK_NOTHROW(run(doc));
   doc["estate"] = {{"home", "500000"}};
   CHECK_THROWS_AS(plan_from_json(doc), std::invalid_argument);
+}
+
+TEST_CASE("plan: home sale IRC 121 exclusion MFJ under and over 500k", "[plan][real_estate]") {
+  // Base MFJ couple plan with spending and cash.
+  auto base_doc = couple_doc();
+  base_doc["end_year"] = 2027;
+  base_doc["people"][0].erase("death_date");
+  base_doc["spending"] = "60000";
+  base_doc["cash_balance"] = "100000";
+  base_doc["cash_return"] = "0";
+  const auto baseline = run(base_doc);
+
+  // Case 1: Primary residence gain ($360K) under $500K MFJ exclusion -> $0 taxable gain.
+  auto doc_under = base_doc;
+  doc_under["life_events"] = nlohmann::json::array({
+      {{"year", 2026},
+       {"label", "Sell primary home"},
+       {"kind", "home_sale"},
+       {"sale_price", "700000"},
+       {"adjusted_basis", "300000"},
+       {"selling_costs", "40000"},
+       {"primary_residence", true},
+       {"section_121_eligible", true},
+       {"destination", "cash"}},
+  });
+  Trace trace_under;
+  const auto r_under = run_plan(plan_from_json(doc_under), test::rules_dir(), &trace_under);
+  CHECK(r_under.years[0].home_sale_gain_excluded == Money::dollars(360'000));
+  CHECK(r_under.years[0].home_sale_gain_taxable == Money{});
+  CHECK(r_under.years[0].event_cash_in == Money::dollars(660'000));
+  CHECK(r_under.years[0].federal.total_federal_tax() == baseline.years[0].federal.total_federal_tax());
+  CHECK(r_under.years[0].cash_end == baseline.years[0].cash_end + Money::dollars(660'000));
+  bool cited_joint = false;
+  for (const auto& u : trace_under.uses()) {
+    if (u.rule_id == "fed.home_sale.exclusion.joint") cited_joint = true;
+  }
+  CHECK(cited_joint);
+
+  auto doc_over_base = [&]() { auto d = base_doc; d["state"] = "us-wi"; return d; };
+  // Case 2: Primary residence gain ($740K) over $500K MFJ exclusion -> $240K taxable LTCG (+ NIIT + WI state).
+  auto doc_over = base_doc;
+  doc_over["life_events"] = nlohmann::json::array({
+      {{"year", 2026},
+       {"label", "Sell high-gain home"},
+       {"kind", "home_sale"},
+       {"sale_price", "1200000"},
+       {"adjusted_basis", "400000"},
+       {"selling_costs", "60000"},
+       {"primary_residence", true},
+       {"section_121_eligible", true},
+       {"destination", "cash"}},
+  });
+  doc_over["state"] = "us-wi";
+  const auto wi_base = run(doc_over_base());
+  const auto r_over = run(doc_over);
+  CHECK(r_over.years[0].home_sale_gain_excluded == Money::dollars(500'000));
+  CHECK(r_over.years[0].home_sale_gain_taxable == Money::dollars(240'000));
+  CHECK(r_over.years[0].event_cash_in == Money::dollars(1'140'000));
+  // The taxable gain is in AGI; with Social Security, AGI can rise by more
+  // than the gain itself (more of the benefits become taxable).
+  CHECK(r_over.years[0].federal.agi >= wi_base.years[0].federal.agi + Money::dollars(240'000));
+  CHECK(r_over.years[0].federal.total_federal_tax() > baseline.years[0].federal.total_federal_tax());
+  CHECK(r_over.years[0].federal.niit > Money{});
+  REQUIRE(r_over.years[0].state.has_value());
+  CHECK(r_over.years[0].state->tax > wi_base.years[0].state->tax);
+
+  // Case 3: Non-primary residence -> $0 exclusion, full $180K taxable LTCG.
+  auto doc_non_primary = base_doc;
+  doc_non_primary["life_events"] = nlohmann::json::array({
+      {{"year", 2026},
+       {"label", "Sell vacation cottage"},
+       {"kind", "home_sale"},
+       {"sale_price", "500000"},
+       {"adjusted_basis", "300000"},
+       {"selling_costs", "20000"},
+       {"primary_residence", false},
+       {"section_121_eligible", true},
+       {"destination", "cash"}},
+  });
+  const auto r_non_primary = run(doc_non_primary);
+  CHECK(r_non_primary.years[0].home_sale_gain_excluded == Money{});
+  CHECK(r_non_primary.years[0].home_sale_gain_taxable == Money::dollars(180'000));
+
+  // Case 4: Sale at a loss -> $0 gain, $0 exclusion, personal loss not deductible.
+  auto doc_loss = base_doc;
+  doc_loss["life_events"] = nlohmann::json::array({
+      {{"year", 2026},
+       {"label", "Sell at loss"},
+       {"kind", "home_sale"},
+       {"sale_price", "400000"},
+       {"adjusted_basis", "450000"},
+       {"selling_costs", "20000"},
+       {"primary_residence", true},
+       {"section_121_eligible", true}},
+  });
+  const auto r_loss = run(doc_loss);
+  CHECK(r_loss.years[0].home_sale_gain_excluded == Money{});
+  CHECK(r_loss.years[0].home_sale_gain_taxable == Money{});
+  CHECK(r_loss.years[0].federal.agi == baseline.years[0].federal.agi);
+}
+
+TEST_CASE("plan: home sale IRC 121 exclusion single 250k", "[plan][real_estate]") {
+  auto doc = couple_doc();
+  doc["end_year"] = 2026;
+  doc["filing_status"] = "single";
+  doc["people"].erase(1);
+  doc["people"][0].erase("death_date");
+  doc["spending"] = "50000";
+  doc["cash_balance"] = "100000";
+  doc["life_events"] = nlohmann::json::array({
+      {{"year", 2026},
+       {"label", "Single primary sale"},
+       {"kind", "home_sale"},
+       {"sale_price", "650000"},
+       {"adjusted_basis", "300000"},
+       {"selling_costs", "30000"},
+       {"primary_residence", true},
+       {"section_121_eligible", true}},
+  });
+  Trace tr;
+  const auto r = run_plan(plan_from_json(doc), test::rules_dir(), &tr);
+  CHECK(r.years[0].home_sale_gain_excluded == Money::dollars(250'000));
+  CHECK(r.years[0].home_sale_gain_taxable == Money::dollars(70'000));
+  bool cited_other = false;
+  for (const auto& u : tr.uses()) {
+    if (u.rule_id == "fed.home_sale.exclusion.other") cited_other = true;
+  }
+  CHECK(cited_other);
+}
+
+TEST_CASE("plan: home purchase with mortgage amortization and brokerage funding", "[plan][real_estate]") {
+  auto doc = couple_doc();
+  doc["end_year"] = 2028;
+  doc["people"][0].erase("death_date");
+  doc["spending"] = "50000";
+  doc["cash_balance"] = "80000";
+  doc["cash_return"] = "0";
+  doc["brokerage"] = {{"balance", "400000"}, {"basis", "200000"}, {"dividend_yield", "0"}, {"price_return", "0.05"}};
+  doc["life_events"] = nlohmann::json::array({
+      {{"year", 2026},
+       {"label", "Buy retirement home"},
+       {"kind", "home_purchase"},
+       {"purchase_price", "600000"},
+       {"down_payment", "120000"},
+       {"closing_costs", "15000"},
+       {"mortgage", {{"id", "new_home"}, {"principal", "480000"}, {"annual_rate", "0.06"}, {"term_years", 30}}}},
+  });
+  const auto r = run(doc);
+  REQUIRE(r.years.size() == 3);
+  CHECK(r.years[0].event_cash_out == Money::dollars(135'000));
+  // Cash ($80K) was not enough for $135K closing + $50K spending + mortgage P&I -> brokerage was tapped.
+  CHECK(r.years[0].brokerage_sale > Money{});
+  CHECK(r.years[0].realized_gain > Money{});
+  // Exact integer-cent amortization conservation each year.
+  Money prev_bal = Money::dollars(480'000);
+  for (const auto& y : r.years) {
+    CHECK(y.mortgage_payment > Money{});
+    CHECK(y.mortgage_payment == y.mortgage_interest + y.mortgage_principal);
+    CHECK(prev_bal - y.mortgage_principal == y.mortgage_balance_end);
+    CHECK(y.mortgage_balance_end < prev_bal);
+    prev_bal = y.mortgage_balance_end;
+  }
+  CHECK(r.ending_mortgage_balance == r.years.back().mortgage_balance_end);
+}
+
+TEST_CASE("plan: downsizing (paired sale + purchase) and early mortgage payoff", "[plan][real_estate]") {
+  auto doc = couple_doc();
+  doc["end_year"] = 2028;
+  doc["people"][0].erase("death_date");
+  doc["spending"] = "60000";
+  doc["cash_balance"] = "300000";
+  doc["cash_return"] = "0";
+  doc["mortgages"] = nlohmann::json::array({
+      {{"id", "old_home"}, {"principal", "200000"}, {"annual_rate", "0.05"}, {"term_years", 15}},
+  });
+  // Year 1 (2026): scheduled P&I on old_home.
+  // Year 2 (2027): sell old_home (pays off remaining mortgage) + buy smaller home for $500K cash + $10K closing.
+  doc["life_events"] = nlohmann::json::array({
+      {{"year", 2027},
+       {"label", "Sell family home"},
+       {"kind", "home_sale"},
+       {"sale_price", "900000"},
+       {"adjusted_basis", "350000"},
+       {"selling_costs", "50000"},
+       {"primary_residence", true},
+       {"section_121_eligible", true},
+       {"mortgage_id", "old_home"},
+       {"destination", "cash"}},
+      {{"year", 2027},
+       {"label", "Buy downsized condo"},
+       {"kind", "home_purchase"},
+       {"purchase_price", "500000"},
+       {"down_payment", "500000"},
+       {"closing_costs", "10000"}},
+  });
+  const auto r = run(doc);
+  REQUIRE(r.years.size() == 3);
+  // Year 2026: mortgage amortizes normally.
+  CHECK(r.years[0].mortgage_payment > Money{});
+  CHECK(r.years[0].mortgage_balance_end > Money{});
+  const Money bal_before_sale = r.years[0].mortgage_balance_end;
+  // Year 2027: mortgage paid off at sale -> $0 P&I and $0 ending balance in 2027 and 2028.
+  CHECK(r.years[1].mortgage_payment == Money{});
+  CHECK(r.years[1].mortgage_balance_end == Money{});
+  CHECK(r.years[2].mortgage_payment == Money{});
+  CHECK(r.years[2].mortgage_balance_end == Money{});
+  CHECK(r.years[1].home_sale_gain_excluded == Money::dollars(500'000));
+  CHECK(r.years[1].home_sale_gain_taxable == Money{});
+  CHECK(r.years[1].event_cash_in == Money::dollars(850'000) - bal_before_sale);
+  CHECK(r.years[1].event_cash_out == Money::dollars(510'000));
+  CHECK(r.ending_mortgage_balance == Money{});
+
+  // Standalone early mortgage payoff in 2027 (no sale).
+  auto doc_payoff = doc;
+  doc_payoff["life_events"] = nlohmann::json::array({
+      {{"year", 2027}, {"label", "Pay off mortgage early"}, {"kind", "mortgage_payoff"}, {"mortgage_id", "old_home"}},
+  });
+  const auto rp = run(doc_payoff);
+  CHECK(rp.years[0].mortgage_payment > Money{});
+  CHECK(rp.years[1].event_cash_out == rp.years[0].mortgage_balance_end);
+  CHECK(rp.years[1].mortgage_payment == Money{});
+  CHECK(rp.years[1].mortgage_balance_end == Money{});
+  CHECK(rp.years[2].mortgage_payment == Money{});
+}
+
+TEST_CASE("plan: cash-to-brokerage deployment, one-off expense/inflow, real dollars, and report", "[plan][real_estate]") {
+  auto doc = couple_doc();
+  doc["end_year"] = 2027;
+  doc["people"][0].erase("death_date");
+  doc["spending"] = "50000";
+  doc["cash_balance"] = "500000";
+  doc["cash_return"] = "0";
+  doc["brokerage"] = {{"balance", "200000"}, {"basis", "150000"}, {"dividend_yield", "0"}, {"price_return", "0.10"}};
+  doc["life_events"] = nlohmann::json::array({
+      {{"year", 2026}, {"label", "Deploy house fund"}, {"kind", "cash_to_brokerage"}, {"amount", "300000"}},
+      {{"year", 2026}, {"label", "Kitchen remodel"}, {"kind", "one_off_expense"}, {"amount", "50000"}},
+      {{"year", 2027}, {"label", "Family inheritance"}, {"kind", "one_off_inflow"}, {"amount", "150000"}, {"destination", "brokerage"}},
+  });
+  const Plan plan = plan_from_json(doc);
+  const auto r = run_plan(plan, test::rules_dir());
+  REQUIRE(r.years.size() == 2);
+  // 2026: $300K cash->brokerage + $50K expense; brokerage grows from ($200K + $300K) * 1.10 = $550K; basis = $450K.
+  CHECK(r.years[0].event_cash_out == Money::dollars(350'000));
+  CHECK(r.years[0].event_brokerage_deposit == Money::dollars(300'000));
+  CHECK(r.years[0].brokerage_sale == Money{});
+  CHECK(r.years[0].brokerage_end == Money::dollars(550'000));
+  CHECK(r.years[0].brokerage_basis_end == Money::dollars(450'000));
+  // 2027: $150K inflow to brokerage -> ($550K + $150K) * 1.10 = $770K; basis = $600K.
+  CHECK(r.years[1].event_brokerage_deposit == Money::dollars(150'000));
+  CHECK(r.years[1].brokerage_end == Money::dollars(770'000));
+  CHECK(r.years[1].brokerage_basis_end == Money::dollars(600'000));
+
+  // Real-dollars deflation covers new fields.
+  const auto real = to_start_year_dollars(plan, r, Decimal::parse("0.03"));
+  CHECK(real.years[0].event_cash_out == r.years[0].event_cash_out);  // start year k = 0
+  CHECK(real.years[1].event_brokerage_deposit < r.years[1].event_brokerage_deposit);  // k = 1
+
+  // Report JSON & self-contained HTML include life-event fields and zero external links.
+  const auto data = report_data({{"base", plan}}, {r});
+  CHECK(data["plans"][0]["has_life_events"] == true);
+  CHECK(data["plans"][0]["years"][0]["event_cash_out"] == Money::dollars(350'000).cents());
+  CHECK(data["plans"][0]["years"][0]["event_brokerage_deposit"] == Money::dollars(300'000).cents());
+  const std::string html = report_html(data);
+  CHECK(html.find("Events net") != std::string::npos);
+  CHECK(html.find("Deploy house fund") != std::string::npos);
 }

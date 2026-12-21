@@ -1002,6 +1002,10 @@ table.heat td.short { background: var(--muted-mark); color: var(--text-primary);
     if (p.has_brokerage) cols.push({ label: "Dividends", get: (y) => dollars(y.dividends) }, { label: "Sold", get: (y) => dollars(y.brokerage_sale) },
                                    { label: "Gain/loss", get: (y) => dollars(y.realized_gain) }, { label: "Loss carryover", get: (y) => dollars(y.capital_loss_carryover) },
                                    { label: "Brokerage end", get: (y) => dollars(y.brokerage_end) });
+    if (p.has_life_events) cols.push({ label: "Events net", get: (y) => dollars((y.event_cash_in || 0) - (y.event_cash_out || 0)) },
+                                     { label: "Mortgage P&I", get: (y) => dollars(y.mortgage_payment || 0) },
+                                     { label: "Mortgage end", get: (y) => dollars(y.mortgage_balance_end || 0) },
+                                     { label: "Home gain (taxable)", get: (y) => dollars(y.home_sale_gain_taxable || 0) });
     cols.push({ label: "Traditional end", get: (y) => dollars(y.traditional_end) }, { label: "Roth end", get: (y) => dollars(y.roth_end) },
               { label: "Federal rules", text: true, get: (y) => y.federal_rules });
     const tw = el("div", { class: "table-wrap" }, full);

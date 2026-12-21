@@ -589,6 +589,28 @@
       "locator": "56(b)(1)(A)(ii): no deduction for state and local taxes; 56(b)(1)(D): no standard deduction; 56(b)(1)(E): section 68 does not apply",
       "retrieved": "2026-12-16",
       "content_sha256": "327af43516e051b09f7c253ff651568684d8f35d3b0dc277d990c1db250a17a3"
+    },
+    "usc-26-121": {
+      "ref_id": "usc-26-121",
+      "source_type": "irc_section",
+      "title": "26 U.S.C. 121: exclusion of gain from sale of principal residence",
+      "document_id": "IRC 121",
+      "publisher": "Office of the Law Revision Counsel (via Cornell LII)",
+      "url": "https://www.law.cornell.edu/uscode/text/26/121",
+      "effective_tax_year": 2027,
+      "retrieved": "2026-12-21",
+      "locator": "121(a)-(b): $250,000 exclusion ($500,000 for certain joint returns) for property owned and used as principal residence for at least 2 of the preceding 5 years"
+    },
+    "irs-pub-523": {
+      "ref_id": "irs-pub-523",
+      "source_type": "irs_publication",
+      "title": "IRS Publication 523: Selling Your Home",
+      "document_id": "Publication 523",
+      "publisher": "Internal Revenue Service",
+      "url": "https://www.irs.gov/publications/p523",
+      "effective_tax_year": 2027,
+      "retrieved": "2026-12-21",
+      "locator": "Does Your Home Sale Qualify for the Exclusion of Gain? ($250,000 / $500,000 maximum exclusion; selling expenses and adjusted basis)"
     }
   },
   "rules": [
@@ -3157,6 +3179,32 @@
       ],
       "locator": "IRC 55(b)(1)(A)(ii)",
       "note": "Tentative minimum tax rate above fed.amt.rate_break."
+    },
+    {
+      "rule_id": "fed.home_sale.exclusion.joint",
+      "value": "500000",
+      "unit": "usd",
+      "effective_year": 2027,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-121",
+        "irs-pub-523"
+      ],
+      "note": "IRC 121(b)(2) maximum primary-residence capital gain exclusion for married filing jointly (not indexed for inflation)."
+    },
+    {
+      "rule_id": "fed.home_sale.exclusion.other",
+      "value": "250000",
+      "unit": "usd",
+      "effective_year": 2027,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-121",
+        "irs-pub-523"
+      ],
+      "note": "IRC 121(b)(1) maximum primary-residence capital gain exclusion for single, head of household, and married filing separately (not indexed for inflation)."
     }
   ]
 }

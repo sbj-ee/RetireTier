@@ -338,6 +338,101 @@ BucketTaxTreatment parse_tax_treatment(const std::string& s) {
                               "\" (expected ordinary, treasury, municipal, i_bond, or taxable_equity)");
 }
 
+std::string life_event_kind_key(LifeEventKind k) {
+  switch (k) {
+    case LifeEventKind::HomePurchase: return "home_purchase";
+    case LifeEventKind::HomeSale: return "home_sale";
+    case LifeEventKind::MortgagePayoff: return "mortgage_payoff";
+    case LifeEventKind::OneOffExpense: return "one_off_expense";
+    case LifeEventKind::OneOffInflow: return "one_off_inflow";
+    case LifeEventKind::CashToBrokerage: return "cash_to_brokerage";
+  }
+  throw std::invalid_argument("unknown LifeEventKind");
+}
+
+LifeEventKind parse_life_event_kind(const std::string& s) {
+  if (s == "home_purchase") return LifeEventKind::HomePurchase;
+  if (s == "home_sale") return LifeEventKind::HomeSale;
+  if (s == "mortgage_payoff") return LifeEventKind::MortgagePayoff;
+  if (s == "one_off_expense") return LifeEventKind::OneOffExpense;
+  if (s == "one_off_inflow") return LifeEventKind::OneOffInflow;
+  if (s == "cash_to_brokerage") return LifeEventKind::CashToBrokerage;
+  throw std::invalid_argument("life_events[].kind: \"" + s +
+                              "\" (expected home_purchase, home_sale, mortgage_payoff, one_off_expense, "
+                              "one_off_inflow or cash_to_brokerage)");
+}
+
+std::string proceeds_destination_key(ProceedsDestination d) {
+  switch (d) {
+    case ProceedsDestination::Cash: return "cash";
+    case ProceedsDestination::Brokerage: return "brokerage";
+  }
+  throw std::invalid_argument("unknown ProceedsDestination");
+}
+
+ProceedsDestination parse_proceeds_destination(const std::string& s) {
+  if (s == "cash") return ProceedsDestination::Cash;
+  if (s == "brokerage") return ProceedsDestination::Brokerage;
+  throw std::invalid_argument("destination: \"" + s + "\" (expected cash or brokerage)");
+}
+
+namespace {
+
+struct ActiveMortgage {
+  std::string id;
+  Money balance;
+  Decimal annual_rate;
+  Money monthly_payment;
+  int remaining_months = 0;
+};
+
+ActiveMortgage make_active_mortgage(const MortgageTerms& m) {
+  ActiveMortgage am;
+  am.id = m.id;
+  am.balance = m.principal;
+  am.annual_rate = m.annual_rate;
+  am.remaining_months = m.term_years * 12;
+  if (am.balance <= Money{} || am.remaining_months <= 0) return am;
+  if (am.annual_rate.is_zero()) {
+    am.monthly_payment = Money::from_cents(
+        detail::to_i64(detail::round_div(static_cast<detail::i128>(am.balance.cents()), am.remaining_months)));
+  } else {
+    // Monthly payment P * i (1 + i)^n / ((1 + i)^n - 1), i = annual_rate / 12,
+    // in fixed point (scale 10^18) with integer __int128 math throughout.
+    constexpr detail::i128 kScale = static_cast<detail::i128>(1000000000) * 1000000000;  // 10^18
+    const detail::i128 den = static_cast<detail::i128>(12) * am.annual_rate.denominator();
+    const detail::i128 num = am.annual_rate.units();
+    const detail::i128 growth = kScale + detail::round_div(kScale * num, den);  // (1 + i) * scale
+    detail::i128 pow = kScale;
+    bool overflow = false;
+    for (int k = 0; k < am.remaining_months; ++k) {
+      if (pow > (static_cast<detail::i128>(1) << 126) / growth) {
+        overflow = true;
+        break;
+      }
+      if (pow > (static_cast<detail::i128>(1) << 120) / std::max<detail::i128>(num, 1)) { overflow = true; break; }
+      pow = detail::round_div(pow * growth, kScale);
+    }
+    detail::i128 cents;
+    if (overflow || pow <= kScale) {
+      // (1 + i)^n too large to track: the payment is essentially the monthly interest.
+      cents = detail::round_div(static_cast<detail::i128>(am.balance.cents()) * num, den);
+    } else {
+      cents = detail::round_div(static_cast<detail::i128>(am.balance.cents()) * num * pow, den * (pow - kScale));
+    }
+    am.monthly_payment = Money::from_cents(std::max<std::int64_t>(1, detail::to_i64(cents)));
+  }
+  return am;
+}
+
+void validate_mortgage_terms(const std::string& where, const MortgageTerms& m) {
+  require_non_negative(where + "principal", m.principal);
+  if (m.annual_rate < Decimal{}) throw std::invalid_argument(where + "annual_rate must not be negative");
+  if (m.term_years <= 0) throw std::invalid_argument(where + "term_years must be positive");
+}
+
+}  // namespace
+
 void validate_plan(const Plan& p) {
   if (p.start_year <= 0 || p.end_year < p.start_year) throw std::invalid_argument("plan years: end_year before start_year");
   if (p.end_year - p.start_year > 100) throw std::invalid_argument("plan years: more than 100 years");
@@ -676,6 +771,25 @@ void validate_plan(const Plan& p) {
       }
     }
   }
+  if ((!p.mortgages.empty() || !p.life_events.empty()) && !p.spending) {
+    throw std::invalid_argument("mortgages and life_events need spending (use \"0\" for none)");
+  }
+  for (std::size_t i = 0; i < p.mortgages.size(); ++i) {
+    validate_mortgage_terms("mortgages[" + std::to_string(i) + "].", p.mortgages[i]);
+  }
+  for (std::size_t i = 0; i < p.life_events.size(); ++i) {
+    const auto& ev = p.life_events[i];
+    const std::string w = "life_events[" + std::to_string(i) + "].";
+    if (ev.year < 1900 || ev.year > 2200) throw std::invalid_argument(w + "year must be between 1900 and 2200");
+    require_non_negative(w + "amount", ev.amount);
+    require_non_negative(w + "purchase_price", ev.purchase_price);
+    require_non_negative(w + "down_payment", ev.down_payment);
+    require_non_negative(w + "closing_costs", ev.closing_costs);
+    require_non_negative(w + "sale_price", ev.sale_price);
+    require_non_negative(w + "adjusted_basis", ev.adjusted_basis);
+    require_non_negative(w + "selling_costs", ev.selling_costs);
+    if (ev.mortgage) validate_mortgage_terms(w + "mortgage.", *ev.mortgage);
+  }
   for (const auto& [y, yr] : p.returns_by_year) {
     const Decimal minus_one = Decimal::parse("-1");
     if (!(minus_one < yr.investment) || !(minus_one < yr.cash) || !(minus_one < yr.brokerage_price)) {
@@ -704,6 +818,7 @@ struct Carried {
   std::vector<CharitableCarryover> gift_carry;
   std::vector<CharitableCarryover> wi_gift_carry;  // Wisconsin's own
   bool earnings_test_noted = false;
+  std::vector<ActiveMortgage> active_mortgages;  // real estate: mortgages still owed
 };
 
 // The year's rules and returns: the same for every try at a Form SSA-44 year.
@@ -817,6 +932,7 @@ class YearPass {
   void start_benefits();
   Money monthly_benefit(std::size_t i, YearMonth m) const;
   void each_person();
+  void life_events();
   void payroll_and_earned_income();
   void note_earnings_test();
   void irmaa();
@@ -879,6 +995,8 @@ class YearPass {
   std::vector<CharitableCarryover>& gift_carry;
   std::vector<CharitableCarryover>& wi_gift_carry;
   bool& earnings_test_noted;
+  std::vector<ActiveMortgage>& active_mortgages;
+  Money brokerage_deposits_after_sale;  // life events: money put into brokerage this year
 
   // The year.
   const int year;
@@ -982,6 +1100,9 @@ PlanRun::PlanRun(const Plan& the_plan, RulesCache& the_rules, Trace* the_trace)
   carried.brokerage = multi_brokerage ? sum(brok_bal) : (plan.brokerage ? plan.brokerage->balance : Money{});
   carried.basis = multi_brokerage ? sum(brok_basis) : (plan.brokerage ? plan.brokerage->basis : Money{});
   carried.carry = plan.capital_loss_carryover;
+  for (const auto& m : plan.mortgages) {
+    if (m.principal > Money{}) carried.active_mortgages.push_back(make_active_mortgage(m));
+  }
   if (plan.deductions) {
     carried.gift_carry = plan.deductions->charitable_carryover;
     carried.wi_gift_carry = plan.deductions->wi_charitable_carryover.value_or(carried.gift_carry);
@@ -1015,6 +1136,7 @@ PlanResult PlanRun::run() {
   result.ending_cash = end.cash;
   result.ending_brokerage = end.brokerage;
   result.ending_brokerage_basis = end.basis;
+  result.ending_mortgage_balance = result.years.empty() ? Money{} : result.years.back().mortgage_balance_end;
   if (plan.ending_traditional_tax_rate) {
     const Money unrealized = max(end.brokerage - end.basis, Money{});
     result.ending_after_tax = result.ending_cash + result.ending_roth + result.ending_traditional -
@@ -1238,6 +1360,7 @@ YearPass::YearPass(PlanRun& run, const YearSetup& setup)
       gift_carry(run.carried.gift_carry),
       wi_gift_carry(run.carried.wi_gift_carry),
       earnings_test_noted(run.carried.earnings_test_noted),
+      active_mortgages(run.carried.active_mortgages),
       year(setup.year),
       rates(setup.rates),
       has_year_returns(setup.has_year_returns),
@@ -1261,6 +1384,7 @@ PlanYear YearPass::figure() {
   income_from_accounts();
   if (by_pia && year == plan.start_year) start_benefits();
   each_person();
+  life_events();
   payroll_and_earned_income();
   note_earnings_test();
   irmaa();
@@ -1613,6 +1737,153 @@ void YearPass::each_person() {
   }
 }
 
+// Real estate and big one-off life events scheduled in this year, then the
+// scheduled mortgage payments. Runs before payroll and funding, so the
+// year's tax and withdrawals see the events.
+void YearPass::life_events() {
+  // Real estate & major one-off life events scheduled in this year.
+  for (const auto& ev : plan.life_events) {
+    if (ev.year != year) continue;
+    const std::string tag = ev.label.empty() ? life_event_kind_key(ev.kind) : ev.label;
+    if (ev.kind == LifeEventKind::HomeSale) {
+      Money payoff;
+      if (!ev.mortgage_id.empty()) {
+        for (auto& am : active_mortgages) {
+          if (am.id == ev.mortgage_id && am.balance > Money{}) {
+            payoff += am.balance;
+            am.balance = Money{};
+            am.remaining_months = 0;
+          }
+        }
+      }
+      const Money amount_realized = max(Money{}, ev.sale_price - ev.selling_costs);
+      const Money raw_gain = max(Money{}, amount_realized - ev.adjusted_basis);
+      Money excluded;
+      if (ev.primary_residence && ev.section_121_eligible && raw_gain > Money{}) {
+        const std::string rule_key = filing.status == FilingStatus::MarriedJoint ? "fed.home_sale.exclusion.joint"
+                                                                                 : "fed.home_sale.exclusion.other";
+        const Money max_excl = fed.money(rule_key);
+        excluded = min(raw_gain, max_excl);
+      }
+      const Money taxable = raw_gain - excluded;
+      out.home_sale_gain_excluded += excluded;
+      out.home_sale_gain_taxable += taxable;
+      h0.income.long_term_capital_gains += taxable;
+      const Money net_proceeds = ev.sale_price - ev.selling_costs - payoff;
+      if (net_proceeds >= Money{}) {
+        if (ev.destination == ProceedsDestination::Brokerage) {
+          brokerage_deposits_after_sale += net_proceeds;
+          out.event_brokerage_deposit += net_proceeds;
+        } else {
+          out.event_cash_in += net_proceeds;
+          cash_in += net_proceeds;
+        }
+      } else {
+        out.event_cash_out += -net_proceeds;
+      }
+      std::string note = "home sale (" + tag + "): " + ev.sale_price.to_string() + " sale";
+      if (excluded > Money{}) note += ", " + excluded.to_string() + " IRC 121 excluded";
+      if (taxable > Money{}) note += ", " + taxable.to_string() + " taxable LTCG";
+      if (payoff > Money{}) note += ", " + payoff.to_string() + " mortgage paid off";
+      if (net_proceeds >= Money{}) {
+        note += ", " + net_proceeds.to_string() + " net proceeds to " + proceeds_destination_key(ev.destination);
+      } else {
+        note += ", " + (-net_proceeds).to_string() + " cash needed at closing";
+      }
+      out.notes.push_back(std::move(note));
+    } else if (ev.kind == LifeEventKind::HomePurchase) {
+      Money down = ev.down_payment;
+      if (ev.mortgage) {
+        if (down == Money{} && ev.purchase_price > ev.mortgage->principal) {
+          down = ev.purchase_price - ev.mortgage->principal;
+        }
+      } else if (down == Money{}) {
+        down = ev.purchase_price;
+      }
+      const Money cash_needed = down + ev.closing_costs;
+      out.event_cash_out += cash_needed;
+      std::string note = "home purchase (" + tag + "): " +
+                         (ev.purchase_price > Money{} ? ev.purchase_price.to_string() + " price, " : std::string()) +
+                         cash_needed.to_string() + " cash out";
+      if (ev.mortgage && ev.mortgage->principal > Money{}) {
+        active_mortgages.push_back(make_active_mortgage(*ev.mortgage));
+        note += ", " + ev.mortgage->principal.to_string() + " mortgage (" +
+                std::to_string(ev.mortgage->term_years) + " yr)";
+      }
+      out.notes.push_back(std::move(note));
+    } else if (ev.kind == LifeEventKind::MortgagePayoff) {
+      Money paid;
+      if (!ev.mortgage_id.empty()) {
+        Money budget = ev.amount;  // 0 means full remaining balance
+        for (auto& am : active_mortgages) {
+          if (am.id == ev.mortgage_id && am.balance > Money{}) {
+            const Money p = (ev.amount > Money{}) ? min(budget, am.balance) : am.balance;
+            am.balance -= p;
+            if (am.balance == Money{}) am.remaining_months = 0;
+            paid += p;
+            if (ev.amount > Money{}) {
+              budget -= p;
+              if (budget <= Money{}) break;
+            }
+          }
+        }
+      } else {
+        paid = ev.amount;
+      }
+      out.event_cash_out += paid;
+      out.notes.push_back("mortgage payoff (" + tag + "): " + paid.to_string());
+    } else if (ev.kind == LifeEventKind::OneOffExpense) {
+      out.event_cash_out += ev.amount;
+      out.notes.push_back("one-off expense (" + tag + "): " + ev.amount.to_string());
+    } else if (ev.kind == LifeEventKind::OneOffInflow) {
+      if (ev.destination == ProceedsDestination::Brokerage) {
+        brokerage_deposits_after_sale += ev.amount;
+        out.event_brokerage_deposit += ev.amount;
+      } else {
+        out.event_cash_in += ev.amount;
+        cash_in += ev.amount;
+      }
+      out.notes.push_back("one-off inflow (" + tag + "): " + ev.amount.to_string() + " to " +
+                          proceeds_destination_key(ev.destination));
+    } else if (ev.kind == LifeEventKind::CashToBrokerage) {
+      const Money avail = max(Money{}, withdrawable_cash + out.event_cash_in - out.event_cash_out);
+      const Money transfer = plan.spending ? min(ev.amount, avail) : ev.amount;
+      if (transfer > Money{}) {
+        out.event_cash_out += transfer;
+        brokerage_deposits_after_sale += transfer;
+        out.event_brokerage_deposit += transfer;
+      }
+      std::string note = "cash to brokerage (" + tag + "): " + transfer.to_string();
+      if (plan.spending && transfer < ev.amount) {
+        note += " (capped at available cash; requested " + ev.amount.to_string() + ")";
+      }
+      out.notes.push_back(std::move(note));
+    }
+  }
+
+  // Scheduled annual P&I amortization for all active mortgages (12 monthly
+  // integer-cent steps; mortgages paid off above already have balance == 0).
+  for (auto& am : active_mortgages) {
+    if (am.balance <= Money{} || am.remaining_months <= 0) continue;
+    const int months = std::min(12, am.remaining_months);
+    for (int m = 0; m < months; ++m) {
+      if (am.balance <= Money{}) break;
+      const Money month_int = Money::from_cents(detail::to_i64(detail::round_div(
+          static_cast<detail::i128>(am.balance.cents()) * am.annual_rate.units(),
+          static_cast<detail::i128>(12) * am.annual_rate.denominator())));
+      Money month_pay = (am.remaining_months == 1) ? (am.balance + month_int)
+                                                   : min(am.monthly_payment, am.balance + month_int);
+      const Money month_prin = max(Money{}, month_pay - month_int);
+      am.balance -= month_prin;
+      --am.remaining_months;
+      out.mortgage_payment += month_pay;
+      out.mortgage_interest += month_int;
+      out.mortgage_principal += month_prin;
+    }
+    out.mortgage_balance_end += am.balance;
+  }
+}
+
 // Working-year employee FICA payroll taxes (OASDI per person up to wage
 // base, uncapped 1.45% Medicare, and 0.9% Additional Medicare on combined
 // household wages over the filing-status threshold). Pre-tax 401(k)
@@ -1825,7 +2096,7 @@ HouseholdTax YearPass::search_federal(const HouseholdYear& h) const {
 // Cash left after spending and tax, before the cash account, given an extra
 // (spending) traditional withdrawal `x` and brokerage sale `s`.
 Money YearPass::net(Money x, Money s, const Evaluation& e) const {
-  return cash_in + x + s - spending - e.tax - out.irmaa_surcharge - out.payroll_tax - e.health;
+  return cash_in + x + s - spending - out.event_cash_out - out.mortgage_payment - e.tax - out.irmaa_surcharge - out.payroll_tax - e.health;
 }
 
 // Taxes, given an extra (spending) traditional withdrawal `x` and brokerage
@@ -2329,16 +2600,24 @@ void YearPass::brokerage_year_end() {
     const std::vector<Money> sales = take_in_order(sale, brok_bal, brok_order);
     out.brokerage_sale = sale;
     out.realized_gain = Money{};
+    std::size_t deposit_bucket_idx = 0;
+    for (std::size_t i = 0; i < plan.brokerage_buckets.size(); ++i) {
+      if (plan.brokerage_buckets[i].tax_treatment == BucketTaxTreatment::TaxableEquity) {
+        deposit_bucket_idx = i;
+        break;
+      }
+    }
     for (std::size_t i = 0; i < brok_bal.size(); ++i) {
       const auto& b = plan.brokerage_buckets[i];
       const Money s_i = sales[i];
       const Money sb_i = basis_of_sale(s_i, brok_bal[i], brok_basis[i]);
       const Money g_i = s_i - sb_i;
       out.realized_gain += g_i;
-      brok_basis[i] -= sb_i;
+      const Money dep_i = (i == deposit_bucket_idx) ? brokerage_deposits_after_sale : Money{};
+      brok_basis[i] = brok_basis[i] - sb_i + dep_i;
       const Decimal gr =
           (has_year_returns && b.tax_treatment == BucketTaxTreatment::TaxableEquity) ? rates.brokerage_price : b.price_return;
-      brok_bal[i] = grow(brok_bal[i] - s_i, gr);
+      brok_bal[i] = grow(brok_bal[i] - s_i + dep_i, gr);
       if (deceased && year == death_year && brok_bal[i] > Money{}) {
         const auto step = *b.step_up_at_death;
         if (step == Brokerage::StepUp::Full) {
@@ -2372,8 +2651,8 @@ void YearPass::brokerage_year_end() {
                                                    : std::string()));
     }
     out.realized_gain = gain_of(sale);
-    basis -= sold_basis;
-    brokerage = grow(brokerage - sale, rates.brokerage_price);
+    basis = basis - sold_basis + brokerage_deposits_after_sale;
+    brokerage = grow(brokerage - sale + brokerage_deposits_after_sale, rates.brokerage_price);
     if (deceased && year == death_year && brokerage > Money{}) {
       const auto step = *plan.brokerage->step_up_at_death;
       if (step == Brokerage::StepUp::Full) {
@@ -2389,6 +2668,12 @@ void YearPass::brokerage_year_end() {
                             " at year-end value");
       }
     }
+    out.brokerage_end = brokerage;
+    out.brokerage_basis_end = basis;
+  } else if (brokerage > Money{} || brokerage_deposits_after_sale > Money{}) {
+    out.brokerage_start = brokerage;
+    basis += brokerage_deposits_after_sale;
+    brokerage += brokerage_deposits_after_sale;
     out.brokerage_end = brokerage;
     out.brokerage_basis_end = basis;
   }
@@ -2507,7 +2792,7 @@ Plan plan_from_json(const json& doc) {
               "cash_balance", "cash_return", "cash_buckets", "ending_traditional_tax_rate", "brokerage",
               "brokerage_buckets", "withdrawal_order", "ending_capital_gains_tax_rate", "estate", "capital_loss_carryover",
               "health_premium_growth", "withdrawal_limits", "inflation", "wisconsin_credits", "deductions",
-              "ssa44_override_years"},
+              "ssa44_override_years", "mortgages", "life_events"},
              "plan");
   Plan p;
   p.start_year = doc.at("start_year").get<int>();
@@ -2972,6 +3257,84 @@ Plan plan_from_json(const json& doc) {
     p.capital_loss_carryover = CapitalLossCarryovers{money_field(c, "short_term", w), money_field(c, "long_term", w),
                                                      money_field(c, "wi_short_term", w),
                                                      money_field(c, "wi_long_term", w)};
+  }
+  const auto parse_mortgage = [](const json& m, const std::string& w) {
+    check_keys(m, {"id", "principal", "annual_rate", "term_years"}, w);
+    MortgageTerms mt;
+    if (m.contains("id")) {
+      if (!m.at("id").is_string()) throw std::invalid_argument(w + ".id: expected a string");
+      mt.id = m.at("id").get<std::string>();
+    }
+    mt.principal = money_field(m, "principal", w + ".");
+    mt.annual_rate = rate_field(m, "annual_rate", w + ".");
+    if (m.contains("term_years")) {
+      if (!m.at("term_years").is_number_integer()) throw std::invalid_argument(w + ".term_years: integer");
+      mt.term_years = m.at("term_years").get<int>();
+    }
+    return mt;
+  };
+  if (doc.contains("mortgages")) {
+    const auto& arr = doc.at("mortgages");
+    if (!arr.is_array()) throw std::invalid_argument("mortgages: expected an array");
+    for (std::size_t i = 0; i < arr.size(); ++i) {
+      p.mortgages.push_back(parse_mortgage(arr[i], "mortgages[" + std::to_string(i) + "]"));
+    }
+  }
+  if (doc.contains("life_events")) {
+    const auto& arr = doc.at("life_events");
+    if (!arr.is_array()) throw std::invalid_argument("life_events: expected an array");
+    for (std::size_t i = 0; i < arr.size(); ++i) {
+      const auto& j = arr[i];
+      const std::string w = "life_events[" + std::to_string(i) + "]";
+      check_keys(j,
+                 {"year", "label", "kind", "amount", "destination", "purchase_price", "down_payment", "closing_costs",
+                  "mortgage", "sale_price", "adjusted_basis", "selling_costs", "primary_residence",
+                  "section_121_eligible", "mortgage_id"},
+                 w);
+      if (!j.contains("year") || !j.at("year").is_number_integer()) {
+        throw std::invalid_argument(w + ".year: required integer");
+      }
+      if (!j.contains("kind") || !j.at("kind").is_string()) {
+        throw std::invalid_argument(w + ".kind: required string");
+      }
+      LifeEvent ev;
+      ev.year = j.at("year").get<int>();
+      if (j.contains("label")) {
+        if (!j.at("label").is_string()) throw std::invalid_argument(w + ".label: expected a string");
+        ev.label = j.at("label").get<std::string>();
+      }
+      ev.kind = parse_life_event_kind(j.at("kind").get<std::string>());
+      const std::string wp = w + ".";
+      ev.amount = money_field(j, "amount", wp);
+      if (j.contains("destination")) {
+        if (!j.at("destination").is_string()) throw std::invalid_argument(wp + "destination: expected a string");
+        ev.destination = parse_proceeds_destination(j.at("destination").get<std::string>());
+      }
+      ev.purchase_price = money_field(j, "purchase_price", wp);
+      ev.down_payment = money_field(j, "down_payment", wp);
+      ev.closing_costs = money_field(j, "closing_costs", wp);
+      if (j.contains("mortgage") && !j.at("mortgage").is_null()) {
+        ev.mortgage = parse_mortgage(j.at("mortgage"), w + ".mortgage");
+      }
+      ev.sale_price = money_field(j, "sale_price", wp);
+      ev.adjusted_basis = money_field(j, "adjusted_basis", wp);
+      ev.selling_costs = money_field(j, "selling_costs", wp);
+      if (j.contains("primary_residence")) {
+        if (!j.at("primary_residence").is_boolean()) throw std::invalid_argument(wp + "primary_residence: true or false");
+        ev.primary_residence = j.at("primary_residence").get<bool>();
+      }
+      if (j.contains("section_121_eligible")) {
+        if (!j.at("section_121_eligible").is_boolean()) {
+          throw std::invalid_argument(wp + "section_121_eligible: true or false");
+        }
+        ev.section_121_eligible = j.at("section_121_eligible").get<bool>();
+      }
+      if (j.contains("mortgage_id")) {
+        if (!j.at("mortgage_id").is_string()) throw std::invalid_argument(wp + "mortgage_id: expected a string");
+        ev.mortgage_id = j.at("mortgage_id").get<std::string>();
+      }
+      p.life_events.push_back(std::move(ev));
+    }
   }
   validate_plan(p);
   return p;

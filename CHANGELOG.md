@@ -6,6 +6,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Real estate and big one-off life events.** Plans can list `mortgages` owed before the start year and `life_events` by year: `home_purchase` (down payment, closing costs, optional new mortgage), `home_sale` (selling costs, adjusted basis, the IRC 121 primary-residence exclusion of $250,000, or $500,000 married filing jointly, from the new rules `fed.home_sale.exclusion.other` / `.joint`; gain over it is a long-term capital gain; optional linked mortgage payoff), `mortgage_payoff`, `one_off_expense`, `one_off_inflow`, and `cash_to_brokerage`. Downsizing is a sale and a purchase in the same year. Mortgages amortize monthly in whole cents. Money needed comes from cash, then brokerage and the other sources that fund spending; proceeds go to cash or brokerage. Each year's notes describe its events, and the CLI, the desktop Years table, and the HTML report show event and mortgage columns when a plan has them. The desktop plan editor gets a Real Estate & Events tab. Plans without these fields give the same results as before. Both need `spending`.
+
 ## [0.20.1] - 2026-12-21
 
 ### Fixed
