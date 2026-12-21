@@ -3333,14 +3333,15 @@ class AppTest : public QObject {
 
     // 1. Verify Linux install command uses absolute paths only (never a shell).
     {
-      const QStringList cmd = UpdateDialog::linux_install_command(QStringLiteral("/tmp/retiretier-9.9.9-Linux-amd64.deb"));
-      QCOMPARE(cmd.size(), 5);
+      const QString sha = QStringLiteral("ABCDEF0123456789abcdef0123456789ABCDEF0123456789abcdef0123456789");
+      const QStringList cmd = UpdateDialog::linux_install_command(
+          QStringLiteral("/tmp/retiretier-9.9.9-Linux-amd64.deb"), sha);
+      QCOMPARE(cmd.size(), 4);
       QCOMPARE(cmd.at(0), QStringLiteral("/usr/bin/pkexec"));
-      QCOMPARE(cmd.at(1), QStringLiteral("/usr/bin/apt"));
-      QCOMPARE(cmd.at(2), QStringLiteral("install"));
-      QCOMPARE(cmd.at(3), QStringLiteral("-y"));
-      QVERIFY(QFileInfo(cmd.at(4)).isAbsolute());
-      QVERIFY(cmd.at(4).endsWith(QStringLiteral("retiretier-9.9.9-Linux-amd64.deb")));
+      QCOMPARE(cmd.at(1), QStringLiteral("/usr/lib/retiretier/install-update"));
+      QVERIFY(QFileInfo(cmd.at(2)).isAbsolute());
+      QVERIFY(cmd.at(2).endsWith(QStringLiteral("retiretier-9.9.9-Linux-amd64.deb")));
+      QCOMPARE(cmd.at(3), sha.toLower());
     }
 
     // 2. Verify format_download_progress formatting.

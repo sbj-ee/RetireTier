@@ -40,6 +40,9 @@ else()
   target_link_libraries(retiretier PRIVATE retiretier-app-lib)
   retiretier_set_warnings(retiretier)
   install(TARGETS retiretier RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+  # The updater runs this as root through pkexec, at this fixed path
+  # (kInstallHelperPath in src/update_dialog.cpp).
+  install(PROGRAMS linux/install-update DESTINATION "lib/retiretier")
   install(FILES retiretier.desktop DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
   install(FILES retiretier.svg DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps")
 endif()
@@ -53,5 +56,10 @@ if(RETIRETIER_BUILD_TESTS)
     RETIRETIER_DATA_DIR="${CMAKE_INSTALL_FULL_DATADIR}/retiretier")
   retiretier_set_warnings(retiretier-app-tests)
   add_test(NAME app:tests COMMAND retiretier-app-tests)
+  if(NOT APPLE)
+    add_test(NAME app:install-update-refuses
+      COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/install_update_test.sh
+              ${CMAKE_CURRENT_SOURCE_DIR}/linux/install-update)
+  endif()
   set_tests_properties(app:tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 300)
 endif()

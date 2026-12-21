@@ -28,6 +28,9 @@ Current protections:
   verifies the minisign signature on `SHA256SUMS`, the package checksum, and
   that the signed trusted comment and package name match the offered version,
   which must be newer than the installed version (downgrade protection).
+  On Linux it installs through `pkexec` and a helper that, as root, copies
+  the package out of the user's reach and checks its SHA-256 again before
+  `apt-get` reads it.
 - Plan files can be saved encrypted; exports and backups can be restricted to
   encrypted files.
 

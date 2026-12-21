@@ -6,6 +6,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Security
+
+- **Desktop app (Linux): the updater installs from a copy only root can write.** It used to hand `apt` the verified package in your own temporary folder, so another program running as you could swap the file between the last checksum and `apt` reading it. Now `pkexec` runs a small helper shipped in the `.deb` (`/usr/lib/retiretier/install-update`) that copies the package into a root-owned folder, checks its SHA-256 against the signed value again, and installs that copy. Updating from 0.19.0 or earlier still uses that version's installer; the helper protects updates from this version on.
+
+### Documentation
+
+- `plan-format.md` lists the alternative minimum tax among what a plan can model.
+
 ## [0.19.0] - 2026-12-20
 
 ### Added

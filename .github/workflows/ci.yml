@@ -132,6 +132,7 @@ jobs:
           contents=$(dpkg-deb -c "$deb")
           echo "$contents" | grep -q './usr/bin/retiretier$'
           echo "$contents" | grep -q './usr/bin/retiretier-cli$'
+          echo "$contents" | grep -qE '^-rwxr-xr-x root/root .* ./usr/lib/retiretier/install-update$'
           echo "$contents" | grep -q './usr/share/retiretier/rules/us-federal/2026.json$'
           echo "$contents" | grep -q './usr/share/applications/retiretier.desktop$'
           echo "$contents" | grep -q './usr/share/icons/hicolor/scalable/apps/retiretier.svg$'

@@ -37,9 +37,12 @@ constexpr int kDownloadInactivityTimeoutMs = 60000;
 constexpr int kMaxRedirects = 5;
 
 const QString kInstalledBinary = QStringLiteral("/usr/bin/retiretier");
-// Absolute paths only: never whatever "pkexec"/"apt" $PATH resolves first.
+// Absolute paths only: never whatever "pkexec" $PATH resolves first. The
+// helper ships in the .deb (app/linux/install-update); as root it copies the
+// package somewhere only root can write and checks its SHA-256 again before
+// apt reads it.
 const QString kPkexecPath = QStringLiteral("/usr/bin/pkexec");
-const QString kAptPath = QStringLiteral("/usr/bin/apt");
+const QString kInstallHelperPath = QStringLiteral("/usr/lib/retiretier/install-update");
 const QString kSkippedVersionKey = QStringLiteral("updates/skipped_version");
 
 QString format_bytes(qint64 bytes) {
@@ -183,10 +186,10 @@ std::shared_ptr<UpdateTransport> make_qt_update_transport(QObject* parent) {
   return std::make_shared<QtNetworkUpdateTransport>(parent);
 }
 
-QStringList UpdateDialog::linux_install_command(const QString& deb_path) {
-  // An absolute path makes apt treat the argument as a local file, not a package name.
-  return {kPkexecPath, kAptPath, QStringLiteral("install"), QStringLiteral("-y"),
-          QFileInfo(deb_path).absoluteFilePath()};
+QStringList UpdateDialog::linux_install_command(const QString& deb_path,
+                                                const QString& expected_sha256) {
+  return {kPkexecPath, kInstallHelperPath, QFileInfo(deb_path).absoluteFilePath(),
+          expected_sha256.toLower()};
 }
 
 QString UpdateDialog::stage_verified_package(const QString& path, const QString& expected_sha256,
@@ -1012,7 +1015,8 @@ void UpdateDialog::run_installer() {
   }
 
   // Linux .deb install (or test installer override): stage a private copy and
-  // re-verify SHA-256 right before handing it to pkexec/apt.
+  // re-verify SHA-256 right before handing it to pkexec and the install helper,
+  // which copies it out of the user's reach and checks it once more as root.
   install_dir_ =
       std::make_unique<QTemporaryDir>(QDir::tempPath() + QStringLiteral("/retiretier-install-XXXXXX"));
   QString stage_error;
@@ -1042,11 +1046,11 @@ void UpdateDialog::run_installer() {
               .arg(running_bin));
       return;
     }
-    const QStringList cmd = linux_install_command(staged);
+    const QStringList cmd = linux_install_command(staged, verified_sha256_);
     if (!QFileInfo(cmd.at(0)).isExecutable() || !QFileInfo(cmd.at(1)).isExecutable()) {
       install_dir_.reset();
-      enter_fallback(
-          tr("pkexec or apt isn't available, so the package can't be installed from here."));
+      enter_fallback(tr("pkexec or RetireTier's install helper isn't available, so the package "
+                        "can't be installed from here."));
       return;
     }
     program = cmd.at(0);

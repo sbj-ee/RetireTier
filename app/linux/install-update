@@ -1,0 +1,56 @@
+#!/bin/sh
+# Install a verified RetireTier update. The desktop app runs this as root
+# through pkexec, after verifying the release's minisign signature and the
+# package's SHA-256:
+#
+#   /usr/lib/retiretier/install-update /abs/path/retiretier-X.Y.Z-Linux-ARCH.deb SHA256
+#
+# The package the app verified sits in a folder the user owns, so another
+# program running as the user could replace it between that check and apt
+# reading it. So this copies it into a folder only root can write, checks
+# the SHA-256 again on that copy, and installs the copy. Anything swapped in
+# fails the check, and nothing is installed.
+set -eu
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+umask 022
+
+fail() {
+  echo "install-update: $*" >&2
+  exit 2
+}
+
+[ $# -eq 2 ] || fail "usage: install-update <package.deb> <sha256>"
+src=$1
+want=$2
+
+case $src in
+  /*) ;;
+  *) fail "the package path must be absolute: $src" ;;
+esac
+name=${src##*/}
+case $name in
+  *[!A-Za-z0-9._-]*) fail "unexpected characters in the package name: $name" ;;
+esac
+case $name in
+  retiretier-[0-9]*.[0-9]*.[0-9]*-Linux-*.deb) ;;
+  *) fail "not a RetireTier package: $name" ;;
+esac
+printf '%s\n' "$want" | grep -Eqx '[0-9a-fA-F]{64}' || fail "not a SHA-256: $want"
+want=$(printf '%s' "$want" | tr 'A-F' 'a-f')
+
+[ "$(id -u)" -eq 0 ] || fail "must run as root (the app runs it through pkexec)"
+[ -f "$src" ] || fail "no such package: $src"
+
+# mktemp makes the folder 0700 and owned by root. Opened to 0755 (still
+# writable only by root) so apt's unprivileged download user can read it.
+dir=$(mktemp -d /tmp/retiretier-update.XXXXXX)
+trap 'rm -rf "$dir"' EXIT
+chmod 0755 "$dir"
+cp "$src" "$dir/$name"
+chmod 0644 "$dir/$name"
+
+got=$(sha256sum "$dir/$name" | cut -d ' ' -f 1)
+[ "$got" = "$want" ] || fail "the package changed after it was verified, so nothing was installed"
+
+apt-get install -y "$dir/$name"
