@@ -1,0 +1,149 @@
+{
+  "case_id": "planned-sales-2026-2028",
+  "kind": "constructed",
+  "summary": "A Wisconsin single filer sells a $1,000,000 position, all in 2026 or a third a year over 2026-2028: in one year the gain phases out the AMT exemption and federal AMT is owed; spread over three it isn't, and less of the gain is taxed at 20% and by the net investment income tax.",
+  "assumptions": [
+    "Constructed test, not a published case. Expected values come from tests/golden/reference/reference.py, which applies the three-year patch to the plan as RFC 7386 does and has its own AMT (IRC 55-56).",
+    "A planned sale is the least the year sells; spending is paid from interest, dividends and the sale, and what is left goes to the cash account (0% return). A sale's basis is its share of the account's average basis.",
+    "Under 65 all three years: no senior deduction, Medicare, IRMAA or Wisconsin 67+ subtraction.",
+    "2028 uses the 2027 federal rules in constant dollars. Wisconsin uses its 2026 rules each year (its 2027 file is pending)."
+  ],
+  "plan": {
+    "start_year": 2026,
+    "end_year": 2028,
+    "filing_status": "single",
+    "state": "us-wi",
+    "people": [
+      {
+        "name": "Lee",
+        "birth_date": "1964-06-01"
+      }
+    ],
+    "recurring_income": {
+      "taxable_interest": "120000"
+    },
+    "spending": "90000",
+    "ss_cola": "0.025",
+    "investment_return": "0.05",
+    "brokerage": {
+      "balance": "1200000",
+      "basis": "100000",
+      "dividend_yield": "0.01",
+      "price_return": "0.04",
+      "planned_sales": {
+        "2026": "1000000"
+      }
+    }
+  },
+  "three_years": {
+    "brokerage": {
+      "planned_sales": {
+        "2026": "333334",
+        "2027": "333333",
+        "2028": "333333"
+      }
+    }
+  },
+  "expected": {
+    "one_year": {
+      "years": [
+        {
+          "year": 2026,
+          "planned_sale": "1000000",
+          "brokerage_sale": "1000000",
+          "realized_gain": "916666.67",
+          "agi": "1048666.67",
+          "federal_income_tax": "181223.33",
+          "amt": "13630.00",
+          "niit": "32249.33",
+          "wi_tax": "50709.49",
+          "total_tax": "277812.15",
+          "cash_end": "764187.85",
+          "brokerage_end": "208000.00",
+          "brokerage_basis_end": "16666.67"
+        },
+        {
+          "year": 2027,
+          "planned_sale": "0",
+          "brokerage_sale": "0",
+          "realized_gain": "0.00",
+          "agi": "122080.00",
+          "federal_income_tax": "17601.50",
+          "amt": "0.00",
+          "niit": "0.00",
+          "wi_tax": "5738.19",
+          "total_tax": "23339.69",
+          "cash_end": "772928.16",
+          "brokerage_end": "216320.00",
+          "brokerage_basis_end": "16666.67"
+        },
+        {
+          "year": 2028,
+          "planned_sale": "0",
+          "brokerage_sale": "0",
+          "realized_gain": "0.00",
+          "agi": "122163.20",
+          "federal_income_tax": "17613.98",
+          "amt": "0.00",
+          "niit": "0.00",
+          "wi_tax": "5743.12",
+          "total_tax": "23357.10",
+          "cash_end": "781734.26",
+          "brokerage_end": "224972.80",
+          "brokerage_basis_end": "16666.67"
+        }
+      ],
+      "total_tax": "324508.94"
+    },
+    "three_years": {
+      "years": [
+        {
+          "year": 2026,
+          "planned_sale": "333334",
+          "brokerage_sale": "333334",
+          "realized_gain": "305556.17",
+          "agi": "437556.17",
+          "federal_income_tax": "64788.84",
+          "amt": "0.00",
+          "niit": "9027.13",
+          "wi_tax": "17984.52",
+          "total_tax": "91800.49",
+          "cash_end": "283533.51",
+          "brokerage_end": "901332.64",
+          "brokerage_basis_end": "72222.17"
+        },
+        {
+          "year": 2027,
+          "planned_sale": "333333",
+          "brokerage_sale": "333333",
+          "realized_gain": "306623.62",
+          "agi": "435636.95",
+          "federal_income_tax": "64368.14",
+          "amt": "0.00",
+          "niit": "8954.20",
+          "wi_tax": "17813.20",
+          "total_tax": "91135.54",
+          "cash_end": "564744.30",
+          "brokerage_end": "590719.63",
+          "brokerage_basis_end": "45512.79"
+        },
+        {
+          "year": 2028,
+          "planned_sale": "333333",
+          "brokerage_sale": "333333",
+          "realized_gain": "307650.91",
+          "agi": "433558.11",
+          "federal_income_tax": "64096.49",
+          "amt": "0.00",
+          "niit": "8875.21",
+          "wi_tax": "17630.60",
+          "total_tax": "90602.30",
+          "cash_end": "843382.20",
+          "brokerage_end": "267682.10",
+          "brokerage_basis_end": "19830.70"
+        }
+      ],
+      "total_tax": "273538.33"
+    }
+  }
+}

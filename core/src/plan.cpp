@@ -637,6 +637,7 @@ void validate_plan(const Plan& p) {
     if (b.dividend_yield < Decimal{}) throw std::invalid_argument("brokerage.dividend_yield must not be negative");
     require_rate("brokerage.qualified_share", b.qualified_share);
     if (!(Decimal::parse("-1") < b.price_return)) throw std::invalid_argument("brokerage.price_return must be above -1");
+    for (const auto& [y, m] : b.planned_sales) require_non_negative("brokerage.planned_sales", m);
     if (deaths > 0 && b.balance > Money{} && !b.step_up_at_death) {
       throw std::invalid_argument(
           "brokerage.step_up_at_death is required with a death_date: half (joint tenancy), full (community or "
@@ -1538,7 +1539,19 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
     // With withdrawal limits, sources first go only as far as the limits
     // allow; then Roth; then, if Roth is not enough, past the limits.
     Money extra;
+    // A planned sale is the least the year sells; spending can raise it.
     Money sale;
+    bool limit_already_passed = false;  // by income and any planned sale, before more is drawn
+    if (plan.brokerage) {
+      if (auto it = plan.brokerage->planned_sales.find(year); it != plan.brokerage->planned_sales.end()) {
+        sale = min(it->second, brokerage);
+        out.planned_sale = sale;
+        if (it->second > brokerage) {
+          out.notes.push_back("planned brokerage sale " + it->second.to_string() + " is more than the account (" +
+                              brokerage.to_string() + "): all of it sold");
+        }
+      }
+    }
     if (plan.spending) {
       const bool brokerage_first = plan.withdrawal_order == WithdrawalOrder::BrokerageFirst;
       // Funded with `more` on hand beyond the withdrawable cash account (Roth, in the last step).
@@ -1563,7 +1576,7 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
         }
         return false;
       };
-      if (!funded(Money{}, Money{}, Money{})) {
+      if (!funded(extra, sale, Money{})) {
         const auto& wl = plan.withdrawal_limits;
         if (!wl.any()) {
           raise(brokerage, room_total, Money{});
@@ -1595,8 +1608,12 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
             if (wl_aca && aca_household_income(h, t) > *wl_aca) return "aca";
             return "";
           };
-          // Each source's most within the limits, in order, the earlier at its most.
-          Money cap_sale, cap_extra;
+          // Each source's most within the limits, in order, the earlier at its
+          // most. A planned sale stays, whatever the limits.
+          const Money planned = sale;
+          limit_already_passed = !broken(Money{}, planned).empty();
+          Money cap_sale = planned;
+          Money cap_extra;
           std::string limited_by;
           for (int k = 0; k < 2; ++k) {
             const bool is_sale = (k == 0) == brokerage_first;
@@ -1604,6 +1621,7 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
             const auto fits = [&](Money a) { return is_sale ? broken(cap_extra, a).empty() : broken(a, cap_sale).empty(); };
             Money& cap = is_sale ? cap_sale : cap_extra;
             cap = largest_fitting(upper, fits);
+            if (is_sale) cap = max(cap, planned);
             if (cap < upper) {
               limited_by = is_sale ? broken(cap_extra, cap + Money::dollars(1)) : broken(cap + Money::dollars(1), cap_sale);
             }
@@ -1878,10 +1896,15 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
           const std::string which = out.withdrawal_limited_by == "bracket" ? "the bracket"
                                     : out.withdrawal_limited_by == "irmaa" ? "the IRMAA tier"
                                                                            : "the premium tax credit";
-          out.notes.push_back(out.withdrawal_limit_exceeded
-                                  ? "withdrawals went past the limit for " + which + ": Roth ran out (" +
-                                        out.roth_for_limit.to_string() + " from Roth)"
-                                  : out.roth_for_limit.to_string() + " from Roth to stay within the limit for " + which);
+          const std::string from_roth = out.roth_for_limit.to_string() + " from Roth";
+          if (out.withdrawal_limit_exceeded) {
+            out.notes.push_back("withdrawals went past the limit for " + which + ": Roth ran out (" + from_roth + ")");
+          } else if (limit_already_passed) {
+            out.notes.push_back(from_roth + ": income was already past the limit for " + which +
+                                ", and more sales or withdrawals would only go further past it");
+          } else {
+            out.notes.push_back(from_roth + " to stay within the limit for " + which);
+          }
         }
         if (left < Money{}) {
           out.unfunded = -left;
@@ -1943,6 +1966,11 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
     } else if (plan.brokerage) {
       const Money sold_basis = basis_of_sale(sale, brokerage, basis);
       out.brokerage_sale = sale;
+      if (out.planned_sale > Money{}) {
+        out.notes.push_back("planned brokerage sale " + out.planned_sale.to_string() +
+                            (sale > out.planned_sale ? ", and " + (sale - out.planned_sale).to_string() + " more for spending"
+                                                     : std::string()));
+      }
       out.realized_gain = gain_of(sale);
       basis -= sold_basis;
       brokerage = grow(brokerage - sale, rates.brokerage_price);
@@ -2549,7 +2577,9 @@ Plan plan_from_json(const json& doc) {
   }
   if (doc.contains("brokerage")) {
     const auto& b = doc.at("brokerage");
-    check_keys(b, {"balance", "basis", "dividend_yield", "qualified_share", "price_return", "step_up_at_death"},
+    check_keys(b,
+               {"balance", "basis", "dividend_yield", "qualified_share", "price_return", "step_up_at_death",
+                "planned_sales"},
                "brokerage");
     Brokerage br;
     const std::string w = "brokerage.";
@@ -2558,6 +2588,7 @@ Plan plan_from_json(const json& doc) {
     br.dividend_yield = rate_field(b, "dividend_yield", w);
     if (b.contains("qualified_share")) br.qualified_share = rate_field(b, "qualified_share", w);
     br.price_return = rate_field(b, "price_return", w);
+    br.planned_sales = by_year(b, "planned_sales", w);
     if (b.contains("step_up_at_death")) {
       const std::string v = b.at("step_up_at_death").get<std::string>();
       if (v == "half") {

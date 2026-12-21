@@ -517,6 +517,65 @@ TEST_CASE("plan: brokerage input checks", "[plan][brokerage]") {
   CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("between 0 and 1"));
 }
 
+TEST_CASE("plan: planned brokerage sales", "[plan][brokerage]") {
+  auto doc = single_doc();
+  doc["end_year"] = 2027;
+  doc["spending"] = "0";
+  doc["brokerage"] = {{"balance", "200000"}, {"basis", "50000"}, {"price_return", "0"},
+                      {"planned_sales", {{"2026", "80000"}}}};
+  auto r = run(doc);
+  // More than the year needs: exactly the planned amount, its gain taxed,
+  // and what is left over goes to cash.
+  const auto& y = r.years[0];
+  CHECK(y.planned_sale == Money::dollars(80000));
+  CHECK(y.brokerage_sale == Money::dollars(80000));
+  CHECK(y.realized_gain == Money::dollars(60000));  // 80,000 less a quarter of it in basis
+  CHECK(y.household.income.long_term_capital_gains == Money::dollars(60000));
+  CHECK(y.brokerage_end == Money::dollars(120000));
+  CHECK(y.cash_end > Money::dollars(60000));
+  CHECK(r.years[1].planned_sale == Money{});  // only the year given
+  CHECK(r.years[1].brokerage_sale == Money{});
+  bool noted = false;
+  for (const auto& n : y.notes) noted = noted || n == "planned brokerage sale 80000.00";
+  CHECK(noted);
+
+  // Less than spending needs: spending sells more.
+  doc["spending"] = "150000";
+  doc["brokerage"]["planned_sales"] = {{"2026", "10000"}};
+  r = run(doc);
+  CHECK(r.years[0].planned_sale == Money::dollars(10000));
+  CHECK(r.years[0].brokerage_sale > Money::dollars(10000));
+  CHECK(r.years[0].cash_end < Money::dollars(1));
+
+  // More than the account: all of it, with a note.
+  doc["spending"] = "0";
+  doc["brokerage"]["planned_sales"] = {{"2026", "500000"}};
+  r = run(doc);
+  CHECK(r.years[0].planned_sale == Money::dollars(200000));
+  CHECK(r.years[0].brokerage_sale == Money::dollars(200000));
+  CHECK(r.years[0].brokerage_end == Money{});
+  noted = false;
+  for (const auto& n : r.years[0].notes) noted = noted || n.find("is more than the account") != std::string::npos;
+  CHECK(noted);
+
+  doc["brokerage"]["planned_sales"] = {{"2026", "-1"}};
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("brokerage.planned_sales"));
+  doc["brokerage"]["planned_sales"] = {{"next", "1"}};
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("is not a year"));
+}
+
+TEST_CASE("plan: withdrawal limits do not hold a planned sale back", "[plan][limits][brokerage]") {
+  auto doc = single_doc();
+  doc["end_year"] = 2026;
+  doc["spending"] = "0";
+  doc["brokerage"] = {{"balance", "500000"}, {"basis", "100000"}, {"price_return", "0"},
+                      {"planned_sales", {{"2026", "300000"}}}};
+  doc["withdrawal_limits"] = {{"max_bracket_rate", "0.12"}, {"max_irmaa_tier", 0}};
+  const auto r = run(doc);
+  CHECK(r.years[0].brokerage_sale == Money::dollars(300000));
+  CHECK(r.years[0].realized_gain == Money::dollars(240000));
+}
+
 TEST_CASE("plan: capital loss carryovers run from year to year", "[plan][brokerage][capital]") {
   auto doc = single_doc();
   doc["spending"] = "0";
@@ -756,6 +815,31 @@ TEST_CASE("plan: withdrawal limits hold withdrawals back and spend Roth", "[plan
   CHECK_FALSE(y.withdrawal_limit_exceeded);
   CHECK(y.unfunded == Money{});
   CHECK(has_note(y, "from Roth to stay within the limit for the bracket"));
+
+  // Income already past the limit, before anything is drawn: Roth still
+  // pays the rest, and the note says the limit was already passed.
+  auto past = limits_doc();
+  past["recurring_income"]["pensions_annuities"] = "80000";
+  const PlanYear over = run(past).years[0];
+  CHECK(over.people[0].spending_withdrawal == Money{});
+  CHECK(over.roth_for_limit > Money{});
+  CHECK(has_note(over, "from Roth: income was already past the limit for the bracket, and more sales or withdrawals "
+                       "would only go further past it"));
+  CHECK_FALSE(has_note(over, "to stay within the limit"));
+
+  // So with a planned sale past it (an IRMAA tier: a sale's gain counts
+  // toward MAGI, not toward the bracket).
+  auto sale = limits_doc();
+  sale["people"][0]["birth_date"] = "1960-06-01";  // on Medicare in the premium year, two years on
+  sale["withdrawal_limits"] = {{"max_irmaa_tier", 0}};
+  sale["spending"] = "260000";  // more than the sale and the pension bring in
+  sale["brokerage"] = {{"balance", "800000"}, {"basis", "100000"}, {"price_return", "0"},
+                       {"planned_sales", {{"2026", "200000"}}}};
+  const PlanYear sold = run(sale).years[0];
+  CHECK(sold.brokerage_sale == Money::dollars(200000));
+  CHECK(sold.withdrawal_limited_by == "irmaa");
+  CHECK(sold.roth_for_limit > Money{});
+  CHECK(has_note(sold, "from Roth: income was already past the limit for the IRMAA tier"));
 
   // Without the limit the traditional account pays it all, at 22%.
   auto doc = limits_doc();

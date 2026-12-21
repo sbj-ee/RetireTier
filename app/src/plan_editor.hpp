@@ -150,6 +150,9 @@ class PlanEditor : public QWidget {
     // start_year, so the path's last part and the label follow start_year.
     int years_before_start = 0;
     bool wisconsin = false;  // in deductions.wi_charitable_carryover, not charitable_carryover
+    // A planned sale row: the plan's nth year (1 is start_year), so the
+    // path's last part and the label follow start_year.
+    int plan_year = 0;
   };
 
   struct VariantField {
@@ -187,6 +190,7 @@ class PlanEditor : public QWidget {
   bool commit_doc(JsonText next, const QString& success_message);
   bool write_to(const QString& target, const std::string& text);
   void place_carryover(Field& f);  // its path and label for the file's start_year
+  void place_planned_sale(Field& f);  // the same, for a planned sale row
   void show_message(const QString& text, bool error);
   void update_dirty();
 

@@ -77,6 +77,7 @@ The brokerage account (held jointly in a joint plan):
 | `dividend_yield` | Dividends as a share of the start-of-year value, paid out in cash (not reinvested). |
 | `qualified_share` | Share of dividends that are qualified (default `"1"`). |
 | `price_return` | Annual growth of what is left after sales, dividends aside. |
+| `planned_sales` | `{"2026": "1000000"}`: the least to sell that year, at the start of the year (all of the account if it holds less), such as a concentrated position sold at once or spread over years. Spending can sell more; what it doesn't need goes to the cash account. `withdrawal_limits` don't hold it back. Compare a one-year sale with a spread one as variants: a large gain in one year can bring AMT (below), the 20% rate and the net investment income tax. |
 | `step_up_at_death` | Required with a `death_date`: `half` (the decedent's half steps up to value, joint tenancy in a common-law state, IRC 2040(b)), `full` (community property, including Wisconsin marital property, IRC 1014(b)(6)), or `none`. The step-up uses the account's value at the end of the year of death. |
 
 A sale's basis is its share of the account's average basis, and every gain is
@@ -319,7 +320,11 @@ conversion. If that does not fund the year, Roth pays the rest. If Roth runs
 out, the sources go past the limits rather than leave spending unfunded. A
 conversion then fills what room is left by its own strategy, so give it the
 same limit (for example `conversions.max_aca_income_percent`) or it can undo
-the limit's effect.
+the limit's effect. A planned sale (`brokerage.planned_sales`) is made whatever the
+limits; its gain counts toward them, leaving less room for the rest. If the
+sale alone goes past a limit, the rest of the year comes from Roth, just as
+when income before any sale or withdrawal is already past it: more income
+would only go further past (a higher IRMAA tier, a smaller credit).
 
 The year's notes say how much came from Roth because of a limit, or that
 Roth ran out. Roth withdrawals are treated as tax-free (qualified: the owner
@@ -689,7 +694,7 @@ be written with those limits in mind. Each linked section has the details.
 2. Filing status: the plan's, or after the year of a death the survivor's.
 3. Social Security grows by the published COLA for the year if there is one, otherwise `ss_cola`; spending grows by `spending_growth`.
 4. Brokerage dividends (taxable, paid in cash). Per person: RMD (prior year-end balance / Uniform Lifetime divisor for the age reached that year, from the first RMD year; the first-year deferral to April 1 is not used), QCD, and withdrawal = max(RMD, planned + QCD).
-5. With `spending`, after the cash account: a brokerage sale and extra traditional withdrawals, in `withdrawal_order`. Each source is used in full if needed, and the one that finishes the job is sized to the smallest whole-dollar amount that funds the year, including its own tax; the conversion is recomputed for each candidate. With `withdrawal_limits`, each source goes only as far as the limits allow, then Roth pays, and only if Roth runs out do the sources go past the limits.
+5. A planned brokerage sale (`brokerage.planned_sales`), if the year has one. Then with `spending`, after the cash account and that sale: more brokerage sales and extra traditional withdrawals, in `withdrawal_order`. Each source is used in full if needed, and the one that finishes the job is sized to the smallest whole-dollar amount that funds the year, including its own tax; the conversion is recomputed for each candidate. With `withdrawal_limits`, each source goes only as far as the limits allow, then Roth pays, and only if Roth runs out do the sources go past the limits.
 6. Roth conversion, per the strategy, from what is left.
 7. Federal tax (regular tax with 0/15/20% on qualified dividends and long-term gains, AMT, plus the 3.8% net investment income tax), state tax (Wisconsin subtracts 30% of long-term gains, and takes the 67+ subtraction or its credits, whichever leaves less tax), the federal deduction (Schedule A with the year's Wisconsin tax and premiums, or the standard deduction, whichever is larger), and IRMAA (each person on Medicare, tier from the household MAGI two years back: the Part B add-on, plus the Part D add-on unless the person has `medicare_part_d: false`).
 8. Marketplace coverage: the premium tax credit from the year's household income, as on Form 8962 ([aca.md](aca.md)). Household income does not depend on deductions, so the credit is figured first, and premiums less the credit are medical expenses on that year's Schedule A (step 7).

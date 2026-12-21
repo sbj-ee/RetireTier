@@ -811,7 +811,11 @@ def run_plan(plan, insurance=True, rates_by_year=None):
                     lo = mid + 1
             return F(lo)
 
-        extra = sale = F(0)
+        # A planned sale (brokerage.planned_sales): sold whatever spending
+        # needs, all of the account at most; spending can sell more.
+        extra = F(0)
+        sale = min(D(brk.get("planned_sales", {}).get(str(year), "0")), b_val) if brk else F(0)
+        planned = sale
         if spending is not None:
             def funded(x, s_):
                 return net(x, s_, evaluate(x, s_)) + cash >= 0
@@ -820,11 +824,11 @@ def run_plan(plan, insurance=True, rates_by_year=None):
                 for src in sources:
                     upper = b_val if src == "brokerage" else room
                     upper = F(int(upper)) if upper == int(upper) else upper
-                    if upper <= 0:
+                    if upper <= (planned if src == "brokerage" else 0):
                         continue
                     if src == "brokerage":
                         if funded(extra, upper):
-                            sale = smallest(lambda a: funded(extra, a), upper)
+                            sale = planned + smallest(lambda a: funded(extra, planned + a), upper - planned)
                             break
                         sale = upper
                     else:
@@ -837,7 +841,8 @@ def run_plan(plan, insurance=True, rates_by_year=None):
         e = evaluate(extra, sale)
         f, s = e["fed"], e["wi"]
         c = e["conversion"]
-        y.update({"brokerage_sale": sale, "realized_gain": e["gain"], "spending_withdrawal": extra,
+        y.update({"brokerage_sale": sale, "planned_sale": planned, "realized_gain": e["gain"],
+                  "spending_withdrawal": extra,
                   "conversion": c, "fed": f, "wi": s, "tax": e["tax"]})
         total_tax = e["tax"] + irmaa
         y["total_tax"] = total_tax
@@ -1037,7 +1042,37 @@ def amt_case(case, insurance):
     return {"years": rows, "total_tax": m(res["total_tax"])}
 
 
+def merge_patch(target, patch):
+    """RFC 7386, as plan variants use it."""
+    if not isinstance(patch, dict):
+        return patch
+    out = dict(target) if isinstance(target, dict) else {}
+    for k, v in patch.items():
+        if v is None:
+            out.pop(k, None)
+        else:
+            out[k] = merge_patch(out.get(k), v)
+    return out
+
+
+def planned_sales_case(case, insurance):
+    def rows(plan):
+        res = run_plan(plan, insurance)
+        out = []
+        for y in res["years"]:
+            f, s = y["fed"], y["wi"]
+            out.append({
+                "year": y["year"], "planned_sale": m(y["planned_sale"]), "brokerage_sale": m(y["brokerage_sale"]),
+                "realized_gain": m(y["realized_gain"]), "agi": m(f["agi"]),
+                "federal_income_tax": m(f["income_tax"]), "amt": m(f["amt"]), "niit": m(f["niit"]),
+                "wi_tax": m(s["tax"]), "total_tax": m(y["total_tax"]), "cash_end": m(y["cash_end"]),
+                "brokerage_end": m(y["brokerage_end"]), "brokerage_basis_end": m(y["brokerage_basis_end"])})
+        return {"years": out, "total_tax": m(res["total_tax"])}
+    return {"one_year": rows(case["plan"]), "three_years": rows(merge_patch(case["plan"], case["three_years"]))}
+
+
 CASES = {
+    "planned-sales-2026-2028": planned_sales_case,
     "amt-2026-2028": amt_case,
     "federal-gifts-2026-2028": federal_gifts_case,
     "wisconsin-couple-2026-2028": wisconsin_couple,

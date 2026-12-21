@@ -1222,6 +1222,17 @@ void PlanEditor::build_brokerage_tab(QVBoxLayout* layout) {
       tr("Required in a joint plan with a death date: half (joint tenancy), full (community/Wisconsin marital "
          "property), or none"),
       {QString(), QStringLiteral("half"), QStringLiteral("full"), QStringLiteral("none")});
+  // A row for each of the plan's first years (brokerage.planned_sales);
+  // later years are edited in the file.
+  constexpr int kPlannedSaleRows = 5;
+  for (int nth = 1; nth <= kPlannedSaleRows; ++nth) {
+    add(br, parent, tr("Planned sale, year %1").arg(nth), QStringLiteral("brokerage/planned_sales/year%1").arg(nth),
+        Kind::Money, true,
+        tr("At least this much of the brokerage account is sold that year, such as a large position sold at "
+           "once or over several years; spending can sell more, and what it doesn't need goes to cash. The "
+           "rows follow the first year; sales after the fifth year are edited in the file."));
+    fields_.back().plan_year = nth;
+  }
 
   auto* btn_row = new QHBoxLayout();
   brokerage_remove_ = new QPushButton(tr("Remove brokerage account"), parent);
@@ -1505,10 +1516,28 @@ void PlanEditor::place_carryover(Field& f) {
   }
 }
 
+void PlanEditor::place_planned_sale(Field& f) {
+  const json* start = text_ ? text_->find(JsonPath{std::string("start_year")}) : nullptr;
+  const bool known = start && start->is_number_integer();
+  const int year = known ? start->get<int>() + f.plan_year - 1 : 0;
+  f.path = JsonPath{std::string("brokerage"), std::string("planned_sales"),
+                    known ? std::to_string(year) : std::string()};
+  f.key = QStringLiteral("brokerage/planned_sales/") +
+          (known ? QString::number(year) : QStringLiteral("year%1").arg(f.plan_year));
+  f.widget->setObjectName(f.key);
+  f.widget->setEnabled(known);
+  if (auto* form = qobject_cast<QFormLayout*>(f.widget->parentWidget()->layout())) {
+    if (auto* label = qobject_cast<QLabel*>(form->labelForField(f.widget))) {
+      label->setText(known ? tr("Planned sale %1").arg(year) : tr("Planned sale, year %1").arg(f.plan_year));
+    }
+  }
+}
+
 void PlanEditor::fill() {
   filling_ = true;
   for (auto& f : fields_) {
     if (f.years_before_start > 0) place_carryover(f);
+    if (f.plan_year > 0) place_planned_sale(f);
     const QString t = shown(f);
     if (auto* combo = qobject_cast<QComboBox*>(f.widget)) {
       int i = static_cast<int>(f.choices.indexOf(t));
@@ -1825,7 +1854,7 @@ bool PlanEditor::commit_doc(JsonText next, const QString& success_message) {
 bool PlanEditor::commit(Field& f) {
   if (filling_ || !text_) return true;
   QString typed;
-  if (!f.widget->isEnabled()) return true;  // a carryover row without a start_year
+  if (!f.widget->isEnabled()) return true;  // a carryover or planned sale row without a start_year
   auto* line = qobject_cast<QLineEdit*>(f.widget);
   if (auto* combo = qobject_cast<QComboBox*>(f.widget)) {
     const int i = combo->currentIndex();
