@@ -16,6 +16,7 @@
 #include "retiretier/citations.hpp"
 #include "explain_dialog.hpp"
 #include "references_view.hpp"
+#include "theme.hpp"
 #include "update_dialog.hpp"
 
 class QAction;
@@ -35,6 +36,7 @@ class QSortFilterProxyModel;
 class QSpinBox;
 class QTabWidget;
 class QTableView;
+class QToolButton;
 
 namespace retiretier::app {
 
@@ -75,6 +77,12 @@ class MainWindow : public QMainWindow {
   QLabel* rules_badge() const { return rules_badge_; }
   QWidget* stale_rules_banner() const { return stale_rules_banner_; }
   QLabel* stale_rules_label() const { return stale_rules_label_; }
+  QToolButton* stale_rules_dismiss_button() const { return stale_rules_dismiss_; }
+  QToolButton* edit_plan_button() const { return edit_plan_button_; }
+  ThemeMode theme_mode() const { return theme_mode_; }
+  void set_theme_mode(ThemeMode mode);
+  bool is_dark_theme() const { return dark_theme_; }
+  QAction* theme_action(ThemeMode mode) const;
   ReferencesView* references_view() const { return references_view_; }
   QTableView* years_view() const { return years_view_; }
   ExplainDialog* active_explain_dialog() const { return active_explain_dialog_; }
@@ -252,6 +260,15 @@ class MainWindow : public QMainWindow {
   QLabel* rules_badge_ = nullptr;
   QWidget* stale_rules_banner_ = nullptr;
   QLabel* stale_rules_label_ = nullptr;
+  QToolButton* stale_rules_dismiss_ = nullptr;
+  bool stale_rules_dismissed_ = false;
+  QToolButton* edit_plan_button_ = nullptr;
+  ThemeMode theme_mode_ = ThemeMode::System;
+  bool dark_theme_ = false;
+  QActionGroup* theme_group_ = nullptr;
+  QAction* theme_system_action_ = nullptr;
+  QAction* theme_light_action_ = nullptr;
+  QAction* theme_dark_action_ = nullptr;
   ReferencesView* references_view_ = nullptr;
   QTableView* years_view_ = nullptr;
   QPointer<ExplainDialog> active_explain_dialog_;

@@ -49,7 +49,7 @@ PrivacyDialog::PrivacyDialog(const PrivacyPolicy& policy, const QString& keychai
   update_offline_status();
 
   // Exports & backups group.
-  auto* exp_group = new QGroupBox(tr("Exports & Backups"), this);
+  auto* exp_group = new QGroupBox(tr("Exports && Backups"), this);
   auto* exp_layout = new QVBoxLayout(exp_group);
 
   encrypted_only_ = new QCheckBox(tr("Encrypted-only exports and backups"), exp_group);

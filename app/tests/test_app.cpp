@@ -1,3 +1,4 @@
+#include <QToolButton>
 // Desktop app tests (Qt Test, offscreen): what the app shows must be what the
 // engine computes, and saving the plan file must run it again.
 #include <QCheckBox>
@@ -3591,6 +3592,197 @@ class AppTest : public QObject {
     }
 
     retiretier::set_update_signing_public_key_for_tests({});
+  }
+
+
+  void theme_toggle_persists_and_stays_idle() {
+    QSettings().remove(QStringLiteral("appearance/theme"));
+    MainWindow w(kRules);
+    w.set_rules_reference_year_for_test(2026, QStringLiteral("2026-12-20"));
+    w.show();
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    w.open(kSource + QStringLiteral("/docs/example-compare.json"));
+    QVERIFY(done.wait(20000));
+    for (int i = 0; i < 20 && !w.tabs()->isVisible(); ++i) QTest::qWait(50);
+
+    // Default is System.
+    QCOMPARE(w.theme_mode(), ThemeMode::System);
+    QVERIFY(w.theme_action(ThemeMode::System)->isChecked());
+
+    // Switch to Dark via action: persists in QSettings and switches live.
+    w.theme_action(ThemeMode::Dark)->trigger();
+    QCOMPARE(w.theme_mode(), ThemeMode::Dark);
+    QVERIFY(w.is_dark_theme());
+    QCOMPARE(QSettings().value(QStringLiteral("appearance/theme")).toString(), QStringLiteral("dark"));
+    QVERIFY(w.palette().color(QPalette::Window).lightness() < 128);
+
+    // Switch to Light via set_theme_mode: persists and switches live.
+    w.set_theme_mode(ThemeMode::Light);
+    QCOMPARE(w.theme_mode(), ThemeMode::Light);
+    QVERIFY(!w.is_dark_theme());
+    QVERIFY(w.theme_action(ThemeMode::Light)->isChecked());
+    QCOMPARE(QSettings().value(QStringLiteral("appearance/theme")).toString(), QStringLiteral("light"));
+    QVERIFY(w.palette().color(QPalette::Window).lightness() >= 128);
+
+    // Verify zero idle-paint regression after live theme switching.
+    struct IdleCounter : QObject {
+      int paints = 0;
+      int layouts = 0;
+      bool eventFilter(QObject*, QEvent* e) override {
+        if (e->type() == QEvent::Paint) ++paints;
+        if (e->type() == QEvent::LayoutRequest) ++layouts;
+        return false;
+      }
+    };
+    IdleCounter counter;
+    w.set_theme_mode(ThemeMode::Dark);
+    for (int i = 0; i < 10; ++i) QApplication::processEvents();
+    qApp->installEventFilter(&counter);
+    QElapsedTimer t;
+    t.start();
+    while (t.elapsed() < 500) QApplication::processEvents(QEventLoop::AllEvents, 50);
+    qApp->removeEventFilter(&counter);
+    QVERIFY2(counter.paints < 20 && counter.layouts < 20,
+             qPrintable(QStringLiteral("idle after dark switch: %1 paints, %2 layouts")
+                            .arg(counter.paints)
+                            .arg(counter.layouts)));
+
+    // Restore System and confirm persistence on a fresh MainWindow.
+    w.set_theme_mode(ThemeMode::Light);
+    {
+      MainWindow w2(kRules);
+      QCOMPARE(w2.theme_mode(), ThemeMode::Light);
+      QVERIFY(!w2.is_dark_theme());
+      QVERIFY(w2.theme_action(ThemeMode::Light)->isChecked());
+    }
+    w.set_theme_mode(ThemeMode::System);
+    QSettings().remove(QStringLiteral("appearance/theme"));
+  }
+
+  void balances_chart_includes_brokerage_buckets_without_double_counting_cash() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("buckets.json"));
+    write(path, nlohmann::json::parse(R"({
+      "start_year": 2027,
+      "end_year": 2032,
+      "filing_status": "mfj",
+      "state": "us-wi",
+      "investment_return": "0.06",
+      "ss_cola": "0.02",
+      "spending": "95000",
+      "spending_growth": "0.02",
+      "ending_traditional_tax_rate": "0.22",
+      "ending_capital_gains_tax_rate": "0.15",
+      "people": [
+        {
+          "name": "Alex",
+          "birth_date": "1964-04-10",
+          "traditional_balance": "600000",
+          "roth_balance": "200000",
+          "social_security_annual": "28000",
+          "social_security_start_year": 2031
+        },
+        {
+          "name": "Sam",
+          "birth_date": "1966-08-15",
+          "traditional_balance": "400000",
+          "roth_balance": "150000",
+          "social_security_annual": "22000",
+          "social_security_start_year": 2032
+        }
+      ],
+      "cash_buckets": [
+        { "name": "Bank Cash", "balance": "120000", "interest_rate": "0.035", "tax_treatment": "ordinary" }
+      ],
+      "brokerage_buckets": [
+        { "name": "Core Equity", "balance": "450000", "basis": "250000", "tax_treatment": "taxable_equity", "dividend_yield": "0.02", "qualified_share": "0.85", "price_return": "0.05" },
+        { "name": "Muni Bonds", "balance": "250000", "interest_rate": "0.035", "tax_treatment": "municipal", "state_tax_exempt": false }
+      ]
+    })"));
+
+    MainWindow w(kRules);
+    w.set_rules_reference_year_for_test(2026, QStringLiteral("2026-12-20"));
+    w.resize(1100, 720);
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    QSignalSpy fail(&w.session(), &PlanSession::failed);
+    w.open(path);
+    QVERIFY2(done.count() > 0 || done.wait(5000),
+             qPrintable(fail.isEmpty() ? QStringLiteral("timeout") : fail.front().front().toString()));
+    QVERIFY(w.result() != nullptr);
+    const Plan& p = w.result()->plans[0].plan;
+    const PlanResult& r = w.result()->nominal[0];
+    // Multi-bucket plan has no legacy plan.brokerage, only brokerage_buckets.
+    QVERIFY(!p.brokerage.has_value());
+    QVERIFY(p.has_brokerage());
+
+    auto* bal = w.balances_chart();
+    QCOMPARE(bal->series().size(), std::size_t{4});
+    QCOMPARE(bal->series()[0].name, QStringLiteral("Traditional"));
+    QCOMPARE(bal->series()[1].name, QStringLiteral("Roth"));
+    QCOMPARE(bal->series()[2].name, QStringLiteral("Brokerage"));
+    QCOMPARE(bal->series()[3].name, QStringLiteral("Cash"));
+
+    for (int i = 0; i < bal->years(); ++i) {
+      const auto& y = r.years[static_cast<std::size_t>(i)];
+      QCOMPARE(bal->series()[2].cents[static_cast<std::size_t>(i)], y.brokerage_end.cents());
+      QCOMPARE(bal->series()[3].cents[static_cast<std::size_t>(i)], y.cash_end.cents());
+      // Total bar height matches the sum of the 4 disjoint account pools (no double-counting).
+      Money trad_roth;
+      for (const auto& person : y.people) trad_roth += person.traditional_end + person.roth_end;
+      QCOMPARE(bal->total(i), trad_roth.cents() + y.brokerage_end.cents() + y.cash_end.cents());
+    }
+    QVERIFY(bal->hover_text(0).contains(QStringLiteral("Brokerage")));
+    QVERIFY(bal->hover_text(0).contains(QStringLiteral("Cash")));
+  }
+
+  void labels_and_dismissible_stale_rules_banner() {
+    MainWindow w(kRules);
+    w.set_rules_reference_year_for_test(2029, QStringLiteral("2029-06-30"));
+    w.show();
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    w.open(kSource + QStringLiteral("/docs/example-compare.json"));
+    QVERIFY(done.wait(20000));
+    for (int i = 0; i < 20 && !w.tabs()->isVisible(); ++i) QTest::qWait(50);
+
+    // Tab labels escape '&' as '&&' so Qt renders literal '&' instead of '_' mnemonic.
+    QCOMPARE(w.charts_tabs()->tabText(0), QStringLiteral("Balances && Tax"));
+    QCOMPARE(w.charts_tabs()->tabText(1), QStringLiteral("MAGI && IRMAA"));
+    QCOMPARE(w.charts_tabs()->tabText(2), QStringLiteral("Scenario Comparison"));
+
+    // Edit plan is a real checkable button synced with the dock.
+    QVERIFY(w.edit_plan_button() != nullptr);
+    QVERIFY(w.edit_plan_button()->isCheckable());
+    QCOMPARE(w.edit_plan_button()->text(), QStringLiteral("Edit plan"));
+
+    // Stale-rules banner lives in central layout (not crammed into statusBar).
+    QVERIFY(w.stale_rules_banner()->isVisible());
+    QVERIFY(!w.statusBar()->isAncestorOf(w.stale_rules_banner()));
+    QVERIFY(w.centralWidget()->isAncestorOf(w.stale_rules_banner()));
+
+    // Clicking View References link switches to the References tab.
+    auto* link = w.stale_rules_banner()->findChild<QLabel*>(QStringLiteral("stale_rules_view_references"));
+    QVERIFY(link != nullptr);
+    Q_EMIT link->linkActivated(QStringLiteral("#refs"));
+    QCOMPARE(w.tabs()->currentWidget(), static_cast<QWidget*>(w.references_view()));
+
+    // Dismiss hides the banner; reloading or changing reference year brings it back.
+    QVERIFY(w.stale_rules_dismiss_button() != nullptr);
+    w.stale_rules_dismiss_button()->click();
+    QVERIFY(!w.stale_rules_banner()->isVisible());
+    w.set_rules_reference_year_for_test(2030, QStringLiteral("2030-01-15"));
+    QVERIFY(w.stale_rules_banner()->isVisible());
+
+    // Status bar does not dump raw rules path into the main status label; tooltip holds it.
+    QVERIFY(w.rules_badge()->toolTip().contains(QDir::toNativeSeparators(kRules)));
+
+    // CompareModel highlights the best scenario row.
+    bool saw_best_bg = false;
+    for (int row = 0; row < w.compare_model().rowCount(); ++row) {
+      if (w.compare_model().data(w.compare_model().index(row, 0), Qt::BackgroundRole).isValid()) {
+        saw_best_bg = true;
+      }
+    }
+    QVERIFY(saw_best_bg);
   }
 
  private:

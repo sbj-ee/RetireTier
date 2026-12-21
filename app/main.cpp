@@ -8,6 +8,7 @@
 #include <QSettings>
 
 #include "main_window.hpp"
+#include "theme.hpp"
 #include "retiretier/version.hpp"
 
 int main(int argc, char** argv) {

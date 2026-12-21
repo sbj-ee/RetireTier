@@ -1,5 +1,7 @@
 #include "models.hpp"
 
+#include <QBrush>
+#include <QColor>
 #include <QFont>
 #include <QStringList>
 
@@ -172,6 +174,9 @@ QVariant YearTableModel::headerData(int section, Qt::Orientation orientation, in
   const auto& c = columns_.at(static_cast<std::size_t>(section));
   if (role == Qt::DisplayRole) return c.header;
   if (role == Qt::ToolTipRole && !c.tip.isEmpty()) return c.tip;
+  if (role == Qt::TextAlignmentRole) {
+    return QVariant((c.money ? Qt::AlignRight : Qt::AlignLeft) | Qt::AlignVCenter);
+  }
   return {};
 }
 
@@ -194,20 +199,30 @@ QStringList CompareModel::headers() {
 void CompareModel::set_plans(const std::vector<NamedPlan>& plans, const std::vector<PlanResult>& results) {
   beginResetModel();
   rows_.clear();
+  best_value_.reset();
   for (std::size_t i = 0; i < plans.size() && i < results.size(); ++i) {
     const auto& r = results[i];
+    const Money ev = ending_value(r);
     rows_.push_back(Row{QString::fromStdString(plans[i].name),
                         {r.total_federal, r.total_state, r.total_irmaa, r.total, r.total_unfunded,
-                         r.ending_traditional, r.ending_roth, r.ending_cash, r.ending_brokerage, ending_value(r)},
+                         r.ending_traditional, r.ending_roth, r.ending_cash, r.ending_brokerage, ev},
                         r.ending_after_tax.has_value()});
+    if (!best_value_ || ev > *best_value_) best_value_ = ev;
   }
+  if (rows_.size() < 2) best_value_.reset();
   endResetModel();
 }
 
 void CompareModel::clear() {
   beginResetModel();
   rows_.clear();
+  best_value_.reset();
   endResetModel();
+}
+
+bool CompareModel::is_best_row(int row) const {
+  if (!best_value_ || row < 0 || row >= static_cast<int>(rows_.size())) return false;
+  return rows_.at(static_cast<std::size_t>(row)).values.at(kValueColumn - 1) == *best_value_;
 }
 
 int CompareModel::rowCount(const QModelIndex& parent) const {
@@ -221,8 +236,19 @@ int CompareModel::columnCount(const QModelIndex& parent) const {
 QVariant CompareModel::data(const QModelIndex& index, int role) const {
   if (!index.isValid()) return {};
   const auto& row = rows_.at(static_cast<std::size_t>(index.row()));
+  const bool best = is_best_row(index.row());
+  if (role == Qt::BackgroundRole && best) {
+    return QBrush(QColor(16, 185, 129, 30));
+  }
+  if (role == Qt::FontRole && best && (index.column() == 0 || index.column() == kValueColumn)) {
+    QFont f;
+    f.setBold(true);
+    return f;
+  }
   if (index.column() == 0) {
     if (role == Qt::DisplayRole || role == kRawRole) return row.name;
+    if (role == Qt::TextAlignmentRole) return QVariant(Qt::AlignLeft | Qt::AlignVCenter);
+    if (role == Qt::ToolTipRole && best) return QStringLiteral("Highest ending value among compared plans");
     return {};
   }
   const Money m = row.values.at(static_cast<std::size_t>(index.column() - 1));
@@ -245,9 +271,14 @@ QVariant CompareModel::data(const QModelIndex& index, int role) const {
 }
 
 QVariant CompareModel::headerData(int section, Qt::Orientation orientation, int role) const {
-  if (orientation != Qt::Horizontal || role != Qt::DisplayRole) return {};
+  if (orientation != Qt::Horizontal) return {};
   const auto h = headers();
-  return section >= 0 && section < h.size() ? QVariant(h.at(section)) : QVariant();
+  if (section < 0 || section >= h.size()) return {};
+  if (role == Qt::DisplayRole) return h.at(section);
+  if (role == Qt::TextAlignmentRole) {
+    return QVariant((section == 0 ? Qt::AlignLeft : Qt::AlignRight) | Qt::AlignVCenter);
+  }
+  return {};
 }
 
 // ---- SearchModel ---------------------------------------------------------------
@@ -351,6 +382,9 @@ QVariant SearchModel::headerData(int section, Qt::Orientation orientation, int r
   const auto h = headers();
   if (section < 0 || section >= h.size()) return {};
   if (role == Qt::DisplayRole) return h.at(section);
+  if (role == Qt::TextAlignmentRole) {
+    return QVariant((section == Strategy ? Qt::AlignLeft : Qt::AlignRight) | Qt::AlignVCenter);
+  }
   if (role == Qt::ToolTipRole && section == Alike) return tr("Other combinations with exactly these results");
   if (role == Qt::ToolTipRole && section == Behind) return tr("The best ending value less this one");
   return {};

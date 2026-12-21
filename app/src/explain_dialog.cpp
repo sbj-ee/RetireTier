@@ -39,7 +39,7 @@ ExplainDialog::ExplainDialog(const CalculationExplanation& explanation, QWidget*
   layout->addLayout(header);
 
   rule_year_label_ = new QLabel(QString::fromStdString(explanation_.rule_year_note), this);
-  rule_year_label_->setStyleSheet(QStringLiteral("color: #495057;"));
+  rule_year_label_->setProperty("mutedNote", true);
   layout->addWidget(rule_year_label_);
 
   if (!explanation_.formula_summary.empty()) {

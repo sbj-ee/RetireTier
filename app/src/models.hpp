@@ -3,6 +3,7 @@
 #include <QAbstractTableModel>
 #include <QString>
 #include <functional>
+#include <optional>
 #include <vector>
 
 #include "retiretier/plan.hpp"
@@ -73,7 +74,9 @@ class CompareModel : public QAbstractTableModel {
     std::vector<Money> values;  // in headers() order, after the name
     bool has_after_tax = false;
   };
+  bool is_best_row(int row) const;
   std::vector<Row> rows_;
+  std::optional<Money> best_value_;
 };
 
 // A strategy search's results, best first, one row per distinct result.

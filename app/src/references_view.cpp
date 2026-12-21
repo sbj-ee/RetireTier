@@ -55,8 +55,6 @@ ReferencesView::ReferencesView(QWidget* parent) : QWidget(parent) {
   warnings_label_->setObjectName(QStringLiteral("references_warnings_label"));
   warnings_label_->setWordWrap(true);
   warnings_label_->setMargin(6);
-  warnings_label_->setStyleSheet(
-      QStringLiteral("QLabel { background: #fff3cd; color: #5c3c00; border: 1px solid #e6c25b; border-radius: 4px; }"));
   warnings_label_->hide();
   layout->addWidget(warnings_label_);
 
