@@ -9,8 +9,8 @@ Done since 2026-12-16: every branch that was waiting on GitHub Actions
 tax warning, federal AMT, planned brokerage sales), the Wisconsin homestead
 and married couple credits, Form SSA-44 override years (which cover IRMAA
 after a death), a guard against committing real plans, updates installed
-from a root-owned copy of the package (v0.19.1), and the desktop app's PDF
-report (v0.20.0).
+from a root-owned copy of the package (v0.19.1), the desktop app's PDF
+report (v0.20.0), and `run_plan` split into named yearly steps.
 
 ## Waiting on published sources
 
@@ -37,8 +37,6 @@ report (v0.20.0).
 
 ## Engineering
 
-- [ ] Split `run_plan` (core/src/plan.cpp, about 1,460 lines) into steps for
-      each year
 - [ ] Release notes from the changelog section, and a tag for every version
       the changelog lists as released
 
