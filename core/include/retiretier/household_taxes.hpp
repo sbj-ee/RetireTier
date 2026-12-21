@@ -27,7 +27,8 @@ struct HouseholdTaxes {
 // the federal return again with that tax (kept if AMT is still owed).
 // A qualifying surviving spouse files
 // the Wisconsin return as single (Wisconsin has no such status).
-// `state_rules` must be us-wi rules for the same year, or null.
+// `state_rules` must be rules for a supported state (us-wi, us-tn, us-fl,
+// us-tx, us-az) for the same year, or null.
 HouseholdTaxes household_taxes(Rules federal_rules, const Rules* state_rules, const HouseholdYear& household,
                                const WisconsinOptions& wi_options = {});
 

@@ -663,7 +663,8 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
       tr("After a death in a joint plan: single (default) or qss"),
       {QString(), QStringLiteral("single"), QStringLiteral("qss")});
   add(plan, parent, tr("State"), QStringLiteral("state"), Kind::Choice, true, tr("Empty: federal only"),
-      {QString(), QStringLiteral("us-wi")});
+      {QString(), QStringLiteral("us-wi"), QStringLiteral("us-az"), QStringLiteral("us-fl"), QStringLiteral("us-tn"),
+       QStringLiteral("us-tx")});
   add(plan, parent, tr("WI exclude conversions"), QStringLiteral("wisconsin_exclude_conversions"), Kind::Flag, true,
       tr("If true, Roth conversions do not count toward Wisconsin's retirement income subtraction"),
       {QString(), QStringLiteral("true"), QStringLiteral("false")});

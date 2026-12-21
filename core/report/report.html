@@ -268,7 +268,7 @@ table.heat td.short { background: var(--muted-mark); color: var(--text-primary);
   }
   function pct(fraction) { return (Math.round(fraction * 1000) / 10).toLocaleString("en-US") + "%"; }
   const STATUS = { single: "single", mfj: "married filing jointly", mfs: "married filing separately", hoh: "head of household", qss: "qualifying surviving spouse" };
-  const STATES = { "us-wi": "Wisconsin" };
+  const STATES = { "us-wi": "Wisconsin", "us-az": "Arizona", "us-fl": "Florida", "us-tn": "Tennessee", "us-tx": "Texas" };
   function niceTicks(min, max, count) {
     if (max <= min) max = min + 100;
     const raw = (max - min) / count;

@@ -252,7 +252,7 @@ TEST_CASE("plan: invalid plans are rejected with the field", "[plan]") {
 
   doc = single_doc();
   doc["state"] = "us-mn";
-  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("only us-wi"));
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("unsupported jurisdiction"));
 
   Plan p = plan_from_json(single_doc());
   p.recurring.wages.start = Money::dollars(-1);

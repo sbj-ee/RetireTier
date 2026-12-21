@@ -3904,6 +3904,43 @@ class AppTest : public QObject {
     QVERIFY(saw_best_bg);
   }
 
+  void state_selector_supports_tn_fl_tx_az_and_round_trips() {
+    QTemporaryDir dir;
+    const QString path = dir.path() + QStringLiteral("/plan.json");
+    QVERIFY(QFile::copy(kSource + QStringLiteral("/docs/example-plan.json"), path));
+    QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner);
+
+    PlanEditor ed;
+    ed.load(path);
+
+    QComboBox* state_combo = nullptr;
+    for (QComboBox* cb : ed.findChildren<QComboBox*>()) {
+      if (cb->findText(QStringLiteral("us-wi")) >= 0) {
+        state_combo = cb;
+        break;
+      }
+    }
+    QVERIFY(state_combo != nullptr);
+
+    QVERIFY(state_combo->findData(QString()) >= 0 || state_combo->count() >= 6);
+    for (const QString& code : {QStringLiteral("us-wi"), QStringLiteral("us-az"), QStringLiteral("us-fl"),
+                                QStringLiteral("us-tn"), QStringLiteral("us-tx")}) {
+      QVERIFY2(state_combo->findText(code) >= 0, qPrintable(QStringLiteral("missing state: ") + code));
+    }
+    for (const QString& excluded : {QStringLiteral("us-ca"), QStringLiteral("us-il"), QStringLiteral("us-wa"),
+                                    QStringLiteral("us-dc"), QStringLiteral("us-ma")}) {
+      QCOMPARE(state_combo->findText(excluded), -1);
+    }
+
+    // Round-trip selecting us-az and us-tn through PlanEditor to disk and back.
+    for (const QString& target : {QStringLiteral("us-az"), QStringLiteral("us-tn")}) {
+      QVERIFY(ed.edit(QStringLiteral("state"), target));
+      QCOMPARE(ed.field_text(QStringLiteral("state")), target);
+      const auto parsed = read(path);
+      QCOMPARE(QString::fromStdString(parsed.at("state").get<std::string>()), target);
+    }
+  }
+
  private:
   QTemporaryDir settings_;
 };

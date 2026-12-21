@@ -1,5 +1,7 @@
 #pragma once
 
+#include <string>
+
 #include <optional>
 
 #include "retiretier/decimal.hpp"
@@ -21,6 +23,7 @@ struct WisconsinOptions {
 };
 
 struct WisconsinTax {
+  std::string jurisdiction = "us-wi";
   Money federal_agi;
   // Additions (Schedule AD): federally tax-exempt interest Wisconsin taxes.
   Money addition_state_municipal_interest;

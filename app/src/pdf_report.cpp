@@ -78,6 +78,10 @@ QString filing_short(FilingStatus s) {
 
 QString state_label(const std::string& key) {
   if (key == "us-wi") return tr("Wisconsin");
+  if (key == "us-az") return tr("Arizona");
+  if (key == "us-fl") return tr("Florida");
+  if (key == "us-tn") return tr("Tennessee");
+  if (key == "us-tx") return tr("Texas");
   return QString::fromStdString(key);
 }
 
