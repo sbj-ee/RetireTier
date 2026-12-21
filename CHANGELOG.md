@@ -6,6 +6,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- A Form SSA-44 year figured more than once (when IRMAA from the year's own MAGI differs from the try before) started each later try from the Wisconsin gift carryover the try before left for next year, instead of the year's own. Wisconsin's gift deduction and carryover in such a year could be wrong; every other balance and carryover was already reset.
+
+### Changed
+
+- The plan engine's year loop (`run_plan`, about 1,460 lines) is split into the run (`PlanRun`) and one try at a year (`YearPass`), whose steps each have a name: who files, income from the accounts, each person, payroll, IRMAA, Medicare and Marketplace premiums, conversion limits, funding, the returns, carryovers, moving money, and year-end balances. Results are unchanged (byte-identical output for every plan in the repository).
+
 ## [0.20.0] - 2026-12-21
 
 ### Added

@@ -1763,6 +1763,28 @@ TEST_CASE("plan: Form SSA-44 uses the current year's MAGI after work stops", "[p
   CHECK(r.total_irmaa < base.total_irmaa);
 }
 
+TEST_CASE("plan: each try at an SSA-44 year starts from the year's Wisconsin gift carryover",
+          "[plan][ssa44][wisconsin][carryover]") {
+  auto doc = single_doc();
+  doc["end_year"] = 2027;
+  doc["state"] = "us-wi";
+  // The year's own MAGI is high, so the first try (no surcharge) is not
+  // consistent and the year is figured again.
+  doc["recurring_income"]["pensions_annuities"] = "300000";
+  doc["deductions"] = nlohmann::json::parse(R"({"charitable_carryover": {"2022": "5000"}})");
+  doc["ssa44_override_years"] = {2026};
+  const auto r = run(doc);
+  const auto& y = r.years[0];
+  REQUIRE(y.ssa44_override);
+  CHECK(y.irmaa_surcharge > Money{});  // from the second try
+  REQUIRE(y.state);
+  CHECK(y.state->gifts_carryover_in == Money::dollars(5000));
+  CHECK(y.state->gifts_carryover_used == Money::dollars(5000));
+  REQUIRE(y.federal.schedule_a);
+  CHECK(y.federal.schedule_a->gifts_carryover_in == Money::dollars(5000));
+  CHECK(y.wi_charitable_carryover_next.empty());
+}
+
 TEST_CASE("plan: Form SSA-44 for the survivor after a death", "[plan][ssa44][survivor]") {
   auto doc = couple_doc();  // Ash dies April 2026
   // A pension only in 2026 makes that joint year's MAGI high, so 2028's lookback is high.

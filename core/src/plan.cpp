@@ -702,6 +702,7 @@ struct Carried {
   std::vector<Money> brok_bal, brok_basis;     // brokerage buckets
   CapitalLossCarryovers carry;
   std::vector<CharitableCarryover> gift_carry;
+  std::vector<CharitableCarryover> wi_gift_carry;  // Wisconsin's own
   bool earnings_test_noted = false;
 };
 
@@ -801,7 +802,6 @@ class PlanRun {
   std::vector<Money> benchmark_base, premium_base;
 
   Carried carried;
-  std::vector<CharitableCarryover> wi_gift_carry;  // Wisconsin's own gift carryover
 };
 
 // One try at one year: each step below in turn, from who files to the
@@ -984,7 +984,7 @@ PlanRun::PlanRun(const Plan& the_plan, RulesCache& the_rules, Trace* the_trace)
   carried.carry = plan.capital_loss_carryover;
   if (plan.deductions) {
     carried.gift_carry = plan.deductions->charitable_carryover;
-    wi_gift_carry = plan.deductions->wi_charitable_carryover.value_or(carried.gift_carry);
+    carried.wi_gift_carry = plan.deductions->wi_charitable_carryover.value_or(carried.gift_carry);
   }
   expense_growth = plan.spending_growth;
   if (plan.deductions) {
@@ -1236,7 +1236,7 @@ YearPass::YearPass(PlanRun& run, const YearSetup& setup)
       brok_basis(run.carried.brok_basis),
       carry(run.carried.carry),
       gift_carry(run.carried.gift_carry),
-      wi_gift_carry(run.wi_gift_carry),
+      wi_gift_carry(run.carried.wi_gift_carry),
       earnings_test_noted(run.carried.earnings_test_noted),
       year(setup.year),
       rates(setup.rates),
