@@ -1,0 +1,101 @@
+# Roadmap
+
+What is left to do, as of 2026-12-21 (v0.20.0). Each "not modeled" item comes
+from the doc named with it, which says more. Tick an item off here when its
+change merges, and remove the matching line from that doc.
+
+Done since 2026-12-16: every branch that was waiting on GitHub Actions
+(charitable carryover in the editor, Wisconsin gifts and IRC 68, the estate
+tax warning, federal AMT, planned brokerage sales), the Wisconsin homestead
+and married couple credits, Form SSA-44 override years (which cover IRMAA
+after a death), a guard against committing real plans, updates installed
+from a root-owned copy of the package (v0.19.1), and the desktop app's PDF
+report (v0.20.0).
+
+## Waiting on published sources
+
+- [ ] Wisconsin 2027 figures (`rules/us-wi/2027.json` is pending; 2026's are
+      used, flagged stale)
+- [ ] DOR's IRC 68 applicable amounts (2026 Schedule I instructions), in place
+      of RetireTier's computed ones (`wi.itemized_limitation.applicable_amount.*`)
+- [ ] The 2026 Form 6251: which lines take the IRC 68 adjustment and keep line
+      12f (changes the CLI's labels, not the tax)
+- [ ] The act and year that ended Wisconsin's minimum tax (s. 71.08), to record
+      in the AMT design note
+
+## Larger additions
+
+- [ ] The Social Security earnings test for wages before full retirement age
+      (social-security.md)
+- [ ] Other states (only Wisconsin is modeled)
+- [ ] Specific-lot sales and tax-loss harvesting in the brokerage account, with
+      wash sales and short-term gains and losses (plan-format.md)
+- [ ] The reference (`tests/golden/reference`) covering what it now refuses:
+      Marketplace coverage, Social Security from a PIA, withdrawal limits,
+      planned withdrawals, medical expenses and property tax, amounts grown by
+      `growth`, gift carryovers at a death
+
+## Engineering
+
+- [ ] Split `run_plan` (core/src/plan.cpp, about 1,460 lines) into steps for
+      each year
+- [ ] Release notes from the changelog section, and a tag for every version
+      the changelog lists as released
+
+## Not modeled
+
+Federal Schedule A (plan-format.md, Deductions):
+- [ ] General sales taxes instead of income tax
+- [ ] Personal property taxes
+- [ ] The mortgage interest limits (the deductible amount is entered)
+- [ ] Investment interest
+- [ ] Gifts of property and their 30% and 50% limits
+- [ ] Casualty losses and other itemized deductions
+
+Wisconsin (plan-format.md, Wisconsin credits):
+- [ ] Other credits (earned income credit and so on)
+- [ ] Long-term care insurance subtraction
+- [ ] Homestead credit cases: a disabled claimant under 62, dependents,
+      married filing separately, a year of marriage, separation or death
+
+AMT (plan-format.md, Alternative minimum tax), rarely relevant to retirees:
+- [ ] Private activity bond interest
+- [ ] Incentive stock options
+- [ ] Depreciation and net operating losses
+- [ ] The AMT foreign tax credit
+- [ ] The minimum tax credit (needs deferral items, which a plan has none of)
+
+A death (plan-format.md, A death):
+- [ ] The deceased's planned withdrawals after death
+- [ ] With `social_security_annual`, the survivor benefit reduction for
+      claiming before full retirement age
+
+Estate (plan-format.md, Estate tax warning):
+- [ ] The estate tax itself
+- [ ] Lifetime taxable gifts, which use up the exclusion
+- [ ] Deductions from the estate (debts, expenses, gifts to charity)
+
+Brokerage and Medicare (plan-format.md):
+- [ ] IRMAA appeals
+- [ ] The Part D plan's own premium (only its IRMAA add-on is counted)
+
+Marketplace coverage (aca.md):
+- [ ] Alaska and Hawaii poverty lines, and dependents
+- [ ] Income under 100% of the poverty line (its exceptions, Medicaid)
+- [ ] Repaying excess advance payments (no cap since 2026)
+- [ ] Employer coverage offers and cost sharing reductions
+- [ ] Medicare premiums in the ACA model (only IRMAA)
+
+Social Security (social-security.md):
+- [ ] The family maximum, and benefits for children
+- [ ] Divorced spouses and disability benefits
+- [ ] Restricted applications (deemed filing is assumed)
+- [ ] Withdrawing an application, or suspending benefits
+- [ ] Taking a survivor benefit first and switching later (or the reverse)
+- [ ] The PIA from an earnings record
+
+Stress tests (stress-test.md):
+- [ ] Inflation that changes from year to year
+- [ ] Spending cuts in bad years (guardrails)
+- [ ] A separate asset mix for each account
+- [ ] Fees, and returns outside the US
