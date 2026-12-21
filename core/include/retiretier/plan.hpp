@@ -344,6 +344,58 @@ struct RecurringIncomePlan {
   YearlyAmount short_term_capital_gains;
 };
 
+// Kind of real-estate or major one-off life event.
+enum class LifeEventKind {
+  HomePurchase,     // buy a home (down payment + closing costs; optional financed mortgage)
+  HomeSale,         // sell a home (IRC 121 exclusion if primary & eligible; optional linked mortgage payoff)
+  MortgagePayoff,   // pay off a linked mortgage (full or partial) or a standalone payoff amount
+  OneOffExpense,    // large one-off cash outflow (remodel, vehicle, lump-sum gift, etc.)
+  OneOffInflow,     // large one-off non-taxable cash/brokerage inflow (inheritance, gift, windfall)
+  CashToBrokerage,  // deploy/transfer cash into taxable brokerage (increases balance and cost basis equally)
+};
+
+std::string life_event_kind_key(LifeEventKind k);
+LifeEventKind parse_life_event_kind(const std::string& s);
+
+// Where net proceeds of a HomeSale or a OneOffInflow are deposited.
+enum class ProceedsDestination {
+  Cash,
+  Brokerage,
+};
+
+std::string proceeds_destination_key(ProceedsDestination d);
+ProceedsDestination parse_proceeds_destination(const std::string& s);
+
+// Fixed-rate amortizing mortgage terms (monthly P&I compounding, integer-cent math).
+struct MortgageTerms {
+  std::string id;         // optional identifier so HomeSale or MortgagePayoff can reference it
+  Money principal;        // initial financed principal (or remaining balance before start_year)
+  Decimal annual_rate;    // annual nominal interest rate (e.g. 0.065 for 6.5%)
+  int term_years = 30;    // amortization term in whole years (> 0)
+};
+
+// One real-estate or major one-off life event in a specific plan year.
+struct LifeEvent {
+  int year = 0;
+  std::string label;
+  LifeEventKind kind = LifeEventKind::OneOffExpense;
+  Money amount;  // OneOffExpense, OneOffInflow, CashToBrokerage, or optional MortgagePayoff amount
+  ProceedsDestination destination = ProceedsDestination::Cash;  // HomeSale net proceeds & OneOffInflow
+  // HomePurchase fields:
+  Money purchase_price;
+  Money down_payment;
+  Money closing_costs;
+  std::optional<MortgageTerms> mortgage;
+  // HomeSale fields:
+  Money sale_price;
+  Money adjusted_basis;
+  Money selling_costs;
+  bool primary_residence = true;
+  bool section_121_eligible = true;
+  // HomeSale / MortgagePayoff linked mortgage id:
+  std::string mortgage_id;
+};
+
 // The estate tax warning (not a tax calculation): each year-end, the
 // plan's balances plus other_assets against the federal basic exclusion
 // (IRC 2010(c)). Wisconsin's estate tax is the federal credit for state
@@ -413,7 +465,12 @@ struct Plan {
   // For comparisons: the tax rate assumed on the brokerage account's
   // unrealized gain at the end (0 if unset: heirs get a step-up in basis).
   Decimal ending_capital_gains_tax_rate;
-  std::optional<EstatePlan> estate;  // other assets for the estate tax warning
+  std::optional<EstatePlan> estate;
+  // Pre-existing mortgages as of December 31 before start_year.
+  std::vector<MortgageTerms> mortgages;
+  // Real estate & major one-off life events (home purchase, home sale /
+  // downsizing, mortgage payoff, large one-off cash/house-fund deployments).
+  std::vector<LifeEvent> life_events;  // other assets for the estate tax warning
   // Capital loss carryovers into start_year (from last year's return). In
   // a joint plan they belong to both spouses equally: after a death the
   // survivor keeps half (IRS Pub. 550: a decedent's loss is deductible only
@@ -564,7 +621,17 @@ struct PlanYear {
   // couple (the first spouse's unused part carried to the survivor); after
   // a death in the plan, the survivor's plus the spouse's from the year of
   // death; a one-person plan's plus unused_exclusion_from_spouse.
-  Money estate;
+  // Real estate & major one-off life events in this year.
+  Money event_cash_in;            // net cash inflows (home sales to cash, one-off inflows to cash)
+  Money event_cash_out;           // cash outflows (home purchase cash, mortgage payoffs, one-off expenses, cash->brokerage)
+  Money event_brokerage_deposit;  // direct deposits to brokerage (home sales/inflows to brokerage, cash->brokerage)
+  Money home_sale_gain_excluded;  // IRC 121 primary-residence gain excluded this year
+  Money home_sale_gain_taxable;   // taxable LTCG from home sale(s) this year (in household.income.long_term_capital_gains)
+  Money mortgage_payment;         // scheduled P&I payments made this year
+  Money mortgage_interest;        // interest share of mortgage_payment
+  Money mortgage_principal;       // principal share of mortgage_payment
+  Money mortgage_balance_end;     // remaining mortgage principal at year-end
+    Money estate;
   Money estate_exclusion;
   std::vector<std::string> notes;
 };
@@ -587,6 +654,7 @@ struct PlanResult {
   Money total_unfunded;
   Money ending_brokerage;
   Money ending_brokerage_basis;
+  Money ending_mortgage_balance;
   // cash + Roth + traditional x (1 - ending_traditional_tax_rate) +
   // brokerage - unrealized gain x ending_capital_gains_tax_rate, when the
   // traditional rate is given.

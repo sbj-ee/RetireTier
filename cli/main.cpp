@@ -888,6 +888,8 @@ void print_plan(const retiretier::Plan& plan, const retiretier::PlanResult& r,
   if (cash_flow) std::cout << "   spending   cash end   unfunded";
   const bool brokerage = plan.has_brokerage();
   if (brokerage) std::cout << "  dividends       sold  gain/loss  brok. end  loss c/o";
+  const bool has_events = !plan.life_events.empty() || !plan.mortgages.empty();
+  if (has_events) std::cout << "  events net  mort. P&I  mort. end";
   std::cout << "  trad. end   Roth end  rules\n";
   for (const auto& y : r.years) {
     retiretier::Money rmd, qcd, withdrawn, converted, ss, trad, roth;
@@ -927,6 +929,11 @@ void print_plan(const retiretier::Plan& plan, const retiretier::PlanResult& r,
         cell(m);
       }
     }
+    if (has_events) {
+      cell(y.event_cash_in - y.event_cash_out);
+      cell(y.mortgage_payment);
+      cell(y.mortgage_balance_end);
+    }
     cell(trad);
     cell(roth);
     std::cout << ' ' << y.federal_rules;
@@ -948,6 +955,9 @@ void print_plan(const retiretier::Plan& plan, const retiretier::PlanResult& r,
   if (brokerage) {
     std::cout << ", brokerage " << r.ending_brokerage.to_string() << " (basis " << r.ending_brokerage_basis.to_string()
               << ")";
+  }
+  if (r.ending_mortgage_balance > retiretier::Money{}) {
+    std::cout << ", mortgage " << r.ending_mortgage_balance.to_string();
   }
   std::cout << '\n';
   if (!r.years.empty() && !r.years.back().cash_buckets.empty()) {

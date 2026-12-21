@@ -589,6 +589,83 @@
       "locator": "56(b)(1)(A)(ii): no deduction for state and local taxes; 56(b)(1)(D): no standard deduction; 56(b)(1)(E): section 68 does not apply",
       "retrieved": "2026-12-16",
       "content_sha256": "327af43516e051b09f7c253ff651568684d8f35d3b0dc277d990c1db250a17a3"
+    },
+    "usc-26-121": {
+      "ref_id": "usc-26-121",
+      "source_type": "irc_section",
+      "title": "26 U.S.C. 121: exclusion of gain from sale of principal residence",
+      "document_id": "IRC 121",
+      "publisher": "Office of the Law Revision Counsel (via Cornell LII)",
+      "url": "https://www.law.cornell.edu/uscode/text/26/121",
+      "effective_tax_year": 2027,
+      "retrieved": "2026-12-21",
+      "locator": "121(a)-(b): $250,000 exclusion ($500,000 for certain joint returns) for property owned and used as principal residence for at least 2 of the preceding 5 years"
+    },
+    "irs-pub-523": {
+      "ref_id": "irs-pub-523",
+      "source_type": "irs_publication",
+      "title": "IRS Publication 523: Selling Your Home",
+      "document_id": "Publication 523",
+      "publisher": "Internal Revenue Service",
+      "url": "https://www.irs.gov/publications/p523",
+      "effective_tax_year": 2027,
+      "retrieved": "2026-12-21",
+      "locator": "Does Your Home Sale Qualify for the Exclusion of Gain? ($250,000 / $500,000 maximum exclusion; selling expenses and adjusted basis)"
+    },
+    "ecfr-20-404-412": {
+      "ref_id": "ecfr-20-404-412",
+      "source_type": "cfr",
+      "title": "20 CFR 404.412 - After my benefits are reduced for age when and how will adjustments to that reduction be made?",
+      "document_id": "20 CFR 404.412",
+      "publisher": "Electronic Code of Federal Regulations (eCFR API render)",
+      "url": "https://www.ecfr.gov/api/renderer/v1/content/enhanced/current/title-20?part=404&section=404.412",
+      "effective_tax_year": 2027,
+      "retrieved": "2026-12-21",
+      "locator": "(a)(1), (b): months subject to deduction under 404.415 are left out of the reduction for age, from the month of full retirement age"
+    },
+    "ecfr-20-404-430": {
+      "ref_id": "ecfr-20-404-430",
+      "source_type": "cfr",
+      "title": "20 CFR 404.430 - Monthly and annual exempt amounts defined; excess earnings defined.",
+      "document_id": "20 CFR 404.430",
+      "publisher": "Electronic Code of Federal Regulations (eCFR API render)",
+      "url": "https://www.ecfr.gov/api/renderer/v1/content/enhanced/current/title-20?part=404&section=404.430",
+      "effective_tax_year": 2027,
+      "retrieved": "2026-12-21",
+      "locator": "(a)(1): annual, larger annual (year of full retirement age) and monthly (1/12, grace years only) exempt amounts; (a)(2): indexed by average wages, monthly amounts rounded to $10; (b): excess earnings are 50% of earnings over the annual exempt amount, 33 1/3% in the year of full retirement age, counting only earnings of the months before it"
+    },
+    "ecfr-20-404-434": {
+      "ref_id": "ecfr-20-404-434",
+      "source_type": "cfr",
+      "title": "20 CFR 404.434 - Excess earnings; method of charging.",
+      "document_id": "20 CFR 404.434",
+      "publisher": "Electronic Code of Federal Regulations (eCFR API render)",
+      "url": "https://www.ecfr.gov/api/renderer/v1/content/enhanced/current/title-20?part=404&section=404.434",
+      "effective_tax_year": 2027,
+      "retrieved": "2026-12-21",
+      "locator": "(a): excess earnings charged month by month from the beginning of the year; (b)(2): a beneficiary's own excess earnings are charged only against their own benefits"
+    },
+    "ecfr-20-404-435": {
+      "ref_id": "ecfr-20-404-435",
+      "source_type": "cfr",
+      "title": "20 CFR 404.435 - Excess earnings; months to which excess earnings can or cannot be charged; grace year defined.",
+      "document_id": "20 CFR 404.435",
+      "publisher": "Electronic Code of Federal Regulations (eCFR API render)",
+      "url": "https://www.ecfr.gov/api/renderer/v1/content/enhanced/current/title-20?part=404&section=404.435",
+      "effective_tax_year": 2027,
+      "retrieved": "2026-12-21",
+      "locator": "(a)(3): no charge for months at full retirement age or after; (a)(7): non-service month; (b)(1): initial grace year, the first year with a non-service month in or after the month of entitlement"
+    },
+    "ecfr-20-404-439": {
+      "ref_id": "ecfr-20-404-439",
+      "source_type": "cfr",
+      "title": "20 CFR 404.439 - Partial monthly benefits; excess earnings of the individual charged against his benefits and the benefits of persons entitled (or deemed entitled) to benefits on his earnings record.",
+      "document_id": "20 CFR 404.439",
+      "publisher": "Electronic Code of Federal Regulations (eCFR API render)",
+      "url": "https://www.ecfr.gov/api/renderer/v1/content/enhanced/current/title-20?part=404&section=404.439",
+      "effective_tax_year": 2027,
+      "retrieved": "2026-12-21",
+      "locator": "a month needing less than the whole benefit is partly paid: the benefit less the deduction"
     }
   },
   "rules": [
@@ -1447,36 +1524,6 @@
         "index": "awi",
         "round": "nearest",
         "to": "10"
-      },
-      "refs": [
-        "ssa-cola-2027"
-      ]
-    },
-    {
-      "rule_id": "ss.earnings_test.under_fra_annual",
-      "value": "25560",
-      "unit": "usd",
-      "effective_year": 2027,
-      "kind": "published",
-      "indexing": {
-        "index": "awi",
-        "round": "nearest",
-        "to": "120"
-      },
-      "refs": [
-        "ssa-cola-2027"
-      ]
-    },
-    {
-      "rule_id": "ss.earnings_test.fra_year_annual",
-      "value": "67920",
-      "unit": "usd",
-      "effective_year": 2027,
-      "kind": "published",
-      "indexing": {
-        "index": "awi",
-        "round": "nearest",
-        "to": "120"
       },
       "refs": [
         "ssa-cola-2027"
@@ -2387,6 +2434,76 @@
       "note": "When the insured took reduced benefits, the survivor's benefit is limited to the larger of what the insured would receive and this share of the PIA (rounded down to the dime). Fixed in the Social Security Act; not indexed."
     },
     {
+      "rule_id": "ss.earnings_test.under_fra_annual",
+      "value": "25560",
+      "unit": "usd",
+      "effective_year": 2027,
+      "kind": "published",
+      "indexing": {
+        "index": "awi",
+        "round": "nearest",
+        "to": "120"
+      },
+      "refs": [
+        "ssa-cola-2027",
+        "ecfr-20-404-430",
+        "ecfr-20-404-435"
+      ],
+      "locator": "Retirement earnings test exempt amounts: under full retirement age; 404.430(a)",
+      "note": "Annual exempt amount for a beneficiary under full retirement age all year; in a grace year, 1/12 of it a month (404.435). Indexed by average wages; the monthly amount is rounded to the nearest $10, so the annual amount to $120 (404.430(a)(2))."
+    },
+    {
+      "rule_id": "ss.earnings_test.fra_year_annual",
+      "value": "67920",
+      "unit": "usd",
+      "effective_year": 2027,
+      "kind": "published",
+      "indexing": {
+        "index": "awi",
+        "round": "nearest",
+        "to": "120"
+      },
+      "refs": [
+        "ssa-cola-2027",
+        "ecfr-20-404-430",
+        "ecfr-20-404-435"
+      ],
+      "locator": "Retirement earnings test exempt amounts: the year an individual reaches full retirement age; 404.430(a)",
+      "note": "Annual exempt amount in the year a beneficiary reaches full retirement age, for the earnings of the months before that month. Indexed like the lower amount."
+    },
+    {
+      "rule_id": "ss.earnings_test.divisor.under_fra",
+      "value": "2",
+      "unit": "integer",
+      "effective_year": 2027,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "ecfr-20-404-430",
+        "ecfr-20-404-434",
+        "ecfr-20-404-439",
+        "ecfr-20-404-412"
+      ],
+      "locator": "404.430(b)",
+      "note": "Under full retirement age: $1 of benefits withheld for every $2 of earnings over the exempt amount (excess earnings are 50% of it). Fixed in the Social Security Act; not indexed."
+    },
+    {
+      "rule_id": "ss.earnings_test.divisor.fra_year",
+      "value": "3",
+      "unit": "integer",
+      "effective_year": 2027,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "ecfr-20-404-430",
+        "ecfr-20-404-434",
+        "ecfr-20-404-439",
+        "ecfr-20-404-412"
+      ],
+      "locator": "404.430(b); 404.434(c)",
+      "note": "In the year of full retirement age: $1 withheld for every $3 of earnings over the higher exempt amount (33 1/3%), counting only the months before full retirement age. Fixed in the Social Security Act; not indexed."
+    },
+    {
       "rule_id": "aca.poverty_line.first_person",
       "value": "15960",
       "unit": "usd",
@@ -3157,6 +3274,32 @@
       ],
       "locator": "IRC 55(b)(1)(A)(ii)",
       "note": "Tentative minimum tax rate above fed.amt.rate_break."
+    },
+    {
+      "rule_id": "fed.home_sale.exclusion.joint",
+      "value": "500000",
+      "unit": "usd",
+      "effective_year": 2027,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-121",
+        "irs-pub-523"
+      ],
+      "note": "IRC 121(b)(2) maximum primary-residence capital gain exclusion for married filing jointly (not indexed for inflation)."
+    },
+    {
+      "rule_id": "fed.home_sale.exclusion.other",
+      "value": "250000",
+      "unit": "usd",
+      "effective_year": 2027,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-121",
+        "irs-pub-523"
+      ],
+      "note": "IRC 121(b)(1) maximum primary-residence capital gain exclusion for single, head of household, and married filing separately (not indexed for inflation)."
     }
   ]
 }

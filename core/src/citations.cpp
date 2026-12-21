@@ -1115,7 +1115,7 @@ CalculationExplanation explain_year_metric(const Plan& plan, const PlanResult& r
                               format_usd(y.federal.taxed_at_20),
                           "Preferential capital gains worksheet"});
       ex.citations =
-          catalog.for_rule_prefixes("us-federal", fed_rule_year, {"fed.capital_gains", "fed.capital_loss_limit"});
+          catalog.for_rule_prefixes("us-federal", fed_rule_year, {"fed.capital_gains", "fed.capital_loss_limit", "fed.home_sale.exclusion"});
       break;
     }
 

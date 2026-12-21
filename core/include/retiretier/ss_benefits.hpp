@@ -19,8 +19,9 @@
 //     RS 00615.320), and each monthly benefit DOWN to the next $1
 //     (404.304(f)); round_down_to_dollar does the last step.
 // Every amount here is monthly, before the $1 rounding, for a given PIA.
-// Not modeled: the family maximum, the earnings test, the government
-// pension offset and WEP, disability, divorced spouses, child-in-care.
+// Not modeled: the family maximum, the government pension offset and WEP,
+// disability, divorced spouses, child-in-care. The earnings test is applied
+// by the plan (plan.cpp, YearPass::earnings_test).
 
 namespace retiretier {
 

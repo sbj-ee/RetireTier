@@ -90,10 +90,12 @@ PlanResult to_base_year_dollars(const Plan& plan, const PlanResult& result, cons
                      &y.payroll.additional_medicare, &y.payroll_tax, &y.total_tax, &y.spending, &y.cash_start,
                      &y.cash_interest, &y.unfunded,
                      &y.brokerage_start, &y.dividends, &y.brokerage_interest, &y.brokerage_sale, &y.planned_sale, &y.realized_gain,
-                     &y.health_premiums, &y.roth_for_limit}) {
+                     &y.health_premiums, &y.roth_for_limit, &y.event_cash_in, &y.event_cash_out,
+                     &y.event_brokerage_deposit, &y.home_sale_gain_excluded, &y.home_sale_gain_taxable,
+                     &y.mortgage_payment, &y.mortgage_interest, &y.mortgage_principal}) {
       f(*m);
     }
-    for (Money* m : {&y.cash_end, &y.brokerage_end, &y.brokerage_basis_end, &y.estate, &y.estate_exclusion,
+    for (Money* m : {&y.cash_end, &y.brokerage_end, &y.brokerage_basis_end, &y.mortgage_balance_end, &y.estate, &y.estate_exclusion,
                      &y.capital_loss_carryover_next.short_term,
                      &y.capital_loss_carryover_next.long_term, &y.capital_loss_carryover_next.wi_short_term,
                      &y.capital_loss_carryover_next.wi_long_term}) {
@@ -129,7 +131,7 @@ PlanResult to_base_year_dollars(const Plan& plan, const PlanResult& result, cons
   }
   const int last = plan.end_year;
   for (Money* m : {&r.ending_traditional, &r.ending_roth, &r.ending_cash, &r.ending_brokerage,
-                   &r.ending_brokerage_basis}) {
+                   &r.ending_brokerage_basis, &r.ending_mortgage_balance}) {
     *m = d.end_of_year(*m, last);
   }
   if (r.ending_after_tax) r.ending_after_tax = d.end_of_year(*r.ending_after_tax, last);

@@ -92,7 +92,15 @@ void YearTableModel::set_plan(const Plan& plan, const PlanResult& result) {
     money("Gain/loss", "Realized gain or loss", [](const PlanYear& y) { return y.realized_gain; });
     money("Brokerage end", "", [](const PlanYear& y) { return y.brokerage_end; });
   }
-  money("Traditional end", "", [](const PlanYear& y) {
+  if (!plan.life_events.empty() || !plan.mortgages.empty()) {
+    money("Events net", "Net cash flow from real estate and one-off life events",
+          [](const PlanYear& y) { return y.event_cash_in - y.event_cash_out; });
+    money("Mortgage P&I", "Scheduled mortgage principal and interest payments",
+          [](const PlanYear& y) { return y.mortgage_payment; });
+    money("Mortgage end", "Remaining mortgage principal at year-end",
+          [](const PlanYear& y) { return y.mortgage_balance_end; });
+  }
+    money("Traditional end", "", [](const PlanYear& y) {
     return sum_people(y, [](const PlanPersonYear& p) { return p.traditional_end; });
   });
   money("Roth end", "", [](const PlanYear& y) {

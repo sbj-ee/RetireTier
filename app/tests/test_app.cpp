@@ -1126,7 +1126,7 @@ class AppTest : public QObject {
     w.open(path);
     QVERIFY(done.wait(20000));
     PlanEditor* e = w.editor();
-    QCOMPARE(e->tabs()->count(), 5);
+    QCOMPARE(e->tabs()->count(), 6);  // Plan, People, Income, Brokerage, Real Estate & Events, Variants
     QCOMPARE(e->field_text(QStringLiteral("recurring_income/taxable_interest")), QStringLiteral("3000"));
     QCOMPARE(e->field_text(QStringLiteral("recurring_income/pensions_annuities")), QString());
 
@@ -3939,6 +3939,75 @@ class AppTest : public QObject {
       const auto parsed = read(path);
       QCOMPARE(QString::fromStdString(parsed.at("state").get<std::string>()), target);
     }
+  }
+
+  void editor_edits_real_estate_and_life_events() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString plan_path = dir.filePath(QStringLiteral("plan.json"));
+    QVERIFY(QFile::copy(kSource + QStringLiteral("/docs/example-brokerage.json"), plan_path));
+
+    PlanEditor editor;
+    editor.load(plan_path);
+
+    // Tab exists with escaped "&&" so Qt displays a literal "&" instead of a mnemonic.
+    int events_tab_idx = -1;
+    for (int i = 0; i < editor.tabs()->count(); ++i) {
+      if (editor.tabs()->tabText(i) == QStringLiteral("Real Estate && Events")) {
+        events_tab_idx = i;
+        break;
+      }
+    }
+    QVERIFY(events_tab_idx >= 0);
+
+    // Add a pre-existing mortgage.
+    QCOMPARE(editor.mortgage_count(), 0);
+    QVERIFY(editor.add_or_update_mortgage(QStringLiteral("primary"), QStringLiteral("250000"), QStringLiteral("4.5"), 15));
+    QCOMPARE(editor.mortgage_count(), 1);
+
+    // Add a home sale + downsizing purchase + cash-to-brokerage deployment.
+    QCOMPARE(editor.life_event_count(), 0);
+    QVERIFY(editor.add_life_event({{"year", 2028},
+                                   {"label", "Sell primary home"},
+                                   {"kind", "home_sale"},
+                                   {"sale_price", "800000"},
+                                   {"adjusted_basis", "350000"},
+                                   {"selling_costs", "40000"},
+                                   {"primary_residence", true},
+                                   {"section_121_eligible", true},
+                                   {"mortgage_id", "primary"},
+                                   {"destination", "cash"}}));
+    QVERIFY(editor.add_life_event({{"year", 2028},
+                                   {"label", "Deploy surplus"},
+                                   {"kind", "cash_to_brokerage"},
+                                   {"amount", "200000"}}));
+    QCOMPARE(editor.life_event_count(), 2);
+
+    // Saved plan parses and runs cleanly in the engine, and YearTableModel shows event/mortgage columns.
+    const auto saved = plans_from_json(read(plan_path));
+    QCOMPARE(saved[0].plan.mortgages.size(), static_cast<std::size_t>(1));
+    QCOMPARE(saved[0].plan.life_events.size(), static_cast<std::size_t>(2));
+    const auto res = run_plan(saved[0].plan, kRules.toStdString());
+
+    YearTableModel model;
+    model.set_plan(saved[0].plan, res);
+    QStringList headers;
+    for (int c = 0; c < model.columnCount(); ++c) {
+      headers << model.headerData(c, Qt::Horizontal, Qt::DisplayRole).toString();
+    }
+    QVERIFY(headers.contains(QStringLiteral("Events net")));
+    QVERIFY(headers.contains(QStringLiteral("Mortgage P&I")));
+    QVERIFY(headers.contains(QStringLiteral("Mortgage end")));
+
+    // Update and remove events and mortgages cleanly.
+    QVERIFY(editor.update_life_event(1, {{"year", 2028},
+                                         {"label", "Deploy surplus"},
+                                         {"kind", "cash_to_brokerage"},
+                                         {"amount", "250000"}}));
+    QVERIFY(editor.remove_life_event(1));
+    QCOMPARE(editor.life_event_count(), 1);
+    QVERIFY(editor.remove_mortgage(0));
+    QCOMPARE(editor.mortgage_count(), 0);
   }
 
  private:

@@ -45,6 +45,8 @@ coverage before Medicare and the premium tax credit).
 | `ending_traditional_tax_rate` | Tax rate assumed on traditional money left at the end, for the after-tax ending value. |
 | `ending_capital_gains_tax_rate` | Tax rate assumed on the brokerage account's unrealized gain at the end. Default 0: heirs get a step-up in basis. |
 | `estate` | What the estate holds beyond the plan's accounts, for the estate tax warning (below). |
+| `mortgages` | Optional array of fixed-rate mortgages already owed on December 31 before `start_year` (below). Needs `spending`. |
+| `life_events` | Optional array of real estate and big one-off life events by year: home purchases, home sales, mortgage payoffs, one-off expenses and inflows, and cash moved to brokerage (below). Needs `spending`. |
 | `name`, `variants` | For `compare`: the base plan's name, and `[{"name": ..., "patch": {...}}]`. Each variant is the base with the patch applied as a JSON merge patch (RFC 7386): objects merge, `null` removes a field. |
 
 Each person:
@@ -64,7 +66,7 @@ Each person:
 | `retirement_date` | Optional `"YYYY-MM-DD"` when this person stops working. Scalar `wages` and workplace contributions below are prorated by working months in that year (retiring on the 1st of a month means retired before that month starts, so `month - 1` working months; any later day works through that month) and drop to 0 in later years. Explicit by-year maps are used as given in any working year and drop to 0 once fully retired or after `death_date`. |
 | `medicare_start_year`, `medicare_start_month` | Optional Medicare deferral past 65, for someone who keeps creditable health coverage from current work (their own or a spouse's) past 65. `medicare_start_year` is the year Medicare starts, and `medicare_start_month` (1-12, default 1) its first month. Before that month there is no Part B premium and no Part B or Part D IRMAA. The start cannot be before the usual Medicare month at 65 (the birthday month, or the month before for a birthday on the 1st). `medicare_start_month` needs `medicare_start_year`. |
 | `defer_medicare_until_retirement` | `true` or `false` (default): Medicare starts the first month this person is retired, by `retirement_date`'s convention: the retirement month when retiring on the 1st, otherwise the month after. Never before the usual month at 65, so retiring before 65 changes nothing. Needs `retirement_date`, and cannot be combined with `medicare_start_year`. In a year Medicare is deferred, the notes say so and when it starts. Marketplace coverage is not extended: it still ends the month before the usual Medicare month at 65. |
-| `wages` | Optional gross annual wages for this person (before pre-tax 401(k) deferral), as a constant string or `{"2026": "120000"}` by year. Summed into household wages (less `traditional_contribution`) and cash flow (less `traditional_contribution` and `roth_contribution`). Subject to employee FICA payroll taxes on gross wages (pre-tax 401(k) deferrals do not reduce FICA wages): 6.2% OASDI per person up to `ss.max_taxable_earnings` ($184,500 in 2026, $192,300 in 2027, indexed by AWI rounded to nearest $300 thereafter), uncapped 1.45% Medicare, and 0.9% Additional Medicare Tax (Form 8959) on combined household wages over $250,000 MFJ / $125,000 MFS / $200,000 Single, HoH, or QSS. |
+| `wages` | Optional gross annual wages for this person (before pre-tax 401(k) deferral), as a constant string or `{"2026": "120000"}` by year. Summed into household wages (less `traditional_contribution`) and cash flow (less `traditional_contribution` and `roth_contribution`). Subject to employee FICA payroll taxes on gross wages (pre-tax 401(k) deferrals do not reduce FICA wages): 6.2% OASDI per person up to `ss.max_taxable_earnings` ($184,500 in 2026, $192,300 in 2027, indexed by AWI rounded to nearest $300 thereafter), uncapped 1.45% Medicare, and 0.9% Additional Medicare Tax (Form 8959) on combined household wages over $250,000 MFJ / $125,000 MFS / $200,000 Single, HoH, or QSS. With `social_security_pia`, wages before full retirement age withhold benefits under the earnings test (see [social-security.md](social-security.md#working-while-receiving-benefits-the-earnings-test)). |
 | `traditional_contribution`, `roth_contribution`, `employer_match` | Optional pre-retirement workplace plan contributions (constant string or by-year map). `traditional_contribution` lowers taxable wages and cash flow and adds to `traditional_balance` at year end; `roth_contribution` stays in taxable wages, lowers cash flow, and adds to `roth_balance` at year end; `employer_match` adds to `traditional_balance` at year end with no tax or cash-flow effect. Employee contributions cannot exceed `wages`. |
 | `pension_lump_sum` | Optional tax-free direct rollover of a lump-sum pension into this person's traditional IRA: `{"year": 2027, "amount": "250000"}`, with optional `"crediting_rate": "0.04"` (annual pre-rollover growth rate, default `"0"`, non-negative) and `"as_of_year": 2026` (valuation year, default `start_year`, must be `<= year` and within 100 years of `year`), or `null` to clear in a variant. When `crediting_rate > 0`, `amount` compounds annually for `year - as_of_year` years before rolling over directly into this person's traditional balance at the end of `year` with zero ordinary income, AGI, MAGI, IRMAA, or NIIT impact, raising subsequent year-end balances and future RMDs. `year` must fall within `start_year`..`end_year` and not after `death_date`. |
 | `traditional_return`, `roth_return` | Optional per-account annual expected return overrides for this person's traditional and Roth balances (e.g. `"0.05"` and `"0.08"`, or `null` to inherit). When omitted, both accounts use the plan's `investment_return`. During stress tests (`returns_by_year`), the historical sequence return overrides per-account rates for that year. |
@@ -710,6 +712,58 @@ be written with those limits in mind. Each linked section has the details.
 - IRMAA for the next two years still comes from the joint returns, unless those years are listed in `ssa44_override_years`. SSA can redetermine it after a death (a life-changing event, Form SSA-44); list the years to model that.
 - Capital loss carryovers: the brokerage account is joint, so the survivor keeps half of what is left after the year of death (federal and Wisconsin). A decedent's loss is deductible only on the final return, and a joint-return carryover only by the spouse who had the loss (IRS Pub. 550, "Decedent's capital loss" and "Joint and separate returns"; Wisconsin Schedule WD instructions).
 - Not modeled: the deceased's own planned withdrawals after death; with `social_security_annual`, the survivor benefit reduction for claiming before full retirement age.
+
+## Real estate and big one-off life events
+
+`mortgages` lists mortgages owed before the plan starts, and `life_events`
+lists events in plan years. Both need `spending` (use `"0"` for none),
+because the money comes from, or goes to, the cash account and brokerage.
+Events happen at the start of their year, before that year's mortgage
+payments. Money an event needs comes from income and the cash account
+first, then from brokerage sales (which realize gains as usual) and the
+other sources that fund spending. Money an event brings in goes to the
+cash account, or to brokerage when `destination` is `brokerage`.
+
+```json
+"mortgages": [{"id": "first_home", "principal": "240000", "annual_rate": "0.045", "term_years": 15}],
+"life_events": [
+  {"year": 2028, "kind": "home_sale", "label": "Sell first home", "sale_price": "800000",
+   "adjusted_basis": "350000", "selling_costs": "48000", "mortgage_id": "first_home"},
+  {"year": 2028, "kind": "home_purchase", "label": "Buy smaller home", "purchase_price": "500000",
+   "down_payment": "500000", "closing_costs": "12000"},
+  {"year": 2029, "kind": "cash_to_brokerage", "label": "Invest house fund", "amount": "150000"}
+]
+```
+
+Each mortgage has an optional `id`, its `principal`, `annual_rate`, and
+`term_years` (default 30). The monthly principal and interest payment is
+figured from those, in whole cents, and each month's interest is the
+balance times the rate divided by 12. A year's payment is twelve months
+(fewer in the last year of the term).
+
+Each life event has a `year`, a `kind`, and an optional `label`:
+
+| `kind` | Fields | What happens |
+| --- | --- | --- |
+| `home_purchase` | `purchase_price`, `down_payment`, `closing_costs`, optional `mortgage` | Pays the down payment and closing costs. Without a mortgage and without `down_payment`, the whole price is paid in cash. With a `mortgage` and no `down_payment`, the down payment is the price less the mortgage principal. A `mortgage` (same fields as in `mortgages`) starts payments that year. |
+| `home_sale` | `sale_price`, `adjusted_basis`, `selling_costs`, `primary_residence` (default true), `section_121_eligible` (default true), optional `mortgage_id`, `destination` | The gain is `sale_price - selling_costs - adjusted_basis`, not below 0 (a loss on a home isn't deductible). For a primary residence that meets the 2-of-5-year ownership and use test (`section_121_eligible`), IRC 121 excludes up to $250,000, or $500,000 married filing jointly (`fed.home_sale.exclusion.other` / `.joint`). The rest is a long-term capital gain that year, so it counts for federal tax, the net investment income tax, IRMAA, and state tax. A linked mortgage is paid off from the proceeds and its payments stop. Net proceeds go to cash, or to brokerage (added to its basis) with `"destination": "brokerage"`. If the payoff and selling costs are more than the price, the difference is paid from cash. |
+| `mortgage_payoff` | `mortgage_id`, optional `amount` | Pays off the linked mortgage's remaining balance, or `amount` of it. Without `mortgage_id`, pays `amount` toward a mortgage the plan doesn't track. |
+| `one_off_expense` | `amount` | A large one-off payment, such as a remodel or a car. |
+| `one_off_inflow` | `amount`, `destination` | A large one-off receipt that isn't taxed, such as an inheritance or gift, to cash or brokerage. |
+| `cash_to_brokerage` | `amount` | Moves cash to brokerage, up to the cash on hand, adding the same amount to the brokerage balance and its basis. |
+
+Downsizing is a `home_sale` and a `home_purchase` in the same year.
+
+Each year's notes describe its events. The year also reports
+`event_cash_in`, `event_cash_out`, `event_brokerage_deposit`,
+`home_sale_gain_excluded`, `home_sale_gain_taxable`, `mortgage_payment`,
+`mortgage_interest`, `mortgage_principal`, and `mortgage_balance_end`; the
+CLI table, the desktop Years table, and the report's all-figures table show
+event and mortgage columns when a plan has events or mortgages. Not
+modeled: mortgage interest as an itemized deduction (enter it in
+`deductions.mortgage_interest` if it matters), property tax changes from a
+move, depreciation or rental use, partial exclusions under IRC 121(c), and
+the home's value as an asset (put it in `estate.other_assets`).
 
 ## Estate tax warning
 
