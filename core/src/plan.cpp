@@ -806,8 +806,9 @@ struct ExpenseAmounts {
   Money wi_mortgage_interest;
 };
 
-// What one year hands the next: the account balances, the carryovers, and
-// whether the earnings test has been noted. A Form SSA-44 year is figured
+// What one year hands the next: the account balances, the carryovers, the
+// Social Security earnings test so far, and whether recurring wages have
+// been noted. A Form SSA-44 year is figured
 // more than once from the same start, so it saves and restores these.
 struct Carried {
   std::vector<Money> traditional, roth;
@@ -817,7 +818,13 @@ struct Carried {
   CapitalLossCarryovers carry;
   std::vector<CharitableCarryover> gift_carry;
   std::vector<CharitableCarryover> wi_gift_carry;  // Wisconsin's own
-  bool earnings_test_noted = false;
+  // Earnings test, by person: benefits withheld by month (December's
+  // reaches the next year's payments), months withheld before full
+  // retirement age (404.412), and whether the grace year has come (404.435).
+  std::vector<std::map<YearMonth, std::optional<Money>>> withheld;  // nullopt: the whole month
+  std::vector<int> withheld_months;
+  std::vector<bool> grace_year_seen;
+  bool earnings_test_noted = false;  // recurring wages with benefits before full retirement age
   std::vector<ActiveMortgage> active_mortgages;  // real estate: mortgages still owed
 };
 
@@ -930,7 +937,10 @@ class YearPass {
   void who_files();
   void income_from_accounts();
   void start_benefits();
+  YearMonth reduction_entitlement(std::size_t i, YearMonth m) const;
   Money monthly_benefit(std::size_t i, YearMonth m) const;
+  Money withheld_in(std::size_t i, YearMonth m, Money benefit) const;
+  void earnings_test(std::size_t i, Money wages, int work_months);
   void each_person();
   void life_events();
   void payroll_and_earned_income();
@@ -994,6 +1004,9 @@ class YearPass {
   CapitalLossCarryovers& carry;
   std::vector<CharitableCarryover>& gift_carry;
   std::vector<CharitableCarryover>& wi_gift_carry;
+  std::vector<std::map<YearMonth, std::optional<Money>>>& withheld;
+  std::vector<int>& withheld_months;
+  std::vector<bool>& grace_year_seen;
   bool& earnings_test_noted;
   std::vector<ActiveMortgage>& active_mortgages;
   Money brokerage_deposits_after_sale;  // life events: money put into brokerage this year
@@ -1045,6 +1058,9 @@ PlanRun::PlanRun(const Plan& the_plan, RulesCache& the_rules, Trace* the_trace)
   entitlement.resize(n);
   survivor_start.resize(n);
   for (std::size_t i = 0; i < n; ++i) pia[i] = plan.people[i].social_security_pia.value_or(Money{});
+  carried.withheld.resize(n);
+  carried.withheld_months.assign(n, 0);
+  carried.grace_year_seen.assign(n, false);
   auto& traditional = carried.traditional;
   auto& roth = carried.roth;
 
@@ -1359,6 +1375,9 @@ YearPass::YearPass(PlanRun& run, const YearSetup& setup)
       carry(run.carried.carry),
       gift_carry(run.carried.gift_carry),
       wi_gift_carry(run.carried.wi_gift_carry),
+      withheld(run.carried.withheld),
+      withheld_months(run.carried.withheld_months),
+      grace_year_seen(run.carried.grace_year_seen),
       earnings_test_noted(run.carried.earnings_test_noted),
       active_mortgages(run.carried.active_mortgages),
       year(setup.year),
@@ -1597,10 +1616,12 @@ void YearPass::start_benefits() {
 // One person's Social Security for one month, from the PIAs (benefits for a
 // month are paid the next month: a year receives December of the year
 // before through November).
+// Before any earnings test withholding (withheld_in).
 Money YearPass::monthly_benefit(std::size_t i, YearMonth m) const {
   const PlanPerson& person = plan.people[i];
   if (deceased && i == *deceased && !(m < death_month)) return Money{};
-  const Money own = round_down_to_dollar(retirement_benefit(fed, person.birth, pia[i], entitlement[i], m));
+  const YearMonth reduced_from = reduction_entitlement(i, m);
+  const Money own = round_down_to_dollar(retirement_benefit(fed, person.birth, pia[i], reduced_from, m));
   if (n < 2) return own;
   const std::size_t j = 1 - i;
   if (deceased && j == *deceased && !(m < death_month)) {
@@ -1611,7 +1632,98 @@ Money YearPass::monthly_benefit(std::size_t i, YearMonth m) const {
     return std::max(own, round_down_to_dollar(survivor_benefit(fed, person.birth, survivor_start[i], rec)));
   }
   return own + round_down_to_dollar(
-                   spouse_benefit_excess(fed, person.birth, pia[i], entitlement[i], pia[j], entitlement[j], m));
+                   spouse_benefit_excess(fed, person.birth, pia[i], reduced_from, pia[j], entitlement[j], m));
+}
+
+// The month benefits are reduced from for `m`: from full retirement age,
+// months withheld under the earnings test no longer count as months of
+// early entitlement (404.412), as if benefits had started that many months
+// later.
+YearMonth YearPass::reduction_entitlement(std::size_t i, YearMonth m) const {
+  if (withheld_months[i] == 0) return entitlement[i];
+  const Date& birth = plan.people[i].birth;
+  if (m < month_reaching(birth, full_retirement_age(fed, birth))) return entitlement[i];
+  return add_months(entitlement[i], withheld_months[i]);
+}
+
+// What the earnings test withholds from `benefit`, person i's benefit for
+// `m`. A month withheld whole stays whole when a COLA raises it (December's).
+Money YearPass::withheld_in(std::size_t i, YearMonth m, Money benefit) const {
+  const auto it = withheld[i].find(m);
+  if (it == withheld[i].end()) return Money{};
+  return it->second ? min(*it->second, benefit) : benefit;
+}
+
+// The earnings test (20 CFR 404.415-404.439), for a person entitled to
+// benefits from a PIA. Wages over the year's exempt amount withhold
+// benefits of months before full retirement age, $1 for every $2 over it;
+// in the year full retirement age is reached, $1 for every $3 over a higher
+// amount, counting only the wages of the months before it. Benefits are
+// withheld month by month from January (the last month partly, 404.439).
+// In the grace year, the first with a month the person is entitled and
+// earns no more than 1/12 of the exempt amount (a non-service month), such
+// months are paid whatever the year's wages (404.435). Wages are spread
+// evenly over the months worked. Only the person's own benefits are
+// charged. December's benefit, paid in January, is withheld from the next
+// year's payments.
+void YearPass::earnings_test(std::size_t i, Money wages, int work_months) {
+  const PlanPerson& person = plan.people[i];
+  const YearMonth fra = month_reaching(person.birth, full_retirement_age(fed, person.birth));
+  const YearMonth jan{year, 1};
+  const YearMonth dec{year, 12};
+  if (!(jan < fra) || dec < entitlement[i]) return;
+  const bool fra_year = fra.year == year;
+  const Money exempt =
+      fed.money(fra_year ? "ss.earnings_test.fra_year_annual" : "ss.earnings_test.under_fra_annual");
+  const std::int64_t divisor =
+      fed.integer(fra_year ? "ss.earnings_test.divisor.fra_year" : "ss.earnings_test.divisor.under_fra");
+  const Money monthly_exempt = Money::from_cents(exempt.cents() / 12);
+  // Wages of the year's first k months.
+  const auto wages_through = [&](int k) {
+    k = std::min(k, work_months);
+    if (k <= 0) return Money{};
+    return Money::from_cents(
+        detail::to_i64(detail::round_div(static_cast<detail::i128>(wages.cents()) * k, work_months)));
+  };
+  const auto service_month = [&](YearMonth m) {
+    return wages_through(m.month) - wages_through(m.month - 1) > monthly_exempt;
+  };
+  const YearMonth first = entitlement[i] < jan ? jan : entitlement[i];
+  bool grace = false;
+  if (!grace_year_seen[i]) {
+    for (YearMonth m = first; m <= dec; m = add_months(m, 1)) {
+      if (monthly_benefit(i, m) > Money{} && !service_month(m)) {
+        grace = true;
+        grace_year_seen[i] = true;
+        break;
+      }
+    }
+  }
+  const Money counted = fra_year ? wages_through(fra.month - 1) : wages;
+  if (counted <= exempt) return;
+  Money left = Money::from_cents((counted - exempt).cents() / divisor);
+  Money charged;
+  int months = 0;
+  std::optional<YearMonth> from;
+  for (YearMonth m = first; m <= dec && m < fra && left > Money{}; m = add_months(m, 1)) {
+    if (grace && !service_month(m)) continue;
+    const Money b = monthly_benefit(i, m);
+    if (b <= Money{}) continue;
+    const Money take = min(b, left);
+    withheld[i][m] = take == b ? std::nullopt : std::optional(take);
+    ++withheld_months[i];
+    left -= take;
+    charged += take;
+    ++months;
+    if (!from) from = m;
+  }
+  if (charged == Money{}) return;
+  std::string note = person.name + ": the earnings test withholds " + charged.to_string() + " of Social Security (" +
+                     std::to_string(months) + (months == 1 ? " month" : " months") + " from " + from->to_string() +
+                     "): wages " + counted.to_string() + (fra_year ? " before full retirement age" : "") + " over the " +
+                     exempt.to_string() + " limit, $1 for every $" + std::to_string(divisor);
+  if (grace) note += "; grace year: months earning " + monthly_exempt.to_string() + " or less are paid";
+  out.notes.push_back(std::move(note));
 }
 
 // Per person: wages/contributions, RMD, QCD, withdrawal, Social Security.
@@ -1691,11 +1803,13 @@ void YearPass::each_person() {
     py.withdrawal = min(max(py.rmd, planned + py.qcd), traditional[i]);
     room[i] = traditional[i] - py.withdrawal;
 
+    if (by_pia) earnings_test(i, py.wages, work_months);
     const bool claimed = person.social_security_start_year && year >= *person.social_security_start_year;
     Money benefit = claimed ? ss[i] : Money{};
     if (by_pia) {
       benefit = Money{};
       Money last;
+      const YearMonth fra = month_reaching(person.birth, full_retirement_age(fed, person.birth));
       for (YearMonth m{year - 1, 12}; m <= YearMonth{year, 11}; m = add_months(m, 1)) {
         const Money b = monthly_benefit(i, m);
         // Note the months benefits start or change for a reason other than a COLA.
@@ -1709,14 +1823,18 @@ void YearPass::each_person() {
         }
         if (deceased && i != *deceased && m == survivor_start[i]) {
           const Money own_only =
-              round_down_to_dollar(retirement_benefit(fed, person.birth, pia[i], entitlement[i], m));
+              round_down_to_dollar(retirement_benefit(fed, person.birth, pia[i], reduction_entitlement(i, m), m));
           if (b > own_only) {
             note("survivor benefit");
           } else {
             out.notes.push_back(person.name + ": own benefit is larger than the survivor benefit (" + m.to_string() + ")");
           }
         }
-        benefit += b;
+        if (m == fra && withheld_months[i] > 0 && entitlement[i] < m) {
+          note("benefit recalculated at full retirement age without the " + std::to_string(withheld_months[i]) +
+               (withheld_months[i] == 1 ? " month" : " months") + " the earnings test withheld");
+        }
+        benefit += b - withheld_in(i, m, b);
         last = b;
       }
       py.social_security_monthly = last;
@@ -1908,14 +2026,18 @@ void YearPass::payroll_and_earned_income() {
   }
 }
 
+// recurring_income wages belong to no one, so the earnings test
+// (earnings_test) cannot count them; noted once, when someone receives
+// benefits before full retirement age.
 void YearPass::note_earnings_test() {
-  if (by_pia && !earnings_test_noted && h0.income.wages > Money{}) {
+  if (by_pia && !earnings_test_noted && recurring.wages.for_year(year) > Money{}) {
     for (std::size_t i = 0; i < n; ++i) {
       const PlanPerson& person = plan.people[i];
       if (!out.people[i].alive || out.people[i].social_security == Money{}) continue;
       if (entitlement[i] < month_reaching(person.birth, full_retirement_age(fed, person.birth)) &&
           YearMonth{year, 1} < month_reaching(person.birth, full_retirement_age(fed, person.birth))) {
-        out.notes.push_back("wages with Social Security before full retirement age: the earnings test is not modeled");
+        out.notes.push_back("recurring_income wages are not counted by the Social Security earnings test, which uses "
+                            "each person's own wages");
         earnings_test_noted = true;
         break;
       }

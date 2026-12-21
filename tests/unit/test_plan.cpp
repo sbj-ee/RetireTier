@@ -654,6 +654,109 @@ bool has_note(const PlanYear& y, const std::string& text) {
 }
 }  // namespace
 
+namespace {
+
+// Claims at 62 (entitled July 2026) and keeps working; full retirement age
+// 67 is reached in June 2031.
+nlohmann::json early_claimer_doc() {
+  return nlohmann::json::parse(R"({
+    "start_year": 2026, "end_year": 2032, "filing_status": "single",
+    "people": [{
+      "name": "Casey", "birth_date": "1964-06-15", "traditional_balance": "100000",
+      "retirement_date": "2028-12-31", "wages": "50000",
+      "social_security_pia": "2500", "social_security_claim_age": "62"
+    }],
+    "investment_return": "0.05", "ss_cola": "0.02"
+  })");
+}
+
+}  // namespace
+
+TEST_CASE("plan: the earnings test withholds benefits for wages before full retirement age", "[plan][ss][earnings_test]") {
+  auto doc = early_claimer_doc();
+  const PlanResult r = run(doc);
+  doc["people"][0].erase("wages");
+  doc["people"][0].erase("retirement_date");
+  const PlanResult base = run(doc);
+  const auto& p26 = r.years[0].people[0];
+  const auto& b26 = base.years[0].people[0];
+  REQUIRE(b26.social_security_monthly > Money{});
+
+  // 2026: (50,000 - 24,480) / 2 = 12,760 to withhold, more than July to
+  // December's benefits, so all six are withheld; July to November would be
+  // paid in 2026, December in 2027.
+  CHECK(p26.social_security == Money{});
+  CHECK(has_note(r.years[0], "Casey: the earnings test withholds " + (b26.social_security_monthly * 6).to_string() +
+                                 " of Social Security (6 months from 2026-07): wages 50000.00 over the 24480.00 "
+                                 "limit, $1 for every $2"));
+  // 2027: December 2026 stays withheld (the COLA does not pay part of it),
+  // and (50,000 - 25,560) / 2 = 12,220 more from January, the seventh month
+  // only partly.
+  const Money m27 = base.years[1].people[0].social_security_monthly;
+  CHECK(r.years[1].people[0].social_security == base.years[1].people[0].social_security - m27 - Money::dollars(12220));
+  CHECK(has_note(r.years[1], "the earnings test withholds 12220.00 of Social Security (7 months from 2027-01)"));
+  CHECK(r.years[1].people[0].social_security_monthly == m27);  // the benefit, before withholding
+  // Benefits withheld are not taxable income.
+  CHECK(r.years[1].household.income.social_security_benefits == r.years[1].people[0].social_security);
+
+  // No wages from 2029: nothing withheld.
+  CHECK(r.years[3].people[0].social_security == base.years[3].people[0].social_security);
+  // At full retirement age the reduction leaves out the 6 + 7 + 7 months
+  // withheld: as if benefits had started 20 months later.
+  CHECK(has_note(r.years[5], "Casey: benefit recalculated at full retirement age without the 20 months the "
+                             "earnings test withheld from 2031-06"));
+  CHECK(r.years[4].people[0].social_security_monthly == base.years[4].people[0].social_security_monthly);
+  CHECK(r.years[6].people[0].social_security_monthly > base.years[6].people[0].social_security_monthly);
+  // The same as claiming 20 months after July 2026 without wages.
+  doc["people"][0]["social_security_claim_age"] = "63y9m";  // from March 2028
+  CHECK(r.years[6].people[0].social_security_monthly == run(doc).years[6].people[0].social_security_monthly);
+}
+
+TEST_CASE("plan: the earnings test's grace year pays months without work", "[plan][ss][earnings_test]") {
+  // Retires at the end of September 2026 after 90,000 of wages; benefits
+  // from July. 2026 is the grace year (October is a month without work), so
+  // only July to September can be withheld, whatever the year's wages.
+  auto doc = early_claimer_doc();
+  doc["people"][0]["retirement_date"] = "2026-09-30";
+  doc["people"][0]["wages"] = "120000";
+  const PlanResult r = run(doc);
+  const auto& p = r.years[0].people[0];
+  REQUIRE(r.years[0].people[0].wages == Money::dollars(90000));
+  CHECK(has_note(r.years[0], "(3 months from 2026-07): wages 90000.00 over the 24480.00 limit, $1 for every $2; "
+                             "grace year: months earning 2040.00 or less are paid"));
+  // October and November are paid in 2026 (December in 2027).
+  CHECK(p.social_security == p.social_security_monthly * 2);
+
+  // Working again in a later year: no second grace year.
+  doc["people"][0]["retirement_date"] = "2027-09-30";
+  doc["people"][0]["wages"] = {{"2026", "0"}, {"2027", "90000"}};
+  const PlanResult again = run(doc);
+  CHECK_FALSE(has_note(again.years[0], "earnings test"));
+  CHECK(has_note(again.years[1], "the earnings test withholds"));
+  CHECK_FALSE(has_note(again.years[1], "grace year"));
+}
+
+TEST_CASE("plan: the earnings test in the year of full retirement age", "[plan][ss][earnings_test]") {
+  // Full retirement age 67 in March 2027; benefits from 66 (March 2026).
+  // In 2027 only January and February's wages count, over the higher
+  // amount, $1 for every $3: (80,000 - 67,920) / 3 = 4,026.66.
+  auto doc = nlohmann::json::parse(R"({
+    "start_year": 2026, "end_year": 2028, "filing_status": "single",
+    "people": [{
+      "name": "Drew", "birth_date": "1960-03-15", "traditional_balance": "100000",
+      "retirement_date": "2027-12-31", "wages": "480000",
+      "social_security_pia": "3000", "social_security_claim_age": "66"
+    }],
+    "investment_return": "0.05", "ss_cola": "0.02"
+  })");
+  const PlanResult r = run(doc);
+  CHECK(has_note(r.years[1], "Drew: the earnings test withholds 4026.66 of Social Security (2 months from 2027-01): "
+                             "wages 80000.00 before full retirement age over the 67920.00 limit, $1 for every $3"));
+  CHECK(has_note(r.years[1], "Drew: benefit recalculated at full retirement age without the"));
+  // From March 2027 nothing is withheld, whatever the wages.
+  CHECK_FALSE(has_note(r.years[2], "earnings test"));
+}
+
 TEST_CASE("plan: Social Security from a PIA, with notes", "[plan][ss]") {
   const PlanResult r = run(pia_doc());
   const auto at = [&](int year) -> const PlanYear& { return r.years.at(static_cast<std::size_t>(year - 2026)); };
@@ -669,10 +772,10 @@ TEST_CASE("plan: Social Security from a PIA, with notes", "[plan][ss]") {
   CHECK(at(2034).people[1].social_security_monthly == Money::dollars(4580));
   CHECK_FALSE(has_note(at(2026), "earnings test"));
 
-  // Wages with someone claiming before full retirement age.
+  // Recurring wages belong to no one: the earnings test cannot count them.
   auto doc = pia_doc();
   doc["recurring_income"] = {{"wages", "40000"}};
-  CHECK(has_note(run(doc).years[0], "the earnings test is not modeled"));
+  CHECK(has_note(run(doc).years[0], "recurring_income wages are not counted by the Social Security earnings test"));
 
   // A survivor whose own benefit is larger.
   doc = pia_doc();

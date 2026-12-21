@@ -67,6 +67,37 @@ rules files (`ss.*` in rules/us-federal), with its source.
   calendar year receives December of the year before through November, and
   that is what is taxed.
 
+## Working while receiving benefits: the earnings test
+
+Before full retirement age, wages withhold benefits (20 CFR 404.415 to
+404.439). Each person's own `wages` count, as the plan has them for the
+year: before pre-tax 401(k) deferrals, and prorated to `retirement_date`.
+
+- **How much.** Wages over the year's exempt amount withhold $1 of benefits
+  for every $2 (404.430(b)). In the year full retirement age is reached, only
+  the wages of the months before that month count, against a higher amount,
+  and $1 is withheld for every $3. The amounts are rules
+  (`ss.earnings_test.under_fra_annual`, `ss.earnings_test.fra_year_annual`):
+  $24,480 and $65,160 in 2026, $25,560 and $67,920 in 2027, indexed by average
+  wages after that.
+- **Which months.** Benefits are withheld month by month from January, never
+  for full retirement age or later (404.434(a), 404.435(a)(3)). The last month
+  is partly paid (404.439). December's benefit, paid in January, is withheld
+  from the next year's payments.
+- **The grace year** (404.435(b)(1)): the first year with a month in which the
+  person is entitled and earns no more than 1/12 of the exempt amount (a
+  non-service month). That year, such months are paid whatever the year's
+  wages, so retiring and claiming in the same year usually withholds only the
+  months before retirement. Wages are taken as earned evenly over the months
+  worked.
+- **Recalculated at full retirement age** (404.412): months withheld no longer
+  count as months of early entitlement, so from full retirement age the
+  benefit is as if it had started that many months later.
+
+The notes say how much is withheld each year, from which month, and when the
+benefit is recalculated. Benefits withheld are not received, so they are not
+taxed.
+
 These rules were checked against the worked examples in 404.410 and 404.313
 and in POMS RS 00615.320, and a golden test
 (tests/golden/plan/ss-claiming-2026.json) checks eight households year by year
@@ -107,8 +138,12 @@ chooses the horizons there; the report switches between them.
 ## Not modeled
 
 - The family maximum, and benefits for children or for a child in care.
-- The earnings test: wages before full retirement age do not withhold
-  benefits. A plan with wages and someone claiming early says so in its notes.
+- In the earnings test: self-employment; `recurring_income` wages, which
+  belong to no one (a plan with them and someone receiving benefits early
+  says so); charging a worker's excess earnings against a spouse's benefit on
+  their record (404.434(b)(1)): each person's wages withhold only their own
+  benefits; grace years after the first (404.435(b)(2)); and plans using
+  `social_security_annual`, which has no claiming age.
 - Divorced spouses and disability benefits. (The windfall elimination
   provision and the government pension offset no longer apply: the Social
   Security Fairness Act repealed them for benefits payable after December

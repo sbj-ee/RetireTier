@@ -6,8 +6,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-21
+
 ### Added
+
 - **Real estate and big one-off life events.** Plans can list `mortgages` owed before the start year and `life_events` by year: `home_purchase` (down payment, closing costs, optional new mortgage), `home_sale` (selling costs, adjusted basis, the IRC 121 primary-residence exclusion of $250,000, or $500,000 married filing jointly, from the new rules `fed.home_sale.exclusion.other` / `.joint`; gain over it is a long-term capital gain; optional linked mortgage payoff), `mortgage_payoff`, `one_off_expense`, `one_off_inflow`, and `cash_to_brokerage`. Downsizing is a sale and a purchase in the same year. Mortgages amortize monthly in whole cents. Money needed comes from cash, then brokerage and the other sources that fund spending; proceeds go to cash or brokerage. Each year's notes describe its events, and the CLI, the desktop Years table, and the HTML report show event and mortgage columns when a plan has them. The desktop plan editor gets a Real Estate & Events tab. Plans without these fields give the same results as before. Both need `spending`.
+- **The Social Security earnings test** (20 CFR 404.415-404.439), for benefits from a PIA. Each person's wages before full retirement age withhold their benefits: $1 for every $2 over the year's exempt amount, or in the year full retirement age is reached $1 for every $3 over a higher amount, counting only the months before it. Benefits are withheld month by month from January (the last month partly). In the grace year, the first with a month without work after benefits start, months earning no more than 1/12 of the exempt amount are paid whatever the year's wages. From full retirement age the benefit is recalculated without the months withheld (404.412). Notes give each year's withholding and the recalculation. New rules, with sources: `ss.earnings_test.under_fra_annual` and `ss.earnings_test.fra_year_annual` ($24,480 and $65,160 in 2026, $25,560 and $67,920 in 2027, indexed by average wages), and `ss.earnings_test.divisor.under_fra` and `.fra_year` (2 and 3). Plans with `recurring_income` wages note that those are not counted. Not modeled: self-employment, charging a worker's excess earnings against a spouse's benefit on their record, later grace years, and `social_security_annual` plans.
 
 ## [0.20.1] - 2026-12-21
 

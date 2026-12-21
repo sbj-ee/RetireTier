@@ -14,13 +14,13 @@ claiming, RMDs and QCDs, year by year, with side-by-side scenarios.
   rules file with its official source cited (see [rules/](rules/README.md)).
 - **Explainable.** Every number can be traced to the rules and sources used.
 
-> **Status:** 0.20.1, early development: the calculation library and its
+> **Status:** 0.21.0, early development: the calculation library and its
 > tests, a command-line tool, and a desktop app (Qt 6).
 >
 > **Not tax, legal or investment advice.** RetireTier produces planning
 > estimates only.
 
-## What 0.20.1 contains
+## What 0.21.0 contains
 
 - retiretier-core: a Qt-free C++20 library.
   - Integer-cent money and exact decimal rates (no floating point).
@@ -41,7 +41,7 @@ claiming, RMDs and QCDs, year by year, with side-by-side scenarios.
   - CLI output: `retiretier-cli plan` adds a MAGI and IRMAA by year block (IRMAA MAGI, tier, lookback year, surcharge) and the peak IRMAA tier; `plan` and `compare` can write `--json` or `--csv`, and `--real-base-year YYYY` shows real dollars of any chosen year. `compare --real` uses one base year (the earliest start year) for every plan. [docs/plan-format.md](docs/plan-format.md) also lists the supported subset and current limitations.
   - Stress tests (`retiretier-cli stress`): the plan and its variants on every historical return sequence since 1928, or on bootstrap samples, with the share of runs that stay funded and the range of after-tax outcomes. See [docs/stress-test.md](docs/stress-test.md).
   - Marketplace health insurance before Medicare and the premium tax credit, as on Form 8962 (the 400% cliff is back from 2026), with Roth conversions that can stop at a share of the poverty line. See [docs/aca.md](docs/aca.md).
-  - Social Security from a PIA and a claiming age: early reduction, delayed retirement credits, spouse's and survivor benefits, month by month from 20 CFR 404. `retiretier-cli claiming` compares every combination of claiming ages. See [docs/social-security.md](docs/social-security.md).
+  - Social Security from a PIA and a claiming age: early reduction, delayed retirement credits, spouse's and survivor benefits, and the earnings test for wages before full retirement age (with the grace year and the recalculation at full retirement age), month by month from 20 CFR 404. `retiretier-cli claiming` compares every combination of claiming ages. See [docs/social-security.md](docs/social-security.md).
   - An HTML report (`retiretier-cli report`): one self-contained page with the summary, strategies compared, the stress test and the plan year by year, as charts and tables. It loads nothing from the network. See [docs/report.md](docs/report.md).
   - Rules for any future year: published values carried or indexed forward by scenario growth assumptions with statutory rounding, every projected value flagged and explained (see [rules/](rules/README.md#future-years-indexing)).
   - A per-calculation trace of every rule a result used.
