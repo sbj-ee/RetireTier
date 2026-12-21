@@ -6,6 +6,17 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-20
+
+### Added
+
+- Plans: `brokerage.planned_sales` (`{"2026": "1000000"}`), the least the brokerage account sells in a year (all of it at most), such as a concentrated position sold at once or spread over years; spending can sell more and what it doesn't need goes to cash. Withdrawal limits don't hold it back. Each year reports `planned_sale`, with a note. The desktop app's Brokerage tab has a Planned sale row for each of the first 5 plan years.
+- Golden plan planned-sales-2026-2028: a $1,000,000 position sold in 2026 or a third a year, checked against the reference: the one-year sale owes $13,630 of AMT and $50,970 more tax over the three years.
+
+### Changed
+
+- Plans with withdrawal limits: when income (with any planned sale) is already past a limit before anything more is drawn, the year's note says so, instead of saying Roth paid "to stay within the limit". Roth still pays the rest, as more income would only go further past it.
+
 ## [0.17.0] - 2026-12-20
 
 ### Added
