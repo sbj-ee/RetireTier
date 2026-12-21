@@ -201,6 +201,7 @@ struct Evaluation {
   HouseholdTax federal;
   std::optional<WisconsinTax> state;
   Money tax;  // federal + state
+  Money early_withdrawal_penalty;  // IRC 72(t) 10% additional tax
   Money conversion;
   std::string stopped_by;
   std::optional<PremiumTaxCredit> ptc;  // years with Marketplace coverage
@@ -552,6 +553,37 @@ void validate_plan(const Plan& p) {
     if (person.roth_return) {
       require_rate(person.name + ".roth_return", *person.roth_return);
     }
+    require_non_negative(person.name + ".rule_of_55_balance", person.rule_of_55_balance);
+    if (person.rule_of_55_balance > person.traditional_balance) {
+      throw std::invalid_argument(person.name + ".rule_of_55_balance: exceeds traditional_balance");
+    }
+    if (person.separation_year && *person.separation_year < person.birth.year) {
+      throw std::invalid_argument(person.name + ".separation_year: before birth_date");
+    }
+    if (person.roth_contribution_basis) {
+      require_non_negative(person.name + ".roth_contribution_basis", *person.roth_contribution_basis);
+      if (*person.roth_contribution_basis > person.roth_balance) {
+        throw std::invalid_argument(person.name + ".roth_contribution_basis: exceeds roth_balance");
+      }
+    }
+    if (person.sepp) {
+      const auto& sp = *person.sepp;
+      if (sp.start_year < person.birth.year) {
+        throw std::invalid_argument(person.name + ".sepp.start_year: before birth_date");
+      }
+      require_non_negative(person.name + ".sepp.annual_amount", sp.annual_amount);
+      if (sp.method == SeppMethod::Fixed && sp.annual_amount <= Money{}) {
+        throw std::invalid_argument(person.name + ".sepp.annual_amount: required and positive for fixed SEPP");
+      }
+      if (sp.initial_balance) {
+        require_non_negative(person.name + ".sepp.initial_balance", *sp.initial_balance);
+      }
+      if (sp.interest_rate) {
+        if (*sp.interest_rate < Decimal{} || *sp.interest_rate > Decimal::parse("0.20")) {
+          throw std::invalid_argument(person.name + ".sepp.interest_rate: must be between 0 and 0.20");
+        }
+      }
+    }
   }
   if (deaths > 1) throw std::invalid_argument("death_date: at most one person (end the plan with end_year)");
   if (joint && p.people[0].social_security_pia.has_value() != p.people[1].social_security_pia.has_value()) {
@@ -816,6 +848,8 @@ struct ExpenseAmounts {
 // more than once from the same start, so it saves and restores these.
 struct Carried {
   std::vector<Money> traditional, roth;
+  std::vector<Money> rule_of_55_bal, roth_basis, sepp_bal;
+  std::vector<std::optional<Money>> sepp_fixed_amount;
   Money cash, brokerage, basis;
   std::vector<Money> cash_bal, cash_deferred;  // cash buckets: balance, I-bond interest not yet taxed
   std::vector<Money> brok_bal, brok_basis;     // brokerage buckets
@@ -956,6 +990,7 @@ class YearPass {
   Money gain_of(Money amount) const;
   Returns returns(HouseholdYear h, bool traced) const;
   HouseholdTax search_federal(const HouseholdYear& h) const;
+  Money early_penalty_for(Money x, const std::vector<Money>& roth_w, Money* roth_earnings_out = nullptr) const;
   Money net(Money x, Money s, const Evaluation& e) const;
   Evaluation eval_once(Money x, Money s, Money ibond_int, bool traced) const;
   Evaluation evaluate(Money x, Money s, bool traced) const;
@@ -998,6 +1033,10 @@ class YearPass {
   // Carried from year to year: this pass changes them.
   std::vector<Money>& traditional;
   std::vector<Money>& roth;
+  std::vector<Money>& rule_of_55_bal;
+  std::vector<Money>& roth_basis;
+  std::vector<Money>& sepp_bal;
+  std::vector<std::optional<Money>>& sepp_fixed_amount;
   Money& cash;
   Money& brokerage;
   Money& basis;
@@ -1037,6 +1076,10 @@ class YearPass {
   std::vector<Money> def_avail;
   Money cash_in;
   std::vector<Money> room;  // traditional left after this year's base withdrawals
+  std::vector<bool> under_59_half;
+  std::vector<Money> rule_of_55_cap;
+  std::vector<Money> sepp_sched;
+  std::vector<Money> roth_withdraw_trial;
   std::array<CoverageMonth, 12> coverage{};
   bool covered = false;
   int family_size = 1;
@@ -1072,6 +1115,10 @@ PlanRun::PlanRun(const Plan& the_plan, RulesCache& the_rules, Trace* the_trace)
     const auto& p = plan.people[i];
     traditional.push_back(p.traditional_balance);
     roth.push_back(p.roth_balance);
+    carried.rule_of_55_bal.push_back(p.rule_of_55_balance);
+    carried.roth_basis.push_back(p.roth_contribution_basis.value_or(Money{}));
+    carried.sepp_bal.push_back(p.sepp ? p.sepp->initial_balance.value_or(p.traditional_balance) : Money{});
+    carried.sepp_fixed_amount.push_back(std::nullopt);
     ss.push_back(p.social_security_annual);
     if (p.death_date) {
       deceased = i;
@@ -1325,11 +1372,13 @@ void PlanRun::estate_warning(int year, const RuleSet& fed_set, const Rules& fed,
 
 void PlanRun::add_to_totals(PlanYear out) {
   const Money state_tax = out.state ? out.state->tax : Money{};
-  out.total_tax = out.federal.total_federal_tax() + state_tax + out.irmaa_surcharge + out.payroll_tax;
+  out.total_tax =
+      out.federal.total_federal_tax() + state_tax + out.irmaa_surcharge + out.payroll_tax + out.early_withdrawal_penalty;
   result.total_federal += out.federal.total_federal_tax();
   result.total_state += state_tax;
   result.total_irmaa += out.irmaa_surcharge;
   result.total_payroll += out.payroll_tax;
+  result.total_early_withdrawal_penalty += out.early_withdrawal_penalty;
   result.total_health_premiums += out.health_premiums;
   if (out.premium_tax_credit) result.total_premium_tax_credit += out.premium_tax_credit->credit;
   result.total += out.total_tax;
@@ -1369,6 +1418,10 @@ YearPass::YearPass(PlanRun& run, const YearSetup& setup)
       c(run.plan.conversions),
       traditional(run.carried.traditional),
       roth(run.carried.roth),
+      rule_of_55_bal(run.carried.rule_of_55_bal),
+      roth_basis(run.carried.roth_basis),
+      sepp_bal(run.carried.sepp_bal),
+      sepp_fixed_amount(run.carried.sepp_fixed_amount),
       cash(run.carried.cash),
       brokerage(run.carried.brokerage),
       basis(run.carried.basis),
@@ -1394,7 +1447,11 @@ YearPass::YearPass(PlanRun& run, const YearSetup& setup)
       ssa44_assumed(setup.ssa44_assumed),
       cash_avail(run.plan.cash_buckets.size()),
       def_avail(run.plan.cash_buckets.size()),
-      room(run.n) {
+      room(run.n),
+      under_59_half(run.n, false),
+      rule_of_55_cap(run.n),
+      sepp_sched(run.n),
+      roth_withdraw_trial(run.n) {
   out.year = year;
   out.investment_return = rates.investment;
   out.ss_cola_published = setup.cola_published;
@@ -1802,9 +1859,46 @@ void YearPass::each_person() {
         }
       }
     }
+    const Decimal penalty_free_age = fed.has("early_withdrawal.penalty_free_age")
+                                         ? fed.decimal("early_withdrawal.penalty_free_age")
+                                         : Decimal::parse("59.5");
+    under_59_half[i] = is_under_penalty_free_age(person.birth, penalty_free_age, year);
+    const int r55_age = fed.has("early_withdrawal.rule_of_55_age")
+                            ? static_cast<int>(fed.integer("early_withdrawal.rule_of_55_age"))
+                            : 55;
+    std::optional<int> sep_yr = person.separation_year;
+    if (!sep_yr && person.retirement_date) sep_yr = person.retirement_date->year;
+    if (rule_of_55_bal[i] > Money{} && sep_yr && year >= *sep_yr && age_by_dec_31(person.birth, *sep_yr) >= r55_age) {
+      rule_of_55_cap[i] = min(rule_of_55_bal[i], traditional[i]);
+    }
+    const int sepp_min_yrs = fed.has("early_withdrawal.sepp_min_years")
+                                 ? static_cast<int>(fed.integer("early_withdrawal.sepp_min_years"))
+                                 : 5;
+    if (person.sepp && year >= person.sepp->start_year &&
+        (year < person.sepp->start_year + sepp_min_yrs || under_59_half[i]) && traditional[i] > Money{}) {
+      const auto& sp = *person.sepp;
+      Money sched;
+      if (sp.method == SeppMethod::Fixed) {
+        sched = sp.annual_amount;
+      } else if (sp.method == SeppMethod::Rmd) {
+        sched = sepp_rmd_amount(min(sepp_bal[i], traditional[i]), py.age);
+      } else {
+        if (!sepp_fixed_amount[i]) {
+          const Decimal default_rate = fed.has("early_withdrawal.sepp_max_rate_floor")
+                                           ? fed.decimal("early_withdrawal.sepp_max_rate_floor")
+                                           : Decimal::parse("0.05");
+          const Money init_bal = sp.initial_balance.value_or(traditional[i]);
+          sepp_fixed_amount[i] =
+              sepp_fixed_amortization_amount(init_bal, py.age, sp.interest_rate.value_or(default_rate));
+        }
+        sched = *sepp_fixed_amount[i];
+      }
+      py.sepp_withdrawal = min(sched, traditional[i]);
+      sepp_sched[i] = py.sepp_withdrawal;
+    }
     Money planned;
     if (auto it = person.planned_withdrawals.find(year); it != person.planned_withdrawals.end()) planned = it->second;
-    py.withdrawal = min(max(py.rmd, planned + py.qcd), traditional[i]);
+    py.withdrawal = min(max(max(py.rmd, py.sepp_withdrawal), planned + py.qcd), traditional[i]);
     room[i] = traditional[i] - py.withdrawal;
 
     if (by_pia) earnings_test(i, py.wages, work_months);
@@ -2221,8 +2315,27 @@ HouseholdTax YearPass::search_federal(const HouseholdYear& h) const {
 
 // Cash left after spending and tax, before the cash account, given an extra
 // (spending) traditional withdrawal `x` and brokerage sale `s`.
+Money YearPass::early_penalty_for(Money x, const std::vector<Money>& roth_w, Money* roth_earnings_out) const {
+  const std::vector<Money> extra_from = take_in_order(x, room, order);
+  Money total_penalty;
+  Money total_roth_earnings;
+  const Rules f = Rules::untraced(fed_set);
+  for (std::size_t i = 0; i < n; ++i) {
+    if (!out.people[i].alive || !under_59_half[i]) continue;
+    const Money taxable_trad = (out.people[i].withdrawal - out.people[i].qcd) + extra_from[i];
+    const Money rw = i < roth_w.size() ? roth_w[i] : Money{};
+    const auto a =
+        assess_early_withdrawal(f, true, taxable_trad, rule_of_55_cap[i], sepp_sched[i], rw, roth_basis[i]);
+    total_penalty += a.penalty;
+    total_roth_earnings += a.roth_earnings_withdrawn;
+  }
+  if (roth_earnings_out) *roth_earnings_out = total_roth_earnings;
+  return total_penalty;
+}
+
 Money YearPass::net(Money x, Money s, const Evaluation& e) const {
-  return cash_in + x + s - spending - out.event_cash_out - out.mortgage_payment - e.tax - out.irmaa_surcharge - out.payroll_tax - e.health;
+  return cash_in + x + s - spending - out.event_cash_out - out.mortgage_payment - e.tax - out.irmaa_surcharge -
+         out.payroll_tax - e.early_withdrawal_penalty - e.health;
 }
 
 // Taxes, given an extra (spending) traditional withdrawal `x` and brokerage
@@ -2232,7 +2345,9 @@ Evaluation YearPass::eval_once(Money x, Money s, Money ibond_int, bool traced) c
   Evaluation e;
   e.household = h0;
   e.household.income.roth_distributions = roth_income;
-  e.household.income.ira_distributions += x;
+  Money roth_earnings_taxable;
+  e.early_withdrawal_penalty = early_penalty_for(x, roth_withdraw_trial, &roth_earnings_taxable);
+  e.household.income.ira_distributions += x + roth_earnings_taxable;
   e.household.income.long_term_capital_gains += gain_of(s);
   if (ibond_int > Money{}) {
     e.household.income.taxable_interest += ibond_int;
@@ -2430,17 +2545,38 @@ void YearPass::fund_spending() {
 // grows, and the credit only falls, so it settles.
 Evaluation YearPass::settle_returns() {
   Evaluation e = evaluate(extra, sale, true);
-  if (plan.spending && e.state && e.state->homestead_credit > Money{}) {
-    Money roth_available = e.conversion;
-    for (std::size_t i = 0; i < n; ++i) {
-      if (out.people[i].alive) roth_available += roth[i];
-    }
+  bool any_under_59_half = false;
+  for (std::size_t i = 0; i < n; ++i) {
+    if (out.people[i].alive && under_59_half[i]) any_under_59_half = true;
+  }
+  const bool need_homestead_loop = e.state && e.state->homestead_credit > Money{};
+  if (plan.spending && (need_homestead_loop || any_under_59_half)) {
+    std::vector<Money> room_after_extra = room;
+    const std::vector<Money> extra_from = take_in_order(extra, room, order);
+    for (std::size_t i = 0; i < n; ++i) room_after_extra[i] -= extra_from[i];
     for (int pass = 0; pass < 100; ++pass) {
+      std::vector<Money> conv_from;
+      if (c.source) {
+        const ConversionSources cs = conversion_sources(plan, order, room_after_extra);
+        conv_from = take_in_order(e.conversion, room_after_extra, cs.order);
+      } else {
+        conv_from = take_in_order(e.conversion, room_after_extra, order);
+      }
+      std::vector<Money> roth_room(n);
+      Money roth_available;
+      for (std::size_t i = 0; i < n; ++i) {
+        if (out.people[i].alive) {
+          roth_room[i] = roth[i] + conv_from[i];
+          roth_available += roth_room[i];
+        }
+      }
       const Money need = min(max(-(net(extra, sale, e) + withdrawable_cash), Money{}), roth_available);
-      if (need <= roth_income) break;
+      const std::vector<Money> roth_from = take_in_order(need, roth_room, order);
+      if (need <= roth_income && roth_from == roth_withdraw_trial) break;
       roth_income = need;
+      roth_withdraw_trial = roth_from;
       e = evaluate(extra, sale, true);
-      if (e.state->homestead_credit == Money{}) break;
+      if (!any_under_59_half && (!e.state || e.state->homestead_credit == Money{})) break;
     }
   }
   return e;
@@ -2676,14 +2812,6 @@ void YearPass::move_money(const Evaluation& e) {
       const std::vector<Money> roth_from = take_in_order(-left, roth_room, order);
       for (std::size_t i = 0; i < n; ++i) {
         out.people[i].roth_withdrawal = roth_from[i];
-        // Flows are at the start of the year: 59 1/2 must be reached by January 1.
-        const Date& b = plan.people[i].birth;
-        const int half_month = b.month + 6;
-        const YearMonth at_59_half{b.year + 59 + (half_month > 12 ? 1 : 0), half_month > 12 ? half_month - 12 : half_month};
-        if (roth_from[i] > Money{} && (at_59_half > YearMonth{year, 1} || (at_59_half == YearMonth{year, 1} && b.day > 1))) {
-          out.notes.push_back(plan.people[i].name + ": Roth withdrawal before 59 1/2 (" + roth_from[i].to_string() +
-                              "); treated as tax-free, but earnings withdrawn early can be taxed and penalized");
-        }
       }
       left += sum(roth_from);
       if (!out.withdrawal_limited_by.empty()) {
@@ -2717,6 +2845,50 @@ void YearPass::move_money(const Evaluation& e) {
       cash = left;
     }
     out.cash_end = cash;
+  }
+  // Assess IRC 72(t) early-withdrawal penalty & exceptions (Rule of 55,
+  // 72(t) SEPP, Roth contribution basis ordering) with traced rules.
+  for (std::size_t i = 0; i < n; ++i) {
+    auto& py = out.people[i];
+    if (!py.alive || !under_59_half[i]) continue;
+    const Money taxable_trad = py.withdrawal - py.qcd;
+    if (taxable_trad <= Money{} && py.roth_withdrawal <= Money{}) continue;
+    const auto a = assess_early_withdrawal(fed, true, taxable_trad, rule_of_55_cap[i], sepp_sched[i],
+                                           py.roth_withdrawal, roth_basis[i]);
+    py.rule_of_55_exempt = a.rule_of_55_exempt;
+    py.sepp_exempt = a.sepp_exempt;
+    py.roth_basis_withdrawn = a.roth_basis_withdrawn;
+    py.roth_earnings_withdrawn = a.roth_earnings_withdrawn;
+    py.early_withdrawal_penalty = a.penalty;
+    out.early_withdrawal_penalty += a.penalty;
+    if (a.rule_of_55_exempt > Money{}) {
+      out.notes.push_back(py.name + ": Rule of 55 exempts " + a.rule_of_55_exempt.to_string() +
+                          " of employer-plan traditional withdrawal from the 10% penalty (IRC 72(t)(2)(A)(v))");
+    }
+    if (a.sepp_exempt > Money{}) {
+      out.notes.push_back(py.name + ": 72(t) SEPP exempts " + a.sepp_exempt.to_string() +
+                          " from the 10% penalty (IRC 72(t)(2)(A)(iv))");
+      if (taxable_trad > a.rule_of_55_exempt + a.sepp_exempt) {
+        out.notes.push_back(py.name + ": traditional withdrawal exceeded 72(t) SEPP schedule by " +
+                            (taxable_trad - a.rule_of_55_exempt - a.sepp_exempt).to_string() +
+                            " (excess penalized; modifying an active SEPP account risks IRC 72(t)(4) recapture)");
+      }
+    }
+    if (py.roth_withdrawal > Money{}) {
+      if (a.roth_earnings_withdrawn > Money{}) {
+        out.notes.push_back(py.name + ": Roth withdrawal before 59 1/2 (" + py.roth_withdrawal.to_string() + "): " +
+                            a.roth_basis_withdrawn.to_string() + " contribution basis (tax/penalty-free), " +
+                            a.roth_earnings_withdrawn.to_string() + " earnings (taxed as ordinary income + 10% penalty)");
+      } else {
+        out.notes.push_back(py.name + ": Roth withdrawal before 59 1/2 (" + py.roth_withdrawal.to_string() +
+                            "): covered by contribution basis (tax- and penalty-free under IRC 408A(d)(4))");
+      }
+    }
+    if (a.penalty > Money{}) {
+      out.notes.push_back(py.name + ": early-withdrawal penalty " + a.penalty.to_string() + " (10% on " +
+                          (a.penalized_traditional + a.roth_earnings_withdrawn).to_string() +
+                          " before age 59 1/2, IRC 72(t))");
+    }
   }
 }
 
@@ -2818,13 +2990,28 @@ void YearPass::account_balances() {
     traditional[i] = grow(traditional[i] - py.withdrawal - py.conversion, trad_rate) +
                      py.traditional_contribution + py.employer_match + py.pension_lump_sum;
     roth[i] = grow(roth[i] + py.conversion - py.roth_withdrawal, roth_rate) + py.roth_contribution;
+    if (rule_of_55_bal[i] > Money{}) {
+      const Money drawn = min(rule_of_55_bal[i], py.withdrawal + py.conversion);
+      rule_of_55_bal[i] = min(grow(rule_of_55_bal[i] - drawn, trad_rate), traditional[i]);
+    }
+    if (sepp_bal[i] > Money{}) {
+      const Money drawn = min(sepp_bal[i], py.sepp_withdrawal);
+      sepp_bal[i] = min(grow(sepp_bal[i] - drawn, trad_rate), traditional[i]);
+    }
+    const Money basis_drawn = under_59_half[i] ? py.roth_basis_withdrawn : min(roth_basis[i], py.roth_withdrawal);
+    roth_basis[i] = min(roth_basis[i] - basis_drawn + py.roth_contribution, roth[i]);
+    py.roth_basis_end = roth_basis[i];
   }
   if (deceased && year == death_year) {
     const std::size_t s = *deceased == 0 ? 1 : 0;
     traditional[s] += traditional[*deceased];
     roth[s] += roth[*deceased];
+    roth_basis[s] = min(roth_basis[s] + roth_basis[*deceased], roth[s]);
     traditional[*deceased] = Money{};
     roth[*deceased] = Money{};
+    rule_of_55_bal[*deceased] = Money{};
+    sepp_bal[*deceased] = Money{};
+    roth_basis[*deceased] = Money{};
   }
   for (std::size_t i = 0; i < n; ++i) {
     out.people[i].traditional_end = traditional[i];
@@ -2944,7 +3131,8 @@ Plan plan_from_json(const json& doc) {
                 "death_date", "marketplace_benchmark_premium", "marketplace_premium", "marketplace_from",
                 "medicare_part_d", "retirement_date", "medicare_start_year", "medicare_start_month",
                 "defer_medicare_until_retirement", "wages", "traditional_contribution", "roth_contribution",
-                "employer_match", "pension_lump_sum", "traditional_return", "roth_return"},
+                "employer_match", "pension_lump_sum", "traditional_return", "roth_return",
+                "rule_of_55_balance", "separation_year", "roth_contribution_basis", "sepp"},
                "people[]");
     PlanPerson person;
     person.name = j.value("name", p.people.empty() ? std::string("primary") : std::string("spouse"));
@@ -3027,6 +3215,41 @@ Plan plan_from_json(const json& doc) {
     }
     if (j.contains("roth_return") && !j.at("roth_return").is_null()) {
       person.roth_return = rate_field(j, "roth_return", where);
+    }
+    if (j.contains("rule_of_55_balance") && !j.at("rule_of_55_balance").is_null()) {
+      person.rule_of_55_balance = money_field(j, "rule_of_55_balance", where);
+    }
+    if (j.contains("separation_year") && !j.at("separation_year").is_null()) {
+      person.separation_year = int_field("separation_year");
+    }
+    if (j.contains("roth_contribution_basis") && !j.at("roth_contribution_basis").is_null()) {
+      person.roth_contribution_basis = money_field(j, "roth_contribution_basis", where);
+    }
+    if (j.contains("sepp") && !j.at("sepp").is_null() && !(j.at("sepp").is_object() && j.at("sepp").empty())) {
+      const auto& sj = j.at("sepp");
+      check_keys(sj, {"start_year", "method", "annual_amount", "initial_balance", "interest_rate"}, where + "sepp");
+      if (!sj.contains("start_year") || !sj.at("start_year").is_number_integer()) {
+        throw std::invalid_argument(where + "sepp.start_year: a whole number");
+      }
+      PlanPerson::SeppPlan sp;
+      sp.start_year = sj.at("start_year").get<int>();
+      if (sj.contains("method") && !sj.at("method").is_null()) {
+        sp.method = parse_sepp_method(sj.at("method").get<std::string>());
+      } else if (sj.contains("annual_amount") && !sj.at("annual_amount").is_null()) {
+        sp.method = SeppMethod::Fixed;
+      } else {
+        sp.method = SeppMethod::FixedAmortization;
+      }
+      if (sj.contains("annual_amount") && !sj.at("annual_amount").is_null()) {
+        sp.annual_amount = money_field(sj, "annual_amount", where + "sepp.");
+      }
+      if (sj.contains("initial_balance") && !sj.at("initial_balance").is_null()) {
+        sp.initial_balance = money_field(sj, "initial_balance", where + "sepp.");
+      }
+      if (sj.contains("interest_rate") && !sj.at("interest_rate").is_null()) {
+        sp.interest_rate = rate_field(sj, "interest_rate", where + "sepp.");
+      }
+      person.sepp = std::move(sp);
     }
     p.people.push_back(person);
   }

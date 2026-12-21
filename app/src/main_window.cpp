@@ -1862,8 +1862,15 @@ void MainWindow::fill_summary(const Plan& plan, const PlanResult& r) {
                 .arg(percent(*plan.ending_traditional_tax_rate))
           : tr("The total of the balances at the end of %1. Set ending_traditional_tax_rate to value them after tax.")
                 .arg(plan.end_year));
-  summary_tax_->setText(tr("%1 (federal %2, state %3, IRMAA %4)")
-                            .arg(dollars(r.total), dollars(r.total_federal), dollars(r.total_state), dollars(r.total_irmaa)));
+  QString tax_detail = tr("%1 (federal %2, state %3, IRMAA %4")
+                           .arg(dollars(r.total), dollars(r.total_federal), dollars(r.total_state),
+                                dollars(r.total_irmaa));
+  if (r.total_payroll > Money{}) tax_detail += tr(", payroll %1").arg(dollars(r.total_payroll));
+  if (r.total_early_withdrawal_penalty > Money{}) {
+    tax_detail += tr(", early penalty %1").arg(dollars(r.total_early_withdrawal_penalty));
+  }
+  tax_detail += QStringLiteral(")");
+  summary_tax_->setText(tax_detail);
   if (!plan.spending) {
     summary_funded_->setText(tr("No spending in the plan: taxes are reported, not paid from the accounts."));
   } else if (r.total_unfunded == Money{}) {

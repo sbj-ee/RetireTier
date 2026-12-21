@@ -791,7 +791,7 @@ retiretier::Money roth_end_of(const retiretier::PlanYear& y) {
 // person per year, with that person's columns added).
 void csv_plan(const retiretier::PlanResult& r, bool per_person) {
   std::vector<std::string> header{"year", "filing", "magi", "irmaa_tier", "irmaa_lookback_year", "irmaa",
-                                  "irmaa_unknown", "federal_tax", "state_tax", "payroll_tax", "total_tax",
+                                  "irmaa_unknown", "federal_tax", "state_tax", "payroll_tax", "early_withdrawal_penalty", "total_tax",
                                   "spending", "unfunded", "traditional_end", "roth_end", "brokerage_end",
                                   "cash_end", "ending_wealth"};
   if (per_person) {
@@ -813,6 +813,7 @@ void csv_plan(const retiretier::PlanResult& r, bool per_person) {
                                  money_text(y.federal.total_federal_tax()),
                                  money_text(y.state ? y.state->tax : retiretier::Money{}),
                                  money_text(y.payroll_tax),
+                                 money_text(y.early_withdrawal_penalty),
                                  money_text(y.total_tax),
                                  money_text(y.spending),
                                  money_text(y.unfunded),
@@ -839,14 +840,14 @@ void csv_plan(const retiretier::PlanResult& r, bool per_person) {
 // compare --csv: a header and one row per plan.
 void csv_compare(const std::vector<std::pair<std::string, retiretier::PlanResult>>& runs) {
   csv_row({"plan", "start_year", "federal_tax", "state_tax", "irmaa", "peak_irmaa_tier", "irmaa_unknown",
-           "payroll_tax", "total_tax", "unfunded", "traditional_end", "roth_end", "brokerage_end", "cash_end",
+           "payroll_tax", "early_withdrawal_penalty", "total_tax", "unfunded", "traditional_end", "roth_end", "brokerage_end", "cash_end",
            "ending_wealth", "ending_after_tax"});
   for (const auto& [name, r] : runs) {
     const auto peak = peak_irmaa_tier(r);
     const int start = r.years.empty() ? 0 : r.years.front().year;
     csv_row({name, std::to_string(start), money_text(r.total_federal), money_text(r.total_state),
              money_text(r.total_irmaa), peak ? std::to_string(peak->first) : std::string(),
-             r.irmaa_unknown ? "true" : "false", money_text(r.total_payroll), money_text(r.total),
+             r.irmaa_unknown ? "true" : "false", money_text(r.total_payroll), money_text(r.total_early_withdrawal_penalty), money_text(r.total),
              money_text(r.total_unfunded), money_text(r.ending_traditional), money_text(r.ending_roth),
              money_text(r.ending_brokerage), money_text(r.ending_cash),
              money_text(r.ending_traditional + r.ending_roth + r.ending_brokerage + r.ending_cash),
@@ -878,9 +879,11 @@ void print_plan(const retiretier::Plan& plan, const retiretier::PlanResult& r,
   std::cout << "  year filing ";
   if (returns) std::cout << "  return ";
   const bool has_payroll = r.total_payroll > retiretier::Money{};
+  const bool has_early_penalty = r.total_early_withdrawal_penalty > retiretier::Money{};
   std::cout << "      RMDs       QCDs  withdrawn  converted    Soc.Sec        AGI    federal"
                "      state      IRMAA";
   if (has_payroll) std::cout << "    payroll";
+  if (has_early_penalty) std::cout << "    penalty";
   std::cout << "  total tax";
   bool marketplace = false;
   for (const auto& p : plan.people) marketplace = marketplace || p.marketplace_benchmark_premium.has_value();
@@ -915,6 +918,7 @@ void print_plan(const retiretier::Plan& plan, const retiretier::PlanResult& r,
       cell(y.irmaa_surcharge);
     }
     if (has_payroll) cell(y.payroll_tax);
+    if (has_early_penalty) cell(y.early_withdrawal_penalty);
     cell(y.total_tax);
     if (marketplace) {
       cell(y.premium_tax_credit ? y.premium_tax_credit->credit : retiretier::Money{});
@@ -943,6 +947,7 @@ void print_plan(const retiretier::Plan& plan, const retiretier::PlanResult& r,
   std::cout << "  totals: federal " << r.total_federal.to_string() << ", state " << r.total_state.to_string()
             << ", IRMAA " << r.total_irmaa.to_string();
   if (r.total_payroll > retiretier::Money{}) std::cout << ", payroll " << r.total_payroll.to_string();
+  if (r.total_early_withdrawal_penalty > retiretier::Money{}) std::cout << ", early penalty " << r.total_early_withdrawal_penalty.to_string();
   std::cout << ", all " << r.total.to_string() << '\n';
   std::cout << "  peak IRMAA tier: " << peak_tier_text(r) << '\n';
   if (marketplace) {
@@ -1858,17 +1863,17 @@ int main(int argc, char** argv) {
           last = std::max(last, np.plan.end_year);
         }
         bool has_payroll = false;
+        bool has_early_penalty = false;
         for (const auto& [name, r] : runs) {
-          if (r.total_payroll > retiretier::Money{}) {
-            has_payroll = true;
-            break;
-          }
+          if (r.total_payroll > retiretier::Money{}) has_payroll = true;
+          if (r.total_early_withdrawal_penalty > retiretier::Money{}) has_early_penalty = true;
         }
         std::cout << "compare " << first << "-" << last << "  ("
                   << units_label(real ? base_year : plans[0].plan.start_year, inflation) << ")\n";
         std::cout << "  " << std::left << std::setw(static_cast<int>(width)) << "plan" << std::right
                   << "    federal      state      IRMAA";
         if (has_payroll) std::cout << "    payroll";
+        if (has_early_penalty) std::cout << "    penalty";
         std::cout << "  total tax   unfunded  trad. end   Roth end   cash end  brokerage  after tax\n";
         bool unknown = false;
         bool no_rate = false;
@@ -1876,6 +1881,7 @@ int main(int argc, char** argv) {
           std::cout << "  " << std::left << std::setw(static_cast<int>(width)) << name << std::right << ' ';
           for (auto m : {r.total_federal, r.total_state, r.total_irmaa}) cell(m);
           if (has_payroll) cell(r.total_payroll);
+          if (has_early_penalty) cell(r.total_early_withdrawal_penalty);
           for (auto m : {r.total, r.total_unfunded, r.ending_traditional, r.ending_roth, r.ending_cash,
                          r.ending_brokerage}) {
             cell(m);
