@@ -947,6 +947,29 @@ table.heat td.short { background: var(--muted-mark); color: var(--text-primary);
     }
     const lg = legend(bal, parts.map((q) => ({ name: q.name + " " + sig3(q.value), color: q.color })));
     lg.style.marginTop = "4px";
+
+    // After-tax estate to heirs (SECURE 2.0 10-year rule).
+    if (p.heir_estate) {
+      const h = p.heir_estate;
+      const hc = el("div", { class: "card tile", id: "heir-estate" }, tiles);
+      el("div", { class: "label" }, hc, "After-tax estate to heirs (SECURE 2.0)");
+      el("div", { class: "value" }, hc, dollars(h.net_after_tax_estate));
+      if (p !== base && base.heir_estate) {
+        const diff = h.net_after_tax_estate - base.heir_estate.net_after_tax_estate;
+        el("div", { class: "delta " + (diff >= 0 ? "up" : "down") }, hc, (diff >= 0 ? "▲ +" : "▼ " + MINUS) + dollars(Math.abs(diff)) + " vs " + base.name);
+      }
+      const rate = pct(Number(h.heir_marginal_rate)) + (h.heir_rate_is_default ? " (default)" : "");
+      const lines = [
+        "Traditional " + dollars(h.traditional) + " − heir income tax " + dollars(h.traditional_heir_tax) + " at " + rate + " = " + dollars(h.traditional_after_tax),
+        "Roth " + dollars(h.roth) + ": tax-free to heirs",
+        "Brokerage " + dollars(h.brokerage) + ": market value; step-up in basis (IRC § 1014) removes " + dollars(h.brokerage_gain_stepped_up) + " of unrealized gain",
+        "Cash " + dollars(h.cash) + ": tax-free to heirs",
+        "Gross ending balances " + dollars(h.gross_ending) + " − heir tax " + dollars(h.traditional_heir_tax) + " = " + dollars(h.net_after_tax_estate),
+      ];
+      if (h.mortgage > 0) lines.push("Mortgage still owed at the end: " + dollars(h.mortgage) + " (not subtracted; the home's value is not modeled).");
+      for (const t of lines) el("div", { class: "detail" }, hc, t);
+      el("div", { class: "detail" }, hc, "Heirs who are not a spouse generally must empty an inherited traditional IRA within 10 years (IRC § 401(a)(9)(H)); it is valued as taken out at the heir's marginal rate.");
+    }
   }
 
   function balanceSeries(p) {
@@ -986,7 +1009,10 @@ table.heat td.short { background: var(--muted-mark); color: var(--text-primary);
                   { label: "State", get: (r) => dollars(r.plan.totals.state) },
                   { label: "IRMAA", get: (r) => dollars(r.plan.totals.irmaa) },
                   { label: "Lifetime tax", get: (r) => dollars(r.tax) },
-                  { label: "Unfunded", get: (r) => dollars(r.plan.totals.unfunded) }];
+                  { label: "Unfunded", get: (r) => dollars(r.plan.totals.unfunded) },
+                  { label: "Gross ending balances", get: (r) => r.plan.heir_estate ? dollars(r.plan.heir_estate.gross_ending) : "" },
+                  { label: "Heir tax on traditional", get: (r) => r.plan.heir_estate ? dollars(r.plan.heir_estate.traditional_heir_tax) : "" },
+                  { label: "After-tax estate to heirs", get: (r) => r.plan.heir_estate ? dollars(r.plan.heir_estate.net_after_tax_estate) : "" }];
     table(a.tableWrap, cols, rows);
     table(b.tableWrap, cols, rows);
   }

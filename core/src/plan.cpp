@@ -715,6 +715,7 @@ void validate_plan(const Plan& p) {
   require_non_negative("cash_balance", p.cash_balance);
   if (p.ending_traditional_tax_rate) require_rate("ending_traditional_tax_rate", *p.ending_traditional_tax_rate);
   require_rate("ending_capital_gains_tax_rate", p.ending_capital_gains_tax_rate);
+  if (p.heir_marginal_rate) require_rate("heir_marginal_rate", *p.heir_marginal_rate);
   if (!p.cash_buckets.empty()) {
     if (p.cash_balance != Money{} || !p.cash_return.is_zero()) {
       throw std::invalid_argument("specify either cash_balance/cash_return or cash_buckets, not both");
@@ -3103,7 +3104,7 @@ Plan plan_from_json(const json& doc) {
               "survivor_filing_status", "recurring_income", "state", "wisconsin_exclude_conversions", "conversions",
               "magi_history", "investment_return", "ss_cola", "rules_growth", "spending", "spending_growth",
               "cash_balance", "cash_return", "cash_buckets", "ending_traditional_tax_rate", "brokerage",
-              "brokerage_buckets", "withdrawal_order", "ending_capital_gains_tax_rate", "estate", "capital_loss_carryover",
+              "brokerage_buckets", "withdrawal_order", "ending_capital_gains_tax_rate", "heir_marginal_rate", "estate", "capital_loss_carryover",
               "health_premium_growth", "withdrawal_limits", "inflation", "wisconsin_credits", "deductions",
               "ssa44_override_years", "mortgages", "life_events"},
              "plan");
@@ -3475,6 +3476,7 @@ Plan plan_from_json(const json& doc) {
   }
   if (doc.contains("ending_traditional_tax_rate")) p.ending_traditional_tax_rate = rate_field(doc, "ending_traditional_tax_rate", "");
   p.ending_capital_gains_tax_rate = rate_field(doc, "ending_capital_gains_tax_rate", "");
+  if (doc.contains("heir_marginal_rate")) p.heir_marginal_rate = rate_field(doc, "heir_marginal_rate", "");
   if (doc.contains("brokerage") && doc.contains("brokerage_buckets")) {
     throw std::invalid_argument("specify either brokerage or brokerage_buckets, not both");
   }

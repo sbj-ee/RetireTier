@@ -742,6 +742,12 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
       Kind::Rate, true, tr("For the after-tax ending value"));
   add(money, parent, tr("Tax rate on brokerage gains left %"), QStringLiteral("ending_capital_gains_tax_rate"),
       Kind::Rate, true, tr("Assumed tax rate on unrealized brokerage gains at the end (empty: 0%, step-up at death)"));
+  add(money, parent, tr("Heir marginal tax rate %"), QStringLiteral("heir_marginal_rate"), Kind::Rate, true,
+      tr("The income tax rate your heirs would pay on money they inherit from a traditional IRA or 401(k). "
+         "Under the SECURE Act and SECURE 2.0, most heirs who are not a spouse must empty an inherited "
+         "traditional account within 10 years of the death, and what they take out is taxed as their ordinary "
+         "income. RetireTier uses this rate to show the after-tax estate to heirs: inherited Roth money is "
+         "tax-free, and taxable brokerage gets a step-up in basis at death. Empty: 24%."));
 
   QFormLayout* conv = add_section(layout, parent, tr("Roth conversions"));
   add(conv, parent, tr("Strategy"), QStringLiteral("conversions/strategy"), Kind::Choice, true,

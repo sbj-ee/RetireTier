@@ -125,6 +125,8 @@ class MainWindow : public QMainWindow {
   QLabel* summary_tax() const { return summary_tax_; }
   QLabel* summary_best() const { return summary_best_; }
   QLabel* summary_notes() const { return summary_notes_; }
+  QLabel* summary_heirs() const { return summary_heirs_; }
+  QLabel* summary_heirs_note() const { return summary_heirs_note_; }
   const YearTableModel& years_model() const { return years_; }
   const CompareModel& compare_model() const { return compare_; }
   const SearchModel& search_model() const { return search_model_; }
@@ -278,6 +280,8 @@ class MainWindow : public QMainWindow {
   QLabel* summary_tax_ = nullptr;
   QLabel* summary_funded_ = nullptr;
   QLabel* summary_balances_ = nullptr;
+  QLabel* summary_heirs_ = nullptr;
+  QLabel* summary_heirs_note_ = nullptr;
   QLabel* summary_notes_ = nullptr;
   QLabel* status_ = nullptr;
   QLabel* security_badge_ = nullptr;

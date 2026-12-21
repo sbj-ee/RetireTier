@@ -226,6 +226,42 @@ with tempfile.TemporaryDirectory() as tmp:
     cj = json.loads(p_cmp.stdout)
     check(cj["rule_freshness"]["stale"] is True, "compare json: rule_freshness stale=true")
 
+# After-tax estate to heirs (SECURE 2.0), synthetic example plans.
+cmp_doc = json.load(open(os.path.join(SRC, "docs/example-compare.json")))
+with tempfile.TemporaryDirectory() as d:
+    fpath = os.path.join(d, "heir.json")
+    json.dump(cmp_doc, open(fpath, "w"))
+    out = run("compare", RULES, fpath).stdout
+    check("after-tax estate to heirs (SECURE 2.0 10-year rule)" in out, "compare: heir table")
+    check("24%*" in out, "compare: default heir rate marked")
+    cj = json.loads(run("compare", RULES, fpath, "--json").stdout)
+    for pj in cj["plans"]:
+        h = pj["heir_estate"]
+        check(h["heir_marginal_rate"] == "0.24" and h["heir_rate_is_default"] is True, "compare json: default 24%")
+        check(h["net_after_tax_estate"] == h["gross_ending"] - h["traditional_heir_tax"],
+              "compare json: net = gross - heir tax")
+    cj = json.loads(run("compare", RULES, fpath, "--json", "--heir-rate", "0.32").stdout)
+    for pj in cj["plans"]:
+        h = pj["heir_estate"]
+        num = h["traditional"] * 32
+        check(h["heir_marginal_rate"] == "0.32" and h["heir_rate_is_default"] is False, "--heir-rate json")
+        check(abs(h["traditional_heir_tax"] * 100 - num) <= 50, "--heir-rate: tax = traditional x 0.32")
+    out = run("compare", RULES, fpath, "--heir-rate", "0.32").stdout
+    check("32%" in out and "24%*" not in out, "compare: --heir-rate shown")
+    run("compare", RULES, fpath, "--heir-rate", "1.5", expect=1)
+    run("compare", RULES, fpath, "--heir-rate", expect=1)
+
+    plan_doc = json.load(open(os.path.join(SRC, "docs/example-plan.json")))
+    plan_doc["heir_marginal_rate"] = "0.37"
+    json.dump(plan_doc, open(fpath, "w"))
+    out = run("plan", RULES, fpath).stdout
+    check("after-tax estate to heirs:" in out and "at 37%)" in out, "plan: heir line with plan rate")
+    pj = json.loads(run("plan", RULES, fpath, "--json").stdout)["plan"]
+    check(pj["heir_estate"]["heir_marginal_rate"] == "0.37", "plan json: heir rate")
+    pj = json.loads(run("plan", RULES, fpath, "--json", "--real").stdout)["plan"]
+    h = pj["heir_estate"]
+    check(h["net_after_tax_estate"] == h["gross_ending"] - h["traditional_heir_tax"], "plan json real: consistent")
+
 if failures:
     print(f"{len(failures)} failure(s)")
     sys.exit(1)

@@ -44,6 +44,7 @@ coverage before Medicare and the premium tax credit).
 | `withdrawal_limits` | Limits on the income that spending withdrawals and sales may create; Roth pays past them (below). Needs `spending`. |
 | `ending_traditional_tax_rate` | Tax rate assumed on traditional money left at the end, for the after-tax ending value. |
 | `ending_capital_gains_tax_rate` | Tax rate assumed on the brokerage account's unrealized gain at the end. Default 0: heirs get a step-up in basis. |
+| `heir_marginal_rate` | The heir's marginal income tax rate on inherited traditional money, for the after-tax estate to heirs (below). Default `"0.24"`. |
 | `estate` | What the estate holds beyond the plan's accounts, for the estate tax warning (below). |
 | `mortgages` | Optional array of fixed-rate mortgages already owed on December 31 before `start_year` (below). Needs `spending`. |
 | `life_events` | Optional array of real estate and big one-off life events by year: home purchases, home sales, mortgage payoffs, one-off expenses and inflows, and cash moved to brokerage (below). Needs `spending`. |
@@ -817,6 +818,33 @@ Wisconsin has no estate or inheritance tax to warn about. Its estate tax
 has it on the day of death (s. 72.01(11m)), and federal law hasn't allowed
 that credit for deaths after 2004. A state estate or inheritance tax where
 the estate owns property, or where heirs live, isn't modeled.
+
+## After-tax estate to heirs
+
+What heirs keep depends on the kind of account, not only on the total:
+
+- **Traditional IRA / 401(k).** Under the SECURE Act and SECURE 2.0, a beneficiary who is not an "eligible designated beneficiary" (most adult children) must take the whole inherited account by the end of the 10th year after the death (IRC 401(a)(9)(H); P.L. 116-94 sec. 401; P.L. 117-328; Treas. Reg. 1.401(a)(9)-5; IRS Pub. 590-B). Distributions from a traditional account are ordinary income to the heir.
+- **Roth IRA / 401(k).** Qualified distributions to a beneficiary are not taxed (IRC 408A(d); IRS Pub. 590-B). The 10-year rule still sets when the money must come out.
+- **Taxable brokerage.** The basis becomes the market value at death (step-up in basis, IRC 1014(a)), so gains built up before death are not taxed to the heirs.
+- **Cash.** No heir income tax.
+
+`heir_marginal_rate` is the heir's marginal income tax rate, a string from `"0"` to `"1"` (default `"0.24"`). The after-tax estate to heirs is
+
+    gross ending balances (traditional + Roth + brokerage + cash) - ending traditional x heir_marginal_rate
+
+The heir tax is the ending traditional balance times the rate, rounded to the nearest cent: the traditional balance valued as if taken out at that rate. Growth inside the 10 years, spreading withdrawals over them, and the heir's own brackets, deductions and state income tax are not modeled. Set the rate to the heir's expected marginal rate, including any effect of the inherited withdrawals themselves.
+
+A mortgage still owed at the end is reported beside this figure but not subtracted, because the home's value is not modeled as an asset. `estate.other_assets` (for the estate tax warning) is not included either. Estate and inheritance taxes are not included.
+
+This is separate from the after-tax ending value (`ending_traditional_tax_rate`), which is unchanged.
+
+Where it shows:
+
+- `plan` prints the after-tax estate to heirs under the ending balances; `compare` adds a table with each plan's gross ending balances, heir tax, and after-tax estate to heirs, and each one's difference from the first plan. So a Roth conversion plan can end with less in total but leave heirs more.
+- `--heir-rate R` (plan and compare) overrides `heir_marginal_rate` for every plan.
+- `--json` output and the HTML report data carry a `heir_estate` object per plan (money in cents), in nominal and real dollars.
+- The HTML report's Summary shows an "After-tax estate to heirs (SECURE 2.0)" card, and its comparison table has the heir columns.
+- The desktop app's Summary has an After-tax estate to heirs card with an Explain breakdown and citations, and the Compare table has Gross ending, Heir tax and After-tax heirs columns. The plan editor's Plan tab has "Heir marginal tax rate %".
 
 ## Comparing strategies
 

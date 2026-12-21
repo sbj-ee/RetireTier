@@ -1,5 +1,7 @@
 #include "models.hpp"
 
+#include "retiretier/heir_estate.hpp"
+
 #include <QBrush>
 #include <QColor>
 #include <QFont>
@@ -213,7 +215,8 @@ QStringList CompareModel::headers() {
   return {QStringLiteral("Plan"),         QStringLiteral("Federal"),   QStringLiteral("State"),
           QStringLiteral("IRMAA"),        QStringLiteral("Total tax"), QStringLiteral("Unfunded"),
           QStringLiteral("Traditional"),  QStringLiteral("Roth"),      QStringLiteral("Cash"),
-          QStringLiteral("Brokerage"),    QStringLiteral("Ending value")};
+          QStringLiteral("Brokerage"),    QStringLiteral("Ending value"), QStringLiteral("Gross ending"),
+          QStringLiteral("Heir tax"),     QStringLiteral("After-tax heirs")};
 }
 
 void CompareModel::set_plans(const std::vector<NamedPlan>& plans, const std::vector<PlanResult>& results) {
@@ -227,6 +230,9 @@ void CompareModel::set_plans(const std::vector<NamedPlan>& plans, const std::vec
                         {r.total_federal, r.total_state, r.total_irmaa, r.total, r.total_unfunded,
                          r.ending_traditional, r.ending_roth, r.ending_cash, r.ending_brokerage, ev},
                         r.ending_after_tax.has_value()});
+    const HeirEstateSummary h = heir_estate(plans[i].plan, r);
+    rows_.back().values.insert(rows_.back().values.end(),
+                               {h.gross_ending, h.traditional_heir_tax, h.net_after_tax_estate});
     if (!best_value_ || ev > *best_value_) best_value_ = ev;
   }
   if (rows_.size() < 2) best_value_.reset();
@@ -283,6 +289,15 @@ QVariant CompareModel::data(const QModelIndex& index, int role) const {
       if (index.column() == kValueColumn) {
         return row.has_after_tax ? QStringLiteral("After tax: traditional money at ending_traditional_tax_rate")
                                  : QStringLiteral("The total of the balances; set ending_traditional_tax_rate to compare after tax");
+      }
+      if (index.column() == kHeirGrossColumn) {
+        return QStringLiteral("Traditional + Roth + cash + brokerage at the end, before the heirs' tax");
+      }
+      if (index.column() == kHeirTaxColumn) {
+        return QStringLiteral("Ending traditional balance times the heir's marginal tax rate (SECURE 2.0 10-year rule)");
+      }
+      if (index.column() == kHeirEstateColumn) {
+        return QStringLiteral("Gross ending balances less the heirs' tax on traditional money; Roth, cash and brokerage (step-up in basis) pass at full value");
       }
       return QString::fromStdString(m.to_string());
     default:

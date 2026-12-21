@@ -487,6 +487,9 @@ struct Plan {
   // For comparisons: the tax rate assumed on the brokerage account's
   // unrealized gain at the end (0 if unset: heirs get a step-up in basis).
   Decimal ending_capital_gains_tax_rate;
+  // The heir's marginal income tax rate on inherited traditional money,
+  // for the after-tax estate to heirs (heir_estate.hpp). Unset: 24%.
+  std::optional<Decimal> heir_marginal_rate;
   std::optional<EstatePlan> estate;
   // Pre-existing mortgages as of December 31 before start_year.
   std::vector<MortgageTerms> mortgages;
