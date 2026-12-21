@@ -123,8 +123,8 @@ TEST_CASE("report: stress summary", "[report][stress]") {
     x.first_unfunded_year = first;
     return x;
   };
-  r.plans.push_back({"base", {run(100, 10, 0), run(300, 30, 0), run(200, 20, 0), run(400, 40, 0)}});
-  r.plans.push_back({"other", {run(150, 5, 0), run(0, 7, 50, 2030), run(0, 6, 80, 2029), run(500, 8, 0)}});
+  r.plans.push_back({"base", {run(100, 10, 0), run(300, 30, 0), run(200, 20, 0), run(400, 40, 0)}, {}});
+  r.plans.push_back({"other", {run(150, 5, 0), run(0, 7, 50, 2030), run(0, 6, 80, 2029), run(500, 8, 0)}, {}});
   const auto s = summarize_stress(r);
   REQUIRE(s.size() == 2);
   CHECK(s[0].name == "base");
@@ -300,4 +300,50 @@ TEST_CASE("report: each year carries its IRMAA MAGI and tier", "[report][irmaa]"
   const PlanResult br = run_plan(bare, test::rules_dir());
   REQUIRE(br.years[0].irmaa_unknown);
   CHECK(plan_result_json(NamedPlan{"plan", bare}, br)["years"][0]["irmaa_tier"].is_null());
+}
+
+TEST_CASE("report: parametric Monte Carlo fan chart JSON and self-contained HTML", "[report][monte-carlo]") {
+  const auto plans = plans_from_json(plan_doc());
+  std::vector<PlanResult> results;
+  for (const auto& np : plans) results.push_back(run_plan(np.plan, test::rules_dir()));
+
+  StressSpec spec;
+  spec.method = StressSpec::Method::Parametric;
+  spec.inflation = Decimal::parse("0.025");
+  spec.mean_return = Decimal::parse("0.07");
+  spec.stddev_return = Decimal::parse("0.12");
+  spec.runs = 40;
+  spec.seed = 19;
+  spec.threads = 2;
+
+  ReportStress rs;
+  rs.spec = spec;
+  rs.result = run_parametric_monte_carlo(plans, spec, test::rules_dir());
+
+  const auto data = report_data(plans, results, &rs, nullptr, spec.inflation);
+  const auto& st = data["stress"];
+  CHECK(st["method"] == "parametric");
+  CHECK(st["runs"] == 40);
+  CHECK(st["seed"] == 19);
+  CHECK(st["mean_return"] == "0.07");
+  CHECK(st["stddev_return"] == "0.12");
+  REQUIRE(st["plans"].size() == plans.size());
+  const auto& bands = st["plans"][0]["bands"];
+  REQUIRE(bands.size() == 3);
+  for (const auto& b : bands) {
+    CHECK(b["p10"].get<std::int64_t>() <= b["p25"].get<std::int64_t>());
+    CHECK(b["p25"].get<std::int64_t>() <= b["p50"].get<std::int64_t>());
+    CHECK(b["p50"].get<std::int64_t>() <= b["p75"].get<std::int64_t>());
+    CHECK(b["p75"].get<std::int64_t>() <= b["p90"].get<std::int64_t>());
+    CHECK(b["p10_real"].get<std::int64_t>() <= b["p50_real"].get<std::int64_t>());
+    CHECK(b["p50_real"].get<std::int64_t>() <= b["p90_real"].get<std::int64_t>());
+  }
+
+  const std::string html = report_html(data);
+  CHECK(html.find("default-src 'none'") != std::string::npos);
+  CHECK(html.find("function fanChart(") != std::string::npos);
+  CHECK(html.find("\"method\":\"parametric\"") != std::string::npos);
+  CHECK(html.find("https://") == std::string::npos);
+  CHECK(html.find("<script src=") == std::string::npos);
+  CHECK(html.find("<link ") == std::string::npos);
 }

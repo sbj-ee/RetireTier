@@ -91,6 +91,15 @@ bool stress_flag(const std::string& flag, const std::string& v, retiretier::Stre
     const auto n = count("--bootstrap");
     if (n < 1 || n > 100000) throw std::invalid_argument("--bootstrap: 1 to 100000 runs");
     spec.runs = static_cast<int>(n);
+  } else if (flag == "--parametric" || flag == "--trials") {
+    spec.method = retiretier::StressSpec::Method::Parametric;
+    const auto n = count(flag);
+    if (n < 1 || n > 100000) throw std::invalid_argument(flag + ": 1 to 100000 trials");
+    spec.runs = static_cast<int>(n);
+  } else if (flag == "--mean") {
+    spec.mean_return = retiretier::Decimal::parse(v);
+  } else if (flag == "--stddev") {
+    spec.stddev_return = retiretier::Decimal::parse(v);
   } else if (flag == "--seed") {
     spec.seed = count("--seed");
   } else if (flag == "--threads") {
@@ -276,7 +285,9 @@ int usage() {
                "    --real-base-year YYYY: dollars of that year instead; implies --real.\n"
                "    --json / --csv: machine-readable output (money in cents in JSON).\n"
                "  retiretier-cli stress <rules-dir> <returns.json> <plan.json> --stocks S --inflation R\n"
-               "                      [--bootstrap N] [--seed N] [--threads N] [--show RUN]\n"
+               "                      [--bootstrap N] [--seed N] [--threads N] [--show RUN] [--json]\n"
+               "  retiretier-cli monte-carlo <rules-dir> <plan.json> [--trials N] [--seed N]\n"
+               "                           [--mean R] [--stddev SD] [--inflation R] [--threads N] [--json]\n"
                "  retiretier-cli claiming <rules-dir> <plan.json> [--ages A,B,...] [--horizons Y,Y,...]\n"
                "                        [--threads N] [--real]\n"
                "  retiretier-cli search <rules-dir> <plan.json> [--fill-rates none,0.12,...] [--irmaa none,0,...]\n"
@@ -287,6 +298,7 @@ int usage() {
                "  retiretier-cli report <rules-dir> <plan.json> -o <report.html>\n"
                "                      [--returns <returns.json> --stocks S --inflation R\n"
                "                       [--bootstrap N] [--seed N] [--threads N]]\n"
+               "                      [--parametric N [--mean R] [--stddev SD] [--seed N] [--inflation R]]\n"
                "                      [--claiming all|A,B,... [--claiming-horizons Y,Y,...]]\n"
                "                      [--search [--fill-rates ...] [--irmaa ...] [--aca ...]\n"
                "                       [--limit-withdrawals ...] [--orders ...] [--windows ...]]\n"
@@ -1690,12 +1702,13 @@ int main(int argc, char** argv) {
         std::cerr << "error: search flags need --search\n";
         return 2;
       }
-      if (returns_path && (!have_stocks || !have_inflation)) {
+      const bool parametric = spec.method == retiretier::StressSpec::Method::Parametric;
+      if (returns_path && !parametric && (!have_stocks || !have_inflation)) {
         std::cerr << "error: a stress test (--returns) needs --stocks and --inflation\n";
         return 2;
       }
-      if (!returns_path && stress_flags) {
-        std::cerr << "error: stress-test flags need --returns <returns.json>\n";
+      if (!returns_path && !parametric && stress_flags) {
+        std::cerr << "error: stress-test flags need --returns <returns.json> or --parametric <N>\n";
         return 2;
       }
       if (!claiming_ages && !claiming_horizons.empty()) {
@@ -1707,7 +1720,13 @@ int main(int argc, char** argv) {
       std::vector<retiretier::PlanResult> results;
       for (const auto& np : plans) results.push_back(retiretier::run_plan(np.plan, cache));
       std::optional<retiretier::ReportStress> stress;
-      if (returns_path) {
+      if (parametric) {
+        if (!have_inflation) {
+          const retiretier::Decimal pi = retiretier::plan_inflation(plans[0].plan);
+          spec.inflation = pi.is_zero() ? retiretier::Decimal::parse("0.025") : pi;
+        }
+        stress = retiretier::ReportStress{spec, 0, 0, retiretier::run_parametric_monte_carlo(plans, spec, args[1])};
+      } else if (returns_path) {
         const auto history = retiretier::load_return_history(*returns_path);
         stress = retiretier::ReportStress{spec, history.years.front().year, history.years.back().year,
                                           retiretier::run_stress(plans, history, spec, args[1])};
@@ -1948,6 +1967,103 @@ int main(int argc, char** argv) {
         return 0;
       }
       print_plan(plan, r, inflation, per_person, base_year);
+      return 0;
+    }
+    if (args[0] == "monte-carlo" && args.size() >= 3) {
+      retiretier::StressSpec spec;
+      spec.method = retiretier::StressSpec::Method::Parametric;
+      bool have_stocks = false, have_inflation = false, json_out = false;
+      for (std::size_t i = 3; i < args.size(); i += 2) {
+        if (args[i] == "--json") {
+          json_out = true;
+          --i;
+          continue;
+        }
+        if (i + 1 >= args.size()) return usage();
+        if (!stress_flag(args[i], args[i + 1], spec, have_stocks, have_inflation)) {
+          return usage();
+        }
+      }
+      spec.method = retiretier::StressSpec::Method::Parametric;
+      const auto plans = retiretier::plans_from_json(load_plan_doc(args[2], pass_source));
+      const auto& base = plans[0].plan;
+      if (!have_inflation) {
+        const retiretier::Decimal pi = retiretier::plan_inflation(base);
+        spec.inflation = pi.is_zero() ? retiretier::Decimal::parse("0.025") : pi;
+      }
+      const auto result = retiretier::run_parametric_monte_carlo(plans, spec, args[1]);
+      const auto summary = retiretier::summarize_stress(result);
+      const std::size_t runs = result.sequences.size();
+      if (json_out) {
+        nlohmann::json jplans = nlohmann::json::array();
+        for (std::size_t k = 0; k < summary.size(); ++k) {
+          const auto& s = summary[k];
+          nlohmann::json short_runs = nlohmann::json::array();
+          for (std::size_t idx : s.short_runs) {
+            short_runs.push_back({{"run", result.sequences[idx].label},
+                                  {"first_unfunded_year", *result.plans[k].runs[idx].first_unfunded_year}});
+          }
+          nlohmann::json bands = nlohmann::json::array();
+          for (const auto& b : result.plans[k].bands) {
+            bands.push_back({{"year", b.year},
+                             {"p10", b.p10.cents()},
+                             {"p25", b.p25.cents()},
+                             {"p50", b.p50.cents()},
+                             {"p75", b.p75.cents()},
+                             {"p90", b.p90.cents()},
+                             {"p10_real", b.p10_real.cents()},
+                             {"p25_real", b.p25_real.cents()},
+                             {"p50_real", b.p50_real.cents()},
+                             {"p75_real", b.p75_real.cents()},
+                             {"p90_real", b.p90_real.cents()}});
+          }
+          const double rate = runs > 0 ? static_cast<double>(s.funded) / static_cast<double>(runs) : 0.0;
+          jplans.push_back({{"name", s.name},
+                            {"funded", s.funded},
+                            {"runs", runs},
+                            {"funding_success_rate", rate},
+                            {"beats_base", s.beats_base ? nlohmann::json(*s.beats_base) : nlohmann::json(nullptr)},
+                            {"p10", s.p10.cents()},
+                            {"p25", s.p25.cents()},
+                            {"p50", s.p50.cents()},
+                            {"p75", s.p75.cents()},
+                            {"p90", s.p90.cents()},
+                            {"median_tax", s.median_tax.cents()},
+                            {"worst_run", result.sequences[s.worst].label},
+                            {"worst_ending", result.plans[k].runs[s.worst].ending_after_tax_real.cents()},
+                            {"short_runs", short_runs},
+                            {"bands", bands}});
+        }
+        nlohmann::json out{{"method", "parametric"},
+                           {"trials", runs},
+                           {"seed", spec.seed},
+                           {"mean_return", spec.mean_return.to_string()},
+                           {"stddev_return", spec.stddev_return.to_string()},
+                           {"inflation", spec.inflation.to_string()},
+                           {"start_year", base.start_year},
+                           {"end_year", base.end_year},
+                           {"plans", jplans}};
+        std::cout << out.dump(2) << '\n';
+        return 0;
+      }
+      const int length = base.end_year - base.start_year + 1;
+      std::cout << "monte-carlo " << base.start_year << "-" << base.end_year << ": " << runs << " parametric trials of "
+                << length << " years (seed " << spec.seed << ")\n"
+                << "  annual nominal return mean " << short_percent(spec.mean_return) << ", volatility "
+                << short_percent(spec.stddev_return) << " (lognormal); assumed inflation "
+                << short_percent(spec.inflation) << "\n"
+                << "  after tax at the end, in " << base.start_year << " dollars (whole dollars)\n";
+      std::size_t width = 8;
+      for (const auto& np : plans) width = std::max(width, np.name.size());
+      std::cout << "  " << std::left << std::setw(static_cast<int>(width)) << "plan" << std::right
+                << "   funded     10th     25th   median     75th     90th  median tax\n";
+      for (std::size_t k = 0; k < summary.size(); ++k) {
+        const auto& s = summary[k];
+        std::cout << "  " << std::left << std::setw(static_cast<int>(width)) << s.name << std::right << ' '
+                  << std::setw(8) << share(s.funded, runs) << ' ';
+        for (auto m : {s.p10, s.p25, s.p50, s.p75, s.p90}) std::cout << std::setw(8) << whole_dollars(m) << ' ';
+        std::cout << std::setw(11) << whole_dollars(s.median_tax) << '\n';
+      }
       return 0;
     }
     if (args[0] == "stress" && args.size() >= 4) {

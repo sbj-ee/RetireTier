@@ -216,6 +216,20 @@ json stress_json(const ReportStress& s) {
       short_runs.push_back({{"run", s.result.sequences[i].label},
                             {"first_unfunded_year", *s.result.plans[k].runs[i].first_unfunded_year}});
     }
+    json bands = json::array();
+    for (const auto& b : s.result.plans[k].bands) {
+      bands.push_back({{"year", b.year},
+                       {"p10", cents(b.p10)},
+                       {"p25", cents(b.p25)},
+                       {"p50", cents(b.p50)},
+                       {"p75", cents(b.p75)},
+                       {"p90", cents(b.p90)},
+                       {"p10_real", cents(b.p10_real)},
+                       {"p25_real", cents(b.p25_real)},
+                       {"p50_real", cents(b.p50_real)},
+                       {"p75_real", cents(b.p75_real)},
+                       {"p90_real", cents(b.p90_real)}});
+    }
     plans.push_back({{"name", p.name},
                      {"funded", p.funded},
                      {"beats_base", p.beats_base ? json(*p.beats_base) : json(nullptr)},
@@ -227,17 +241,26 @@ json stress_json(const ReportStress& s) {
                      {"median_tax", cents(p.median_tax)},
                      {"worst_run", s.result.sequences[p.worst].label},
                      {"worst_ending", cents(s.result.plans[k].runs[p.worst].ending_after_tax_real)},
-                     {"short_runs", short_runs}});
+                     {"short_runs", short_runs},
+                     {"bands", bands}});
   }
   const bool bootstrap = s.spec.method == StressSpec::Method::Bootstrap;
-  json j{{"method", bootstrap ? "bootstrap" : "historical"},
+  const bool parametric = s.spec.method == StressSpec::Method::Parametric;
+  const char* method_str = parametric ? "parametric" : (bootstrap ? "bootstrap" : "historical");
+  json j{{"method", method_str},
          {"runs", s.result.sequences.size()},
-         {"stock_share", s.spec.stock_share.to_string()},
          {"inflation", s.spec.inflation.to_string()},
-         {"history_first_year", s.history_first_year},
-         {"history_last_year", s.history_last_year},
          {"plans", plans}};
-  if (bootstrap) j["seed"] = s.spec.seed;
+  if (parametric) {
+    j["mean_return"] = s.spec.mean_return.to_string();
+    j["stddev_return"] = s.spec.stddev_return.to_string();
+    j["seed"] = s.spec.seed;
+  } else {
+    j["stock_share"] = s.spec.stock_share.to_string();
+    j["history_first_year"] = s.history_first_year;
+    j["history_last_year"] = s.history_last_year;
+    if (bootstrap) j["seed"] = s.spec.seed;
+  }
   return j;
 }
 

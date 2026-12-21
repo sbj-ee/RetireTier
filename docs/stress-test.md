@@ -108,3 +108,30 @@ those starting from 1965 to 1969.
 - Spending cuts in bad years (guardrails), and a separate asset mix for each
   account.
 - Fees, and returns outside the US.
+
+## Parametric Monte Carlo
+
+Alongside historical rolling windows and bootstrap draws from 1928–2025 US
+market history, RetireTier also includes a parametric Monte Carlo simulation:
+
+```sh
+retiretier-cli monte-carlo rules docs/example-stress.json \
+  --trials 1000 --seed 1 --mean 0.07 --stddev 0.12
+```
+
+- Each trial draws independent annual nominal investment returns from a
+  lognormal distribution matched to the arithmetic `--mean` (default `0.07`)
+  and standard deviation `--stddev` (default `0.12`), using a fixed
+  `std::mt19937_64` seed (`--seed`, default `1`) so results are reproducible
+  across machines. Setting `--stddev 0` collapses every percentile band to the
+  deterministic return path.
+- Pass `--json` for machine-readable output containing funding-success rate,
+  ending-balance percentiles, and year-by-year 10th/25th/50th/75th/90th
+  percentile bands (both nominal and start-year dollars, in integer cents).
+- Pass `--parametric N [--mean R] [--stddev SD] [--seed S]` to
+  `retiretier-cli report` to embed an inline SVG Monte Carlo fan chart and
+  year-by-year percentile table in the self-contained HTML report without
+  needing a historical returns file.
+- In the desktop app, choose **Parametric Monte Carlo** in the **Stress test**
+  tab to view the interactive **Fan chart** (with funding-success badge,
+  baseline overlay, hover tooltips, and PNG export).

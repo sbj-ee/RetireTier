@@ -35,6 +35,7 @@ class QProgressBar;
 class QPushButton;
 class QLabel;
 class QSortFilterProxyModel;
+class QDoubleSpinBox;
 class QSpinBox;
 class QTabWidget;
 class QTableView;
@@ -148,7 +149,11 @@ class MainWindow : public QMainWindow {
   QComboBox* stress_method() const { return stress_method_; }
   QSpinBox* stress_runs() const { return stress_runs_; }
   QSpinBox* stress_seed() const { return stress_seed_; }
+  QDoubleSpinBox* stress_mean() const { return stress_mean_; }
+  QDoubleSpinBox* stress_stddev() const { return stress_stddev_; }
   QLabel* stress_summary() const { return stress_summary_; }
+  QTabWidget* stress_chart_tabs() const { return stress_chart_tabs_; }
+  FanChart* stress_fan_chart() const { return stress_fan_chart_; }
   RangeChart* stress_chart() const { return stress_chart_; }
   const StressModel& stress_model() const { return stress_model_; }
   // The market history the stress test reads; empty if none was found.
@@ -249,7 +254,11 @@ class MainWindow : public QMainWindow {
   QComboBox* stress_method_ = nullptr;
   QSpinBox* stress_runs_ = nullptr;
   QSpinBox* stress_seed_ = nullptr;
+  QDoubleSpinBox* stress_mean_ = nullptr;
+  QDoubleSpinBox* stress_stddev_ = nullptr;
   QLabel* stress_summary_ = nullptr;
+  QTabWidget* stress_chart_tabs_ = nullptr;
+  FanChart* stress_fan_chart_ = nullptr;
   RangeChart* stress_chart_ = nullptr;
   QTableView* stress_view_ = nullptr;
   QSortFilterProxyModel* stress_sorted_ = nullptr;

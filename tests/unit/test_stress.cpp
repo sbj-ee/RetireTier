@@ -224,3 +224,117 @@ TEST_CASE("stress: runs, plan checks and percentiles", "[stress]") {
   CHECK_THROWS(percentile({}, 50));
   CHECK_THROWS(percentile(v, 0));
 }
+
+TEST_CASE("stress: parametric Monte Carlo determinism, monotonicity, zero volatility, and funding rates",
+          "[stress][monte-carlo]") {
+  const auto plan = plan_from_json(plan_doc());
+  const std::vector<NamedPlan> plans{{"base", plan}};
+
+  StressSpec spec;
+  spec.method = StressSpec::Method::Parametric;
+  spec.inflation = dec("0.025");
+  spec.mean_return = dec("0.07");
+  spec.stddev_return = dec("0.12");
+  spec.runs = 120;
+  spec.seed = 42;
+  spec.threads = 2;
+
+  // Deterministic reproducibility with fixed seed.
+  const auto r1 = run_parametric_monte_carlo(plans, spec, test::rules_dir());
+  const auto r2 = run_parametric_monte_carlo(plans, spec, test::rules_dir());
+  REQUIRE(r1.sequences.size() == 120);
+  REQUIRE(r1.plans.size() == 1);
+  REQUIRE(r1.plans[0].bands.size() == 2);
+  for (std::size_t i = 0; i < 120; ++i) {
+    CHECK(r1.plans[0].runs[i].ending_after_tax == r2.plans[0].runs[i].ending_after_tax);
+    CHECK(r1.plans[0].runs[i].ending_after_tax_real == r2.plans[0].runs[i].ending_after_tax_real);
+    CHECK(r1.plans[0].runs[i].total_unfunded == r2.plans[0].runs[i].total_unfunded);
+  }
+  for (std::size_t y = 0; y < r1.plans[0].bands.size(); ++y) {
+    const auto& a = r1.plans[0].bands[y];
+    const auto& b = r2.plans[0].bands[y];
+    CHECK(a.year == b.year);
+    CHECK(a.p10 == b.p10);
+    CHECK(a.p25 == b.p25);
+    CHECK(a.p50 == b.p50);
+    CHECK(a.p75 == b.p75);
+    CHECK(a.p90 == b.p90);
+    CHECK(a.p10_real == b.p10_real);
+    CHECK(a.p50_real == b.p50_real);
+    CHECK(a.p90_real == b.p90_real);
+    // Percentile monotonicity (nominal and real).
+    CHECK(a.p10 <= a.p25);
+    CHECK(a.p25 <= a.p50);
+    CHECK(a.p50 <= a.p75);
+    CHECK(a.p75 <= a.p90);
+    CHECK(a.p10_real <= a.p25_real);
+    CHECK(a.p25_real <= a.p50_real);
+    CHECK(a.p50_real <= a.p75_real);
+    CHECK(a.p75_real <= a.p90_real);
+  }
+
+  // Different seed produces different draws.
+  StressSpec diff_seed = spec;
+  diff_seed.seed = 43;
+  const auto r3 = run_parametric_monte_carlo(plans, diff_seed, test::rules_dir());
+  bool any_diff = false;
+  for (std::size_t i = 0; i < 120; ++i) {
+    if (r1.plans[0].runs[i].ending_after_tax != r3.plans[0].runs[i].ending_after_tax) {
+      any_diff = true;
+      break;
+    }
+  }
+  CHECK(any_diff);
+
+  // run_stress with Method::Parametric delegates cleanly to run_parametric_monte_carlo.
+  const auto h = return_history_from_json(history_doc());
+  const auto via_stress = run_stress(plans, h, spec, test::rules_dir());
+  CHECK(via_stress.plans[0].bands[0].p50 == r1.plans[0].bands[0].p50);
+  CHECK(via_stress.plans[0].bands[1].p50 == r1.plans[0].bands[1].p50);
+
+  // Zero volatility collapses all 5 percentile bands to the exact deterministic path.
+  StressSpec det_spec = spec;
+  det_spec.stddev_return = Decimal{};
+  det_spec.runs = 20;
+  const auto r_det = run_parametric_monte_carlo(plans, det_spec, test::rules_dir());
+  Plan det_plan = plan;
+  det_plan.investment_return = det_spec.mean_return;
+  const auto det_res = run_plan(det_plan, test::rules_dir());
+  REQUIRE(r_det.plans[0].bands.size() == det_res.years.size());
+  for (std::size_t y = 0; y < det_res.years.size(); ++y) {
+    const auto& b = r_det.plans[0].bands[y];
+    Money expected = det_res.years[y].cash_end + det_res.years[y].brokerage_end;
+    for (const auto& p : det_res.years[y].people) expected += p.traditional_end + p.roth_end;
+    CHECK(b.p10 == expected);
+    CHECK(b.p25 == expected);
+    CHECK(b.p50 == expected);
+    CHECK(b.p75 == expected);
+    CHECK(b.p90 == expected);
+    CHECK(b.p10_real == b.p50_real);
+    CHECK(b.p50_real == b.p90_real);
+  }
+
+  // Funding-success rate: well-funded conservative plan -> 100%, extreme-spending plan -> low/0%.
+  auto rich_doc = plan_doc();
+  rich_doc["spending"] = "25000";
+  const auto rich_res = run_parametric_monte_carlo({{"rich", plan_from_json(rich_doc)}}, spec, test::rules_dir());
+  const auto rich_sum = summarize_stress(rich_res);
+  CHECK(rich_sum[0].funded == 120);
+
+  auto high_spend = plan_doc();
+  high_spend["spending"] = "350000";
+  const auto poor_res = run_parametric_monte_carlo({{"high_spend", plan_from_json(high_spend)}}, spec, test::rules_dir());
+  const auto poor_sum = summarize_stress(poor_res);
+  CHECK(poor_sum[0].funded < 20);
+
+  // Input validation.
+  StressSpec bad = spec;
+  bad.runs = 0;
+  CHECK_THROWS_WITH(parametric_return_paths(bad, 2), ContainsSubstring("at least 1"));
+  bad = spec;
+  bad.stddev_return = dec("-0.05");
+  CHECK_THROWS_WITH(parametric_return_paths(bad, 2), ContainsSubstring("at least 0"));
+  bad = spec;
+  bad.mean_return = dec("-1.0");
+  CHECK_THROWS_WITH(parametric_return_paths(bad, 2), ContainsSubstring("above -1"));
+}

@@ -378,6 +378,70 @@ table.heat td.short { background: var(--muted-mark); color: var(--text-primary);
     }
   }
 
+  // ---------- fan chart: Monte Carlo percentile bands over years ----------
+  function fanChart(box, spec) {
+    box.textContent = "";
+    const W = box.clientWidth, H = 300;
+    const n = spec.years.length;
+    if (!n) return;
+    const topVal = Math.max(1, ...spec.p90, ...(spec.baseline || [0]));
+    const ticks = niceTicks(0, topVal, 5);
+    const m = { l: 64, r: 24, t: 28, b: 28 };
+    const pw = W - m.l - m.r, ph = H - m.t - m.b;
+    const x = (i) => m.l + (n === 1 ? pw / 2 : (i * pw) / (n - 1));
+    const y = (v) => m.t + ph - ((v - ticks[0]) / (ticks[ticks.length - 1] - ticks[0])) * ph;
+    const svg = svgEl("svg", { width: W, height: H, role: "img", tabindex: 0, "aria-label": spec.label }, box);
+    yAxis(svg, ticks, y, m.l, m.l + pw, compact);
+    xYearLabels(svg, spec.years, x, H - 8, pw);
+    const color = css("series-1");
+    function bandPath(hi, lo) {
+      let d = hi.map((v, i) => (i ? "L" : "M") + x(i).toFixed(1) + " " + y(v).toFixed(1)).join(" ");
+      for (let i = n - 1; i >= 0; i--) d += " L" + x(i).toFixed(1) + " " + y(lo[i]).toFixed(1);
+      return d + " Z";
+    }
+    svgEl("path", { d: bandPath(spec.p90, spec.p10), fill: color, "fill-opacity": 0.14, stroke: "none" }, svg);
+    svgEl("path", { d: bandPath(spec.p75, spec.p25), fill: color, "fill-opacity": 0.28, stroke: "none" }, svg);
+    if (spec.baseline && spec.baseline.length === n) {
+      const bd = spec.baseline.map((v, i) => (i ? "L" : "M") + x(i).toFixed(1) + " " + y(v).toFixed(1)).join(" ");
+      svgEl("path", { d: bd, fill: "none", stroke: css("text-secondary"), "stroke-width": 1.5, "stroke-dasharray": "5 4" }, svg);
+    }
+    const md = spec.p50.map((v, i) => (i ? "L" : "M") + x(i).toFixed(1) + " " + y(v).toFixed(1)).join(" ");
+    svgEl("path", { d: md, fill: "none", stroke: color, "stroke-width": 2.5, "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
+    // Compact inline legend at top-left of plot.
+    let lx = m.l;
+    const ly = 13;
+    const leg = [
+      { label: "10th–90th", op: 0.18, kind: "rect" },
+      { label: "25th–75th", op: 0.36, kind: "rect" },
+      { label: "Median (50th)", op: 1, kind: "line" },
+    ];
+    if (spec.baseline && spec.baseline.length === n) leg.push({ label: "Baseline plan", kind: "dash" });
+    for (const item of leg) {
+      if (item.kind === "rect") {
+        svgEl("rect", { x: lx, y: ly - 8, width: 14, height: 10, rx: 2, fill: color, "fill-opacity": item.op }, svg);
+      } else if (item.kind === "line") {
+        svgEl("line", { x1: lx, x2: lx + 14, y1: ly - 3, y2: ly - 3, stroke: color, "stroke-width": 2.5 }, svg);
+      } else {
+        svgEl("line", { x1: lx, x2: lx + 14, y1: ly - 3, y2: ly - 3, stroke: css("text-secondary"), "stroke-width": 1.5, "stroke-dasharray": "4 3" }, svg);
+      }
+      const t = svgText(svg, lx + 18, ly, item.label, { fill: css("text-secondary"), "font-size": 12 });
+      lx += 18 + (t.getComputedTextLength ? t.getComputedTextLength() : item.label.length * 6.5) + 14;
+    }
+    crosshair(box, svg, spec, x, m, ph, (i) => {
+      const rows = [
+        { value: dollars(spec.p90[i]), name: "90th percentile" },
+        { value: dollars(spec.p75[i]), name: "75th percentile" },
+        { value: dollars(spec.p50[i]), name: "Median (50th)", color: color, kind: "line" },
+        { value: dollars(spec.p25[i]), name: "25th percentile" },
+        { value: dollars(spec.p10[i]), name: "10th percentile" },
+      ];
+      if (spec.baseline && spec.baseline.length === n) {
+        rows.push({ value: dollars(spec.baseline[i]), name: "Baseline plan" });
+      }
+      return rows;
+    });
+  }
+
   // ---------- line chart: values over years ----------
   function lineChart(box, spec) {
     box.textContent = "";
@@ -982,12 +1046,50 @@ table.heat td.short { background: var(--muted-mark); color: var(--text-primary);
     stressSec.textContent = "";
     const s = stress;
     const sh = el("div", { class: "section-head" }, stressSec);
-    el("h2", {}, sh, "Stress test: past market returns");
+    const isParametric = s.method === "parametric";
+    el("h2", {}, sh, isParametric ? "Stress test: parametric Monte Carlo" : "Stress test: past market returns");
     const len = base.end_year - base.start_year + 1;
-    const how = s.method === "historical"
-      ? s.runs + " runs: every " + len + "-year window of returns in " + s.history_first_year + "–" + s.history_last_year + "."
-      : s.runs + " runs of " + len + " years, each year drawn at random from " + s.history_first_year + "–" + s.history_last_year + " (seed " + s.seed + ").";
-    el("p", { class: "sub" }, sh, how + " " + pct(Number(s.stock_share)) + " stocks (S&P 500), the rest 10-year Treasuries, rebalanced yearly. Returns are net of each year's inflation, then put on " + pct(Number(s.inflation)) + " assumed inflation.");
+    let subtitle;
+    if (isParametric) {
+      subtitle = s.runs + " Monte Carlo trials of " + len + " years (seed " + s.seed + "): annual nominal return mean " +
+        pct(Number(s.mean_return)) + ", volatility " + pct(Number(s.stddev_return)) + " (lognormal), with " +
+        pct(Number(s.inflation)) + " assumed inflation.";
+    } else {
+      const how = s.method === "historical"
+        ? s.runs + " runs: every " + len + "-year window of returns in " + s.history_first_year + "–" + s.history_last_year + "."
+        : s.runs + " runs of " + len + " years, each year drawn at random from " + s.history_first_year + "–" + s.history_last_year + " (seed " + s.seed + ").";
+      subtitle = how + " " + pct(Number(s.stock_share)) + " stocks (S&P 500), the rest 10-year Treasuries, rebalanced yearly. Returns are net of each year's inflation, then put on " + pct(Number(s.inflation)) + " assumed inflation.";
+    }
+    el("p", { class: "sub" }, sh, subtitle);
+    const selPlan = s.plans[selected] || s.plans[0];
+    if (selPlan && selPlan.bands && selPlan.bands.length) {
+      const bands = selPlan.bands;
+      const units = showReal ? ("in " + base.start_year + " dollars") : "in nominal dollars";
+      const fanTitle = "Portfolio balance fan chart (" + selPlan.name + ", " + units + ")";
+      const fanSub = "Funding success: " + pct(selPlan.funded / s.runs) + " (" + selPlan.funded + " / " + s.runs +
+        " trials). Shaded bands show 10th–90th and 25th–75th percentiles; solid line is median (50th).";
+      const fc = chartCard(stressSec, fanTitle, fanSub);
+      const years = bands.map((b) => b.year);
+      const pick = (k) => bands.map((b) => showReal ? b[k + "_real"] : b[k]);
+      const p10 = pick("p10"), p25 = pick("p25"), p50 = pick("p50"), p75 = pick("p75"), p90 = pick("p90");
+      const detPlan = plans[selected] || plans[0];
+      const baseline = detPlan && detPlan.years.length === years.length
+        ? detPlan.years.map((y) => y.traditional_end + y.roth_end + y.brokerage_end + y.cash_end)
+        : null;
+      drawers.push(() => fanChart(fc.box, {
+        years: years, p10: p10, p25: p25, p50: p50, p75: p75, p90: p90, baseline: baseline,
+        label: "Monte Carlo portfolio balance percentile bands by year for " + selPlan.name,
+      }));
+      const bCols = [
+        { label: "Year", text: true, get: (b) => String(b.year) },
+        { label: "10th", get: (b) => dollars(showReal ? b.p10_real : b.p10) },
+        { label: "25th", get: (b) => dollars(showReal ? b.p25_real : b.p25) },
+        { label: "Median (50th)", get: (b) => dollars(showReal ? b.p50_real : b.p50) },
+        { label: "75th", get: (b) => dollars(showReal ? b.p75_real : b.p75) },
+        { label: "90th", get: (b) => dollars(showReal ? b.p90_real : b.p90) },
+      ];
+      table(fc.tableWrap, bCols, bands);
+    }
     const c = chartCard(stressSec, "Ending value after tax, in " + base.start_year + " dollars",
       "Dot: median run. Bar: middle half of runs (25th to 75th percentile). Line: 10th to 90th percentile.");
     const rows = s.plans.map((p, i) => Object.assign({ emphasized: i === selected }, p));
