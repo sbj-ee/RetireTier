@@ -22,7 +22,10 @@ struct HouseholdTaxes {
 // Wisconsin tax as state income tax paid in the year (line 5a: withholding
 // and estimates are taken to cover the year's tax, so no refund or balance
 // due moves between years). With no state rules, the household's own
-// expenses.state_income_tax is used. A qualifying surviving spouse files
+// expenses.state_income_tax is used. When the federal return owes AMT, the
+// Wisconsin return is figured again without its IRC 68 limitation, and
+// the federal return again with that tax (kept if AMT is still owed).
+// A qualifying surviving spouse files
 // the Wisconsin return as single (Wisconsin has no such status).
 // `state_rules` must be us-wi rules for the same year, or null.
 HouseholdTaxes household_taxes(Rules federal_rules, const Rules* state_rules, const HouseholdYear& household,

@@ -16,6 +16,7 @@ add_executable(retiretier-unit-tests
   unit/test_projection.cpp
   unit/test_filing_and_senior.cpp
   unit/test_household_tax.cpp
+  unit/test_amt.cpp
   unit/test_schedule_a.cpp
   unit/test_wisconsin_tax.cpp
   unit/test_plan.cpp
@@ -80,6 +81,7 @@ if(RETIRETIER_BUILD_CLI)
       ${PROJECT_SOURCE_DIR}/tests/golden/plan/wisconsin-couple-2026-2028.json
       ${PROJECT_SOURCE_DIR}/tests/golden/plan/wisconsin-gifts-2026-2028.json
       ${PROJECT_SOURCE_DIR}/tests/golden/plan/federal-gifts-2026-2028.json
+      ${PROJECT_SOURCE_DIR}/tests/golden/plan/amt-2026-2028.json
       ${PROJECT_SOURCE_DIR}/tests/golden/plan/survivor-spending-2026-2028.json
       ${PROJECT_SOURCE_DIR}/tests/golden/plan/brokerage-2026-2028.json
       ${PROJECT_SOURCE_DIR}/tests/golden/plan/brokerage-losses-2026-2028.json

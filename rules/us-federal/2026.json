@@ -542,6 +542,30 @@
       "locator": "2001(c): over $1,000,000, $345,800 plus 40 percent of the excess",
       "retrieved": "2026-12-16",
       "content_sha256": "36d3004b0a9b29f2a0380c6120a66bc5096385c486de83d4ed349951c2d16a94"
+    },
+    "usc-26-55": {
+      "ref_id": "usc-26-55",
+      "source_type": "irc_section",
+      "title": "26 U.S.C. 55: alternative minimum tax imposed",
+      "document_id": "IRC 55",
+      "publisher": "Office of the Law Revision Counsel (via Cornell LII)",
+      "url": "https://www.law.cornell.edu/uscode/text/26/55",
+      "effective_tax_year": 2026,
+      "locator": "55(b)(1): 26 and 28 percent of the taxable excess (half the breakpoint married filing separately); 55(b)(3): capital gains at the regular rates; 55(d)(1)-(2): exemption and its phase-out, and the married filing separately add-on to AMT income; 55(d)(4)(A): the post-2017 amounts, the phase-out at 50 percent (P.L. 119-21 sec. 70107)",
+      "retrieved": "2026-12-16",
+      "content_sha256": "abb9f5e491e892fdacce5f127bef4758a6e53ec4f6ab263966cfd1d77774cef8"
+    },
+    "usc-26-56": {
+      "ref_id": "usc-26-56",
+      "source_type": "irc_section",
+      "title": "26 U.S.C. 56: adjustments in computing alternative minimum taxable income",
+      "document_id": "IRC 56",
+      "publisher": "Office of the Law Revision Counsel (via Cornell LII)",
+      "url": "https://www.law.cornell.edu/uscode/text/26/56",
+      "effective_tax_year": 2026,
+      "locator": "56(b)(1)(A)(ii): no deduction for state and local taxes; 56(b)(1)(D): no standard deduction; 56(b)(1)(E): section 68 does not apply",
+      "retrieved": "2026-12-16",
+      "content_sha256": "327af43516e051b09f7c253ff651568684d8f35d3b0dc277d990c1db250a17a3"
     }
   },
   "rules": [
@@ -2915,6 +2939,136 @@
       ],
       "locator": "3101(b)(2)(C)",
       "note": "Single, head of household, and qualifying surviving spouse wages threshold. Not inflation indexed."
+    },
+    {
+      "rule_id": "fed.amt.exemption.joint",
+      "value": "140200",
+      "unit": "usd",
+      "effective_year": 2026,
+      "kind": "published",
+      "indexing": {
+        "index": "chained_cpi_u",
+        "round": "nearest",
+        "to": "100"
+      },
+      "refs": [
+        "irs-rp-2025-32",
+        "usc-26-55"
+      ],
+      "locator": "Section 4.10; IRC 55(d)(1)(A), (d)(4)(A)(i)(I)",
+      "note": "AMT exemption for a joint return or a surviving spouse (Form 6251 line 5). Married filing separately gets half of it (IRC 55(d)(1)(C)), figured from this rule."
+    },
+    {
+      "rule_id": "fed.amt.exemption.unmarried",
+      "value": "90100",
+      "unit": "usd",
+      "effective_year": 2026,
+      "kind": "published",
+      "indexing": {
+        "index": "chained_cpi_u",
+        "round": "nearest",
+        "to": "100"
+      },
+      "refs": [
+        "irs-rp-2025-32",
+        "usc-26-55"
+      ],
+      "locator": "Section 4.10; IRC 55(d)(1)(B), (d)(4)(A)(i)(II)",
+      "note": "AMT exemption for single and head of household returns."
+    },
+    {
+      "rule_id": "fed.amt.phaseout_threshold.joint",
+      "value": "1000000",
+      "unit": "usd",
+      "effective_year": 2026,
+      "kind": "published",
+      "indexing": {
+        "index": "chained_cpi_u",
+        "round": "nearest",
+        "to": "100"
+      },
+      "refs": [
+        "irs-rp-2025-32",
+        "usc-26-55"
+      ],
+      "locator": "Section 4.10; IRC 55(d)(2)(A), (d)(4)(A)(ii)(I)",
+      "note": "AMT income over which the exemption phases out, joint returns and surviving spouses. Not indexed before 2027 (IRC 55(d)(4)(B)(i)): the 2026 amount is the statute's $1,000,000."
+    },
+    {
+      "rule_id": "fed.amt.phaseout_threshold.other",
+      "value": "500000",
+      "unit": "usd",
+      "effective_year": 2026,
+      "kind": "published",
+      "indexing": {
+        "index": "chained_cpi_u",
+        "round": "nearest",
+        "to": "100"
+      },
+      "refs": [
+        "irs-rp-2025-32",
+        "usc-26-55"
+      ],
+      "locator": "Section 4.10; IRC 55(d)(2)(B)-(C), (d)(4)(A)(ii)(II)",
+      "note": "AMT income over which the exemption phases out, every other return, married filing separately included: half the joint threshold."
+    },
+    {
+      "rule_id": "fed.amt.phaseout_rate",
+      "value": "0.50",
+      "unit": "rate",
+      "effective_year": 2026,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-55",
+        "irs-rp-2025-32"
+      ],
+      "locator": "IRC 55(d)(2), (d)(4)(A)(ii)(IV) (P.L. 119-21 sec. 70107(c))",
+      "note": "The exemption falls by this share of AMT income over the threshold. The same rate sets the married filing separately add-on to AMT income (the sentence of 55(d)(2) after (C), its 25 percent also replaced), which is what the Rev. Proc.'s complete phaseout amounts show."
+    },
+    {
+      "rule_id": "fed.amt.rate_break",
+      "value": "244500",
+      "unit": "usd",
+      "effective_year": 2026,
+      "kind": "published",
+      "indexing": {
+        "index": "chained_cpi_u",
+        "round": "nearest",
+        "to": "100"
+      },
+      "refs": [
+        "irs-rp-2025-32",
+        "usc-26-55"
+      ],
+      "locator": "Section 4.10; IRC 55(b)(1)(A), (d)(3)",
+      "note": "The AMT tax base up to this amount is taxed at fed.amt.rate_low, the rest at fed.amt.rate_high. Married filing separately uses half of it (IRC 55(b)(1)(C))."
+    },
+    {
+      "rule_id": "fed.amt.rate_low",
+      "value": "0.26",
+      "unit": "rate",
+      "effective_year": 2026,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-55"
+      ],
+      "locator": "IRC 55(b)(1)(A)(i)",
+      "note": "Tentative minimum tax rate up to fed.amt.rate_break."
+    },
+    {
+      "rule_id": "fed.amt.rate_high",
+      "value": "0.28",
+      "unit": "rate",
+      "effective_year": 2026,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-55"
+      ],
+      "locator": "IRC 55(b)(1)(A)(ii)",
+      "note": "Tentative minimum tax rate above fed.amt.rate_break."
     }
   ]
 }

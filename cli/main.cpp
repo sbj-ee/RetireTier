@@ -1335,7 +1335,11 @@ int main(int argc, char** argv) {
       line("taxable Social Security", t.taxable_social_security);
       line("AGI", t.agi);
       if (const auto& sa = t.schedule_a) {
-        std::cout << "  Schedule A" << (t.itemized ? "" : " (not used: the standard deduction is larger)") << '\n';
+        std::cout << "  Schedule A"
+                  << (t.itemized_for_amt ? " (smaller than the standard deduction, but itemizing lowers AMT more)"
+                      : t.itemized   ? ""
+                                     : " (not used: the standard deduction is larger)")
+                  << '\n';
         line("  medical and dental (line 1)", sa->medical_expenses);
         line("  - 7.5% of AGI (line 3)", sa->medical_floor);
         line("  medical (line 4)", sa->medical);
@@ -1373,6 +1377,20 @@ int main(int argc, char** argv) {
         line("  at 20%", t.taxed_at_20);
       }
       line("federal income tax", t.federal_income_tax);
+      // Form 6251, when AMT is owed or within $1,000 of it.
+      if (const auto& m = t.amt;
+          m.tentative_minimum_tax > zero && m.tentative_minimum_tax + retiretier::Money::dollars(1000) > m.regular_tax) {
+        line("AMT: income before adjustments", m.income_before_adjustments);
+        line(t.itemized ? "  + taxes deducted (line 2a)" : "  + standard deduction (line 2a)",
+             m.taxes_or_standard_deduction);
+        if (m.overall_limitation > zero) line("  - IRC 68 limitation", m.overall_limitation);
+        if (m.separate_return_addition > zero) line("  + separate return addition", m.separate_return_addition);
+        line("  AMT income (line 4)", m.amti);
+        line("  - exemption (line 5)", m.exemption);
+        line("  tentative minimum tax (line 9)", m.tentative_minimum_tax);
+        line("  - regular tax (line 10)", m.regular_tax);
+        line("AMT (line 11)", m.amt);
+      }
       if (t.net_investment_income > retiretier::Money{}) {
         line("net investment income", t.net_investment_income);
         line("net investment income tax", t.niit);
@@ -1420,6 +1438,10 @@ int main(int argc, char** argv) {
       }
       if (h.expenses.wi_mortgage_interest) line("  WI mortgage interest", w.itemized_interest);
       // IRC 68 as Wisconsin adopts it, over the applicable amount.
+      if (w.itemized_limitation_waived) std::cout << "  WI IRC 68 limitation waived: federal AMT is owed\n";
+      if (w.itemized_limitation_waiver_undone) {
+        std::cout << "  WI IRC 68 limitation kept: waiving it would leave no federal AMT\n";
+      }
       if (w.itemized_limitation > zero) {
         line("  WI IRC 68 applicable amount", w.itemized_limitation_threshold);
         line("  WI limited deductions", w.itemized_limited_deductions);

@@ -1,0 +1,113 @@
+{
+  "case_id": "amt-2026-2028",
+  "kind": "constructed",
+  "summary": "A Wisconsin single filer living on $150,000 of interest and large sales from a low-basis brokerage account: the gains phase out the AMT exemption, so federal AMT is owed each year, and owing it waives Wisconsin's IRC 68 limitation on the itemized deduction credit.",
+  "assumptions": [
+    "Constructed test, not a published case. Expected values come from tests/golden/reference/reference.py, whose AMT is written from IRC 55-56 (AMT income as AGI less the deductions AMT allows; qualified dividends and net capital gain at the regular rates per 55(b)(3)), not from Form 6251's lines as the engine follows them.",
+    "Under 65 all three years: no senior deduction, no Medicare, no IRMAA, and no Wisconsin 67+ retirement subtraction to bar the credits.",
+    "Each year's sale is the smallest whole-dollar amount that funds spending and tax; a sale's basis is its share of the account's average basis.",
+    "2028 uses the 2027 federal rules in constant dollars. Wisconsin uses its 2026 rules each year (its 2027 file is pending).",
+    "Wisconsin's IRC 68 applicable amounts are RetireTier's estimate (rules wi.itemized_limitation.applicable_amount.*, kind projected); with AMT owed they are not used."
+  ],
+  "plan": {
+    "start_year": 2026,
+    "end_year": 2028,
+    "filing_status": "single",
+    "state": "us-wi",
+    "people": [
+      {
+        "name": "Lee",
+        "birth_date": "1964-06-01"
+      }
+    ],
+    "recurring_income": {
+      "taxable_interest": "150000"
+    },
+    "spending": "750000",
+    "brokerage": {
+      "balance": "8000000",
+      "basis": "800000",
+      "dividend_yield": "0.01",
+      "price_return": "0.04"
+    },
+    "deductions": {
+      "mortgage_interest": {
+        "2026": "20000",
+        "2027": "20000",
+        "2028": "20000"
+      },
+      "charitable_gifts": {
+        "2026": "40000",
+        "2027": "40000",
+        "2028": "40000"
+      }
+    },
+    "investment_return": "0.05",
+    "ss_cola": "0.025"
+  },
+  "expected": {
+    "years": [
+      {
+        "year": 2026,
+        "brokerage_sale": "738808",
+        "realized_gain": "664927.20",
+        "agi": "894927.20",
+        "federal_itemized": true,
+        "federal_taxable_income": "832940.21",
+        "federal_income_tax": "140185.95",
+        "amt_income": "839401.84",
+        "amt_exemption": "0.00",
+        "amt": "10488.55",
+        "niit": "26407.23",
+        "wi_itemized_limitation": "0.00",
+        "wi_itemized_total": "60000.00",
+        "wi_itemized_deduction_credit": "3000.00",
+        "wi_tax": "41725.84",
+        "total_tax": "218807.57",
+        "cash_end": "0.43",
+        "brokerage_end": "7551639.68"
+      },
+      {
+        "year": 2027,
+        "brokerage_sale": "742908",
+        "realized_gain": "671474.54",
+        "agi": "896990.94",
+        "federal_itemized": true,
+        "federal_taxable_income": "835013.70",
+        "federal_income_tax": "139545.84",
+        "amt_income": "841475.89",
+        "amt_exemption": "0.00",
+        "amt": "10659.58",
+        "niit": "26485.66",
+        "wi_itemized_limitation": "0.00",
+        "wi_itemized_total": "60000.00",
+        "wi_itemized_deduction_credit": "3000.00",
+        "wi_tax": "41733.46",
+        "total_tax": "218424.54",
+        "cash_end": "0.29",
+        "brokerage_end": "7081080.95"
+      },
+      {
+        "year": 2028,
+        "brokerage_sale": "748390",
+        "realized_gain": "679197.14",
+        "agi": "900007.95",
+        "federal_itemized": true,
+        "federal_taxable_income": "838044.99",
+        "federal_income_tax": "140153.09",
+        "amt_income": "844507.99",
+        "amt_exemption": "0.00",
+        "amt": "10660.36",
+        "niit": "26600.30",
+        "wi_itemized_limitation": "0.00",
+        "wi_itemized_total": "60000.00",
+        "wi_itemized_deduction_credit": "3000.00",
+        "wi_tax": "41787.02",
+        "total_tax": "219200.77",
+        "cash_end": "0.33",
+        "brokerage_end": "6585998.59"
+      }
+    ],
+    "total_tax": "656432.88"
+  }
+}

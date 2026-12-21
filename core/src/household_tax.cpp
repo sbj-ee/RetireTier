@@ -159,6 +159,98 @@ void apply_capital_gain_worksheet(Rules rules, FilingStatus status, const Househ
   out.federal_income_tax = min(line23, line24);
 }
 
+// The 26% and 28% rates of IRC 55(b)(1)(A) on an amount (Form 6251 line 7,
+// Part III lines 18 and 39: the form's "multiply by 28% and subtract" is the
+// same tax).
+Money amt_rate_tax(Rules rules, Money amount, Money rate_break) {
+  const Decimal low = rules.decimal("fed.amt.rate_low");
+  if (amount <= rate_break) return multiply(amount, low);
+  return multiply(rate_break, low) + multiply(amount - rate_break, rules.decimal("fed.amt.rate_high"));
+}
+
+// Form 6251 (2025 form and instructions; IRC 55-56), after regular tax.
+// `taxable_before_floor` is Form 1040 line 15 as it would be if it could be
+// negative. Nothing is figured for years whose rules have no AMT amounts.
+void apply_amt(Rules rules, const HouseholdYear& h, Money taxable_before_floor, HouseholdTax& out) {
+  if (!rules.has("fed.amt.exemption.joint")) return;
+  const Money zero;
+  AlternativeMinimumTax& a = out.amt;
+  const FilingStatus status = h.filing.status;
+  const bool joint = status == FilingStatus::MarriedJoint || status == FilingStatus::QualifyingSurvivingSpouse;
+  const bool separate = status == FilingStatus::MarriedSeparate;
+
+  // Part I. Line 1b: AGI less Form 1040 line 14 without the senior
+  // deduction, which is treated as a personal exemption and added back.
+  a.income_before_adjustments = taxable_before_floor + out.senior_deduction;
+  if (out.itemized) {
+    if (out.schedule_a) {
+      a.taxes_or_standard_deduction = out.schedule_a->taxes_deducted;  // line 2a: Schedule A line 7
+      a.overall_limitation = out.schedule_a->overall_limitation;      // IRC 56(b)(1)(E)
+    }
+  } else {
+    a.taxes_or_standard_deduction = out.deduction;  // line 2a: Form 1040 line 12e
+  }
+  Money amti = a.income_before_adjustments + a.taxes_or_standard_deduction - a.overall_limitation;
+
+  // Part II. The exemption, less the phase-out rate on AMT income over the
+  // threshold (IRC 55(d)). Married filing separately gets half the joint
+  // exemption and adds to AMT income the same rate on the excess over where
+  // the exemption is gone, up to the exemption (line 4 instructions).
+  const Decimal rate = rules.decimal("fed.amt.phaseout_rate");
+  const Money joint_exemption = rules.money("fed.amt.exemption.joint");
+  const Money exemption = joint      ? joint_exemption
+                          : separate ? divide(joint_exemption, Decimal::from_int(2))
+                                     : rules.money("fed.amt.exemption.unmarried");
+  const Money threshold = rules.money(joint ? "fed.amt.phaseout_threshold.joint" : "fed.amt.phaseout_threshold.other");
+  if (separate) {
+    const Money exemption_gone = threshold + divide(exemption, rate);
+    if (amti > exemption_gone) a.separate_return_addition = min(multiply(amti - exemption_gone, rate), exemption);
+    amti += a.separate_return_addition;
+  }
+  a.amti = amti;
+  a.exemption = max(exemption - multiply(max(amti - threshold, zero), rate), zero);
+  a.taxable_excess = max(amti - a.exemption, zero);  // line 6
+  const Money rate_break = separate ? divide(rules.money("fed.amt.rate_break"), Decimal::from_int(2))
+                                    : rules.money("fed.amt.rate_break");
+
+  // Line 7. With qualified dividends or a net capital gain, Part III: they
+  // keep their regular 0/15/20% rates (IRC 55(b)(3)), with the regular
+  // tax's breakpoints, and the rest is taxed at 26/28%.
+  const Money gain = out.net_long_term > zero && out.net_capital_gain_or_loss > zero
+                         ? min(out.net_long_term, out.net_capital_gain_or_loss)
+                         : zero;
+  const Money line13 = h.income.qualified_dividends + gain;  // Qualified Dividends and Capital Gain Tax Worksheet line 4
+  const Money line12 = a.taxable_excess;
+  if (line12 == zero) {
+    a.tentative_minimum_tax = zero;
+  } else if (line13 == zero) {
+    a.tentative_minimum_tax = amt_rate_tax(rules, line12, rate_break);
+  } else {
+    const std::string key = federal_status_key(status);
+    const Money line16 = min(line12, line13);  // line 15 is line 13: no 25%/28% gain is modeled
+    const Money line17 = line12 - line16;
+    const Money line18 = amt_rate_tax(rules, line17, rate_break);
+    const Money line19 = rules.money("fed.capital_gains.zero_rate_max." + key);
+    const Money line20 = out.ordinary_taxable_income;  // the worksheet's line 5
+    const Money line21 = max(line19 - line20, zero);
+    const Money line22 = min(line12, line13);
+    const Money line23 = min(line21, line22);  // taxed at 0%
+    const Money line24 = line22 - line23;
+    const Money line25 = rules.money("fed.capital_gains.fifteen_rate_max." + key);
+    const Money line28 = line21 + line20;
+    const Money line29 = max(line25 - line28, zero);
+    const Money line30 = min(line24, line29);  // taxed at 15%
+    const Money line31 = multiply(line30, rules.decimal("fed.capital_gains.rate_15"));
+    const Money line33 = line22 - (line23 + line30);  // taxed at 20%
+    const Money line34 = multiply(line33, rules.decimal("fed.capital_gains.rate_20"));
+    const Money line38 = line18 + line31 + line34;
+    const Money line39 = amt_rate_tax(rules, line12, rate_break);
+    a.tentative_minimum_tax = min(line38, line39);  // line 40
+  }
+  a.regular_tax = out.federal_income_tax;
+  a.amt = max(a.tentative_minimum_tax - a.regular_tax, zero);
+}
+
 // Capital Loss Carryover Worksheet (Schedule D instructions), lines 1-13,
 // computed for this year's return: what carries to next year.
 // `taxable_before_floor` is Form 1040 line 15 as it would be if it could be
@@ -363,16 +455,8 @@ HouseholdTax federal_household_tax(Rules rules, const HouseholdYear& h) {
     out.schedule_a = figure_schedule_a(rules, h, out.agi, out.senior_deduction);
     itemized = out.schedule_a->total;
   }
-  out.itemized = itemized && out.standard_deduction + nonitemizer < *itemized;
-  out.deduction = out.itemized ? *itemized : out.standard_deduction;
-  out.charitable_deduction = out.itemized ? Money{} : nonitemizer;
-
-  // 6-7. Taxable income and tax.
-  const Money taxable = out.agi - out.deduction - out.charitable_deduction - out.senior_deduction;
-  out.taxable_income = taxable > Money{} ? taxable : Money{};
-  apply_capital_gain_worksheet(rules, h.filing.status, in, out);
-
-  // 8. NIIT (IRC 1411). MAGI is AGI: no foreign exclusions are modeled.
+  // 9. NIIT (IRC 1411). MAGI is AGI: no foreign exclusions are modeled.
+  // Neither it nor IRMAA MAGI depends on the deduction.
   out.net_investment_income =
       max(in.taxable_interest + in.ordinary_dividends + out.capital_gain_or_loss, Money{});
   if (out.net_investment_income > Money{}) {
@@ -381,11 +465,39 @@ HouseholdTax federal_household_tax(Rules rules, const HouseholdYear& h) {
     if (over > Money{}) out.niit = multiply(min(out.net_investment_income, over), rules.decimal("niit.rate"));
   }
 
-  // 9. IRMAA MAGI.
+  // 10. IRMAA MAGI.
   out.irmaa_magi = out.agi + in.tax_exempt_interest;
 
-  // 10. Carryovers to next year.
-  carryovers(taxable, out);
+  // 6-8 and 11, for one choice of deduction.
+  const auto finish = [&](bool itemize, HouseholdTax& t) {
+    t.itemized = itemize;
+    t.deduction = itemize ? *itemized : t.standard_deduction;
+    t.charitable_deduction = itemize ? Money{} : nonitemizer;
+    // 6-7. Taxable income and tax.
+    const Money taxable = t.agi - t.deduction - t.charitable_deduction - t.senior_deduction;
+    t.taxable_income = taxable > Money{} ? taxable : Money{};
+    apply_capital_gain_worksheet(rules, h.filing.status, in, t);
+    // 8. AMT.
+    apply_amt(rules, h, taxable, t);
+    // 11. Carryovers to next year.
+    carryovers(taxable, t);
+  };
+  const bool itemize = itemized && out.standard_deduction + nonitemizer < *itemized;
+  const HouseholdTax before = out;
+  finish(itemize, out);
+  // A household may itemize even when Schedule A is smaller (IRC 63(e)).
+  // That can pay when AMT is owed, which allows no standard deduction but
+  // Schedule A's medical expenses, interest and gifts (Form 6251
+  // instructions). Not with a given itemized_deductions total, whose taxes
+  // AMT cannot add back.
+  if (!itemize && out.schedule_a && out.amt.amt > Money{}) {
+    HouseholdTax elected = before;
+    finish(true, elected);
+    if (elected.total_federal_tax() < out.total_federal_tax()) {
+      elected.itemized_for_amt = true;
+      out = std::move(elected);
+    }
+  }
   return out;
 }
 

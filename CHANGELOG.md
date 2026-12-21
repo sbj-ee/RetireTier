@@ -6,6 +6,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-20
+
+### Added
+
+- Federal alternative minimum tax (Form 6251; IRC 55-56) on every federal return: AMT income is taxable income plus the senior deduction and the state and local taxes deducted (or the standard deduction), less the IRC 68 limitation, which AMT doesn't apply; the exemption phases out at 50% (P.L. 119-21), and married filing separately adds to AMT income past the phase-out; 26% and 28% on the rest, with qualified dividends and long-term gains at their regular rates. With AMT owed, a return itemizes even when Schedule A is smaller than the standard deduction if that leaves less tax in all (IRC 63(e); the Form 6251 instructions' tip): `HouseholdTax::itemized_for_amt`. New rules `fed.amt.*` for 2026 and 2027 (Rev. Proc. 2025-32 sec. 4.10, 2026-35 sec. 3.11; IRC 55 and 56 as references). For a retiree, AMT comes only with large gains (around $600,000 single, $1,000,000 joint). A year that owes it has a note; `retiretier-cli household` prints the Form 6251 lines when AMT is owed or within $1,000; the report gives `amt` for each year.
+- Wisconsin's IRC 68 limitation is waived in a year that owes federal AMT (DOR's Form 1 instructions): the returns are figured again without it, and the waiver kept if AMT is still owed. `WisconsinTax` reports `itemized_limitation_waived`, and the rare opposite case `itemized_limitation_waiver_undone`.
+- Golden plan amt-2026-2028: a Wisconsin single filer living on interest and large low-basis brokerage sales, owing AMT each year, checked against the independent reference, which has its own AMT written from IRC 55-56.
+
 ## [0.16.0] - 2026-12-20
 
 ### Added
