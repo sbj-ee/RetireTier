@@ -59,6 +59,17 @@ class PlanEditor : public QWidget {
   bool commit_pending();
   // Discards uncommitted edits and restores widgets to the saved file state.
   void revert_pending();
+
+  // Modal staged-editing session (used by EditPlanDialog).
+  // While staged, field/list edits validate and update the in-memory JSON without
+  // writing to disk until apply_staged() is called. discard_staged() restores the
+  // baseline snapshot without mutating the file on disk.
+  void begin_staged_session();
+  bool apply_staged();
+  void discard_staged();
+  void end_staged_session();
+  bool is_staged_session() const { return staged_mode_; }
+  bool has_staged_changes() const;
   // Saves the current plan (committing pending edits first) to target_path.
   bool save_as(const QString& target_path);
   bool save_as_encrypted(const QString& target_path, const SecureBuffer& passphrase,
@@ -231,6 +242,8 @@ class PlanEditor : public QWidget {
   bool legacy_deductions_ = false;
   bool dirty_ = false;
   bool filling_ = false;
+  bool staged_mode_ = false;
+  std::optional<std::string> staged_baseline_;
   bool encrypted_ = false;
   KdfProfile kdf_profile_ = KdfProfile::Moderate;
   std::optional<SecureBuffer> passphrase_;

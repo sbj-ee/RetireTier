@@ -10,6 +10,7 @@
 #include "sankey_chart.hpp"
 #include "chart.hpp"
 #include "models.hpp"
+#include "edit_plan_dialog.hpp"
 #include "plan_editor.hpp"
 #include "plan_session.hpp"
 #include "retiretier/keychain.hpp"
@@ -29,7 +30,6 @@ class QCloseEvent;
 class QShowEvent;
 class QComboBox;
 class QSlider;
-class QDockWidget;
 class QHBoxLayout;
 class QProgressBar;
 class QPushButton;
@@ -85,6 +85,7 @@ class MainWindow : public QMainWindow {
   QLabel* stale_rules_label() const { return stale_rules_label_; }
   QToolButton* stale_rules_dismiss_button() const { return stale_rules_dismiss_; }
   QToolButton* edit_plan_button() const { return edit_plan_button_; }
+  QAction* edit_plan_action() const { return edit_plan_action_; }
   ThemeMode theme_mode() const { return theme_mode_; }
   void set_theme_mode(ThemeMode mode);
   bool is_dark_theme() const { return dark_theme_; }
@@ -164,7 +165,8 @@ class MainWindow : public QMainWindow {
   void set_returns_file(const QString& path);
   QProgressBar* busy() const { return busy_; }
   PlanEditor* editor() const { return editor_; }
-  QDockWidget* editor_dock() const { return editor_dock_; }
+  EditPlanDialog* edit_plan_dialog() const { return edit_plan_dialog_; }
+  void open_edit_plan_dialog();
   const SessionResult* result() const { return result_.get(); }
   bool showing_real() const;
 
@@ -266,8 +268,9 @@ class MainWindow : public QMainWindow {
   QTableView* stress_view_ = nullptr;
   QSortFilterProxyModel* stress_sorted_ = nullptr;
   QProgressBar* busy_ = nullptr;
+  EditPlanDialog* edit_plan_dialog_ = nullptr;
   PlanEditor* editor_ = nullptr;
-  QDockWidget* editor_dock_ = nullptr;
+  QAction* edit_plan_action_ = nullptr;
   QComboBox* plan_picker_ = nullptr;
   QComboBox* units_picker_ = nullptr;
   QLabel* error_ = nullptr;
@@ -310,7 +313,6 @@ class MainWindow : public QMainWindow {
   // Encrypted plan & auto-lock state.
   bool encrypted_ = false;
   bool locked_ = false;
-  bool editor_was_visible_before_lock_ = true;
   KdfProfile kdf_profile_ = KdfProfile::Moderate;
   std::optional<SecureBuffer> passphrase_;
   std::optional<std::string> locked_dirty_envelope_;

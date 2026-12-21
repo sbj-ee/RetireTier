@@ -7,7 +7,9 @@
 #include <QDockWidget>
 #include <QElapsedTimer>
 #include <QDialog>
+#include <QDateEdit>
 #include <QDialogButtonBox>
+#include <QPlainTextEdit>
 #include <QListWidget>
 #include <QProgressBar>
 #include <QPushButton>
@@ -2415,7 +2417,8 @@ class AppTest : public QObject {
     QVERIFY(w.summary_value()->text().isEmpty());
     QVERIFY(w.lock_panel()->isVisible());
     QVERIFY(!w.tabs()->isVisible());
-    QVERIFY(!w.editor_dock()->isVisible());
+    QVERIFY(!w.edit_plan_dialog()->isVisible());
+    QVERIFY(!w.edit_plan_action()->isEnabled());
     QVERIFY(w.windowTitle().contains(QStringLiteral("[Locked]")));
     QCOMPARE(w.security_badge()->text(), QStringLiteral("Locked"));
 
@@ -2995,7 +2998,7 @@ class AppTest : public QObject {
     }
   }
 
-  void editor_dock_and_summary_explain_do_not_clip() {
+  void edit_plan_dialog_and_summary_explain_do_not_clip() {
     MainWindow w(QStringLiteral(RETIRETIER_SOURCE_DIR "/rules"));
     w.resize(1280, 780);
     w.show();
@@ -3006,21 +3009,26 @@ class AppTest : public QObject {
     QVERIFY(w.result() != nullptr);
     QTRY_VERIFY(w.tabs()->isVisible());
 
-    auto* dock = w.editor_dock();
-    QVERIFY(dock != nullptr);
-    dock->show();
-    for (int i = 0; i < 5; ++i) QApplication::processEvents();
-    QVERIFY(dock->isVisible());
+    // No permanently docked PlanEditor side panel; main tabs span the full window width.
+    QVERIFY(w.findChildren<QDockWidget*>().isEmpty());
     QCOMPARE(w.size(), QSize(1280, 780));
+    QVERIFY(w.tabs()->width() >= w.width() - 40);
+
+    auto* dlg = w.edit_plan_dialog();
+    QVERIFY(dlg != nullptr);
+    w.open_edit_plan_dialog();
+    for (int i = 0; i < 5; ++i) QApplication::processEvents();
+    QVERIFY(dlg->isVisible());
+    QVERIFY(dlg->isModal());
 
     auto* editor_tabs = w.editor()->tabs();
     QVERIFY(editor_tabs != nullptr);
-    QVERIFY(editor_tabs->count() >= 5);
+    QVERIFY(editor_tabs->count() >= 6);
 
-    // The editor tab bar fits inside the dock.
+    // The editor tab bar fits inside the dialog.
     auto* bar = editor_tabs->tabBar();
-    const int bar_right = bar->mapTo(dock, QPoint(bar->width(), 0)).x();
-    QVERIFY2(bar_right <= dock->width(), qPrintable(QStringLiteral("tab bar right %1 dock %2").arg(bar_right).arg(dock->width())));
+    const int bar_right = bar->mapTo(dlg, QPoint(bar->width(), 0)).x();
+    QVERIFY2(bar_right <= dlg->width(), qPrintable(QStringLiteral("tab bar right %1 dlg %2").arg(bar_right).arg(dlg->width())));
     QVERIFY(bar->sizeHint().width() <= bar->width() || bar->usesScrollButtons());
 
     // Every visible widget on every editor tab stays inside its scroll viewport.
@@ -3055,8 +3063,9 @@ class AppTest : public QObject {
     const int spending_right = spending->mapTo(plan_scroll->viewport(), QPoint(spending->width(), 0)).x();
     QVERIFY(spending_right <= plan_scroll->viewport()->width());
     QVERIFY(spending->width() >= spending->minimumSizeHint().width());
-    const int dock_right = spending->mapTo(dock, QPoint(spending->width(), 0)).x();
-    QVERIFY(dock_right <= dock->width());
+    const int dlg_right = spending->mapTo(dlg, QPoint(spending->width(), 0)).x();
+    QVERIFY(dlg_right <= dlg->width());
+    dlg->reject();
 
     // Summary Explain buttons keep a clean right margin inside the Summary page.
     w.tabs()->setCurrentIndex(0);
@@ -3976,10 +3985,11 @@ class AppTest : public QObject {
     QCOMPARE(w.charts_tabs()->tabText(1), QStringLiteral("MAGI && IRMAA"));
     QCOMPARE(w.charts_tabs()->tabText(2), QStringLiteral("Scenario Comparison"));
 
-    // Edit plan is a real checkable button synced with the dock.
+    // Edit Plan… is a prominent toolbar button opening the modal Edit Plan dialog.
     QVERIFY(w.edit_plan_button() != nullptr);
-    QVERIFY(w.edit_plan_button()->isCheckable());
-    QCOMPARE(w.edit_plan_button()->text(), QStringLiteral("Edit plan"));
+    QVERIFY(!w.edit_plan_button()->isCheckable());
+    QCOMPARE(w.edit_plan_button()->text(), QStringLiteral("Edit Plan…"));
+    QVERIFY(w.edit_plan_button()->toolTip().contains(QStringLiteral("Ctrl+E")));
 
     // Stale-rules banner lives in central layout (not crammed into statusBar).
     QVERIFY(w.stale_rules_banner()->isVisible());
@@ -4342,6 +4352,152 @@ class AppTest : public QObject {
     QVERIFY(ed->has_field(QStringLiteral("people/0/sepp/interest_rate")));
     QVERIFY(ed->edit(QStringLiteral("people/0/roth_contribution_basis"), QStringLiteral("40000")));
     QCOMPARE(ed->field_text(QStringLiteral("people/0/roth_contribution_basis")), QStringLiteral("40000"));
+  }
+
+  void edit_plan_modal_dialog_apply_ok_cancel() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("modal-plan.json"));
+    write(path, read(kSource + QStringLiteral("/docs/example-compare.json")));
+
+    MainWindow w(kRules);
+    w.resize(1280, 780);
+    w.show();
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    w.open(path);
+    QVERIFY(done.wait(20000));
+    QVERIFY(w.result() != nullptr);
+
+    // No docked PlanEditor; main content gets full width.
+    QVERIFY(w.findChildren<QDockWidget*>().isEmpty());
+    QVERIFY(w.tabs()->width() >= w.width() - 40);
+
+    // Edit Plan… action has Ctrl+E shortcut and opens the modal dialog.
+    QVERIFY(w.edit_plan_action() != nullptr);
+    QCOMPARE(w.edit_plan_action()->shortcut(), QKeySequence(Qt::CTRL | Qt::Key_E));
+    QVERIFY(!w.edit_plan_action()->toolTip().trimmed().isEmpty());
+
+    const nlohmann::json original_disk = read(path);
+    const QString original_spending = w.editor()->field_text(QStringLiteral("spending"));
+    QVERIFY(!original_spending.isEmpty());
+
+    w.edit_plan_action()->trigger();
+    for (int i = 0; i < 5; ++i) QApplication::processEvents();
+    auto* dlg = w.edit_plan_dialog();
+    QVERIFY(dlg != nullptr);
+    QVERIFY(dlg->isVisible());
+    QVERIFY(dlg->isModal());
+
+    // Edit spending inside the modal dialog and click Cancel -> disk & active plan stay unchanged.
+    auto* spending_edit = w.editor()->findChild<QLineEdit*>(QStringLiteral("spending"));
+    QVERIFY(spending_edit != nullptr);
+    spending_edit->setText(QStringLiteral("99999"));
+    Q_EMIT spending_edit->editingFinished();
+    QCOMPARE(read(path), original_disk);  // staged only, not written yet
+    dlg->cancel_button()->click();
+    for (int i = 0; i < 5; ++i) QApplication::processEvents();
+    QVERIFY(!dlg->isVisible());
+    QCOMPARE(read(path), original_disk);
+    QCOMPARE(w.editor()->field_text(QStringLiteral("spending")), original_spending);
+
+    // Re-open, edit spending, click Apply -> dialog stays open, disk updates, MainWindow reruns.
+    done.clear();
+    w.edit_plan_action()->trigger();
+    for (int i = 0; i < 5; ++i) QApplication::processEvents();
+    QVERIFY(dlg->isVisible());
+    spending_edit->setText(QStringLiteral("88000"));
+    dlg->apply_button()->click();
+    QVERIFY(dlg->isVisible());  // Apply keeps dialog open
+    QVERIFY(done.wait(20000));
+    QCOMPARE(w.editor()->field_text(QStringLiteral("spending")), QStringLiteral("88000"));
+    const nlohmann::json after_apply_disk = read(path);
+    QCOMPARE(QString::fromStdString(after_apply_disk["spending"].get<std::string>()), QStringLiteral("88000"));
+
+    // Subsequent edit followed by Cancel preserves the Applied change and discards only the new edit.
+    spending_edit->setText(QStringLiteral("77777"));
+    Q_EMIT spending_edit->editingFinished();
+    dlg->cancel_button()->click();
+    for (int i = 0; i < 5; ++i) QApplication::processEvents();
+    QVERIFY(!dlg->isVisible());
+    QCOMPARE(read(path), after_apply_disk);
+    QCOMPARE(w.editor()->field_text(QStringLiteral("spending")), QStringLiteral("88000"));
+
+    // Re-open, edit spending, click OK -> saves, reruns, and closes dialog.
+    done.clear();
+    w.edit_plan_action()->trigger();
+    for (int i = 0; i < 5; ++i) QApplication::processEvents();
+    QVERIFY(dlg->isVisible());
+    spending_edit->setText(QStringLiteral("91000"));
+    dlg->ok_button()->click();
+    for (int i = 0; i < 5; ++i) QApplication::processEvents();
+    QVERIFY(!dlg->isVisible());
+    QVERIFY(done.wait(20000));
+    QCOMPARE(w.editor()->field_text(QStringLiteral("spending")), QStringLiteral("91000"));
+    QCOMPARE(QString::fromStdString(read(path)["spending"].get<std::string>()), QStringLiteral("91000"));
+  }
+
+  void edit_plan_dialog_complete_tooltip_coverage() {
+    MainWindow w(kRules);
+    w.show();
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    w.open(kSource + QStringLiteral("/docs/example-compare.json"));
+    QVERIFY(done.wait(20000));
+
+    // Toolbar button & action tooltip.
+    QVERIFY(!w.edit_plan_action()->toolTip().trimmed().isEmpty());
+    QVERIFY(!w.edit_plan_button()->toolTip().trimmed().isEmpty());
+
+    w.open_edit_plan_dialog();
+    for (int i = 0; i < 5; ++i) QApplication::processEvents();
+    auto* dlg = w.edit_plan_dialog();
+    QVERIFY(dlg->isVisible());
+
+    // Dialog OK / Apply / Cancel tooltips.
+    QVERIFY(!dlg->ok_button()->toolTip().trimmed().isEmpty());
+    QVERIFY(!dlg->apply_button()->toolTip().trimmed().isEmpty());
+    QVERIFY(!dlg->cancel_button()->toolTip().trimmed().isEmpty());
+
+    // Every tab in PlanEditor has a plain-English tab tooltip.
+    auto* tabs = w.editor()->tabs();
+    QVERIFY(tabs != nullptr);
+    QCOMPARE(tabs->count(), 6);
+    for (int i = 0; i < tabs->count(); ++i) {
+      QVERIFY2(!tabs->tabToolTip(i).trimmed().isEmpty(),
+               qPrintable(QStringLiteral("Missing tab tooltip on tab %1 (%2)").arg(i).arg(tabs->tabText(i))));
+    }
+
+    // Recursively check every interactive editor control across all tabs.
+    int checked_controls = 0;
+    QStringList missing;
+    for (auto* child : dlg->findChildren<QWidget*>()) {
+      // Skip Qt internal child widgets (e.g. qt_spinbox_lineedit inside QSpinBox, scroll bar internals).
+      if (child->objectName().startsWith(QStringLiteral("qt_"))) continue;
+      const bool is_control =
+          qobject_cast<QLineEdit*>(child) != nullptr ||
+          qobject_cast<QSpinBox*>(child) != nullptr ||
+          qobject_cast<QDoubleSpinBox*>(child) != nullptr ||
+          qobject_cast<QComboBox*>(child) != nullptr ||
+          qobject_cast<QCheckBox*>(child) != nullptr ||
+          qobject_cast<QDateEdit*>(child) != nullptr ||
+          qobject_cast<QPlainTextEdit*>(child) != nullptr ||
+          qobject_cast<QPushButton*>(child) != nullptr ||
+          qobject_cast<QListWidget*>(child) != nullptr;
+      if (!is_control) continue;
+      ++checked_controls;
+      if (child->toolTip().trimmed().isEmpty()) {
+        missing << QStringLiteral("%1 [objectName=%2]")
+                       .arg(QString::fromLatin1(child->metaObject()->className()), child->objectName());
+      }
+    }
+    qInfo() << "EditPlanDialog tooltip coverage verified:" << tabs->count() << "tabs and" << checked_controls
+            << "interactive controls.";
+    QVERIFY2(missing.isEmpty(),
+             qPrintable(QStringLiteral("Missing tooltips on %1 control(s): %2")
+                            .arg(missing.size())
+                            .arg(missing.join(QStringLiteral(", ")))));
+    QVERIFY2(checked_controls >= 100,
+             qPrintable(QStringLiteral("Expected >= 100 editor controls checked, got %1").arg(checked_controls)));
+
+    dlg->reject();
   }
 
  private:

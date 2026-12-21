@@ -1,7 +1,7 @@
 # Desktop app
 
 `retiretier` is a window onto a plan file. Open a plan and change it in the
-app's **Edit plan** panel, or in any text editor: each time the file is
+app's **Edit Plan…** modal dialog (Ctrl+E), or in any text editor: each time the file is
 saved, the app runs it again and shows the new figures. Nothing is sent
 anywhere; the app reads and writes the plan file and reads the rules folder,
 and nothing else.
@@ -117,8 +117,14 @@ engine and the CLI's documented results.
 
 ## Editing
 
-**Edit plan** (Ctrl+E, or the toolbar button) opens a tabbed panel beside the
-results covering the plan's inputs without hand-editing JSON:
+**Edit Plan…** (Ctrl+E, **Edit > Edit Plan…**, or the toolbar button) opens a
+resizable modal dialog covering all of the plan's inputs without hand-editing
+JSON, leaving the full main-window width for Summary, Years, Charts, and
+Compare. Every tab, input field, and button includes a plain-English tooltip.
+Edits are staged in memory until you click **Apply** (saves and updates the
+live views while keeping the dialog open) or **OK** (saves and closes);
+clicking **Cancel** discards any unapplied edits since opening the dialog or
+since the last **Apply**:
 
 The **Plan** tab's Deductions section also has a row for each of the 5 years
 before the plan's first year, **Carryover from** that year: gifts to charity
