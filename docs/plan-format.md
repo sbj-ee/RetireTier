@@ -45,6 +45,8 @@ coverage before Medicare and the premium tax credit).
 | `ending_traditional_tax_rate` | Tax rate assumed on traditional money left at the end, for the after-tax ending value. |
 | `ending_capital_gains_tax_rate` | Tax rate assumed on the brokerage account's unrealized gain at the end. Default 0: heirs get a step-up in basis. |
 | `estate` | What the estate holds beyond the plan's accounts, for the estate tax warning (below). |
+| `mortgages` | Optional array of fixed-rate mortgages already owed on December 31 before `start_year` (below). Needs `spending`. |
+| `life_events` | Optional array of real estate and big one-off life events by year: home purchases, home sales, mortgage payoffs, one-off expenses and inflows, and cash moved to brokerage (below). Needs `spending`. |
 | `name`, `variants` | For `compare`: the base plan's name, and `[{"name": ..., "patch": {...}}]`. Each variant is the base with the patch applied as a JSON merge patch (RFC 7386): objects merge, `null` removes a field. |
 
 Each person:
@@ -710,6 +712,58 @@ be written with those limits in mind. Each linked section has the details.
 - IRMAA for the next two years still comes from the joint returns, unless those years are listed in `ssa44_override_years`. SSA can redetermine it after a death (a life-changing event, Form SSA-44); list the years to model that.
 - Capital loss carryovers: the brokerage account is joint, so the survivor keeps half of what is left after the year of death (federal and Wisconsin). A decedent's loss is deductible only on the final return, and a joint-return carryover only by the spouse who had the loss (IRS Pub. 550, "Decedent's capital loss" and "Joint and separate returns"; Wisconsin Schedule WD instructions).
 - Not modeled: the deceased's own planned withdrawals after death; with `social_security_annual`, the survivor benefit reduction for claiming before full retirement age.
+
+## Real estate and big one-off life events
+
+`mortgages` lists mortgages owed before the plan starts, and `life_events`
+lists events in plan years. Both need `spending` (use `"0"` for none),
+because the money comes from, or goes to, the cash account and brokerage.
+Events happen at the start of their year, before that year's mortgage
+payments. Money an event needs comes from income and the cash account
+first, then from brokerage sales (which realize gains as usual) and the
+other sources that fund spending. Money an event brings in goes to the
+cash account, or to brokerage when `destination` is `brokerage`.
+
+```json
+"mortgages": [{"id": "first_home", "principal": "240000", "annual_rate": "0.045", "term_years": 15}],
+"life_events": [
+  {"year": 2028, "kind": "home_sale", "label": "Sell first home", "sale_price": "800000",
+   "adjusted_basis": "350000", "selling_costs": "48000", "mortgage_id": "first_home"},
+  {"year": 2028, "kind": "home_purchase", "label": "Buy smaller home", "purchase_price": "500000",
+   "down_payment": "500000", "closing_costs": "12000"},
+  {"year": 2029, "kind": "cash_to_brokerage", "label": "Invest house fund", "amount": "150000"}
+]
+```
+
+Each mortgage has an optional `id`, its `principal`, `annual_rate`, and
+`term_years` (default 30). The monthly principal and interest payment is
+figured from those, in whole cents, and each month's interest is the
+balance times the rate divided by 12. A year's payment is twelve months
+(fewer in the last year of the term).
+
+Each life event has a `year`, a `kind`, and an optional `label`:
+
+| `kind` | Fields | What happens |
+| --- | --- | --- |
+| `home_purchase` | `purchase_price`, `down_payment`, `closing_costs`, optional `mortgage` | Pays the down payment and closing costs. Without a mortgage and without `down_payment`, the whole price is paid in cash. With a `mortgage` and no `down_payment`, the down payment is the price less the mortgage principal. A `mortgage` (same fields as in `mortgages`) starts payments that year. |
+| `home_sale` | `sale_price`, `adjusted_basis`, `selling_costs`, `primary_residence` (default true), `section_121_eligible` (default true), optional `mortgage_id`, `destination` | The gain is `sale_price - selling_costs - adjusted_basis`, not below 0 (a loss on a home isn't deductible). For a primary residence that meets the 2-of-5-year ownership and use test (`section_121_eligible`), IRC 121 excludes up to $250,000, or $500,000 married filing jointly (`fed.home_sale.exclusion.other` / `.joint`). The rest is a long-term capital gain that year, so it counts for federal tax, the net investment income tax, IRMAA, and state tax. A linked mortgage is paid off from the proceeds and its payments stop. Net proceeds go to cash, or to brokerage (added to its basis) with `"destination": "brokerage"`. If the payoff and selling costs are more than the price, the difference is paid from cash. |
+| `mortgage_payoff` | `mortgage_id`, optional `amount` | Pays off the linked mortgage's remaining balance, or `amount` of it. Without `mortgage_id`, pays `amount` toward a mortgage the plan doesn't track. |
+| `one_off_expense` | `amount` | A large one-off payment, such as a remodel or a car. |
+| `one_off_inflow` | `amount`, `destination` | A large one-off receipt that isn't taxed, such as an inheritance or gift, to cash or brokerage. |
+| `cash_to_brokerage` | `amount` | Moves cash to brokerage, up to the cash on hand, adding the same amount to the brokerage balance and its basis. |
+
+Downsizing is a `home_sale` and a `home_purchase` in the same year.
+
+Each year's notes describe its events. The year also reports
+`event_cash_in`, `event_cash_out`, `event_brokerage_deposit`,
+`home_sale_gain_excluded`, `home_sale_gain_taxable`, `mortgage_payment`,
+`mortgage_interest`, `mortgage_principal`, and `mortgage_balance_end`; the
+CLI table, the desktop Years table, and the report's all-figures table show
+event and mortgage columns when a plan has events or mortgages. Not
+modeled: mortgage interest as an itemized deduction (enter it in
+`deductions.mortgage_interest` if it matters), property tax changes from a
+move, depreciation or rental use, partial exclusions under IRC 121(c), and
+the home's value as an asset (put it in `estate.other_assets`).
 
 ## Estate tax warning
 

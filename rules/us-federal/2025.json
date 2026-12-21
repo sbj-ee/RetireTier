@@ -17,6 +17,28 @@
       "retrieved": "2026-12-14",
       "locator": "Section 3.01 Tables 1-4",
       "content_sha256": "4de9db6b6662b5c305a59100a027051628823b42fd5817ea4e383ad4c302af1f"
+    },
+    "usc-26-121": {
+      "ref_id": "usc-26-121",
+      "source_type": "irc_section",
+      "title": "26 U.S.C. 121: exclusion of gain from sale of principal residence",
+      "document_id": "IRC 121",
+      "publisher": "Office of the Law Revision Counsel (via Cornell LII)",
+      "url": "https://www.law.cornell.edu/uscode/text/26/121",
+      "effective_tax_year": 2025,
+      "retrieved": "2026-12-21",
+      "locator": "121(a)-(b): $250,000 exclusion ($500,000 for certain joint returns) for property owned and used as principal residence for at least 2 of the preceding 5 years"
+    },
+    "irs-pub-523": {
+      "ref_id": "irs-pub-523",
+      "source_type": "irs_publication",
+      "title": "IRS Publication 523: Selling Your Home",
+      "document_id": "Publication 523",
+      "publisher": "Internal Revenue Service",
+      "url": "https://www.irs.gov/publications/p523",
+      "effective_tax_year": 2025,
+      "retrieved": "2026-12-21",
+      "locator": "Does Your Home Sale Qualify for the Exclusion of Gain? ($250,000 / $500,000 maximum exclusion; selling expenses and adjusted basis)"
     }
   },
   "rules": [
@@ -211,6 +233,32 @@
         "irs-rp-2024-40"
       ],
       "locator": "Section 3.01, Table 4"
+    },
+    {
+      "rule_id": "fed.home_sale.exclusion.joint",
+      "value": "500000",
+      "unit": "usd",
+      "effective_year": 2025,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-121",
+        "irs-pub-523"
+      ],
+      "note": "IRC 121(b)(2) maximum primary-residence capital gain exclusion for married filing jointly (not indexed for inflation)."
+    },
+    {
+      "rule_id": "fed.home_sale.exclusion.other",
+      "value": "250000",
+      "unit": "usd",
+      "effective_year": 2025,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-121",
+        "irs-pub-523"
+      ],
+      "note": "IRC 121(b)(1) maximum primary-residence capital gain exclusion for single, head of household, and married filing separately (not indexed for inflation)."
     }
   ]
 }

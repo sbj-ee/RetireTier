@@ -456,6 +456,26 @@ void PlanEditor::clear_sensitive_state(bool emit_signals) {
   clear_line_edit_secure(cash_bucket_rate_);
   clear_line_edit_secure(cash_bucket_accrued_);
   clear_line_edit_secure(cash_bucket_priority_);
+  if (mortgage_list_) mortgage_list_->clear();
+  clear_line_edit_secure(mortgage_id_);
+  clear_line_edit_secure(mortgage_principal_);
+  clear_line_edit_secure(mortgage_rate_);
+  clear_line_edit_secure(mortgage_term_);
+  if (event_list_) event_list_->clear();
+  clear_line_edit_secure(event_year_);
+  clear_line_edit_secure(event_label_);
+  clear_line_edit_secure(event_amount_);
+  clear_line_edit_secure(event_purchase_price_);
+  clear_line_edit_secure(event_down_payment_);
+  clear_line_edit_secure(event_closing_costs_);
+  clear_line_edit_secure(event_new_mort_id_);
+  clear_line_edit_secure(event_new_mort_principal_);
+  clear_line_edit_secure(event_new_mort_rate_);
+  clear_line_edit_secure(event_new_mort_term_);
+  clear_line_edit_secure(event_sale_price_);
+  clear_line_edit_secure(event_adjusted_basis_);
+  clear_line_edit_secure(event_selling_costs_);
+  clear_line_edit_secure(event_linked_mort_id_);
   if (variant_list_) variant_list_->clear();
   clear_line_edit_secure(variant_name_);
   if (variant_patch_) variant_patch_->clear();
@@ -595,6 +615,33 @@ void PlanEditor::build() {
   cash_bucket_exclude_ = nullptr;
   cash_bucket_remove_ = nullptr;
   brokerage_remove_ = nullptr;
+  mortgage_list_ = nullptr;
+  mortgage_id_ = nullptr;
+  mortgage_principal_ = nullptr;
+  mortgage_rate_ = nullptr;
+  mortgage_term_ = nullptr;
+  mortgage_remove_ = nullptr;
+  event_list_ = nullptr;
+  event_year_ = nullptr;
+  event_label_ = nullptr;
+  event_kind_ = nullptr;
+  event_amount_ = nullptr;
+  event_dest_ = nullptr;
+  event_purchase_price_ = nullptr;
+  event_down_payment_ = nullptr;
+  event_closing_costs_ = nullptr;
+  event_new_mort_id_ = nullptr;
+  event_new_mort_principal_ = nullptr;
+  event_new_mort_rate_ = nullptr;
+  event_new_mort_term_ = nullptr;
+  event_sale_price_ = nullptr;
+  event_adjusted_basis_ = nullptr;
+  event_selling_costs_ = nullptr;
+  event_primary_res_ = nullptr;
+  event_sec121_ = nullptr;
+  event_linked_mort_id_ = nullptr;
+  event_update_ = nullptr;
+  event_remove_ = nullptr;
   variant_list_ = nullptr;
   variant_add_ = nullptr;
   variant_dup_ = nullptr;
@@ -624,6 +671,11 @@ void PlanEditor::build() {
   QWidget* brokerage_tab = make_scroll_tab(tabs_, &brokerage_layout);
   build_brokerage_tab(brokerage_layout);
   tabs_->addTab(brokerage_tab, tr("Brokerage"));
+
+  QVBoxLayout* events_layout = nullptr;
+  QWidget* events_tab = make_scroll_tab(tabs_, &events_layout);
+  build_events_tab(events_layout);
+  tabs_->addTab(events_tab, tr("Real Estate && Events"));
 
   QVBoxLayout* variants_layout = nullptr;
   QWidget* variants_tab = make_scroll_tab(tabs_, &variants_layout);
@@ -1562,6 +1614,8 @@ void PlanEditor::fill() {
     brokerage_remove_->setEnabled(has_br);
   }
   fill_cash_buckets();
+  fill_mortgages();
+  fill_life_events();
   fill_magi_history();
   fill_ssa44();
   fill_variants();
@@ -2556,6 +2610,552 @@ void PlanEditor::redo() {
   show_message(tr("Redone."), false);
   emit saved();
   emit undo_changed();
+}
+
+void PlanEditor::build_events_tab(QVBoxLayout* layout) {
+  QWidget* parent = layout->parentWidget();
+
+  // Section 1: Pre-existing mortgages
+  auto* mort_box = new QGroupBox(tr("Existing mortgages (before start year)"), parent);
+  auto* mort_v = new QVBoxLayout(mort_box);
+  auto* mort_hint = new QLabel(
+      tr("Optional mortgages already active before the plan starts. Annual P&I payments amortize automatically "
+         "until paid off or settled by a home sale / mortgage payoff event."),
+      mort_box);
+  mort_hint->setWordWrap(true);
+  mort_v->addWidget(mort_hint);
+
+  mortgage_list_ = new QListWidget(mort_box);
+  mortgage_list_->setObjectName(QStringLiteral("mortgage_list"));
+  mortgage_list_->setMaximumHeight(88);
+  mort_v->addWidget(mortgage_list_);
+
+  auto* mort_form = new QFormLayout();
+  mort_form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+  mort_form->setRowWrapPolicy(QFormLayout::WrapLongRows);
+  mortgage_id_ = new QLineEdit(mort_box);
+  mortgage_id_->setObjectName(QStringLiteral("mortgage_id"));
+  mortgage_id_->setPlaceholderText(tr("primary"));
+  mort_form->addRow(tr("Mortgage ID"), mortgage_id_);
+  mortgage_principal_ = new QLineEdit(mort_box);
+  mortgage_principal_->setObjectName(QStringLiteral("mortgage_principal"));
+  mortgage_principal_->setPlaceholderText(tr("300000"));
+  mort_form->addRow(tr("Remaining principal"), mortgage_principal_);
+  mortgage_rate_ = new QLineEdit(mort_box);
+  mortgage_rate_->setObjectName(QStringLiteral("mortgage_rate"));
+  mortgage_rate_->setPlaceholderText(tr("4.5"));
+  mort_form->addRow(tr("Interest rate %"), mortgage_rate_);
+  mortgage_term_ = new QLineEdit(mort_box);
+  mortgage_term_->setObjectName(QStringLiteral("mortgage_term"));
+  mortgage_term_->setPlaceholderText(tr("15"));
+  mort_form->addRow(tr("Remaining term (years)"), mortgage_term_);
+  mort_v->addLayout(mort_form);
+
+  auto* mort_btns = new QHBoxLayout();
+  auto* mort_add = new QPushButton(tr("Add / update mortgage"), mort_box);
+  mort_add->setObjectName(QStringLiteral("mortgage_add"));
+  mortgage_remove_ = new QPushButton(tr("Remove selected"), mort_box);
+  mortgage_remove_->setObjectName(QStringLiteral("mortgage_remove"));
+  mort_btns->addWidget(mort_add);
+  mort_btns->addWidget(mortgage_remove_);
+  mort_btns->addStretch(1);
+  mort_v->addLayout(mort_btns);
+  layout->addWidget(mort_box);
+
+  connect(mortgage_list_, &QListWidget::currentRowChanged, this, [this](int row) {
+    if (mortgage_remove_) mortgage_remove_->setEnabled(row >= 0);
+    if (!text_ || row < 0 || !text_->value().contains("mortgages") || !text_->value()["mortgages"].is_array()) return;
+    const auto& arr = text_->value()["mortgages"];
+    if (static_cast<std::size_t>(row) >= arr.size()) return;
+    const auto& m = arr[static_cast<std::size_t>(row)];
+    mortgage_id_->setText(QString::fromStdString(m.value("id", std::string())));
+    mortgage_principal_->setText(m.contains("principal") && m["principal"].is_string()
+                                     ? QString::fromStdString(m["principal"].get<std::string>())
+                                     : QString());
+    mortgage_rate_->setText(m.contains("annual_rate") && m["annual_rate"].is_string()
+                                ? rate_to_percent(QString::fromStdString(m["annual_rate"].get<std::string>()))
+                                : QString());
+    mortgage_term_->setText(QString::number(m.value("term_years", 30)));
+  });
+  connect(mort_add, &QPushButton::clicked, this, [this] {
+    bool ok = false;
+    const int term = mortgage_term_->text().trimmed().toInt(&ok);
+    if (!ok || term <= 0) {
+      show_message(tr("Mortgage term must be a positive whole number of years."), true);
+      return;
+    }
+    add_or_update_mortgage(mortgage_id_->text(), mortgage_principal_->text(), mortgage_rate_->text(), term);
+  });
+  connect(mortgage_remove_, &QPushButton::clicked, this, [this] {
+    if (mortgage_list_) remove_mortgage(mortgage_list_->currentRow());
+  });
+
+  // Section 2: Real estate & one-off life events
+  auto* ev_box = new QGroupBox(tr("Real estate && one-off life events"), parent);
+  auto* ev_v = new QVBoxLayout(ev_box);
+  auto* ev_hint = new QLabel(
+      tr("Model home purchases, home sales (with IRC 121 $250K/$500K primary-residence exclusion), downsizing "
+         "(pair a sale and purchase in the same year), early mortgage payoffs, large one-off expenses/inflows, "
+         "and cash-to-brokerage deployments."),
+      ev_box);
+  ev_hint->setWordWrap(true);
+  ev_v->addWidget(ev_hint);
+
+  event_list_ = new QListWidget(ev_box);
+  event_list_->setObjectName(QStringLiteral("life_event_list"));
+  event_list_->setMaximumHeight(112);
+  ev_v->addWidget(event_list_);
+
+  auto* ev_form = new QFormLayout();
+  ev_form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+  ev_form->setRowWrapPolicy(QFormLayout::WrapLongRows);
+  event_year_ = new QLineEdit(ev_box);
+  event_year_->setObjectName(QStringLiteral("event_year"));
+  event_year_->setPlaceholderText(tr("2028"));
+  ev_form->addRow(tr("Year"), event_year_);
+
+  event_label_ = new QLineEdit(ev_box);
+  event_label_->setObjectName(QStringLiteral("event_label"));
+  event_label_->setPlaceholderText(tr("Downsize primary home"));
+  ev_form->addRow(tr("Label"), event_label_);
+
+  event_kind_ = new QComboBox(ev_box);
+  event_kind_->setObjectName(QStringLiteral("event_kind"));
+  event_kind_->addItem(tr("Home purchase"), QStringLiteral("home_purchase"));
+  event_kind_->addItem(tr("Home sale"), QStringLiteral("home_sale"));
+  event_kind_->addItem(tr("Mortgage payoff"), QStringLiteral("mortgage_payoff"));
+  event_kind_->addItem(tr("One-off expense"), QStringLiteral("one_off_expense"));
+  event_kind_->addItem(tr("One-off inflow"), QStringLiteral("one_off_inflow"));
+  event_kind_->addItem(tr("Cash to brokerage"), QStringLiteral("cash_to_brokerage"));
+  ev_form->addRow(tr("Event type"), event_kind_);
+
+  event_amount_ = new QLineEdit(ev_box);
+  event_amount_->setObjectName(QStringLiteral("event_amount"));
+  event_amount_->setPlaceholderText(tr("100000"));
+  ev_form->addRow(tr("Amount"), event_amount_);
+
+  event_dest_ = new QComboBox(ev_box);
+  event_dest_->setObjectName(QStringLiteral("event_destination"));
+  event_dest_->addItem(tr("Cash"), QStringLiteral("cash"));
+  event_dest_->addItem(tr("Brokerage"), QStringLiteral("brokerage"));
+  ev_form->addRow(tr("Proceeds destination"), event_dest_);
+
+  event_purchase_price_ = new QLineEdit(ev_box);
+  event_purchase_price_->setObjectName(QStringLiteral("event_purchase_price"));
+  ev_form->addRow(tr("Purchase price"), event_purchase_price_);
+
+  event_down_payment_ = new QLineEdit(ev_box);
+  event_down_payment_->setObjectName(QStringLiteral("event_down_payment"));
+  ev_form->addRow(tr("Down payment"), event_down_payment_);
+
+  event_closing_costs_ = new QLineEdit(ev_box);
+  event_closing_costs_->setObjectName(QStringLiteral("event_closing_costs"));
+  ev_form->addRow(tr("Closing costs"), event_closing_costs_);
+
+  event_new_mort_id_ = new QLineEdit(ev_box);
+  event_new_mort_id_->setObjectName(QStringLiteral("event_new_mortgage_id"));
+  ev_form->addRow(tr("New mortgage ID"), event_new_mort_id_);
+
+  event_new_mort_principal_ = new QLineEdit(ev_box);
+  event_new_mort_principal_->setObjectName(QStringLiteral("event_new_mortgage_principal"));
+  ev_form->addRow(tr("New mortgage principal"), event_new_mort_principal_);
+
+  event_new_mort_rate_ = new QLineEdit(ev_box);
+  event_new_mort_rate_->setObjectName(QStringLiteral("event_new_mortgage_rate"));
+  ev_form->addRow(tr("New mortgage rate %"), event_new_mort_rate_);
+
+  event_new_mort_term_ = new QLineEdit(ev_box);
+  event_new_mort_term_->setObjectName(QStringLiteral("event_new_mortgage_term"));
+  event_new_mort_term_->setPlaceholderText(tr("30"));
+  ev_form->addRow(tr("New mortgage term (yr)"), event_new_mort_term_);
+
+  event_sale_price_ = new QLineEdit(ev_box);
+  event_sale_price_->setObjectName(QStringLiteral("event_sale_price"));
+  ev_form->addRow(tr("Sale price"), event_sale_price_);
+
+  event_adjusted_basis_ = new QLineEdit(ev_box);
+  event_adjusted_basis_->setObjectName(QStringLiteral("event_adjusted_basis"));
+  ev_form->addRow(tr("Adjusted basis"), event_adjusted_basis_);
+
+  event_selling_costs_ = new QLineEdit(ev_box);
+  event_selling_costs_->setObjectName(QStringLiteral("event_selling_costs"));
+  ev_form->addRow(tr("Selling costs"), event_selling_costs_);
+
+  event_primary_res_ = new QCheckBox(tr("Primary residence"), ev_box);
+  event_primary_res_->setObjectName(QStringLiteral("event_primary_residence"));
+  event_primary_res_->setChecked(true);
+  ev_form->addRow(QString(), event_primary_res_);
+
+  event_sec121_ = new QCheckBox(tr("IRC 121 eligible (2 of last 5 years)"), ev_box);
+  event_sec121_->setObjectName(QStringLiteral("event_section_121_eligible"));
+  event_sec121_->setChecked(true);
+  ev_form->addRow(QString(), event_sec121_);
+
+  event_linked_mort_id_ = new QLineEdit(ev_box);
+  event_linked_mort_id_->setObjectName(QStringLiteral("event_linked_mortgage_id"));
+  ev_form->addRow(tr("Linked mortgage ID"), event_linked_mort_id_);
+  ev_v->addLayout(ev_form);
+
+  auto* ev_btns = new QHBoxLayout();
+  auto* ev_add = new QPushButton(tr("Add event"), ev_box);
+  ev_add->setObjectName(QStringLiteral("life_event_add"));
+  event_update_ = new QPushButton(tr("Update selected"), ev_box);
+  event_update_->setObjectName(QStringLiteral("life_event_update"));
+  event_remove_ = new QPushButton(tr("Remove selected"), ev_box);
+  event_remove_->setObjectName(QStringLiteral("life_event_remove"));
+  ev_btns->addWidget(ev_add);
+  ev_btns->addWidget(event_update_);
+  ev_btns->addWidget(event_remove_);
+  ev_btns->addStretch(1);
+  ev_v->addLayout(ev_btns);
+  layout->addWidget(ev_box);
+
+  connect(event_kind_, &QComboBox::currentIndexChanged, this, [this](int) { update_event_field_states(); });
+  connect(event_list_, &QListWidget::currentRowChanged, this, [this](int row) {
+    if (event_update_) event_update_->setEnabled(row >= 0);
+    if (event_remove_) event_remove_->setEnabled(row >= 0);
+    if (!text_ || row < 0 || !text_->value().contains("life_events") || !text_->value()["life_events"].is_array()) return;
+    const auto& arr = text_->value()["life_events"];
+    if (static_cast<std::size_t>(row) >= arr.size()) return;
+    const auto& ev = arr[static_cast<std::size_t>(row)];
+    const auto str_field = [&](const char* k) {
+      return ev.contains(k) && ev[k].is_string() ? QString::fromStdString(ev[k].get<std::string>()) : QString();
+    };
+    event_year_->setText(QString::number(ev.value("year", 0)));
+    event_label_->setText(str_field("label"));
+    const QString kind = str_field("kind");
+    const int ki = event_kind_->findData(kind);
+    if (ki >= 0) event_kind_->setCurrentIndex(ki);
+    event_amount_->setText(str_field("amount"));
+    const int di = event_dest_->findData(str_field("destination").isEmpty() ? QStringLiteral("cash") : str_field("destination"));
+    if (di >= 0) event_dest_->setCurrentIndex(di);
+    event_purchase_price_->setText(str_field("purchase_price"));
+    event_down_payment_->setText(str_field("down_payment"));
+    event_closing_costs_->setText(str_field("closing_costs"));
+    if (ev.contains("mortgage") && ev["mortgage"].is_object()) {
+      const auto& m = ev["mortgage"];
+      event_new_mort_id_->setText(QString::fromStdString(m.value("id", std::string())));
+      event_new_mort_principal_->setText(m.contains("principal") && m["principal"].is_string()
+                                             ? QString::fromStdString(m["principal"].get<std::string>())
+                                             : QString());
+      event_new_mort_rate_->setText(m.contains("annual_rate") && m["annual_rate"].is_string()
+                                        ? rate_to_percent(QString::fromStdString(m["annual_rate"].get<std::string>()))
+                                        : QString());
+      event_new_mort_term_->setText(QString::number(m.value("term_years", 30)));
+    } else {
+      event_new_mort_id_->clear();
+      event_new_mort_principal_->clear();
+      event_new_mort_rate_->clear();
+      event_new_mort_term_->clear();
+    }
+    event_sale_price_->setText(str_field("sale_price"));
+    event_adjusted_basis_->setText(str_field("adjusted_basis"));
+    event_selling_costs_->setText(str_field("selling_costs"));
+    event_primary_res_->setChecked(ev.value("primary_residence", true));
+    event_sec121_->setChecked(ev.value("section_121_eligible", true));
+    event_linked_mort_id_->setText(str_field("mortgage_id"));
+    update_event_field_states();
+  });
+  connect(ev_add, &QPushButton::clicked, this, [this] {
+    QString err;
+    const auto entry = build_event_json_from_form(&err);
+    if (!entry) {
+      show_message(err, true);
+      return;
+    }
+    add_life_event(*entry);
+  });
+  connect(event_update_, &QPushButton::clicked, this, [this] {
+    if (!event_list_ || event_list_->currentRow() < 0) return;
+    QString err;
+    const auto entry = build_event_json_from_form(&err);
+    if (!entry) {
+      show_message(err, true);
+      return;
+    }
+    update_life_event(event_list_->currentRow(), *entry);
+  });
+  connect(event_remove_, &QPushButton::clicked, this, [this] {
+    if (event_list_) remove_life_event(event_list_->currentRow());
+  });
+  update_event_field_states();
+}
+
+void PlanEditor::update_event_field_states() {
+  if (!event_kind_) return;
+  const QString k = event_kind_->currentData().toString();
+  const bool is_purchase = k == QStringLiteral("home_purchase");
+  const bool is_sale = k == QStringLiteral("home_sale");
+  const bool is_payoff = k == QStringLiteral("mortgage_payoff");
+  const bool uses_amount =
+      is_payoff || k == QStringLiteral("one_off_expense") || k == QStringLiteral("one_off_inflow") ||
+      k == QStringLiteral("cash_to_brokerage");
+  const bool uses_dest = is_sale || k == QStringLiteral("one_off_inflow");
+  if (event_amount_) event_amount_->setEnabled(uses_amount);
+  if (event_dest_) event_dest_->setEnabled(uses_dest);
+  if (event_purchase_price_) event_purchase_price_->setEnabled(is_purchase);
+  if (event_down_payment_) event_down_payment_->setEnabled(is_purchase);
+  if (event_closing_costs_) event_closing_costs_->setEnabled(is_purchase);
+  if (event_new_mort_id_) event_new_mort_id_->setEnabled(is_purchase);
+  if (event_new_mort_principal_) event_new_mort_principal_->setEnabled(is_purchase);
+  if (event_new_mort_rate_) event_new_mort_rate_->setEnabled(is_purchase);
+  if (event_new_mort_term_) event_new_mort_term_->setEnabled(is_purchase);
+  if (event_sale_price_) event_sale_price_->setEnabled(is_sale);
+  if (event_adjusted_basis_) event_adjusted_basis_->setEnabled(is_sale);
+  if (event_selling_costs_) event_selling_costs_->setEnabled(is_sale);
+  if (event_primary_res_) event_primary_res_->setEnabled(is_sale);
+  if (event_sec121_) event_sec121_->setEnabled(is_sale);
+  if (event_linked_mort_id_) event_linked_mort_id_->setEnabled(is_sale || is_payoff);
+}
+
+std::optional<nlohmann::json> PlanEditor::build_event_json_from_form(QString* error) const {
+  bool ok = false;
+  const int yr = event_year_ ? event_year_->text().trimmed().toInt(&ok) : 0;
+  if (!ok || yr < 1900 || yr > 2200) {
+    if (error) *error = tr("Event year must be a 4-digit year.");
+    return std::nullopt;
+  }
+  const QString kind = event_kind_ ? event_kind_->currentData().toString() : QStringLiteral("one_off_expense");
+  json entry = {{"year", yr}, {"kind", kind.toStdString()}};
+  if (event_label_ && !event_label_->text().trimmed().isEmpty()) {
+    entry["label"] = event_label_->text().trimmed().toStdString();
+  }
+  const auto add_money = [&](const char* key, QLineEdit* edit, const QString& label) -> bool {
+    if (!edit || !edit->isEnabled() || edit->text().trimmed().isEmpty()) return true;
+    QString err;
+    const auto val = parse_typed_value(label, Kind::Money, true, edit->text().trimmed(), &err);
+    if (!err.isEmpty()) {
+      if (error) *error = err;
+      return false;
+    }
+    if (val) entry[key] = *val;
+    return true;
+  };
+  if (!add_money("amount", event_amount_, tr("Amount"))) return std::nullopt;
+  if (event_dest_ && event_dest_->isEnabled()) {
+    entry["destination"] = event_dest_->currentData().toString().toStdString();
+  }
+  if (!add_money("purchase_price", event_purchase_price_, tr("Purchase price"))) return std::nullopt;
+  if (!add_money("down_payment", event_down_payment_, tr("Down payment"))) return std::nullopt;
+  if (!add_money("closing_costs", event_closing_costs_, tr("Closing costs"))) return std::nullopt;
+  if (event_new_mort_principal_ && event_new_mort_principal_->isEnabled() &&
+      !event_new_mort_principal_->text().trimmed().isEmpty()) {
+    QString err;
+    const auto prin = parse_typed_value(tr("New mortgage principal"), Kind::Money, false,
+                                        event_new_mort_principal_->text().trimmed(), &err);
+    if (!err.isEmpty() || !prin) {
+      if (error) *error = err;
+      return std::nullopt;
+    }
+    const auto rate = parse_typed_value(tr("New mortgage rate %"), Kind::Rate, true,
+                                        event_new_mort_rate_->text().trimmed(), &err);
+    if (!err.isEmpty()) {
+      if (error) *error = err;
+      return std::nullopt;
+    }
+    bool term_ok = false;
+    const int term = event_new_mort_term_->text().trimmed().isEmpty()
+                         ? 30
+                         : event_new_mort_term_->text().trimmed().toInt(&term_ok);
+    if (!event_new_mort_term_->text().trimmed().isEmpty() && (!term_ok || term <= 0)) {
+      if (error) *error = tr("New mortgage term must be a positive whole number of years.");
+      return std::nullopt;
+    }
+    json m = {{"principal", *prin}, {"annual_rate", rate ? *rate : json("0")}, {"term_years", term}};
+    if (event_new_mort_id_ && !event_new_mort_id_->text().trimmed().isEmpty()) {
+      m["id"] = event_new_mort_id_->text().trimmed().toStdString();
+    }
+    entry["mortgage"] = std::move(m);
+  }
+  if (!add_money("sale_price", event_sale_price_, tr("Sale price"))) return std::nullopt;
+  if (!add_money("adjusted_basis", event_adjusted_basis_, tr("Adjusted basis"))) return std::nullopt;
+  if (!add_money("selling_costs", event_selling_costs_, tr("Selling costs"))) return std::nullopt;
+  if (kind == QStringLiteral("home_sale")) {
+    if (event_primary_res_) entry["primary_residence"] = event_primary_res_->isChecked();
+    if (event_sec121_) entry["section_121_eligible"] = event_sec121_->isChecked();
+  }
+  if (event_linked_mort_id_ && event_linked_mort_id_->isEnabled() &&
+      !event_linked_mort_id_->text().trimmed().isEmpty()) {
+    entry["mortgage_id"] = event_linked_mort_id_->text().trimmed().toStdString();
+  }
+  return entry;
+}
+
+void PlanEditor::fill_mortgages() {
+  if (!mortgage_list_) return;
+  mortgage_list_->clear();
+  if (!text_ || !text_->value().contains("mortgages") || !text_->value()["mortgages"].is_array()) {
+    if (mortgage_remove_) mortgage_remove_->setEnabled(false);
+    return;
+  }
+  for (const auto& m : text_->value()["mortgages"]) {
+    if (!m.is_object()) continue;
+    const QString id = QString::fromStdString(m.value("id", std::string("(unnamed)")));
+    const QString prin = m.contains("principal") && m["principal"].is_string()
+                             ? QString::fromStdString(m["principal"].get<std::string>())
+                             : QStringLiteral("0");
+    const QString rate = m.contains("annual_rate") && m["annual_rate"].is_string()
+                             ? rate_to_percent(QString::fromStdString(m["annual_rate"].get<std::string>()))
+                             : QStringLiteral("0");
+    const int term = m.value("term_years", 30);
+    mortgage_list_->addItem(tr("%1: $%2 @ %3% / %4 yr").arg(id, prin, rate).arg(term));
+  }
+  if (mortgage_remove_) mortgage_remove_->setEnabled(mortgage_list_->currentRow() >= 0);
+}
+
+void PlanEditor::fill_life_events() {
+  if (!event_list_) return;
+  event_list_->clear();
+  if (!text_ || !text_->value().contains("life_events") || !text_->value()["life_events"].is_array()) {
+    if (event_update_) event_update_->setEnabled(false);
+    if (event_remove_) event_remove_->setEnabled(false);
+    return;
+  }
+  for (const auto& ev : text_->value()["life_events"]) {
+    if (!ev.is_object()) continue;
+    const int yr = ev.value("year", 0);
+    const QString kind = QString::fromStdString(ev.value("kind", std::string()));
+    const QString label = QString::fromStdString(ev.value("label", std::string()));
+    QString detail;
+    if (ev.contains("sale_price") && ev["sale_price"].is_string()) {
+      detail = QStringLiteral("$") + QString::fromStdString(ev["sale_price"].get<std::string>());
+    } else if (ev.contains("purchase_price") && ev["purchase_price"].is_string()) {
+      detail = QStringLiteral("$") + QString::fromStdString(ev["purchase_price"].get<std::string>());
+    } else if (ev.contains("amount") && ev["amount"].is_string()) {
+      detail = QStringLiteral("$") + QString::fromStdString(ev["amount"].get<std::string>());
+    }
+    QString text = QString::number(yr) + QStringLiteral(" — ") + kind;
+    if (!label.isEmpty()) text += QStringLiteral(" (") + label + QStringLiteral(")");
+    if (!detail.isEmpty()) text += QStringLiteral(": ") + detail;
+    event_list_->addItem(text);
+  }
+  const bool has_sel = event_list_->currentRow() >= 0;
+  if (event_update_) event_update_->setEnabled(has_sel);
+  if (event_remove_) event_remove_->setEnabled(has_sel);
+}
+
+int PlanEditor::mortgage_count() const {
+  if (!text_ || !text_->value().contains("mortgages") || !text_->value()["mortgages"].is_array()) return 0;
+  return static_cast<int>(text_->value()["mortgages"].size());
+}
+
+bool PlanEditor::add_or_update_mortgage(const QString& id, const QString& principal, const QString& rate_pct,
+                                        int term_years) {
+  if (!text_) return false;
+  QString err;
+  const auto prin = parse_typed_value(tr("Principal"), Kind::Money, false, principal.trimmed(), &err);
+  if (!err.isEmpty() || !prin) {
+    show_message(err.isEmpty() ? tr("Principal is required.") : err, true);
+    return false;
+  }
+  const auto rate = parse_typed_value(tr("Interest rate %"), Kind::Rate, true, rate_pct.trimmed(), &err);
+  if (!err.isEmpty()) {
+    show_message(err, true);
+    return false;
+  }
+  json entry = {{"principal", *prin}, {"annual_rate", rate ? *rate : json("0")}, {"term_years", term_years}};
+  const QString trimmed_id = id.trimmed();
+  if (!trimmed_id.isEmpty()) entry["id"] = trimmed_id.toStdString();
+  JsonText next = *text_;
+  try {
+    if (next.value().contains("mortgages") && next.value()["mortgages"].is_array()) {
+      const auto& arr = next.value()["mortgages"];
+      std::optional<std::size_t> found;
+      if (!trimmed_id.isEmpty()) {
+        for (std::size_t i = 0; i < arr.size(); ++i) {
+          if (arr[i].is_object() && arr[i].value("id", std::string()) == trimmed_id.toStdString()) {
+            found = i;
+            break;
+          }
+        }
+      }
+      if (found) {
+        next.set({std::string("mortgages"), *found}, entry);
+      } else {
+        next.set({std::string("mortgages"), arr.size()}, entry);
+      }
+    } else {
+      next.set({std::string("mortgages")}, json::array({entry}));
+    }
+  } catch (const std::exception& e) {
+    show_message(tr("Not saved: %1").arg(QString::fromUtf8(e.what())), true);
+    return false;
+  }
+  return commit_doc(std::move(next), tr("Saved mortgage."));
+}
+
+bool PlanEditor::remove_mortgage(int index) {
+  if (!text_ || index < 0 || !text_->value().contains("mortgages") || !text_->value()["mortgages"].is_array()) {
+    return false;
+  }
+  const auto& arr = text_->value()["mortgages"];
+  if (static_cast<std::size_t>(index) >= arr.size()) return false;
+  JsonText next = *text_;
+  try {
+    next.remove({std::string("mortgages"), static_cast<std::size_t>(index)});
+    const json* after = next.find({std::string("mortgages")});
+    if (after && after->is_array() && after->empty()) next.remove({std::string("mortgages")});
+  } catch (const std::exception& e) {
+    show_message(tr("Not saved: %1").arg(QString::fromUtf8(e.what())), true);
+    return false;
+  }
+  return commit_doc(std::move(next), tr("Removed mortgage."));
+}
+
+int PlanEditor::life_event_count() const {
+  if (!text_ || !text_->value().contains("life_events") || !text_->value()["life_events"].is_array()) return 0;
+  return static_cast<int>(text_->value()["life_events"].size());
+}
+
+bool PlanEditor::add_life_event(const nlohmann::json& entry) {
+  if (!text_) return false;
+  JsonText next = *text_;
+  try {
+    if (next.value().contains("life_events") && next.value()["life_events"].is_array()) {
+      const auto n = next.value()["life_events"].size();
+      next.set({std::string("life_events"), n}, entry);
+    } else {
+      next.set({std::string("life_events")}, json::array({entry}));
+    }
+  } catch (const std::exception& e) {
+    show_message(tr("Not saved: %1").arg(QString::fromUtf8(e.what())), true);
+    return false;
+  }
+  return commit_doc(std::move(next), tr("Added life event."));
+}
+
+bool PlanEditor::update_life_event(int index, const nlohmann::json& entry) {
+  if (!text_ || index < 0 || !text_->value().contains("life_events") || !text_->value()["life_events"].is_array()) {
+    return false;
+  }
+  const auto& arr = text_->value()["life_events"];
+  if (static_cast<std::size_t>(index) >= arr.size()) return false;
+  JsonText next = *text_;
+  try {
+    next.set({std::string("life_events"), static_cast<std::size_t>(index)}, entry);
+  } catch (const std::exception& e) {
+    show_message(tr("Not saved: %1").arg(QString::fromUtf8(e.what())), true);
+    return false;
+  }
+  return commit_doc(std::move(next), tr("Updated life event."));
+}
+
+bool PlanEditor::remove_life_event(int index) {
+  if (!text_ || index < 0 || !text_->value().contains("life_events") || !text_->value()["life_events"].is_array()) {
+    return false;
+  }
+  const auto& arr = text_->value()["life_events"];
+  if (static_cast<std::size_t>(index) >= arr.size()) return false;
+  JsonText next = *text_;
+  try {
+    next.remove({std::string("life_events"), static_cast<std::size_t>(index)});
+    const json* after = next.find({std::string("life_events")});
+    if (after && after->is_array() && after->empty()) next.remove({std::string("life_events")});
+  } catch (const std::exception& e) {
+    show_message(tr("Not saved: %1").arg(QString::fromUtf8(e.what())), true);
+    return false;
+  }
+  return commit_doc(std::move(next), tr("Removed life event."));
 }
 
 }  // namespace retiretier::app

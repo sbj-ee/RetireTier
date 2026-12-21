@@ -127,7 +127,18 @@ class PlanEditor : public QWidget {
 
   bool can_undo() const { return !undo_.empty(); }
   bool can_redo() const { return !redo_.empty(); }
-  void undo();
+  // Pre-existing mortgages (mortgages) helpers.
+  int mortgage_count() const;
+  bool add_or_update_mortgage(const QString& id, const QString& principal, const QString& rate_pct, int term_years);
+  bool remove_mortgage(int index);
+
+  // Real estate & one-off life events (life_events) helpers.
+  int life_event_count() const;
+  bool add_life_event(const nlohmann::json& entry);
+  bool update_life_event(int index, const nlohmann::json& entry);
+  bool remove_life_event(int index);
+
+    void undo();
   void redo();
 
   QLabel* message() const { return message_; }
@@ -167,6 +178,7 @@ class PlanEditor : public QWidget {
   void build_people_tab(QVBoxLayout* layout);
   void build_income_tab(QVBoxLayout* layout);
   void build_brokerage_tab(QVBoxLayout* layout);
+  void build_events_tab(QVBoxLayout* layout);
   void build_variants_tab(QVBoxLayout* layout);
 
   QFormLayout* add_section(QVBoxLayout* layout, QWidget* parent, const QString& title);
@@ -179,6 +191,10 @@ class PlanEditor : public QWidget {
   void fill_magi_history();
   void fill_ssa44();
   void fill_cash_buckets();
+  void fill_mortgages();
+  void fill_life_events();
+  void update_event_field_states();
+  std::optional<nlohmann::json> build_event_json_from_form(QString* error) const;
   // Puts the line edit and a "By year..." button side by side in the form row.
   void add_by_year_button(QFormLayout* form, QWidget* parent, const QString& label, QWidget* line, const QString& key,
                           bool variant);
@@ -248,7 +264,37 @@ class PlanEditor : public QWidget {
   QCheckBox* cash_bucket_exclude_ = nullptr;
   QPushButton* cash_bucket_remove_ = nullptr;
 
-  // Brokerage controls (on the Brokerage tab).
+  // Real Estate & Events controls (on the Real Estate && Events tab).
+  QListWidget* mortgage_list_ = nullptr;
+  QLineEdit* mortgage_id_ = nullptr;
+  QLineEdit* mortgage_principal_ = nullptr;
+  QLineEdit* mortgage_rate_ = nullptr;
+  QLineEdit* mortgage_term_ = nullptr;
+  QPushButton* mortgage_remove_ = nullptr;
+
+  QListWidget* event_list_ = nullptr;
+  QLineEdit* event_year_ = nullptr;
+  QLineEdit* event_label_ = nullptr;
+  QComboBox* event_kind_ = nullptr;
+  QLineEdit* event_amount_ = nullptr;
+  QComboBox* event_dest_ = nullptr;
+  QLineEdit* event_purchase_price_ = nullptr;
+  QLineEdit* event_down_payment_ = nullptr;
+  QLineEdit* event_closing_costs_ = nullptr;
+  QLineEdit* event_new_mort_id_ = nullptr;
+  QLineEdit* event_new_mort_principal_ = nullptr;
+  QLineEdit* event_new_mort_rate_ = nullptr;
+  QLineEdit* event_new_mort_term_ = nullptr;
+  QLineEdit* event_sale_price_ = nullptr;
+  QLineEdit* event_adjusted_basis_ = nullptr;
+  QLineEdit* event_selling_costs_ = nullptr;
+  QCheckBox* event_primary_res_ = nullptr;
+  QCheckBox* event_sec121_ = nullptr;
+  QLineEdit* event_linked_mort_id_ = nullptr;
+  QPushButton* event_update_ = nullptr;
+  QPushButton* event_remove_ = nullptr;
+
+    // Brokerage controls (on the Brokerage tab).
   QPushButton* brokerage_remove_ = nullptr;
 
   // Variants controls (on the Variants tab).
