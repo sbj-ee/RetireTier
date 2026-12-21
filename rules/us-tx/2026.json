@@ -1,0 +1,47 @@
+{
+  "$schema": "../schema/rules.schema.json",
+  "schema_version": 1,
+  "jurisdiction": "us-tx",
+  "tax_year": 2026,
+  "status": "published",
+  "description": "Texas 2026 individual income tax: 0% rate. The Texas Constitution prohibits the legislature from imposing a tax on the net incomes of individuals.",
+  "references": {
+    "tx-const-art8-s24a": {
+      "ref_id": "tx-const-art8-s24a",
+      "source_type": "other_official",
+      "title": "Texas Constitution, Article VIII, Section 24-a: Individual Income Tax Prohibited",
+      "document_id": "Tex. Const. art. VIII, § 24-a",
+      "publisher": "Texas Legislature",
+      "url": "https://tcss.legis.texas.gov/resources/CN/htm/CN.8/CN.8.24-a.htm",
+      "effective_tax_year": 2026,
+      "retrieved": "2026-12-21",
+      "locator": "Art. VIII, § 24-a: legislature may not impose a tax on the net incomes of individuals"
+    },
+    "tx-comptroller-taxes": {
+      "ref_id": "tx-comptroller-taxes",
+      "source_type": "other_official",
+      "title": "Texas Taxes",
+      "document_id": "Texas Comptroller: Taxes",
+      "publisher": "Texas Comptroller of Public Accounts",
+      "url": "https://comptroller.texas.gov/taxes/",
+      "effective_tax_year": 2026,
+      "retrieved": "2026-12-21",
+      "locator": "Texas has no individual income tax"
+    }
+  },
+  "rules": [
+    {
+      "rule_id": "tx.income_tax.rate",
+      "value": "0",
+      "unit": "rate",
+      "effective_year": 2026,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "tx-const-art8-s24a",
+        "tx-comptroller-taxes"
+      ],
+      "locator": "Tex. Const. art. VIII, § 24-a: 0% individual income tax"
+    }
+  ]
+}

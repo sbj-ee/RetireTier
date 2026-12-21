@@ -17,13 +17,13 @@ coverage before Medicare and the premium tax credit).
 
 | Field | Meaning |
 |---|---|
-| `start_year`, `end_year` | First and last plan year (inclusive). Federal rules exist from 2026 (RMD and Social Security rules); Wisconsin from 2026. |
+| `start_year`, `end_year` | First and last plan year (inclusive). Federal rules exist from 2026 (partial 2025); Wisconsin from 2026; Arizona, Florida, Tennessee, and Texas from 2025. |
 | `filing_status` | `single`, `mfj`, `mfs`, `hoh` or `qss`; the same every year until a death. `lived_with_spouse` for `mfs`. |
 | `survivor_filing_status` | After a death: `single` (default) or `qss` (only with a dependent child; used for the two years after the year of death, then `single`). |
 | `people` | One person, or two for `mfj` (primary first). |
 | `recurring_income` | Household income outside the plan's accounts and Social Security (nominal, not grown): `wages`, `taxable_interest`, `us_government_interest`, `tax_exempt_interest`, `tax_exempt_interest_wi_exempt`, `pensions_annuities`, `other_ordinary_income`, `adjustments`, `ordinary_dividends`, `qualified_dividends` (part of `ordinary_dividends`), `long_term_capital_gains`, `short_term_capital_gains` (net gains received in cash, non-negative). Each field may be a constant string amount (the same every year) or a year-by-year map `{"2026": "90000", "2027": "45000"}` (unlisted years are 0). |
 | `capital_loss_carryover` | Capital loss carryovers into `start_year`, as positive amounts: `short_term`, `long_term` (federal, Schedule D lines 6 and 14) and `wi_short_term`, `wi_long_term` (Wisconsin keeps its own, Schedule WD lines 7 and 16). Default 0. |
-| `state` | `"us-wi"` or omitted. `wisconsin_exclude_conversions: true` takes the conservative reading of the 67+ subtraction. |
+| `state` | `"us-wi"` (Wisconsin), `"us-az"` (Arizona), `"us-fl"` (Florida), `"us-tn"` (Tennessee), `"us-tx"` (Texas), or omitted (federal only). `wisconsin_exclude_conversions: true` applies only to `"us-wi"` and takes the conservative reading of Wisconsin's 67+ subtraction. |
 | `deductions` | Expenses that can be itemized: federal Schedule A, and Wisconsin's itemized deduction, school property tax and homestead credits (below). |
 | `wisconsin_credits` | Rent, for Wisconsin's school property tax and homestead credits (below). Needs `state` `"us-wi"`. |
 | `conversions` | Roth conversion strategy (below). |

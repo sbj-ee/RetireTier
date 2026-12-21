@@ -1,0 +1,47 @@
+{
+  "$schema": "../schema/rules.schema.json",
+  "schema_version": 1,
+  "jurisdiction": "us-tn",
+  "tax_year": 2026,
+  "status": "published",
+  "description": "Tennessee 2026 individual income tax: 0% rate. Tennessee imposes no tax on earned income, retirement distributions, Social Security, or capital gains; the Hall Income Tax on interest and dividends was fully repealed effective January 1, 2021.",
+  "references": {
+    "tn-stat-67-2-102": {
+      "ref_id": "tn-stat-67-2-102",
+      "source_type": "other_official",
+      "title": "Tenn. Code Ann. § 67-2-102: Repeal of the Hall Income Tax (effective January 1, 2021)",
+      "document_id": "Tenn. Code Ann. § 67-2-102",
+      "publisher": "Tennessee General Assembly",
+      "url": "https://www.tn.gov/revenue/taxes/hall-income-tax.html",
+      "effective_tax_year": 2021,
+      "retrieved": "2026-12-21",
+      "locator": "Hall Income Tax repealed for tax periods beginning on or after January 1, 2021"
+    },
+    "tn-dor-hall-repeal": {
+      "ref_id": "tn-dor-hall-repeal",
+      "source_type": "other_official",
+      "title": "Hall Income Tax",
+      "document_id": "Tennessee DOR: Hall Income Tax",
+      "publisher": "Tennessee Department of Revenue",
+      "url": "https://www.tn.gov/revenue/taxes/hall-income-tax.html",
+      "effective_tax_year": 2026,
+      "retrieved": "2026-12-21",
+      "locator": "Overview: Hall income tax fully repealed effective January 1, 2021; no individual income tax"
+    }
+  },
+  "rules": [
+    {
+      "rule_id": "tn.income_tax.rate",
+      "value": "0",
+      "unit": "rate",
+      "effective_year": 2026,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "tn-stat-67-2-102",
+        "tn-dor-hall-repeal"
+      ],
+      "locator": "0% individual income tax rate (Hall Income Tax repealed effective January 1, 2021)"
+    }
+  ]
+}

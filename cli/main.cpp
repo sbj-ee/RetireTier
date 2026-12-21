@@ -53,6 +53,7 @@
 #include "retiretier/household_taxes.hpp"
 #include "retiretier/plan.hpp"
 #include "retiretier/citations.hpp"
+#include "retiretier/state_tax.hpp"
 #include "retiretier/wisconsin_tax.hpp"
 #include "retiretier/projection.hpp"
 #include "retiretier/report.hpp"
@@ -1309,16 +1310,27 @@ int main(int argc, char** argv) {
     if (args[0] == "household" && args.size() >= 3) {
       std::vector<std::string> rest(args.begin(), args.end());
       retiretier::WisconsinOptions wi_options;
+      std::string state_jur = "us-wi";
       const auto flag = std::find(rest.begin(), rest.end(), "--wi-exclude-conversions");
       if (flag != rest.end()) {
         wi_options.roth_conversions_qualify_for_retirement_subtraction = false;
         rest.erase(flag);
       }
+      const auto state_flag = std::find(rest.begin(), rest.end(), "--state");
+      if (state_flag != rest.end()) {
+        if (state_flag + 1 == rest.end()) return usage();
+        state_jur = *(state_flag + 1);
+        if (!retiretier::is_supported_state(state_jur)) {
+          throw std::invalid_argument("unsupported --state: " + state_jur +
+                                      " (supported: us-wi, us-az, us-fl, us-tn, us-tx)");
+        }
+        rest.erase(state_flag, state_flag + 2);
+      }
       retiretier::ProjectionAssumptions a;
       if (!parse_assumptions(rest, 3, a)) return usage();
       const auto household = read_household(args[2]);
       const auto rs = retiretier::resolve_rules(args[1], "us-federal", household.tax_year, a);
-      const auto wi_rules = retiretier::resolve_rules(args[1], "us-wi", household.tax_year, a);
+      const auto wi_rules = retiretier::resolve_rules(args[1], state_jur, household.tax_year, a);
       retiretier::Trace trace;
       const retiretier::Rules wi_view{wi_rules, trace};
       const auto taxes = retiretier::household_taxes(retiretier::Rules{rs, trace}, &wi_view, household, wi_options);
@@ -1411,6 +1423,36 @@ int main(int argc, char** argv) {
         line("loss carryover to next, long", t.capital_loss_carryover_long_next);
       }
 
+      if (state_jur != "us-wi") {
+        const std::string sname(retiretier::state_display_name(state_jur));
+        std::cout << state_jur << " (" << sname << ") " << h.tax_year << " (rules: " << wi_rules.status();
+        if (wi_rules.projected_from()) std::cout << " from " << *wi_rules.projected_from();
+        std::cout << ")\n";
+        line("federal AGI", w.federal_agi);
+        if (state_jur == "us-az") {
+          if (w.addition_state_municipal_interest > zero) {
+            line("+ non-AZ municipal interest", w.addition_state_municipal_interest);
+          }
+          line("- taxable Social Security", w.subtraction_social_security);
+          if (w.subtraction_us_government_interest > zero) {
+            line("- U.S. government interest", w.subtraction_us_government_interest);
+          }
+          line("Arizona income", w.wisconsin_income);
+          line("standard deduction", w.standard_deduction);
+          if (w.exemptions > zero) line("age 65+ exemption", w.exemptions);
+          line("taxable income", w.taxable_income);
+          line("Arizona tax (2.5% flat)", w.tax);
+        } else {
+          line((sname + " tax (0% rate)").c_str(), w.tax);
+        }
+        line(("total federal + " + sname).c_str(), t.total_federal_tax() + w.tax);
+        for (const auto& use : trace.uses()) {
+          std::cout << "  used " << use.rule_id << " (" << use.kind << ", " << use.jurisdiction << ' '
+                    << use.rules_tax_year << (use.stale ? ", STALE" : "") << ")\n";
+          if (!use.method.empty()) std::cout << "      " << use.method << '\n';
+        }
+        return 0;
+      }
       std::cout << "wisconsin " << h.tax_year << " (rules: " << wi_rules.status();
       if (wi_rules.projected_from()) std::cout << " from " << *wi_rules.projected_from();
       std::cout << ")\n";

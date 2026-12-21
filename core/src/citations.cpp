@@ -1,4 +1,5 @@
 #include "retiretier/citations.hpp"
+#include "retiretier/state_tax.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -108,6 +109,10 @@ std::string short_jurisdiction(const std::string& j) {
 
 std::string topic_for_rule_id(const std::string& rule_id) {
   if (starts_with(rule_id, "wi.")) return "Wisconsin State Tax";
+  if (starts_with(rule_id, "az.")) return "Arizona State Tax";
+  if (starts_with(rule_id, "tn.")) return "Tennessee State Tax";
+  if (starts_with(rule_id, "fl.")) return "Florida State Tax";
+  if (starts_with(rule_id, "tx.")) return "Texas State Tax";
   if (starts_with(rule_id, "irmaa.") || starts_with(rule_id, "medicare.")) return "Medicare & IRMAA";
   if (starts_with(rule_id, "fica.") || rule_id == "ss.max_taxable_earnings") return "Payroll (FICA)";
   if (starts_with(rule_id, "rmd.") || starts_with(rule_id, "qcd.")) return "RMDs & QCDs";
@@ -120,7 +125,12 @@ std::string topic_for_rule_id(const std::string& rule_id) {
 
 std::string topic_for_rule_ids(const std::vector<std::string>& rule_ids, const std::string& jurisdiction) {
   if (rule_ids.empty()) {
-    return jurisdiction == "us-wi" ? "Wisconsin State Tax" : "General";
+    if (jurisdiction == "us-wi") return "Wisconsin State Tax";
+    if (jurisdiction == "us-az") return "Arizona State Tax";
+    if (jurisdiction == "us-tn") return "Tennessee State Tax";
+    if (jurisdiction == "us-fl") return "Florida State Tax";
+    if (jurisdiction == "us-tx") return "Texas State Tax";
+    return "General";
   }
   std::map<std::string, int> counts;
   for (const auto& id : rule_ids) ++counts[topic_for_rule_id(id)];
@@ -736,6 +746,47 @@ CalculationExplanation explain_year_metric(const Plan& plan, const PlanResult& r
       if (!y.state) {
         ex.formula_summary = "No state tax rules are configured for this plan.";
         ex.steps.push_back({"State income tax", "$0", "Plan has no state set"});
+      } else if (state_jur == "us-tn" || state_jur == "us-fl" || state_jur == "us-tx") {
+        const std::string name(state_display_name(state_jur));
+        ex.formula_summary = name + " imposes no individual income tax (0% rate on earned income, retirement "
+                                    "distributions, Social Security, and capital gains).";
+        ex.steps.push_back({"Federal AGI", format_usd(y.state->federal_agi), ""});
+        ex.steps.push_back({name + " income tax", "$0", "0% statutory/constitutional rate"});
+        ex.citations = catalog.for_rule_prefixes(
+            state_jur, state_rule_year, {std::string(state_primary_rule_prefix(state_jur))});
+      } else if (state_jur == "us-az") {
+        const auto& st = *y.state;
+        ex.formula_summary =
+            "Arizona Form 140 income tax: starts from federal AGI, adds non-Arizona municipal interest, subtracts "
+            "Social Security benefits and U.S. government interest, subtracts the Arizona standard deduction and "
+            "age-65+ exemptions ($2,100 per person), and applies the flat 2.5% tax rate.";
+        ex.steps.push_back({"Federal AGI", format_usd(st.federal_agi), "Starting point for Arizona Form 140"});
+        if (st.addition_state_municipal_interest > Money{}) {
+          ex.steps.push_back({"Non-Arizona municipal interest",
+                              "+" + format_usd(st.addition_state_municipal_interest), "A.R.S. § 43-1021(3)"});
+        }
+        if (st.subtraction_social_security > Money{}) {
+          ex.steps.push_back({"Social Security subtraction", "-" + format_usd(st.subtraction_social_security),
+                              "A.R.S. § 43-1022(10)"});
+        }
+        if (st.subtraction_us_government_interest > Money{}) {
+          ex.steps.push_back({"U.S. government interest subtraction",
+                              "-" + format_usd(st.subtraction_us_government_interest), "A.R.S. § 43-1022(4)"});
+        }
+        ex.steps.push_back({"Arizona income", format_usd(st.wisconsin_income), "After additions & subtractions"});
+        ex.steps.push_back({"Arizona standard deduction", "-" + format_usd(st.standard_deduction),
+                            "Conforms to federal basic standard deduction"});
+        if (st.exemptions > Money{}) {
+          ex.steps.push_back({"Age 65+ exemption", "-" + format_usd(st.exemptions), "A.R.S. § 43-1023(E)"});
+        }
+        ex.steps.push_back({"Arizona taxable income", format_usd(st.taxable_income), ""});
+        ex.steps.push_back({"Arizona tax (2.5% flat)", format_usd(st.tax), "A.R.S. § 43-1011"});
+        std::vector<std::string> pfxs = {"az.income_tax.rate", "az.standard_deduction"};
+        if (st.subtraction_social_security > Money{}) pfxs.push_back("az.social_security");
+        if (st.subtraction_us_government_interest > Money{}) pfxs.push_back("az.us_government_interest");
+        if (st.addition_state_municipal_interest > Money{}) pfxs.push_back("az.municipal_interest");
+        if (st.exemptions > Money{}) pfxs.push_back("az.exemption.age_65");
+        ex.citations = catalog.for_rule_prefixes(state_jur, state_rule_year, pfxs);
       } else {
         const auto& st = *y.state;
         ex.formula_summary =
@@ -847,7 +898,7 @@ CalculationExplanation explain_year_metric(const Plan& plan, const PlanResult& r
                                                {"fed.brackets", "fed.standard_deduction", "niit.", "irmaa."});
       if (y.state) {
         append_unique_citations(ex.citations,
-                                catalog.for_rule_prefixes(state_jur, state_rule_year, {"wi.brackets"}));
+                                catalog.for_rule_prefixes(state_jur, state_rule_year, {std::string(state_primary_rule_prefix(state_jur))}));
       }
       if (y.payroll_tax > Money{}) {
         append_unique_citations(ex.citations, catalog.for_rule_prefixes("us-federal", fed_rule_year, {"fica."}));
@@ -951,8 +1002,9 @@ CalculationExplanation explain_year_metric(const Plan& plan, const PlanResult& r
       ex.steps.push_back({"Federally taxable Social Security", format_usd(y.federal.taxable_social_security),
                           "Included in federal AGI"});
       if (y.state && y.state->subtraction_social_security > Money{}) {
-        ex.steps.push_back({"Wisconsin exemption", "-" + format_usd(y.state->subtraction_social_security),
-                            "Wisconsin fully exempts Social Security"});
+        const std::string sname(state_display_name(state_jur));
+        ex.steps.push_back({sname + " exemption", "-" + format_usd(y.state->subtraction_social_security),
+                            sname + " fully exempts Social Security"});
       }
       ex.citations = catalog.for_rule_prefixes("us-federal", fed_rule_year,
                                                {"ss.base_amount", "ss.adjusted_base_amount", "ss.inclusion_rate",

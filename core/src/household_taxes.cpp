@@ -1,4 +1,5 @@
 #include "retiretier/household_taxes.hpp"
+#include "retiretier/state_tax.hpp"
 
 #include <utility>
 
@@ -14,7 +15,7 @@ HouseholdTaxes with_state(Rules federal_rules, Rules state_rules, const Househol
   HouseholdTaxes out;
   out.household = household;
   out.household.expenses.state_income_tax = Money{};
-  out.state = wisconsin_household_tax(state_rules, state_household, first, wi_options, owes_federal_amt);
+  out.state = state_household_tax(state_rules, state_household, first, wi_options, owes_federal_amt);
   // A given itemized_deductions total already has whatever taxes it has.
   if (out.state->net_tax == Money{} || household.itemized_deductions) {
     out.federal = first;

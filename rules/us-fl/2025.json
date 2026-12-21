@@ -1,0 +1,47 @@
+{
+  "$schema": "../schema/rules.schema.json",
+  "schema_version": 1,
+  "jurisdiction": "us-fl",
+  "tax_year": 2025,
+  "status": "published",
+  "description": "Florida 2025 individual income tax: 0% rate. The Florida Constitution prohibits any tax upon the income of natural persons who are residents or citizens of the state.",
+  "references": {
+    "fl-const-art7-s5": {
+      "ref_id": "fl-const-art7-s5",
+      "source_type": "other_official",
+      "title": "Florida Constitution, Article VII, Section 5: Estate, inheritance and income taxes",
+      "document_id": "Fla. Const. art. VII, § 5",
+      "publisher": "Florida Legislature",
+      "url": "https://www.leg.state.fl.us/statutes/index.cfm?submenu=3",
+      "effective_tax_year": 2025,
+      "retrieved": "2026-12-21",
+      "locator": "Art. VII, § 5(a): no tax upon the income of natural persons who are residents or citizens of the state"
+    },
+    "fl-dor-taxes": {
+      "ref_id": "fl-dor-taxes",
+      "source_type": "other_official",
+      "title": "Florida Taxes and Fees",
+      "document_id": "Florida DOR: Taxes and Fees",
+      "publisher": "Florida Department of Revenue",
+      "url": "https://floridarevenue.com/taxes/taxesfees/Pages/default.aspx",
+      "effective_tax_year": 2025,
+      "retrieved": "2026-12-21",
+      "locator": "Florida does not impose a personal income tax"
+    }
+  },
+  "rules": [
+    {
+      "rule_id": "fl.income_tax.rate",
+      "value": "0",
+      "unit": "rate",
+      "effective_year": 2025,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "fl-const-art7-s5",
+        "fl-dor-taxes"
+      ],
+      "locator": "Fla. Const. art. VII, § 5(a): 0% personal income tax"
+    }
+  ]
+}

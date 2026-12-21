@@ -7,9 +7,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
-- **Cashflow Sankey chart:** Year-by-year household cashflow Sankey diagram (`build_year_sankey` in `core/` with balanced integer-cent inflows and outflows) integrated into the Qt 6 desktop app (Charts -> Cashflow Sankey, with year picker/slider, nominal/real toggle, light/dark themes, hover tooltips, PNG export, and zero idle repaints) and the self-contained HTML report (inline SVG, zero network loads).
-
-## [Unreleased]
+- **Cashflow Sankey chart:** Year-by-year household cashflow Sankey diagram (`build_year_sankey` in `core/` with balanced integer-cent inflows and outflows) integrated into the Qt 6 desktop app (Charts → Cashflow Sankey, with year picker/slider, nominal/real toggle, light/dark themes, hover tooltips, PNG export, and zero idle repaints) and the self-contained HTML report (inline SVG, zero network loads).
+- **Additional state tax packs (`us-tn`, `us-fl`, `us-tx`, `us-az`):** Cited rules-as-data packs for 2025, 2026, and 2027 covering Tennessee (0%, Hall Income Tax repealed effective Jan 1, 2021), Florida (0%, Fla. Const. art. VII, § 5), Texas (0%, Tex. Const. art. VIII, § 24-a), and Arizona (flat 2.5% under A.R.S. § 43-1011, 100% Social Security exemption under A.R.S. § 43-1022(10), U.S. government interest subtraction under A.R.S. § 43-1022(4), non-Arizona municipal interest addition under A.R.S. § 43-1021(3), $2,100 per-person age-65+ exemption under A.R.S. § 43-1023(E), and federal-conforming basic standard deduction under A.R.S. § 43-1041). Wired through core state tax calculation, citation explanations, CLI (`plan`, `compare`, `report`, and `household --state`), HTML/PDF reports, and the Qt 6 desktop app State selector.
 
 ## [0.21.0] - 2026-12-21
 
