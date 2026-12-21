@@ -41,6 +41,7 @@
 #include <QTableWidget>
 #include <QTextBrowser>
 #include "passphrase_dialog.hpp"
+#include "pdf_report.hpp"
 #include "privacy_dialog.hpp"
 #ifndef _WIN32
 #include <sys/stat.h>
@@ -2382,6 +2383,121 @@ class AppTest : public QObject {
     w2.set_privacy_policy(PrivacyPolicy{});
     QVERIFY(w2.privacy_policy().network.is_fully_offline());
     QCOMPARE(w2.network_badge()->text(), QStringLiteral("Offline"));
+  }
+
+  void pdf_report_fits_the_page() {
+    // Every example plan, and one stretched to 50 years so its tables run
+    // over several pages: each section fits the page width, the year tables
+    // keep their full size, and the file is a PDF.
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QStringList plans;
+    for (const char* name : {"example-plan", "example-compare", "example-brokerage", "example-aca"}) {
+      plans << kSource + QStringLiteral("/docs/%1.json").arg(QString::fromLatin1(name));
+    }
+    {
+      auto doc = read(kSource + QStringLiteral("/docs/example-brokerage.json"));
+      doc["end_year"] = doc["start_year"].get<int>() + 49;
+      const QString path = dir.filePath(QStringLiteral("long.json"));
+      write(path, doc);
+      plans << path;
+    }
+    int long_pages = 0;
+    for (const auto& plan : plans) {
+      const auto result = run_plan_file(plan, kRules);
+      QVERIFY2(result, qPrintable(plan));
+      for (int selected : {0, static_cast<int>(result->plans.size()) - 1}) {
+        const QString out = dir.filePath(QStringLiteral("report-%1.pdf").arg(selected));
+        PdfReportLayout layout;
+        QString err;
+        QVERIFY2(write_pdf_report(out, PdfReportRequest{result.get(), selected, false}, &err, &layout),
+                 qPrintable(err));
+        QFile f(out);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QVERIFY(f.read(5) == "%PDF-");
+        QVERIFY2(layout.max_text_width <= layout.body_width,
+                 qPrintable(QStringLiteral("%1: %2 > %3").arg(plan).arg(layout.max_text_width).arg(layout.body_width)));
+        QCOMPARE(layout.table_point_size, 8.5);
+        QVERIFY(layout.pages >= 3);  // summary, charts, figures
+        QCOMPARE(layout.sections.contains(QStringLiteral("Strategies compared")), result->plans.size() > 1);
+        if (plan.endsWith(QStringLiteral("long.json"))) long_pages = layout.pages;
+      }
+    }
+    QVERIFY(long_pages >= 5);  // the 50-year tables run on
+  }
+
+  void pdf_report_content() {
+    const auto result = run_plan_file(kSource + QStringLiteral("/docs/example-compare.json"), kRules);
+    QVERIFY(result);
+    QVERIFY(result->plans.size() > 1);
+    const PdfReportRequest q{result.get(), 1, false};
+    const auto& r = result->nominal[1];
+
+    const QString summary = pdf_summary_html(q);
+    QVERIFY(summary.contains(QStringLiteral("Summary: %1").arg(QString::fromStdString(result->plans[1].name).toHtmlEscaped())));
+    QVERIFY(summary.contains(dollars(ending_value(r))));
+    QVERIFY(summary.contains(dollars(r.total)));
+    QVERIFY(summary.contains(QStringLiteral("Compared with %1").arg(QString::fromStdString(result->plans[0].name))));
+    QVERIFY(summary.contains(QStringLiteral("Strategies compared")));
+    for (const auto& np : result->plans) QVERIFY(summary.contains(QString::fromStdString(np.name).toHtmlEscaped()));
+
+    const QStringList tables = pdf_year_tables_html(q);
+    QCOMPARE(tables.size(), 2);
+    for (const char* col : {"RMDs", "Converted", "AGI", "Federal", "State", "IRMAA"}) {
+      QVERIFY2(tables[0].contains(QString::fromLatin1(col)), col);
+    }
+    for (const char* col : {"Spending", "Unfunded", "Traditional<br>end", "Roth<br>end", "Federal rules"}) {
+      QVERIFY2(tables[1].contains(QString::fromLatin1(col)), col);
+    }
+    for (const auto& y : r.years) {
+      QVERIFY(tables[0].contains(dollars(y.total_tax)));
+      QVERIFY(tables[0].contains(QStringLiteral(">%1<").arg(y.year)));
+    }
+
+    // Start-year dollars, when the window shows them.
+    if (!result->real.empty()) {
+      const QString real = pdf_summary_html(PdfReportRequest{result.get(), 1, true});
+      QVERIFY(real.contains(QStringLiteral("In %1 dollars").arg(result->plans[1].plan.start_year)));
+      QVERIFY(real.contains(dollars(ending_value(result->real[1]))));
+    }
+
+    // Nothing to export.
+    QString err;
+    QVERIFY(!write_pdf_report(QDir::temp().filePath(QStringLiteral("never.pdf")), PdfReportRequest{result.get(), 9, false},
+                              &err));
+    QVERIFY(!err.isEmpty());
+  }
+
+  void pdf_report_from_the_window() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("plan.json"));
+    QVERIFY(QFile::copy(kSource + QStringLiteral("/docs/example-compare.json"), path));
+    MainWindow w(kRules);
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    w.open(path);
+    QVERIFY(done.wait(20000));
+
+    QAction* action = nullptr;
+    for (QAction* a : w.menuBar()->actions().first()->menu()->actions()) {
+      if (a->text().contains(QStringLiteral("PDF"))) action = a;
+    }
+    QVERIFY(action);
+    QVERIFY(action->isEnabled());
+
+    const QString out = dir.filePath(QStringLiteral("report.pdf"));
+    QString err;
+    QVERIFY2(w.export_pdf_report_to(out, &err), qPrintable(err));
+    QVERIFY(QFileInfo(out).size() > 0);
+
+    // A PDF can't be encrypted, so encrypted-only exports refuse it.
+    PrivacyPolicy strict{};
+    strict.encrypted_only_exports = true;
+    w.set_privacy_policy(strict);
+    const QString blocked = dir.filePath(QStringLiteral("blocked.pdf"));
+    QVERIFY(!w.export_pdf_report_to(blocked, &err));
+    QVERIFY(err.contains(QStringLiteral("encrypted-only"), Qt::CaseInsensitive));
+    QVERIFY(!QFile::exists(blocked));
+    w.set_privacy_policy(PrivacyPolicy{});
   }
 
   void encrypted_only_exports_and_backups() {

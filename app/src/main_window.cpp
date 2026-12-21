@@ -1,4 +1,5 @@
 #include "main_window.hpp"
+#include "pdf_report.hpp"
 
 #include <algorithm>
 
@@ -238,6 +239,8 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   export_encrypted_report_action_ =
       file->addAction(tr("Export Encrypted HTML Report…"), this, [this] { export_report_dialog(true); });
   export_encrypted_report_action_->setEnabled(false);
+  export_pdf_action_ = file->addAction(tr("Export &PDF Report…"), this, [this] { export_pdf_dialog(); });
+  export_pdf_action_->setEnabled(false);
   file->addSeparator();
   change_passphrase_action_ = file->addAction(tr("Change &Passphrase…"), this, [this] { change_passphrase_dialog(); });
   change_passphrase_action_->setEnabled(false);
@@ -1191,6 +1194,7 @@ void MainWindow::update_security_ui() {
   if (create_backup_action_) create_backup_action_->setEnabled(has_plan && !locked_);
   if (export_report_action_) export_report_action_->setEnabled(has_results && !locked_);
   if (export_encrypted_report_action_) export_encrypted_report_action_->setEnabled(has_results && !locked_);
+  if (export_pdf_action_) export_pdf_action_->setEnabled(has_results && !locked_);
   if (change_passphrase_action_) change_passphrase_action_->setEnabled(has_plan && encrypted_ && !locked_);
   if (forget_keychain_action_) {
     forget_keychain_action_->setEnabled(has_plan && encrypted_ && keychain_ && keychain_->is_available());
@@ -1578,35 +1582,10 @@ void MainWindow::fill_stress() {
 }
 
 void MainWindow::fill_charts(const Plan& plan, const PlanResult& r) {
-  std::vector<int> years;
-  ChartSeries trad{tr("Traditional"), 0, {}}, roth{tr("Roth"), 1, {}}, brokerage{tr("Brokerage"), 2, {}},
-      cash{tr("Cash"), 3, {}};
-  ChartSeries federal{tr("Federal"), 0, {}}, state{tr("State"), 1, {}}, irmaa{tr("IRMAA"), 2, {}};
-  for (const auto& y : r.years) {
-    years.push_back(y.year);
-    Money t, ro;
-    for (const auto& p : y.people) {
-      t += p.traditional_end;
-      ro += p.roth_end;
-    }
-    trad.cents.push_back(t.cents());
-    roth.cents.push_back(ro.cents());
-    brokerage.cents.push_back(y.brokerage_end.cents());
-    cash.cents.push_back(y.cash_end.cents());
-    federal.cents.push_back(y.federal.total_federal_tax().cents());
-    state.cents.push_back(y.state ? y.state->tax.cents() : 0);
-    irmaa.cents.push_back(y.irmaa_surcharge.cents());
-  }
-  const bool any_brokerage = plan.has_brokerage() ||
-                             std::any_of(brokerage.cents.begin(), brokerage.cents.end(), [](qint64 c) { return c > 0; });
-  const bool any_cash = plan.spending.has_value() ||
-                        std::any_of(cash.cents.begin(), cash.cents.end(), [](qint64 c) { return c > 0; });
-  std::vector<ChartSeries> balances{trad, roth};
-  if (any_brokerage) balances.push_back(brokerage);
-  if (any_cash) balances.push_back(cash);
+  ChartPair series = chart_series(plan, r);
   const QString units = showing_real() ? tr(" (%1 dollars)").arg(plan.start_year) : QString();
-  balances_chart_->set_data(tr("Balances at the end of each year") + units, years, std::move(balances));
-  tax_chart_->set_data(tr("Tax each year") + units, years, {federal, state, irmaa});
+  balances_chart_->set_data(tr("Balances at the end of each year") + units, series.years, std::move(series.balances));
+  tax_chart_->set_data(tr("Tax each year") + units, series.years, std::move(series.taxes));
   charts_note_->setText(r.irmaa_unknown ? tr("IRMAA is unknown in some years (no MAGI on record) and shows as $0 "
                                              "there. Hover a year for its figures; the year-by-year tab has them all.")
                                         : tr("Hover a year for its figures; the year-by-year tab has them all."));
@@ -1796,24 +1775,7 @@ void MainWindow::fill_summary(const Plan& plan, const PlanResult& r) {
     balances += tr(", brokerage %1").arg(dollars(r.ending_brokerage));
   }
   summary_balances_->setText(balances);
-  QStringList notes;
-  if (r.irmaa_unknown) notes << tr("IRMAA is unknown for years with no MAGI on record; add magi_history.");
-  if (r.any_projected_rules) notes << tr("Some years use projected rules (see the year-by-year notes and rules_growth).");
-  if (r.estate_over_exclusion_from) {
-    notes << tr("From %1 the estate is over the federal estate tax exclusion. Estate tax isn't modeled: see the "
-                "year-by-year notes, and an estate attorney.")
-                 .arg(*r.estate_over_exclusion_from);
-  }
-  if (std::any_of(r.years.begin(), r.years.end(),
-                  [](const PlanYear& y) { return y.state && y.state->itemized_limitation > Money{}; })) {
-    notes << tr("Wisconsin's IRC 68 limitation reduces the itemized deduction credit in some years; its applicable "
-                "amounts are RetireTier's estimate until DOR publishes them (see the year-by-year notes).");
-  }
-  if (r.total_premium_tax_credit > Money{}) {
-    notes << tr("Marketplace: premiums less the credit %1, premium tax credit %2.")
-                 .arg(dollars(r.total_health_premiums), dollars(r.total_premium_tax_credit));
-  }
-  if (real) notes << tr("The year-by-year notes quote nominal amounts.");
+  const QStringList notes = plan_summary_notes(r, real);
   summary_notes_->setText(notes.isEmpty() ? tr("None.") : notes.join(QLatin1Char('\n')));
 }
 
@@ -1993,6 +1955,40 @@ bool MainWindow::export_report_to(const QString& out_path, bool encrypt, const S
     return false;
   }
   return true;
+}
+
+bool MainWindow::export_pdf_report_to(const QString& out_path, QString* error_out) {
+  if (!result_ || locked_) {
+    if (error_out) *error_out = tr("No unlocked plan results are available to export.");
+    return false;
+  }
+  try {
+    require_plaintext_export_allowed(privacy_policy_, "unencrypted PDF report export");
+  } catch (const EncryptedOnlyExportError& e) {
+    if (error_out) *error_out = QString::fromUtf8(e.what());
+    return false;
+  }
+  const PdfReportRequest request{result_.get(), std::max(0, plan_picker_->currentIndex()), showing_real()};
+  if (!write_pdf_report(out_path, request, error_out)) return false;
+  status_->setText(tr("Exported PDF report: %1").arg(QFileInfo(out_path).fileName()));
+  return true;
+}
+
+void MainWindow::export_pdf_dialog() {
+  if (!result_ || locked_) return;
+  if (privacy_policy_.encrypted_only_exports) {
+    QMessageBox::information(this, tr("Export PDF report"),
+                             tr("Encrypted-only exports are on (File > Privacy Preferences), and a PDF can't be "
+                                "encrypted. Use Export Encrypted HTML Report instead."));
+    return;
+  }
+  const QFileInfo fi(session_.path());
+  const QString suggested = QDir(fi.absolutePath()).filePath(fi.completeBaseName() + QStringLiteral("-report.pdf"));
+  QString out = QFileDialog::getSaveFileName(this, tr("Export PDF report"), suggested, tr("PDF documents (*.pdf)"));
+  if (out.isEmpty()) return;
+  if (!out.endsWith(QStringLiteral(".pdf"), Qt::CaseInsensitive)) out += QStringLiteral(".pdf");
+  QString err;
+  if (!export_pdf_report_to(out, &err)) QMessageBox::warning(this, tr("Export failed"), err);
 }
 
 void MainWindow::create_backup_dialog() {

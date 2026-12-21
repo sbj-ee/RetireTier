@@ -1,5 +1,7 @@
 #include "chart.hpp"
 
+#include <QCoreApplication>
+
 #include <QEvent>
 #include <QMouseEvent>
 #include <QPainter>
@@ -568,6 +570,38 @@ void RangeChart::leaveEvent(QEvent*) {
     hovered_ = -1;
     update();
   }
+}
+
+ChartPair chart_series(const Plan& plan, const PlanResult& r) {
+  const auto tr = [](const char* t) { return QCoreApplication::translate("MainWindow", t); };
+  ChartPair out;
+  ChartSeries trad{tr("Traditional"), 0, {}}, roth{tr("Roth"), 1, {}}, brokerage{tr("Brokerage"), 2, {}},
+      cash{tr("Cash"), 3, {}};
+  ChartSeries federal{tr("Federal"), 0, {}}, state{tr("State"), 1, {}}, irmaa{tr("IRMAA"), 2, {}};
+  for (const auto& y : r.years) {
+    out.years.push_back(y.year);
+    Money t, ro;
+    for (const auto& p : y.people) {
+      t += p.traditional_end;
+      ro += p.roth_end;
+    }
+    trad.cents.push_back(t.cents());
+    roth.cents.push_back(ro.cents());
+    brokerage.cents.push_back(y.brokerage_end.cents());
+    cash.cents.push_back(y.cash_end.cents());
+    federal.cents.push_back(y.federal.total_federal_tax().cents());
+    state.cents.push_back(y.state ? y.state->tax.cents() : 0);
+    irmaa.cents.push_back(y.irmaa_surcharge.cents());
+  }
+  const bool any_brokerage = plan.has_brokerage() ||
+                             std::any_of(brokerage.cents.begin(), brokerage.cents.end(), [](qint64 c) { return c > 0; });
+  const bool any_cash = plan.spending.has_value() ||
+                        std::any_of(cash.cents.begin(), cash.cents.end(), [](qint64 c) { return c > 0; });
+  out.balances = {trad, roth};
+  if (any_brokerage) out.balances.push_back(brokerage);
+  if (any_cash) out.balances.push_back(cash);
+  out.taxes = {federal, state, irmaa};
+  return out;
 }
 
 }  // namespace retiretier::app

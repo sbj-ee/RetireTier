@@ -67,6 +67,9 @@ class MainWindow : public QMainWindow {
                                QString* error_out = nullptr);
   bool export_report_to(const QString& out_path, bool encrypt, const SecureBuffer* passphrase = nullptr,
                         QString* error_out = nullptr);
+  // The selected plan as shown (nominal or start-year dollars) as a PDF.
+  // Refused while exports must be encrypted.
+  bool export_pdf_report_to(const QString& out_path, QString* error_out = nullptr);
   void set_keychain_store_for_test(std::unique_ptr<KeychainStore> store);
   KeychainStore* keychain_store() const { return keychain_.get(); }
   bool open_with_keychain(const QString& path, QString* error_out = nullptr);
@@ -164,6 +167,7 @@ class MainWindow : public QMainWindow {
   void change_passphrase_dialog();
   void create_backup_dialog();
   void export_report_dialog(bool force_encrypted);
+  void export_pdf_dialog();
   void privacy_preferences_dialog();
   void check_for_updates_dialog();
   void about_dialog();
@@ -304,6 +308,7 @@ class MainWindow : public QMainWindow {
   QAction* create_backup_action_ = nullptr;
   QAction* export_report_action_ = nullptr;
   QAction* export_encrypted_report_action_ = nullptr;
+  QAction* export_pdf_action_ = nullptr;
   QAction* forget_keychain_action_ = nullptr;
   QAction* check_for_updates_action_ = nullptr;
 
