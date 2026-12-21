@@ -89,7 +89,7 @@ CashflowSankey build_year_sankey(const PlanYear& y) {
 
   // Right column (Uses, before surplus/reinvestment balancing).
   const Money spending = positive(y.spending);
-  const Money federal_tax = positive(y.federal.total_federal_tax()) + positive(y.payroll_tax);
+  const Money federal_tax = positive(y.federal.total_federal_tax()) + positive(y.payroll_tax) + positive(y.early_withdrawal_penalty);
   const Money state_tax = y.state ? positive(y.state->tax) : Money{};
   const Money healthcare = positive(y.irmaa_surcharge) + positive(y.health_premiums);
   const Money mortgage_events = positive(y.mortgage_payment) + non_reinvest_event_out;

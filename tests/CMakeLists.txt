@@ -12,6 +12,7 @@ add_executable(retiretier-unit-tests
   unit/test_federal_tax.cpp
   unit/test_medicare_irmaa.cpp
   unit/test_rmd.cpp
+  unit/test_early_withdrawal.cpp
   unit/test_social_security_tax.cpp
   unit/test_projection.cpp
   unit/test_filing_and_senior.cpp

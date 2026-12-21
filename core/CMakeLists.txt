@@ -7,6 +7,7 @@ add_library(retiretier-core
   src/irmaa.cpp
   src/medicare.cpp
   src/rmd.cpp
+  src/early_withdrawal.cpp
   src/social_security_tax.cpp
   src/projection.cpp
   src/filing.cpp

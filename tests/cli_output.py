@@ -181,17 +181,22 @@ with tempfile.TemporaryDirectory() as tmp:
     pout = run("compare", RULES, pp_path).stdout
     plines = pout.splitlines()
     header = [l for l in plines if "federal" in l and "total tax" in l][0]
-    check("IRMAA    payroll  total tax" in header, f"compare: payroll column header present: {header}")
+    check("IRMAA    payroll    penalty  total tax" in header, f"compare: payroll & penalty column headers present: {header}")
     row_work = [l for l in plines if l.strip().startswith("work 2026")][0]
-    nums = row_work.split()[2:]  # federal, state, IRMAA, payroll, total_tax, ...
-    fed, state, irmaa, payroll, total_tax = (int(nums[i]) for i in range(5))
+    nums = row_work.split()[2:]  # federal, state, IRMAA, payroll, penalty, total_tax, ...
+    fed, state, irmaa, payroll, penalty, total_tax = (int(nums[i]) for i in range(6))
     check(payroll > 0, f"compare: work 2026 payroll > 0 ({payroll})")
-    check(abs((fed + state + irmaa + payroll) - total_tax) <= 2,
-          f"compare: visible tax columns sum to total tax ({fed}+{state}+{irmaa}+{payroll} vs {total_tax})")
+    check(abs((fed + state + irmaa + payroll + penalty) - total_tax) <= 2,
+          f"compare: visible tax columns sum to total tax ({fed}+{state}+{irmaa}+{payroll}+{penalty} vs {total_tax})")
+    row_ret = [l for l in plines if l.strip().startswith("retired 2026")][0]
+    rnums = row_ret.split()[2:]
+    check(int(rnums[4]) > 0, f"compare: retired 2026 under-59.5 penalty > 0 ({rnums[4]})")
     pcsv = list(csv.DictReader(io.StringIO(run("compare", RULES, pp_path, "--csv").stdout)))
-    check(Decimal(pcsv[0]["federal_tax"]) + Decimal(pcsv[0]["state_tax"]) + Decimal(pcsv[0]["irmaa"])
-          + Decimal(pcsv[0]["payroll_tax"]) == Decimal(pcsv[0]["total_tax"]),
-          "compare csv: tax columns sum exactly to total_tax")
+    for row in pcsv:
+        check(Decimal(row["federal_tax"]) + Decimal(row["state_tax"]) + Decimal(row["irmaa"])
+              + Decimal(row["payroll_tax"]) + Decimal(row["early_withdrawal_penalty"]) == Decimal(row["total_tax"]),
+              f"compare csv: tax columns sum exactly to total_tax ({row['plan']})")
+    check(Decimal(pcsv[1]["early_withdrawal_penalty"]) > 0, "compare csv: retired 2026 has early_withdrawal_penalty > 0")
 
 # 2.3: Stale-rule warnings on stderr without breaking --json or --csv stdout.
 with tempfile.TemporaryDirectory() as tmp:

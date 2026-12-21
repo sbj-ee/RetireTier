@@ -132,6 +132,7 @@ enum class MetricKey {
   FederalTax,
   StateTax,
   PayrollTax,
+  EarlyWithdrawalPenalty,
   Irmaa,
   TotalTax,
   Agi,

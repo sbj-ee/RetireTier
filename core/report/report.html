@@ -912,7 +912,10 @@ table.heat td.short { background: var(--muted-mark); color: var(--text-primary);
     const tax = el("div", { class: "card tile" }, tiles);
     el("div", { class: "label" }, tax, "Lifetime tax");
     el("div", { class: "value" }, tax, dollars(p.totals.tax));
-    el("div", { class: "detail" }, tax, "Federal " + dollars(p.totals.federal) + " · state " + dollars(p.totals.state) + " · IRMAA " + dollars(p.totals.irmaa));
+    const taxParts = ["Federal " + dollars(p.totals.federal), "state " + dollars(p.totals.state), "IRMAA " + dollars(p.totals.irmaa)];
+    if (p.totals.payroll > 0) taxParts.push("payroll " + dollars(p.totals.payroll));
+    if (p.totals.early_withdrawal_penalty > 0) taxParts.push("early penalty " + dollars(p.totals.early_withdrawal_penalty));
+    el("div", { class: "detail" }, tax, taxParts.join(" · "));
     if (p.irmaa_unknown) el("div", { class: "detail" }, tax, "Some IRMAA is unknown: no MAGI on record for an early year.");
     if (p.has_marketplace) {
       el("div", { class: "detail" }, tax, "Marketplace premiums after the premium tax credit: " + dollars(p.totals.health_premiums) +
@@ -1333,8 +1336,9 @@ table.heat td.short { background: var(--muted-mark); color: var(--text-primary);
                   { label: "Social Security", get: (y) => dollars(y.social_security) }, { label: "AGI", get: (y) => dollars(y.agi) },
                   { label: "Federal", get: (y) => dollars(y.federal) }];
     if (p.state) cols.push({ label: "State", get: (y) => dollars(y.state) });
-    cols.push({ label: "IRMAA", get: (y) => (y.irmaa_unknown ? "unknown" : dollars(y.irmaa)) },
-              { label: "Total tax", get: (y) => dollars(y.total_tax) });
+    cols.push({ label: "IRMAA", get: (y) => (y.irmaa_unknown ? "unknown" : dollars(y.irmaa)) });
+    if (p.totals.early_withdrawal_penalty > 0) cols.push({ label: "Early penalty", get: (y) => dollars(y.early_withdrawal_penalty || 0) });
+    cols.push({ label: "Total tax", get: (y) => dollars(y.total_tax) });
     if (p.has_marketplace) cols.push({ label: "Premium tax credit", get: (y) => dollars(y.premium_tax_credit) },
                                      { label: "Health premiums", get: (y) => dollars(y.health_premiums) });
     if (p.has_spending) cols.push({ label: "Spending", get: (y) => dollars(y.spending) }, { label: "Cash end", get: (y) => dollars(y.cash_end) },
