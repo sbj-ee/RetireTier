@@ -6,6 +6,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.20.1] - 2026-12-21
+
 ### Fixed
 
 - A Form SSA-44 year figured more than once (when IRMAA from the year's own MAGI differs from the try before) started each later try from the Wisconsin gift carryover the try before left for next year, instead of the year's own. Wisconsin's gift deduction and carryover in such a year could be wrong; every other balance and carryover was already reset.
