@@ -40,6 +40,50 @@
       "retrieved": "2026-12-21",
       "locator": "Does Your Home Sale Qualify for the Exclusion of Gain? ($250,000 / $500,000 maximum exclusion; selling expenses and adjusted basis)"
     },
+    "usc-26-72t": {
+      "ref_id": "usc-26-72t",
+      "source_type": "irc_section",
+      "title": "26 U.S.C. § 72(t) — 10-percent additional tax on early distributions from qualified retirement plans",
+      "document_id": "IRC 72(t)",
+      "publisher": "Office of the Law Revision Counsel",
+      "url": "https://uscode.house.gov/view.xhtml?req=granuleid:USC-prelim-title26-section72&num=0&edition=prelim",
+      "effective_tax_year": 2025,
+      "retrieved": "2026-12-21",
+      "locator": "26 U.S.C. § 72(t)(1), (t)(2)(A)(i), (t)(2)(A)(iv), (t)(2)(A)(v), (t)(4)"
+    },
+    "irs-notice-2022-6": {
+      "ref_id": "irs-notice-2022-6",
+      "source_type": "irs_bulletin",
+      "title": "IRS Notice 2022-6 — Determination of Substantially Equal Periodic Payments (updating Rev. Rul. 2002-62)",
+      "document_id": "Notice 2022-6",
+      "publisher": "Internal Revenue Service",
+      "url": "https://www.irs.gov/irb/2022-05_IRB#NOT-2022-6",
+      "effective_tax_year": 2025,
+      "retrieved": "2026-12-21",
+      "locator": "Section 3 (RMD, fixed amortization, and fixed annuitization methods; 5% interest rate floor)"
+    },
+    "usc-26-408a": {
+      "ref_id": "usc-26-408a",
+      "source_type": "irc_section",
+      "title": "26 U.S.C. § 408A(d) — Roth IRAs: distribution rules and ordering",
+      "document_id": "IRC 408A(d)",
+      "publisher": "Office of the Law Revision Counsel",
+      "url": "https://uscode.house.gov/view.xhtml?req=granuleid:USC-prelim-title26-section408A&num=0&edition=prelim",
+      "effective_tax_year": 2025,
+      "retrieved": "2026-12-21",
+      "locator": "26 U.S.C. § 408A(d)(1)-(4); 408A(d)(2)(A)(ii): qualified includes a distribution after the owner's death"
+    },
+    "cfr-26-1-408a-6": {
+      "ref_id": "cfr-26-1-408a-6",
+      "source_type": "cfr",
+      "title": "26 CFR § 1.408A-6 — Distributions from Roth IRAs (ordering rules)",
+      "document_id": "Treas. Reg. 1.408A-6",
+      "publisher": "Electronic Code of Federal Regulations",
+      "url": "https://www.ecfr.gov/current/title-26/chapter-I/subchapter-A/part-1/section-1.408A-6",
+      "effective_tax_year": 2025,
+      "retrieved": "2026-12-21",
+      "locator": "26 CFR § 1.408A-6, Q&A-8"
+    },
     "usc-26-401": {
       "ref_id": "usc-26-401",
       "source_type": "irc_section",
@@ -83,17 +127,6 @@
       "effective_tax_year": 2025,
       "retrieved": "2026-12-21",
       "locator": "Required distributions after death, including the 10-year rule and, when the employee died on or after the required beginning date, annual distributions within the 10 years"
-    },
-    "usc-26-408a": {
-      "ref_id": "usc-26-408a",
-      "source_type": "irc_section",
-      "title": "26 U.S.C. 408A: Roth IRAs",
-      "document_id": "IRC 408A(d)",
-      "publisher": "Office of the Law Revision Counsel (via Cornell LII)",
-      "url": "https://www.law.cornell.edu/uscode/text/26/408A",
-      "effective_tax_year": 2025,
-      "retrieved": "2026-12-21",
-      "locator": "408A(d)(1)-(2): a qualified distribution from a Roth IRA is not included in gross income; (d)(2)(A)(ii): qualified includes a distribution after the owner's death"
     },
     "usc-26-1014": {
       "ref_id": "usc-26-1014",
@@ -336,6 +369,80 @@
         "irs-pub-523"
       ],
       "note": "IRC 121(b)(1) maximum primary-residence capital gain exclusion for single, head of household, and married filing separately (not indexed for inflation)."
+    },
+    {
+      "rule_id": "early_withdrawal.penalty_rate",
+      "value": "0.10",
+      "unit": "rate",
+      "effective_year": 2025,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-72t"
+      ],
+      "note": "IRC 72(t)(1) 10% additional tax on early distributions from qualified retirement plans and IRAs before age 59 1/2."
+    },
+    {
+      "rule_id": "early_withdrawal.penalty_free_age",
+      "value": "59.5",
+      "unit": "age",
+      "effective_year": 2025,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-72t"
+      ],
+      "note": "IRC 72(t)(2)(A)(i) age 59 1/2 threshold after which retirement distributions are exempt from the 10% early-withdrawal penalty."
+    },
+    {
+      "rule_id": "early_withdrawal.rule_of_55_age",
+      "value": "55",
+      "unit": "age",
+      "effective_year": 2025,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-72t"
+      ],
+      "note": "IRC 72(t)(2)(A)(v) Rule of 55: separation from service in or after the calendar year reaching age 55 exempts distributions from that employer-sponsored qualified plan (401(k)/403(b), not IRAs) from the 10% additional tax."
+    },
+    {
+      "rule_id": "early_withdrawal.sepp_min_years",
+      "value": "5",
+      "unit": "years",
+      "effective_year": 2025,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-72t",
+        "irs-notice-2022-6"
+      ],
+      "note": "IRC 72(t)(2)(A)(iv) and 72(t)(4): Substantially Equal Periodic Payments (SEPP) must continue unmodified until the later of 5 years from the first payment or reaching age 59 1/2."
+    },
+    {
+      "rule_id": "early_withdrawal.sepp_max_rate_floor",
+      "value": "0.05",
+      "unit": "rate",
+      "effective_year": 2025,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "irs-notice-2022-6"
+      ],
+      "note": "IRS Notice 2022-6: maximum reasonable interest rate for fixed amortization and fixed annuitization 72(t) SEPP calculations is the greater of 5% or 120% of the federal mid-term rate."
+    },
+    {
+      "rule_id": "early_withdrawal.roth_ordering",
+      "value": "contributions_first_conversions_second_earnings_last",
+      "unit": "enum",
+      "effective_year": 2025,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-408a",
+        "cfr-26-1-408a-6"
+      ],
+      "note": "IRC 408A(d)(4) and Treas. Reg. 1.408A-6: Roth IRA distributions come first from direct contribution basis (tax-free and penalty-free at any age), then converted amounts, then earnings (taxed as ordinary income plus 10% penalty if non-qualified before age 59 1/2)."
     },
     {
       "rule_id": "fed.inherited_ira.ten_year_period",

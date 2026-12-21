@@ -12,6 +12,7 @@
 #include "retiretier/aca.hpp"
 #include "retiretier/date.hpp"
 #include "retiretier/decimal.hpp"
+#include "retiretier/early_withdrawal.hpp"
 #include "retiretier/federal_tax.hpp"
 #include "retiretier/filing.hpp"
 #include "retiretier/household_tax.hpp"
@@ -144,6 +145,27 @@ struct PlanPerson {
   // falls back to Plan::investment_return.
   std::optional<Decimal> traditional_return;
   std::optional<Decimal> roth_return;
+  // Pre-59 1/2 withdrawal rules (IRC 72(t), Notice 2022-6, IRC 408A(d)(4)):
+  // Rule of 55: portion of traditional_balance in the separating employer's
+  // qualified plan (401(k)/403(b), not IRAs), exempt from the 10% penalty when
+  // separating from service in or after the calendar year turning 55.
+  Money rule_of_55_balance;
+  // Year of separation from the Rule-of-55 employer (defaults to
+  // retirement_date->year when retirement_date is set).
+  std::optional<int> separation_year;
+  // Direct Roth contribution basis as of December 31 before start_year
+  // (tax-free and penalty-free at any age under IRC 408A(d)(4); ongoing
+  // working-year roth_contribution adds to this basis). Unset = $0.
+  std::optional<Money> roth_contribution_basis;
+  // IRC 72(t)(2)(A)(iv) Substantially Equal Periodic Payments (SEPP).
+  struct SeppPlan {
+    int start_year = 0;
+    SeppMethod method = SeppMethod::Fixed;
+    Money annual_amount;                     // used when method == Fixed
+    std::optional<Money> initial_balance;    // designated balance for Rmd / FixedAmortization (default: traditional_balance)
+    std::optional<Decimal> interest_rate;    // for FixedAmortization (default: 0.05 per IRS Notice 2022-6)
+  };
+  std::optional<SeppPlan> sepp;
 };
 
 struct ConversionStrategy {
@@ -524,6 +546,14 @@ struct PlanPersonYear {
   Money roth_contribution;
   Money employer_match;
   Money pension_lump_sum;  // tax-free direct rollover into traditional IRA this year
+  // Pre-59 1/2 early-withdrawal tracking (IRC 72(t), IRC 408A(d)(4)).
+  Money sepp_withdrawal;          // scheduled 72(t) SEPP withdrawal taken this year
+  Money rule_of_55_exempt;        // traditional withdrawal exempted by Rule of 55
+  Money sepp_exempt;              // traditional withdrawal exempted by 72(t) SEPP
+  Money roth_basis_withdrawn;     // Roth withdrawal covered tax/penalty-free by contribution basis
+  Money roth_earnings_withdrawn;  // non-qualified Roth earnings withdrawn before 59 1/2 (taxed + 10% penalty)
+  Money roth_basis_end;           // remaining Roth contribution basis at year-end
+  Money early_withdrawal_penalty; // 10% additional tax under IRC 72(t)(1)
 };
 
 struct PlanYear {
@@ -551,7 +581,8 @@ struct PlanYear {
   bool irmaa_unknown = false;  // someone on Medicare had no MAGI on record
   PayrollTax payroll;      // working-year employee FICA (OASDI + Medicare + Additional Medicare)
   Money payroll_tax;       // payroll.total()
-  Money total_tax;  // federal (income tax + NIIT) + state + IRMAA surcharge + payroll
+  Money early_withdrawal_penalty;  // IRC 72(t) 10% additional tax on pre-59 1/2 distributions
+  Money total_tax;  // federal (income tax + NIIT) + state + IRMAA surcharge + payroll + early-withdrawal penalty
   // Marketplace coverage (in years with any): the household's credit (Form
   // 8962), and premiums less the credit, paid from cash like spending.
   std::optional<PremiumTaxCredit> premium_tax_credit;
@@ -645,6 +676,7 @@ struct PlanResult {
   Money total_state;
   Money total_irmaa;
   Money total_payroll;
+  Money total_early_withdrawal_penalty;
   Money total;
   Money total_health_premiums;       // Marketplace premiums less the credit
   Money total_premium_tax_credit;

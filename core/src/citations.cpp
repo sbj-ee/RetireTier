@@ -117,6 +117,7 @@ std::string topic_for_rule_id(const std::string& rule_id) {
   if (starts_with(rule_id, "irmaa.") || starts_with(rule_id, "medicare.")) return "Medicare & IRMAA";
   if (starts_with(rule_id, "fica.") || rule_id == "ss.max_taxable_earnings") return "Payroll (FICA)";
   if (starts_with(rule_id, "rmd.") || starts_with(rule_id, "qcd.")) return "RMDs & QCDs";
+  if (starts_with(rule_id, "early_withdrawal.")) return "Early Withdrawals (Pre-59½)";
   if (starts_with(rule_id, "ss.")) return "Social Security";
   if (starts_with(rule_id, "aca.")) return "ACA Marketplace";
   if (starts_with(rule_id, "niit.")) return "Net Investment Income Tax";
@@ -660,6 +661,7 @@ std::optional<MetricKey> metric_key_from_column_header(const std::string& header
   if (header == "Federal") return MetricKey::FederalTax;
   if (header == "State") return MetricKey::StateTax;
   if (header == "Payroll") return MetricKey::PayrollTax;
+  if (header == "Early Penalty") return MetricKey::EarlyWithdrawalPenalty;
   if (header == "IRMAA") return MetricKey::Irmaa;
   if (header == "Total tax") return MetricKey::TotalTax;
   if (header == "AGI") return MetricKey::Agi;
@@ -848,6 +850,41 @@ CalculationExplanation explain_year_metric(const Plan& plan, const PlanResult& r
       break;
     }
 
+    case MetricKey::EarlyWithdrawalPenalty: {
+      ex.title = "Early-Withdrawal Penalty (IRC 72(t)) — " + std::to_string(y.year);
+      ex.formatted_value = format_usd(y.early_withdrawal_penalty);
+      ex.formula_summary =
+          "10% additional tax on pre-59½ distributions from traditional retirement accounts and non-qualified Roth "
+          "earnings, after Rule of 55 (employer plan after separation at 55+), 72(t) SEPP, and Roth contribution-basis "
+          "exceptions.";
+      for (const auto& py : y.people) {
+        if (!py.alive) continue;
+        if (py.rule_of_55_exempt > Money{}) {
+          ex.steps.push_back({py.name + ": Rule of 55 exempt", format_usd(py.rule_of_55_exempt),
+                              "Employer plan separated at age 55+ (IRC 72(t)(2)(A)(v))"});
+        }
+        if (py.sepp_exempt > Money{}) {
+          ex.steps.push_back({py.name + ": 72(t) SEPP exempt", format_usd(py.sepp_exempt),
+                              "Substantially Equal Periodic Payments (IRC 72(t)(2)(A)(iv))"});
+        }
+        if (py.roth_basis_withdrawn > Money{}) {
+          ex.steps.push_back({py.name + ": Roth basis withdrawn", format_usd(py.roth_basis_withdrawn),
+                              "Tax- and penalty-free under IRC 408A(d)(4)"});
+        }
+        if (py.roth_earnings_withdrawn > Money{}) {
+          ex.steps.push_back({py.name + ": Roth earnings withdrawn early", format_usd(py.roth_earnings_withdrawn),
+                              "Taxed as ordinary income + 10% penalty"});
+        }
+        if (py.early_withdrawal_penalty > Money{}) {
+          ex.steps.push_back({py.name + ": 10% early-withdrawal penalty", format_usd(py.early_withdrawal_penalty),
+                              "IRC 72(t)(1)"});
+        }
+      }
+      ex.steps.push_back({"Total early-withdrawal penalty", format_usd(y.early_withdrawal_penalty), ""});
+      ex.citations = catalog.for_rule_prefixes("us-federal", fed_rule_year, {"early_withdrawal."});
+      break;
+    }
+
     case MetricKey::Irmaa: {
       ex.title = "Medicare IRMAA Surcharges — " + std::to_string(y.year);
       ex.formatted_value = format_usd(y.irmaa_surcharge);
@@ -894,6 +931,9 @@ CalculationExplanation explain_year_metric(const Plan& plan, const PlanResult& r
       ex.steps.push_back({"State income tax", format_usd(y.state ? y.state->tax : Money{}), ""});
       ex.steps.push_back({"Medicare IRMAA surcharges", format_usd(y.irmaa_surcharge), ""});
       ex.steps.push_back({"Employee payroll tax (FICA)", format_usd(y.payroll_tax), ""});
+      if (y.early_withdrawal_penalty > Money{}) {
+        ex.steps.push_back({"Early-withdrawal penalty (10%)", format_usd(y.early_withdrawal_penalty), "IRC 72(t)"});
+      }
       ex.steps.push_back({"Total tax", format_usd(y.total_tax), ""});
       ex.citations = catalog.for_rule_prefixes("us-federal", fed_rule_year,
                                                {"fed.brackets", "fed.standard_deduction", "niit.", "irmaa."});
@@ -903,6 +943,9 @@ CalculationExplanation explain_year_metric(const Plan& plan, const PlanResult& r
       }
       if (y.payroll_tax > Money{}) {
         append_unique_citations(ex.citations, catalog.for_rule_prefixes("us-federal", fed_rule_year, {"fica."}));
+      }
+      if (y.early_withdrawal_penalty > Money{}) {
+        append_unique_citations(ex.citations, catalog.for_rule_prefixes("us-federal", fed_rule_year, {"early_withdrawal."}));
       }
       break;
     }
@@ -1244,6 +1287,9 @@ CalculationExplanation explain_summary_metric(const Plan& plan, const PlanResult
       ex.steps.push_back({"State income tax", format_usd(result.total_state), ""});
       ex.steps.push_back({"Medicare IRMAA surcharges", format_usd(result.total_irmaa), ""});
       ex.steps.push_back({"Employee payroll tax (FICA)", format_usd(result.total_payroll), ""});
+      if (result.total_early_withdrawal_penalty > Money{}) {
+        ex.steps.push_back({"Early-withdrawal penalty (10%)", format_usd(result.total_early_withdrawal_penalty), "IRC 72(t)"});
+      }
       ex.steps.push_back({"Total lifetime tax", format_usd(result.total), ""});
       ex.citations = catalog.for_rule_prefixes("us-federal", ref_rule_year,
                                                {"fed.brackets", "fed.standard_deduction", "niit.", "irmaa."});
@@ -1252,6 +1298,9 @@ CalculationExplanation explain_summary_metric(const Plan& plan, const PlanResult
       }
       if (result.total_payroll > Money{}) {
         append_unique_citations(ex.citations, catalog.for_rule_prefixes("us-federal", ref_rule_year, {"fica."}));
+      }
+      if (result.total_early_withdrawal_penalty > Money{}) {
+        append_unique_citations(ex.citations, catalog.for_rule_prefixes("us-federal", ref_rule_year, {"early_withdrawal."}));
       }
       break;
     }

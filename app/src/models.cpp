@@ -74,7 +74,19 @@ void YearTableModel::set_plan(const Plan& plan, const PlanResult& result) {
   if (has_payroll) {
     money("Payroll", "Employee FICA payroll tax (OASDI + Medicare)", [](const PlanYear& y) { return y.payroll_tax; });
   }
-  money("Total tax", "Federal, state, IRMAA, and payroll (FICA)", [](const PlanYear& y) { return y.total_tax; });
+  bool has_early_penalty = false;
+  for (const auto& y : result.years) {
+    if (y.early_withdrawal_penalty > Money{}) {
+      has_early_penalty = true;
+      break;
+    }
+  }
+  if (has_early_penalty) {
+    money("Early Penalty", "IRC 72(t) 10% early-withdrawal penalty before age 59½",
+          [](const PlanYear& y) { return y.early_withdrawal_penalty; });
+  }
+  money("Total tax", "Federal, state, IRMAA, payroll (FICA), and early-withdrawal penalty",
+        [](const PlanYear& y) { return y.total_tax; });
   bool marketplace = false;
   for (const auto& p : plan.people) marketplace = marketplace || p.marketplace_benchmark_premium.has_value();
   if (marketplace) {

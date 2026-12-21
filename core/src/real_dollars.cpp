@@ -53,7 +53,7 @@ PlanResult to_start_year_dollars(const Plan& plan, const PlanResult& result, con
 PlanResult to_base_year_dollars(const Plan& plan, const PlanResult& result, const Decimal& inflation, int base_year) {
   const Deflator d(inflation, plan.start_year, plan.end_year, base_year);
   PlanResult r = result;
-  r.total_federal = r.total_state = r.total_irmaa = r.total_payroll = r.total = r.total_unfunded = Money{};
+  r.total_federal = r.total_state = r.total_irmaa = r.total_payroll = r.total_early_withdrawal_penalty = r.total = r.total_unfunded = Money{};
   r.total_health_premiums = r.total_premium_tax_credit = Money{};
   for (auto& y : r.years) {
     const int yr = y.year;
@@ -63,11 +63,14 @@ PlanResult to_base_year_dollars(const Plan& plan, const PlanResult& result, cons
       for (Money* m : {&p.rmd, &p.qcd, &p.withdrawal, &p.spending_withdrawal, &p.conversion, &p.roth_withdrawal,
                        &p.social_security, &p.social_security_monthly, &p.marketplace_premium,
                        &p.marketplace_benchmark, &p.wages, &p.traditional_contribution, &p.roth_contribution,
-                       &p.employer_match, &p.pension_lump_sum, &p.traditional_start, &p.roth_start}) {
+                       &p.employer_match, &p.pension_lump_sum, &p.sepp_withdrawal, &p.rule_of_55_exempt,
+                       &p.sepp_exempt, &p.roth_basis_withdrawn, &p.roth_earnings_withdrawn,
+                       &p.early_withdrawal_penalty, &p.traditional_start, &p.roth_start}) {
         f(*m);  // a start-of-year balance is a flow at the start of the year
       }
       e(p.traditional_end);
       e(p.roth_end);
+      e(p.roth_basis_end);
     }
     auto& t = y.federal;
     for (Money* m : {&t.net_short_term, &t.net_long_term, &t.net_capital_gain_or_loss, &t.capital_gain_or_loss,
@@ -87,7 +90,7 @@ PlanResult to_base_year_dollars(const Plan& plan, const PlanResult& result, cons
       f(y.state->married_couple_credit);
     }
     for (Money* m : {&y.irmaa_surcharge, &y.irmaa_part_d, &y.payroll.oasdi, &y.payroll.medicare,
-                     &y.payroll.additional_medicare, &y.payroll_tax, &y.total_tax, &y.spending, &y.cash_start,
+                     &y.payroll.additional_medicare, &y.payroll_tax, &y.early_withdrawal_penalty, &y.total_tax, &y.spending, &y.cash_start,
                      &y.cash_interest, &y.unfunded,
                      &y.brokerage_start, &y.dividends, &y.brokerage_interest, &y.brokerage_sale, &y.planned_sale, &y.realized_gain,
                      &y.health_premiums, &y.roth_for_limit, &y.event_cash_in, &y.event_cash_out,
@@ -124,6 +127,7 @@ PlanResult to_base_year_dollars(const Plan& plan, const PlanResult& result, cons
     r.total_state += y.state ? y.state->tax : Money{};
     r.total_irmaa += y.irmaa_surcharge;
     r.total_payroll += y.payroll_tax;
+    r.total_early_withdrawal_penalty += y.early_withdrawal_penalty;
     r.total += y.total_tax;
     r.total_unfunded += y.unfunded;
     r.total_health_premiums += y.health_premiums;

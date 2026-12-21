@@ -122,6 +122,7 @@ class MainWindow : public QMainWindow {
   QComboBox* units_picker() const { return units_picker_; }
   QLabel* error_banner() const { return error_; }
   QLabel* summary_value() const { return summary_value_; }
+  QLabel* summary_tax() const { return summary_tax_; }
   QLabel* summary_best() const { return summary_best_; }
   QLabel* summary_notes() const { return summary_notes_; }
   QLabel* summary_heirs() const { return summary_heirs_; }

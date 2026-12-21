@@ -7,6 +7,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Pre-59½ withdrawal rules (IRC § 72(t), IRS Notice 2022-6, IRC § 408A(d)(4))** across rule packs, core engine, CLI, HTML report, and Qt 6 desktop app:
+  - Cited statutory rules added to `rules/us-federal/{2025,2026,2027}.json`: `early_withdrawal.penalty_rate` (10%), `early_withdrawal.penalty_free_age` (59½), `early_withdrawal.rule_of_55_age` (55), `early_withdrawal.sepp_min_years` (5), `early_withdrawal.sepp_max_rate_floor` (5%), and `early_withdrawal.roth_ordering`.
+  - **10% early-withdrawal penalty**: applies to pre-59½ traditional distributions and non-qualified Roth earnings, integrated into `PlanYear::early_withdrawal_penalty`, `total_tax`, cashflow funding gross-up, Sankey outflows, `--real` deflation, report JSON/HTML, CLI tables/CSV, and click-to-explain citations.
+  - **Rule of 55**: optional `rule_of_55_balance` and `separation_year` (defaulting to `retirement_date` year) waive the 10% penalty on eligible employer-plan withdrawals when separating in or after the calendar year turning 55.
+  - **72(t) SEPP**: optional `sepp` (`start_year`, `method`: `fixed`, `rmd`, or `fixed_amortization`, `annual_amount`, `initial_balance`, `interest_rate`) schedules and exempts SEPP distributions through the later of 5 years or age 59½ while penalizing excess withdrawals.
+  - **Roth contribution basis**: optional `roth_contribution_basis` (tracked forward with working-year `roth_contribution`) draws down tax- and penalty-free before 59½; once exhausted, Roth earnings withdrawn before 59½ are taxed as ordinary income plus the 10% penalty.
+  - Desktop app: added pre-59½ fields with plain-English tooltips in `PlanEditor` (People tab), conditional `Early Penalty` column in the Years table with click-to-explain IRC § 72(t) citations, and Summary tax breakdown.
 - **Parametric Monte Carlo fan chart** across core engine, CLI, Qt 6 desktop app, and self-contained HTML report:
   - `core`: added `StressSpec::Method::Parametric` (lognormal annual return draws via deterministic `std::mt19937_64` + portable Box-Muller with configurable trials, mean return, volatility, and seed) and per-year `YearPercentileBand` (10th/25th/50th/75th/90th percentiles in nominal and start-year integer cents) computed across all stress-test modes.
   - `cli`: added `retiretier-cli monte-carlo` (`--trials`, `--seed`, `--mean`, `--stddev`, `--inflation`, `--json`) and `retiretier-cli report --parametric` (no historical returns file required).

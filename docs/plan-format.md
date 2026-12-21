@@ -56,6 +56,9 @@ Each person:
 |---|---|
 | `name`, `birth_date` | `"YYYY-MM-DD"`. `blind` optional. |
 | `traditional_balance`, `roth_balance` | Balances on December 31 before `start_year`. |
+| `rule_of_55_balance`, `separation_year` | Optional Rule of 55 (IRC § 72(t)(2)(A)(v)): portion of `traditional_balance` held in the separating employer's 401(k)/403(b) (not IRAs), exempt from the 10% early-withdrawal penalty when separating from service in or after the calendar year turning 55. `separation_year` defaults to `retirement_date` year when set. |
+| `roth_contribution_basis` | Optional direct Roth contribution basis (default `$0`) as of December 31 before `start_year`. Under IRC § 408A(d)(4) and Treas. Reg. § 1.408A-6, direct contribution basis (plus ongoing working-year `roth_contribution`) is withdrawn first tax- and penalty-free at any age; earnings withdrawn before age 59½ incur ordinary income tax plus the 10% penalty. |
+| `sepp` | Optional IRC § 72(t)(2)(A)(iv) Substantially Equal Periodic Payments: `{"start_year": 2026, "method": "fixed"|"rmd"|"fixed_amortization", "annual_amount": "20000", "initial_balance": "400000", "interest_rate": "0.05"}`. Continues until the later of 5 years or age 59½ (`early_withdrawal.sepp_min_years`, IRS Notice 2022-6); exempts the scheduled SEPP withdrawal from the 10% penalty (excess withdrawals are penalized). |
 | `social_security_annual`, `social_security_start_year` | Net annual benefit in `start_year` dollars, received from that year on (whole years). |
 | `social_security_pia`, `social_security_claim_age`, `survivor_benefit_age` | Instead of the two above: the PIA a month and a claiming age (`"62"` to `"70"`, or `"66y6m"`), from which the benefit is worked out month by month, with the spouse's and survivor benefits. Both people or neither. See [social-security.md](social-security.md). |
 | `planned_withdrawals` | `{"2027": "40000"}`: gross withdrawal wanted; the RMD is taken regardless, so the larger of the two. |
@@ -672,10 +675,13 @@ be written with those limits in mind. Each linked section has the details.
   in some years, and there are no dependents.
 - **States**: only Wisconsin. Other states' income taxes are not modeled.
 - **Accounts**: no HSAs, annuities (other than a lump-sum rollover into a
-  traditional IRA), 529 plans, or inherited IRAs with their own rules. No
-  early-withdrawal penalty: a Roth withdrawal before 59 1/2, or within five
-  years, is noted but treated as tax-free. The first RMD's April 1 deferral
-  is not used.
+  traditional IRA), 529 plans, or inherited IRAs with their own rules.
+  Pre-59½ distributions from traditional accounts and non-qualified Roth
+  earnings incur the 10% early-withdrawal penalty (IRC § 72(t)(1)), with
+  exceptions for Rule of 55 (`rule_of_55_balance`), 72(t) SEPP (`sepp`),
+  and Roth contribution basis (`roth_contribution_basis`); the Roth
+  conversion 5-year recapture rule and the first RMD's April 1 deferral
+  are not modeled.
 - **Brokerage**: every gain or loss is long-term; short-term gains and
   losses in the brokerage account are not modeled. Sales use average cost.
 - **Payroll**: employer payroll tax is not modeled, only the employee's.

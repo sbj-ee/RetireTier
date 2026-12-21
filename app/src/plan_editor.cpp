@@ -1203,6 +1203,29 @@ void PlanEditor::build_people_tab(QVBoxLayout* layout) {
         tr("Optional: the year Medicare starts, when deferred past 65. Not before the usual month at 65"));
     add(p, parent, tr("Medicare start month"), at + QStringLiteral("medicare_start_month"), Kind::Integer, true,
         tr("1-12, with a Medicare start year (empty: January)"));
+    add(p, parent, tr("Rule of 55 balance"), at + QStringLiteral("rule_of_55_balance"), Kind::Money, true,
+        tr("Portion of Traditional balance (in dollars, default $0) held in the separating employer's 401(k)/403(b). "
+           "Exempt from the 10% early-withdrawal penalty when separating from service in or after the calendar year "
+           "turning 55 (IRC 72(t)(2)(A)(v); does not apply to IRAs)"));
+    add(p, parent, tr("Separation year"), at + QStringLiteral("separation_year"), Kind::Year, true,
+        tr("Calendar year of separation from the Rule-of-55 employer (defaults to retirement_date year when set)"));
+    add(p, parent, tr("Roth contribution basis"), at + QStringLiteral("roth_contribution_basis"), Kind::Money, true,
+        tr("Direct Roth contribution basis as of start of plan (in dollars, default $0). Withdrawn first tax- and "
+           "penalty-free at any age under IRC 408A(d)(4); ongoing Roth contributions add to basis, while earnings "
+           "withdrawn before age 59½ incur ordinary income tax plus the 10% penalty"));
+    add(p, parent, tr("72(t) SEPP start year"), at + QStringLiteral("sepp/start_year"), Kind::Year, true,
+        tr("First calendar year of IRC 72(t)(2)(A)(iv) Substantially Equal Periodic Payments (SEPP). Continues until "
+           "the later of 5 years or age 59½"));
+    add(p, parent, tr("72(t) SEPP method"), at + QStringLiteral("sepp/method"), Kind::Choice, true,
+        tr("SEPP calculation method: fixed (explicit annual amount), rmd (balance / IRS Single Life Expectancy), or "
+           "fixed_amortization (initial balance amortized over IRS Single Life Expectancy per Notice 2022-6)"),
+        {QString(), QStringLiteral("fixed"), QStringLiteral("rmd"), QStringLiteral("fixed_amortization")});
+    add(p, parent, tr("72(t) SEPP annual amount"), at + QStringLiteral("sepp/annual_amount"), Kind::Money, true,
+        tr("Fixed annual SEPP withdrawal in dollars (required when SEPP method is fixed)"));
+    add(p, parent, tr("72(t) SEPP initial balance"), at + QStringLiteral("sepp/initial_balance"), Kind::Money, true,
+        tr("Designated traditional balance in dollars for rmd or fixed_amortization SEPP (default: full Traditional balance)"));
+    add(p, parent, tr("72(t) SEPP interest rate %"), at + QStringLiteral("sepp/interest_rate"), Kind::Rate, true,
+        tr("Annual interest rate % for fixed_amortization SEPP (default 5% floor per IRS Notice 2022-6)"));
   }
   layout->addStretch(1);
 }

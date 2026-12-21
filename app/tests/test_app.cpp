@@ -4296,6 +4296,54 @@ class AppTest : public QObject {
     }
   }
 
+  void early_withdrawal_editor_and_table() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("early.json"));
+    write(path, nlohmann::json::parse(R"({
+      "name": "early",
+      "start_year": 2026,
+      "end_year": 2027,
+      "filing_status": "single",
+      "people": [
+        {"name": "Alex", "birth_date": "1972-06-15", "traditional_balance": "400000", "roth_balance": "100000",
+         "planned_withdrawals": {"2026": "50000"}}
+      ],
+      "investment_return": "0.00",
+      "ss_cola": "0.02",
+      "rules_growth": {"cpi_u": "0.025", "chained_cpi_u": "0.023", "part_b_premium": "0.05", "awi": "0.035", "part_d_premium": "0.06"}
+    })"));
+
+    MainWindow w(kRules);
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    w.open(path);
+    QVERIFY(done.wait(20000));
+    QVERIFY(w.result() != nullptr);
+    QCOMPARE(w.result()->nominal[0].total_early_withdrawal_penalty, Money::dollars(5000));
+
+    bool found_col = false;
+    auto* ym = w.years_view()->model();
+    for (int col = 0; col < ym->columnCount(); ++col) {
+      if (ym->headerData(col, Qt::Horizontal).toString() == QStringLiteral("Early Penalty")) {
+        found_col = true;
+        break;
+      }
+    }
+    QVERIFY(found_col);
+    QVERIFY(w.summary_tax()->text().contains(QStringLiteral("early penalty")));
+
+    auto* ed = w.editor();
+    QVERIFY(ed->has_field(QStringLiteral("people/0/rule_of_55_balance")));
+    QVERIFY(ed->has_field(QStringLiteral("people/0/separation_year")));
+    QVERIFY(ed->has_field(QStringLiteral("people/0/roth_contribution_basis")));
+    QVERIFY(ed->has_field(QStringLiteral("people/0/sepp/start_year")));
+    QVERIFY(ed->has_field(QStringLiteral("people/0/sepp/method")));
+    QVERIFY(ed->has_field(QStringLiteral("people/0/sepp/annual_amount")));
+    QVERIFY(ed->has_field(QStringLiteral("people/0/sepp/initial_balance")));
+    QVERIFY(ed->has_field(QStringLiteral("people/0/sepp/interest_rate")));
+    QVERIFY(ed->edit(QStringLiteral("people/0/roth_contribution_basis"), QStringLiteral("40000")));
+    QCOMPARE(ed->field_text(QStringLiteral("people/0/roth_contribution_basis")), QStringLiteral("40000"));
+  }
+
  private:
   QTemporaryDir settings_;
 };
