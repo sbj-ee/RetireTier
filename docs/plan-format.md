@@ -508,8 +508,9 @@ little tax.
 Not modeled: on Schedule A, general sales taxes (instead of income tax),
 personal property taxes, the mortgage interest limits (enter the deductible
 amount), investment interest, gifts of property and their 30% and 50% limits,
-casualty losses and other itemized deductions; in Wisconsin, other credits (earned income credit and so on), the long-term
-care insurance subtraction. For the
+casualty losses and other itemized deductions; in Wisconsin, other credits
+(earned income credit and so on) and the long-term care insurance
+subtraction. For the
 homestead credit: a claimant under 62 who is disabled (only wages qualify
 one under 62), dependents ($500 each), married filing separately, a year of
 marriage, separation or a death (the plan uses the year's return as it is),
