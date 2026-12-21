@@ -1,0 +1,212 @@
+{
+  "$schema": "../schema/rules.schema.json",
+  "schema_version": 1,
+  "jurisdiction": "us-az",
+  "tax_year": 2025,
+  "status": "published",
+  "description": "Arizona 2025 individual income tax: flat 2.5% rate on Arizona taxable income, full Social Security and U.S. government interest subtractions, non-Arizona municipal interest addition, $2,100 per-person age-65+ exemption, and the optional standard deduction conforming to the federal basic standard deduction. Not modeled: Arizona itemized deductions (A.R.S. § 43-1042), the charitable addition to the standard deduction (A.R.S. § 43-1041(I)), and the $2,500 subtraction for federal civil-service / Arizona public pensions (A.R.S. § 43-1022(2), which requires distinguishing public vs. private pension sources).",
+  "references": {
+    "az-stat-43-1011": {
+      "ref_id": "az-stat-43-1011",
+      "source_type": "other_official",
+      "title": "Arizona Revised Statutes § 43-1011: Taxes and tax rates",
+      "document_id": "A.R.S. § 43-1011",
+      "publisher": "Arizona State Legislature",
+      "url": "https://www.azleg.gov/ars/43/01011.htm",
+      "effective_tax_year": 2025,
+      "retrieved": "2026-12-21",
+      "locator": "Flat 2.5% individual income tax rate on Arizona taxable income (effective TY 2023 onward)"
+    },
+    "az-stat-43-1021": {
+      "ref_id": "az-stat-43-1021",
+      "source_type": "other_official",
+      "title": "Arizona Revised Statutes § 43-1021: Addition to Arizona gross income",
+      "document_id": "A.R.S. § 43-1021",
+      "publisher": "Arizona State Legislature",
+      "url": "https://www.azleg.gov/ars/43/01021.htm",
+      "effective_tax_year": 2025,
+      "retrieved": "2026-12-21",
+      "locator": "§ 43-1021(3): interest on obligations of states other than Arizona and their political subdivisions"
+    },
+    "az-stat-43-1022": {
+      "ref_id": "az-stat-43-1022",
+      "source_type": "other_official",
+      "title": "Arizona Revised Statutes § 43-1022: Subtractions from Arizona gross income",
+      "document_id": "A.R.S. § 43-1022",
+      "publisher": "Arizona State Legislature",
+      "url": "https://www.azleg.gov/ars/43/01022.htm",
+      "effective_tax_year": 2025,
+      "retrieved": "2026-12-21",
+      "locator": "§ 43-1022(1) exemptions under § 43-1023; § 43-1022(4) U.S. government obligation interest; § 43-1022(10) IRC § 86 Social Security and railroad retirement benefits"
+    },
+    "az-stat-43-1023": {
+      "ref_id": "az-stat-43-1023",
+      "source_type": "other_official",
+      "title": "Arizona Revised Statutes § 43-1023: Exemptions for blind persons and persons sixty-five years of age or older",
+      "document_id": "A.R.S. § 43-1023",
+      "publisher": "Arizona State Legislature",
+      "url": "https://www.azleg.gov/ars/43/01023.htm",
+      "effective_tax_year": 2025,
+      "retrieved": "2026-12-21",
+      "locator": "§ 43-1023(E): $2,100 exemption for each taxpayer (and spouse on a joint return) age 65 or older before close of taxable year"
+    },
+    "az-stat-43-1041": {
+      "ref_id": "az-stat-43-1041",
+      "source_type": "other_official",
+      "title": "Arizona Revised Statutes § 43-1041: Optional standard deduction",
+      "document_id": "A.R.S. § 43-1041",
+      "publisher": "Arizona State Legislature",
+      "url": "https://www.azleg.gov/ars/43/01041.htm",
+      "effective_tax_year": 2025,
+      "retrieved": "2026-12-21",
+      "locator": "§ 43-1041(A) & (H): optional standard deduction conforming to federal basic standard deduction under IRC § 63"
+    },
+    "az-dor-form-140": {
+      "ref_id": "az-dor-form-140",
+      "source_type": "other_official",
+      "title": "Arizona Form 140 — Resident Personal Income Tax Return & Instructions",
+      "document_id": "Arizona DOR Form 140",
+      "publisher": "Arizona Department of Revenue",
+      "url": "https://azdor.gov/forms/individual/form-140-resident-personal-income-tax-form-fillable",
+      "effective_tax_year": 2025,
+      "retrieved": "2026-12-21",
+      "locator": "Form 140 lines for federal AGI, additions, subtractions (Social Security, U.S. government interest), age-65+ exemption, standard deduction, and 2.5% tax rate"
+    }
+  },
+  "rules": [
+    {
+      "rule_id": "az.income_tax.rate",
+      "value": "0.025",
+      "unit": "rate",
+      "effective_year": 2025,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "az-stat-43-1011",
+        "az-dor-form-140"
+      ],
+      "locator": "A.R.S. § 43-1011: flat 2.5% tax rate on Arizona taxable income"
+    },
+    {
+      "rule_id": "az.social_security.exempt_fraction",
+      "value": "1",
+      "unit": "rate",
+      "effective_year": 2025,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "az-stat-43-1022",
+        "az-dor-form-140"
+      ],
+      "locator": "A.R.S. § 43-1022(10): 100% subtraction of IRC § 86 taxable Social Security benefits"
+    },
+    {
+      "rule_id": "az.us_government_interest.exempt_fraction",
+      "value": "1",
+      "unit": "rate",
+      "effective_year": 2025,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "az-stat-43-1022",
+        "az-dor-form-140"
+      ],
+      "locator": "A.R.S. § 43-1022(4): 100% subtraction of interest on obligations of the United States"
+    },
+    {
+      "rule_id": "az.municipal_interest.non_az_taxable_fraction",
+      "value": "1",
+      "unit": "rate",
+      "effective_year": 2025,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "az-stat-43-1021",
+        "az-dor-form-140"
+      ],
+      "locator": "A.R.S. § 43-1021(3): addition of non-Arizona state and municipal bond interest"
+    },
+    {
+      "rule_id": "az.exemption.age_65",
+      "value": "2100",
+      "unit": "usd",
+      "effective_year": 2025,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "az-stat-43-1023",
+        "az-stat-43-1022",
+        "az-dor-form-140"
+      ],
+      "locator": "A.R.S. § 43-1023(E): $2,100 exemption per taxpayer (and spouse on a joint return) age 65 or older"
+    },
+    {
+      "rule_id": "az.standard_deduction.single",
+      "value": "15750",
+      "unit": "usd",
+      "effective_year": 2025,
+      "kind": "statutory",
+      "indexing": {
+        "index": "chained_cpi_u",
+        "round": "down",
+        "to": "50"
+      },
+      "refs": [
+        "az-stat-43-1041",
+        "az-dor-form-140"
+      ],
+      "locator": "A.R.S. § 43-1041(A): $15,750 single/MFS, $23,625 HOH, $31,500 MFJ"
+    },
+    {
+      "rule_id": "az.standard_deduction.mfs",
+      "value": "15750",
+      "unit": "usd",
+      "effective_year": 2025,
+      "kind": "statutory",
+      "indexing": {
+        "index": "chained_cpi_u",
+        "round": "down",
+        "to": "50"
+      },
+      "refs": [
+        "az-stat-43-1041",
+        "az-dor-form-140"
+      ],
+      "locator": "A.R.S. § 43-1041(A): $15,750 single/MFS, $23,625 HOH, $31,500 MFJ"
+    },
+    {
+      "rule_id": "az.standard_deduction.hoh",
+      "value": "23625",
+      "unit": "usd",
+      "effective_year": 2025,
+      "kind": "statutory",
+      "indexing": {
+        "index": "chained_cpi_u",
+        "round": "down",
+        "to": "50"
+      },
+      "refs": [
+        "az-stat-43-1041",
+        "az-dor-form-140"
+      ],
+      "locator": "A.R.S. § 43-1041(A): $15,750 single/MFS, $23,625 HOH, $31,500 MFJ"
+    },
+    {
+      "rule_id": "az.standard_deduction.mfj",
+      "value": "31500",
+      "unit": "usd",
+      "effective_year": 2025,
+      "kind": "statutory",
+      "indexing": {
+        "index": "chained_cpi_u",
+        "round": "down",
+        "to": "50"
+      },
+      "refs": [
+        "az-stat-43-1041",
+        "az-dor-form-140"
+      ],
+      "locator": "A.R.S. § 43-1041(A): $15,750 single/MFS, $23,625 HOH, $31,500 MFJ"
+    }
+  ]
+}

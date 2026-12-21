@@ -19,6 +19,7 @@ add_executable(retiretier-unit-tests
   unit/test_amt.cpp
   unit/test_schedule_a.cpp
   unit/test_wisconsin_tax.cpp
+  unit/test_state_tax.cpp
   unit/test_plan.cpp
   unit/test_stress.cpp
   unit/test_report.cpp

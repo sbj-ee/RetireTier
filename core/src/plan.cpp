@@ -1,4 +1,5 @@
 #include "retiretier/plan.hpp"
+#include "retiretier/state_tax.hpp"
 
 #include <algorithm>
 #include <array>
@@ -594,7 +595,10 @@ void validate_plan(const Plan& p) {
   require_non_negative("capital_loss_carryover.long_term", lc.long_term);
   require_non_negative("capital_loss_carryover.wi_short_term", lc.wi_short_term);
   require_non_negative("capital_loss_carryover.wi_long_term", lc.wi_long_term);
-  if (p.state && *p.state != "us-wi") throw std::invalid_argument("state: only us-wi is supported");
+  if (p.state && !is_supported_state(*p.state)) {
+    throw std::invalid_argument("state: unsupported jurisdiction \"" + *p.state +
+                                "\" (supported: us-wi, us-az, us-fl, us-tn, us-tx)");
+  }
   for (const int y : p.ssa44_override_years) {
     if (y < p.start_year || y > p.end_year) {
       throw std::invalid_argument("ssa44_override_years: " + std::to_string(y) + " is not a plan year (" +
@@ -648,11 +652,11 @@ void validate_plan(const Plan& p) {
     };
     check_carryover(d.charitable_carryover, "deductions.charitable_carryover");
     if (d.wi_mortgage_interest) {
-      if (!p.state) throw std::invalid_argument("deductions.wi_mortgage_interest needs state us-wi");
+      if (p.state != std::optional<std::string>("us-wi")) throw std::invalid_argument("deductions.wi_mortgage_interest needs state us-wi");
       check_yearly_amount("deductions.wi_mortgage_interest", *d.wi_mortgage_interest);
     }
     if (d.wi_charitable_carryover) {
-      if (!p.state && !d.wi_charitable_carryover->empty()) {
+      if (p.state != std::optional<std::string>("us-wi") && !d.wi_charitable_carryover->empty()) {
         throw std::invalid_argument("deductions.wi_charitable_carryover needs state us-wi");
       }
       check_carryover(*d.wi_charitable_carryover, "deductions.wi_charitable_carryover");

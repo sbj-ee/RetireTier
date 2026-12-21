@@ -14,6 +14,7 @@ add_library(retiretier-core
   src/household_tax.cpp
   src/household_taxes.cpp
   src/wisconsin_tax.cpp
+  src/state_tax.cpp
   src/plan.cpp
   src/stress.cpp
   src/report.cpp
