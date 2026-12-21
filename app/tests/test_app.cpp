@@ -2388,7 +2388,7 @@ class AppTest : public QObject {
   void pdf_report_fits_the_page() {
     // Every example plan, and one stretched to 50 years so its tables run
     // over several pages: each section fits the page width, the year tables
-    // keep their full size, and the file is a PDF.
+    // stay in their size range, and the file is a PDF.
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
     QStringList plans;
@@ -2417,7 +2417,9 @@ class AppTest : public QObject {
         QVERIFY(f.read(5) == "%PDF-");
         QVERIFY2(layout.max_text_width <= layout.body_width,
                  qPrintable(QStringLiteral("%1: %2 > %3").arg(plan).arg(layout.max_text_width).arg(layout.body_width)));
-        QCOMPARE(layout.table_point_size, 8.5);
+        // Full size where the fonts allow (8.5 pt); a wider system font
+        // shrinks the year tables, never below 6.5 pt.
+        QVERIFY(layout.table_point_size >= 6.5 && layout.table_point_size <= 8.5);
         QVERIFY(layout.pages >= 3);  // summary, charts, figures
         QCOMPARE(layout.sections.contains(QStringLiteral("Strategies compared")), result->plans.size() > 1);
         if (plan.endsWith(QStringLiteral("long.json"))) long_pages = layout.pages;
