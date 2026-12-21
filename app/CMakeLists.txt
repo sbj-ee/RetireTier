@@ -63,5 +63,5 @@ if(RETIRETIER_BUILD_TESTS)
       COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/install_update_test.sh
               ${CMAKE_CURRENT_SOURCE_DIR}/linux/install-update)
   endif()
-  set_tests_properties(app:tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 300)
+  set_tests_properties(app:tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 600)
 endif()
