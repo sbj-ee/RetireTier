@@ -1,5 +1,6 @@
 #include "main_window.hpp"
 #include "pdf_report.hpp"
+#include "retiretier/heir_estate.hpp"
 
 #include <algorithm>
 
@@ -533,6 +534,22 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   kpi_grid->addWidget(
       make_kpi_card(tr("ENDING BALANCES"), summary_balances_, MetricKey::SummaryEndingBalances, "explain_summary_balances"),
       1, 1);
+
+  summary_heirs_ = make_label(summary_body);
+  summary_heirs_->setObjectName(QStringLiteral("summary_heirs"));
+  summary_heirs_->setFont(metric_font);
+  summary_heirs_note_ = make_label(summary_body);
+  summary_heirs_note_->setObjectName(QStringLiteral("summary_heirs_note"));
+  summary_heirs_note_->setProperty("mutedNote", true);
+  auto* heirs_box = new QWidget(summary_body);
+  auto* heirs_layout = new QVBoxLayout(heirs_box);
+  heirs_layout->setContentsMargins(0, 0, 0, 0);
+  heirs_layout->setSpacing(4);
+  heirs_layout->addWidget(summary_heirs_);
+  heirs_layout->addWidget(summary_heirs_note_);
+  kpi_grid->addWidget(
+      make_kpi_card(tr("AFTER-TAX ESTATE TO HEIRS"), heirs_box, MetricKey::SummaryHeirEstate, "explain_summary_heirs"),
+      2, 0, 1, 2);
 
   summary_layout->addLayout(kpi_grid);
 
@@ -1884,6 +1901,20 @@ void MainWindow::fill_summary(const Plan& plan, const PlanResult& r) {
     balances += tr(", brokerage %1").arg(dollars(r.ending_brokerage));
   }
   summary_balances_->setText(balances);
+  const HeirEstateSummary heirs = heir_estate(plan, r);
+  summary_heirs_->setText(dollars(heirs.net_after_tax_estate));
+  QString heirs_note =
+      tr("Gross ending balances %1, less %2 of heir income tax on traditional %3 at %4%5. Roth %6 and cash %7 "
+         "pass tax-free; brokerage %8 at market value (step-up in basis removes %9 of unrealized gain).")
+          .arg(dollars(heirs.gross_ending), dollars(heirs.traditional_heir_tax), dollars(heirs.traditional),
+               percent(heirs.heir_marginal_rate), heirs.heir_rate_is_default ? tr(" (default)") : QString(),
+               dollars(heirs.roth), dollars(heirs.cash), dollars(heirs.brokerage),
+               dollars(heirs.brokerage_gain_stepped_up));
+  if (heirs.mortgage > Money{}) {
+    heirs_note += tr(" Mortgage still owed at the end: %1 (not subtracted; the home's value is not modeled).")
+                      .arg(dollars(heirs.mortgage));
+  }
+  summary_heirs_note_->setText(heirs_note);
   const QStringList notes = plan_summary_notes(r, real);
   summary_notes_->setText(notes.isEmpty() ? tr("None.") : notes.join(QLatin1Char('\n')));
 }

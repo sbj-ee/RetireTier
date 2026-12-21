@@ -5,6 +5,7 @@
 
 #include "retiretier/real_dollars.hpp"
 #include "retiretier/sankey.hpp"
+#include "retiretier/heir_estate.hpp"
 
 #include <stdexcept>
 #include <string_view>
@@ -141,6 +142,22 @@ json year_json(const PlanYear& y) {
   return j;
 }
 
+json heir_estate_json(const HeirEstateSummary& h) {
+  return {{"traditional", cents(h.traditional)},
+          {"traditional_heir_tax", cents(h.traditional_heir_tax)},
+          {"traditional_after_tax", cents(h.traditional_after_tax)},
+          {"roth", cents(h.roth)},
+          {"brokerage", cents(h.brokerage)},
+          {"brokerage_basis", cents(h.brokerage_basis)},
+          {"brokerage_gain_stepped_up", cents(h.brokerage_gain_stepped_up)},
+          {"cash", cents(h.cash)},
+          {"mortgage", cents(h.mortgage)},
+          {"gross_ending", cents(h.gross_ending)},
+          {"net_after_tax_estate", cents(h.net_after_tax_estate)},
+          {"heir_marginal_rate", h.heir_marginal_rate.to_string()},
+          {"heir_rate_is_default", h.heir_rate_is_default}};
+}
+
 json plan_json(const NamedPlan& np, const PlanResult& r) {
   const Plan& p = np.plan;
   json people = json::array();
@@ -186,6 +203,7 @@ json plan_json(const NamedPlan& np, const PlanResult& r) {
            {"after_tax", r.ending_after_tax ? cents(*r.ending_after_tax) : json(nullptr)}}},
          {"ending_traditional_tax_rate",
           p.ending_traditional_tax_rate ? json(p.ending_traditional_tax_rate->to_string()) : json(nullptr)},
+         {"heir_estate", heir_estate_json(heir_estate(p, r))},
          {"years", years}};
   if (r.any_projected_rules) {
     j["rules_growth"] = {{"cpi_u", p.rules_growth.cpi_u.to_string()},

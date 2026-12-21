@@ -156,6 +156,7 @@ enum class MetricKey {
   SummaryLifetimeTax,
   SummarySpending,
   SummaryEndingBalances,
+  SummaryHeirEstate,
 };
 
 struct ExplanationStep {

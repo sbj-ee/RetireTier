@@ -1,4 +1,5 @@
 #include "retiretier/citations.hpp"
+#include "retiretier/heir_estate.hpp"
 #include "retiretier/state_tax.hpp"
 
 #include <algorithm>
@@ -1187,6 +1188,7 @@ CalculationExplanation explain_year_metric(const Plan& plan, const PlanResult& r
     case MetricKey::SummaryLifetimeTax:
     case MetricKey::SummarySpending:
     case MetricKey::SummaryEndingBalances:
+    case MetricKey::SummaryHeirEstate:
       return explain_summary_metric(plan, result, metric, catalog);
   }
 
@@ -1284,6 +1286,38 @@ CalculationExplanation explain_summary_metric(const Plan& plan, const PlanResult
       ex.steps.push_back({"Taxable brokerage", format_usd(result.ending_brokerage),
                           "Cost basis: " + format_usd(result.ending_brokerage_basis)});
       ex.steps.push_back({"Total gross ending balances", format_usd(total_bal), ""});
+      break;
+    }
+
+    case MetricKey::SummaryHeirEstate: {
+      const HeirEstateSummary h = heir_estate(plan, result);
+      ex.title = "After-Tax Estate to Heirs (Summary)";
+      ex.formatted_value = format_usd(h.net_after_tax_estate);
+      ex.formula_summary =
+          "Gross ending balances (traditional + Roth + brokerage + cash) minus the heirs' income tax on the "
+          "traditional balance, taken as that balance times the heir's marginal tax rate" +
+          std::string(h.heir_rate_is_default ? " (24% default: heir_marginal_rate not set)" : "") +
+          ". Under the SECURE Act / SECURE 2.0 10-year rule, heirs who are not eligible designated beneficiaries "
+          "must empty an inherited traditional account by the end of the 10th year after the death; it is valued "
+          "here as one liquidation at that rate, without growth or spreading over the 10 years. Qualified inherited "
+          "Roth distributions are tax-free, and taxable brokerage gets a step-up in basis at death.";
+      ex.steps.push_back({"Ending traditional", format_usd(h.traditional), "Pre-tax"});
+      ex.steps.push_back({"Heir tax on traditional at " + h.heir_marginal_rate.to_string(),
+                          format_usd(h.traditional_heir_tax), "Traditional x heir marginal rate, rounded to the cent"});
+      ex.steps.push_back({"Traditional after heir tax", format_usd(h.traditional_after_tax), ""});
+      ex.steps.push_back({"Ending Roth", format_usd(h.roth), "Tax-free to heirs (IRC 408A(d))"});
+      ex.steps.push_back({"Ending brokerage", format_usd(h.brokerage),
+                          "Step-up in basis (IRC 1014(a)) removes " + format_usd(h.brokerage_gain_stepped_up) +
+                              " of unrealized gain; cost basis " + format_usd(h.brokerage_basis)});
+      ex.steps.push_back({"Ending cash", format_usd(h.cash), "Tax-free to heirs"});
+      ex.steps.push_back({"Gross ending balances", format_usd(h.gross_ending), ""});
+      ex.steps.push_back({"After-tax estate to heirs", format_usd(h.net_after_tax_estate),
+                          "Gross ending balances minus heir tax on traditional"});
+      if (h.mortgage > Money{}) {
+        ex.steps.push_back({"Mortgage still owed at the end", format_usd(h.mortgage),
+                            "For information only; not subtracted, because the home's value is not modeled"});
+      }
+      ex.citations = catalog.for_rule_prefixes("us-federal", ref_rule_year, {"fed.inherited_"});
       break;
     }
 

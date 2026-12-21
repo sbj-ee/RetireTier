@@ -50,6 +50,7 @@
 #include "plan_editor.hpp"
 #include "plan_session.hpp"
 #include "retiretier/real_dollars.hpp"
+#include "retiretier/heir_estate.hpp"
 #include "retiretier/strategy_search.hpp"
 #include "retiretier/stress.hpp"
 
@@ -2917,7 +2918,7 @@ class AppTest : public QObject {
       QCOMPARE(b->text(), QStringLiteral("Explain\u2026"));
       QVERIFY(!has_mojibake(b->text()));
     }
-    QCOMPARE(explain_count, 4);
+    QCOMPARE(explain_count, 5);  // ending value, lifetime tax, spending, balances, heirs
 
     // Summary title uses " · " and "–" separators.
     bool saw_summary_title = false;
@@ -3070,7 +3071,7 @@ class AppTest : public QObject {
       QVERIFY2(margin >= 16, qPrintable(QStringLiteral("%1 right margin %2").arg(b->objectName()).arg(margin)));
       ++checked;
     }
-    QCOMPARE(checked, 4);
+    QCOMPARE(checked, 5);
   }
 
   void summary_best_indicator_hidden_for_single_plan() {
@@ -4115,6 +4116,58 @@ class AppTest : public QObject {
     QCOMPARE(editor.life_event_count(), 1);
     QVERIFY(editor.remove_mortgage(0));
     QCOMPARE(editor.mortgage_count(), 0);
+  }
+
+  void heir_estate_editor_summary_and_compare() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("heir-plan.json"));
+    QVERIFY(QFile::copy(kSource + QStringLiteral("/docs/example-compare.json"), path));
+    QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner);
+
+    // The editor's heir marginal tax rate field writes heir_marginal_rate.
+    PlanEditor ed;
+    ed.load(path);
+    QVERIFY(ed.edit(QStringLiteral("heir_marginal_rate"), QStringLiteral("32")));
+    QCOMPARE(ed.field_text(QStringLiteral("heir_marginal_rate")), QStringLiteral("32"));
+    {
+      const auto r = run_plan_file(path, kRules);
+      QCOMPARE(r->plans[0].plan.heir_marginal_rate, std::optional<Decimal>(Decimal::parse("0.32")));
+    }
+    QVERIFY(ed.edit(QStringLiteral("heir_marginal_rate"), QString()));
+
+    MainWindow w(kRules);
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    w.open(path);
+    QVERIFY(done.wait(20000));
+    QVERIFY(w.result());
+    const auto& plans = w.result()->plans;
+    QVERIFY(plans.size() >= 2);
+    const HeirEstateSummary h0 = heir_estate(plans[0].plan, w.result()->nominal[0]);
+    QVERIFY(h0.heir_rate_is_default);
+    QCOMPARE(w.summary_heirs()->text(), dollars(h0.net_after_tax_estate));
+    QVERIFY(w.summary_heirs_note()->text().contains(QStringLiteral("(default)")));
+    QVERIFY(w.summary_heirs_note()->text().contains(dollars(h0.traditional_heir_tax)));
+
+    const CompareModel& m = w.compare_model();
+    QCOMPARE(m.columnCount(), CompareModel::kHeirEstateColumn + 1);
+    QCOMPARE(m.headerData(CompareModel::kHeirEstateColumn, Qt::Horizontal).toString(),
+             QStringLiteral("After-tax heirs"));
+    for (int row = 0; row < m.rowCount(); ++row) {
+      const auto i = static_cast<std::size_t>(row);
+      const HeirEstateSummary h = heir_estate(plans[i].plan, w.result()->nominal[i]);
+      QCOMPARE(m.data(m.index(row, CompareModel::kHeirGrossColumn), kRawRole).toLongLong(), h.gross_ending.cents());
+      QCOMPARE(m.data(m.index(row, CompareModel::kHeirTaxColumn), kRawRole).toLongLong(),
+               h.traditional_heir_tax.cents());
+      QCOMPARE(m.data(m.index(row, CompareModel::kHeirEstateColumn), kRawRole).toLongLong(),
+               h.net_after_tax_estate.cents());
+    }
+
+    // Start-year dollars: the card follows the units shown.
+    w.units_picker()->setCurrentIndex(1);
+    QVERIFY(w.showing_real());
+    const HeirEstateSummary hr = heir_estate(plans[0].plan, w.result()->real[0]);
+    QCOMPARE(w.summary_heirs()->text(), dollars(hr.net_after_tax_estate));
+    QVERIFY(w.explain_summary_metric(retiretier::MetricKey::SummaryHeirEstate));
   }
 
  private:

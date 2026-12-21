@@ -57,6 +57,7 @@
 #include "retiretier/wisconsin_tax.hpp"
 #include "retiretier/projection.hpp"
 #include "retiretier/report.hpp"
+#include "retiretier/heir_estate.hpp"
 #include "retiretier/stress.hpp"
 #include "retiretier/rules.hpp"
 #include <cstdlib>
@@ -275,6 +276,8 @@ int usage() {
                "    --real: start-year dollars (compare: dollars of the earliest start year).\n"
                "    --real-base-year YYYY: dollars of that year instead; implies --real.\n"
                "    --json / --csv: machine-readable output (money in cents in JSON).\n"
+               "    --heir-rate R: the heir's marginal tax rate for the after-tax estate to heirs\n"
+               "                   (plan and compare), e.g. 0.32; overrides heir_marginal_rate.\n"
                "  retiretier-cli stress <rules-dir> <returns.json> <plan.json> --stocks S --inflation R\n"
                "                      [--bootstrap N] [--seed N] [--threads N] [--show RUN]\n"
                "  retiretier-cli claiming <rules-dir> <plan.json> [--ages A,B,...] [--horizons Y,Y,...]\n"
@@ -836,6 +839,62 @@ void csv_plan(const retiretier::PlanResult& r, bool per_person) {
   }
 }
 
+// The after-tax estate to heirs, under the plan's ending balances.
+void print_heir_estate(const retiretier::Plan& plan, const retiretier::PlanResult& r) {
+  const auto h = retiretier::heir_estate(plan, r);
+  const std::string rate = short_percent(h.heir_marginal_rate) + (h.heir_rate_is_default ? " default" : "");
+  std::cout << "  after-tax estate to heirs: " << h.net_after_tax_estate.to_string() << " (gross ending "
+            << h.gross_ending.to_string() << "; traditional " << h.traditional.to_string() << " less heir tax "
+            << h.traditional_heir_tax.to_string() << " at " << rate;
+  std::cout << ")\n";
+  std::cout << "    Roth " << h.roth.to_string() << " and cash " << h.cash.to_string()
+            << " pass tax-free; brokerage " << h.brokerage.to_string()
+            << " at market value (step-up in basis removes " << h.brokerage_gain_stepped_up.to_string()
+            << " of unrealized gain)\n";
+  if (h.mortgage > retiretier::Money{}) {
+    std::cout << "    note: mortgage still owed at the end " << h.mortgage.to_string()
+              << " (not subtracted: the home's value is not modeled)\n";
+  }
+}
+
+// compare: gross ending balances and the after-tax estate to heirs, with
+// each plan's difference from the first (base) plan.
+void print_heir_compare(const std::vector<retiretier::NamedPlan>& plans,
+                        const std::vector<std::pair<std::string, retiretier::PlanResult>>& runs, std::size_t width) {
+  std::cout << "  after-tax estate to heirs (SECURE 2.0 10-year rule):\n";
+  std::cout << "  " << std::left << std::setw(static_cast<int>(width)) << "plan" << std::right
+            << "  heir rate  gross ending  vs base     heir tax  after-tax heirs  vs base\n";
+  const auto base = retiretier::heir_estate(plans[0].plan, runs[0].second);
+  for (std::size_t k = 0; k < runs.size(); ++k) {
+    const auto h = retiretier::heir_estate(plans[k].plan, runs[k].second);
+    std::string rate = short_percent(h.heir_marginal_rate) + (h.heir_rate_is_default ? "*" : "");
+    std::cout << "  " << std::left << std::setw(static_cast<int>(width)) << runs[k].first << std::right << ' '
+              << std::setw(10) << rate << ' ';
+    cell(h.gross_ending);
+    cell(h.gross_ending - base.gross_ending);
+    std::cout << ' ';
+    cell(h.traditional_heir_tax);
+    std::cout << ' ';
+    cell(h.net_after_tax_estate);
+    cell(h.net_after_tax_estate - base.net_after_tax_estate);
+    std::cout << '\n';
+  }
+  bool any_default = false, any_mortgage = false;
+  for (std::size_t k = 0; k < runs.size(); ++k) {
+    const auto h = retiretier::heir_estate(plans[k].plan, runs[k].second);
+    any_default = any_default || h.heir_rate_is_default;
+    any_mortgage = any_mortgage || h.mortgage > retiretier::Money{};
+  }
+  std::cout << "  note: heir tax is the ending traditional balance times the heir's marginal rate, as if taken out\n"
+               "        within the 10 years (IRC 401(a)(9)(H)); Roth and cash pass tax-free, and brokerage gets a\n"
+               "        step-up in basis (IRC 1014(a))";
+  std::cout << '\n';
+  if (any_mortgage) {
+    std::cout << "  note: a mortgage still owed at the end is not subtracted (the home's value is not modeled)\n";
+  }
+  if (any_default) std::cout << "  note: * no heir_marginal_rate set, so 24% is assumed (set it, or use --heir-rate)\n";
+}
+
 // compare --csv: a header and one row per plan.
 void csv_compare(const std::vector<std::pair<std::string, retiretier::PlanResult>>& runs) {
   csv_row({"plan", "start_year", "federal_tax", "state_tax", "irmaa", "peak_irmaa_tier", "irmaa_unknown",
@@ -1006,6 +1065,7 @@ void print_plan(const retiretier::Plan& plan, const retiretier::PlanResult& r,
     }
   }
   if (r.ending_after_tax) std::cout << "  ending value after tax: " << r.ending_after_tax->to_string() << '\n';
+  print_heir_estate(plan, r);
   print_magi_irmaa(r, inflation.has_value());
   if (cash_flow && r.total_unfunded > retiretier::Money{}) {
     std::cout << "  WARNING: " << r.total_unfunded.to_string() << " of spending and tax could not be funded\n";
@@ -1764,6 +1824,7 @@ int main(int argc, char** argv) {
     std::optional<int> base_year_flag;
     bool json_flag = false;
     bool csv_flag = false;
+    std::optional<retiretier::Decimal> heir_rate_flag;
     bool plan_args_ok = args.size() >= 3;
     std::string flag_error;
     for (std::size_t i = 3; i < args.size(); ++i) {
@@ -1775,6 +1836,22 @@ int main(int argc, char** argv) {
         json_flag = true;
       } else if (args[i] == "--csv" && (args[0] == "plan" || args[0] == "compare")) {
         csv_flag = true;
+      } else if (args[i] == "--heir-rate" && (args[0] == "plan" || args[0] == "compare")) {
+        if (i + 1 >= args.size()) {
+          flag_error = "--heir-rate needs a rate, e.g. --heir-rate 0.32";
+          break;
+        }
+        const std::string& v = args[++i];
+        try {
+          const auto rate = retiretier::Decimal::parse(v);
+          if (rate < retiretier::Decimal{} || retiretier::Decimal::parse("1") < rate) {
+            throw std::invalid_argument("between 0 and 1");
+          }
+          heir_rate_flag = rate;
+        } catch (const std::exception& e) {
+          flag_error = "--heir-rate: a rate from 0 to 1, e.g. 0.32 (got '" + v + "': " + e.what() + ")";
+          break;
+        }
       } else if (args[i] == "--real-base-year" && (args[0] == "plan" || args[0] == "compare")) {
         if (i + 1 >= args.size()) {
           flag_error = "--real-base-year needs a year, e.g. --real-base-year 2026";
@@ -1799,7 +1876,10 @@ int main(int argc, char** argv) {
       const OutputFormat format = json_flag ? OutputFormat::Json : csv_flag ? OutputFormat::Csv : OutputFormat::Table;
       const auto doc = load_plan_doc(args[2], pass_source);
       if (args[0] == "compare") {
-        const auto plans = retiretier::plans_from_json(doc);
+        auto plans = retiretier::plans_from_json(doc);
+        if (heir_rate_flag) {
+          for (auto& np : plans) np.plan.heir_marginal_rate = heir_rate_flag;
+        }
         retiretier::RuleFreshnessOptions fresh_opts;
         int min_start = plans[0].plan.start_year;
         int max_end = plans[0].plan.end_year;
@@ -1905,9 +1985,11 @@ int main(int argc, char** argv) {
                        "        heirs get a step-up in basis)\n";
         }
         if (unknown) std::cout << "  note: totals leave out IRMAA for years with no MAGI on record\n";
+        print_heir_compare(plans, runs, width);
         return 0;
       }
-      const auto plan = retiretier::plan_from_json(doc);
+      auto plan = retiretier::plan_from_json(doc);
+      if (heir_rate_flag) plan.heir_marginal_rate = heir_rate_flag;
       retiretier::RuleFreshnessOptions fresh_opts;
       fresh_opts.plan_start_year = plan.start_year;
       fresh_opts.plan_end_year = plan.end_year;

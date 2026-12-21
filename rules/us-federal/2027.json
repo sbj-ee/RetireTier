@@ -666,6 +666,72 @@
       "effective_tax_year": 2027,
       "retrieved": "2026-12-21",
       "locator": "a month needing less than the whole benefit is partly paid: the benefit less the deduction"
+    },
+    "usc-26-401": {
+      "ref_id": "usc-26-401",
+      "source_type": "irc_section",
+      "title": "26 U.S.C. 401(a)(9): required distributions (the 10-year rule for designated beneficiaries)",
+      "document_id": "IRC 401(a)(9)(H)",
+      "publisher": "Office of the Law Revision Counsel (via Cornell LII)",
+      "url": "https://www.law.cornell.edu/uscode/text/26/401",
+      "effective_tax_year": 2027,
+      "retrieved": "2026-12-21",
+      "locator": "401(a)(9)(H)(i): if a designated beneficiary dies, or an employee dies and the designated beneficiary is not an eligible designated beneficiary, the interest is distributed within 10 years after the death; (H)(ii): eligible designated beneficiaries (surviving spouse, minor child, disabled or chronically ill, not more than 10 years younger); (H)(iii); applies to IRAs through 408(a)(6) and 408(b)(3)"
+    },
+    "pl-116-94-sec-401": {
+      "ref_id": "pl-116-94-sec-401",
+      "source_type": "other_official",
+      "title": "Public Law 116-94, Division O (SECURE Act), section 401: modification of required distribution rules for designated beneficiaries",
+      "document_id": "P.L. 116-94 sec. 401",
+      "publisher": "U.S. Congress (via GovInfo)",
+      "url": "https://www.congress.gov/116/plaws/publ94/PLAW-116publ94.pdf",
+      "effective_tax_year": 2027,
+      "retrieved": "2026-12-21",
+      "locator": "Division O, sec. 401(a): adds IRC 401(a)(9)(H), the 10-year rule for designated beneficiaries other than eligible designated beneficiaries, for deaths after December 31, 2019"
+    },
+    "pl-117-328-sec-327": {
+      "ref_id": "pl-117-328-sec-327",
+      "source_type": "other_official",
+      "title": "Public Law 117-328, Division T (SECURE 2.0 Act of 2022)",
+      "document_id": "P.L. 117-328 div. T",
+      "publisher": "U.S. Congress (via GovInfo)",
+      "url": "https://www.congress.gov/117/plaws/publ328/PLAW-117publ328.pdf",
+      "effective_tax_year": 2027,
+      "retrieved": "2026-12-21",
+      "locator": "Division T: SECURE 2.0 Act of 2022, which amends the SECURE Act required-distribution rules for beneficiaries"
+    },
+    "cfr-26-1-401a9-5": {
+      "ref_id": "cfr-26-1-401a9-5",
+      "source_type": "cfr",
+      "title": "26 CFR 1.401(a)(9)-5: required minimum distributions from defined contribution plans",
+      "document_id": "Treas. Reg. 1.401(a)(9)-5",
+      "publisher": "Office of the Federal Register (via eCFR)",
+      "url": "https://www.ecfr.gov/current/title-26/chapter-I/subchapter-A/part-1/subject-group-ECFRf780f148c811a0f/section-1.401(a)(9)-5",
+      "effective_tax_year": 2027,
+      "retrieved": "2026-12-21",
+      "locator": "Required distributions after death, including the 10-year rule and, when the employee died on or after the required beginning date, annual distributions within the 10 years"
+    },
+    "usc-26-408a": {
+      "ref_id": "usc-26-408a",
+      "source_type": "irc_section",
+      "title": "26 U.S.C. 408A: Roth IRAs",
+      "document_id": "IRC 408A(d)",
+      "publisher": "Office of the Law Revision Counsel (via Cornell LII)",
+      "url": "https://www.law.cornell.edu/uscode/text/26/408A",
+      "effective_tax_year": 2027,
+      "retrieved": "2026-12-21",
+      "locator": "408A(d)(1)-(2): a qualified distribution from a Roth IRA is not included in gross income; (d)(2)(A)(ii): qualified includes a distribution after the owner's death"
+    },
+    "usc-26-1014": {
+      "ref_id": "usc-26-1014",
+      "source_type": "irc_section",
+      "title": "26 U.S.C. 1014: basis of property acquired from a decedent",
+      "document_id": "IRC 1014(a)",
+      "publisher": "Office of the Law Revision Counsel (via Cornell LII)",
+      "url": "https://www.law.cornell.edu/uscode/text/26/1014",
+      "effective_tax_year": 2027,
+      "retrieved": "2026-12-21",
+      "locator": "1014(a)(1): the basis of property acquired from a decedent is its fair market value at the date of death"
     }
   },
   "rules": [
@@ -3300,6 +3366,51 @@
         "irs-pub-523"
       ],
       "note": "IRC 121(b)(1) maximum primary-residence capital gain exclusion for single, head of household, and married filing separately (not indexed for inflation)."
+    },
+    {
+      "rule_id": "fed.inherited_ira.ten_year_period",
+      "value": "10",
+      "unit": "years",
+      "effective_year": 2027,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-401",
+        "pl-116-94-sec-401",
+        "pl-117-328-sec-327",
+        "cfr-26-1-401a9-5",
+        "irs-p590b-2025"
+      ],
+      "locator": "IRC 401(a)(9)(H)(i)(II)",
+      "note": "SECURE Act / SECURE 2.0 10-year rule: a non-eligible designated beneficiary (most adult children) must take the entire inherited traditional IRA or defined-contribution account by the end of the 10th calendar year after the year of death. Distributions from a traditional account are ordinary income to the heir. RetireTier values the heir's tax as the ending traditional balance times the plan's heir_marginal_rate (a flat liquidation at that rate); it does not model growth or spreading withdrawals over the 10 years."
+    },
+    {
+      "rule_id": "fed.inherited_roth.beneficiary_tax_rate",
+      "value": "0",
+      "unit": "rate",
+      "effective_year": 2027,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-408a",
+        "usc-26-401",
+        "irs-p590b-2025"
+      ],
+      "locator": "IRC 408A(d)(1), (d)(2)(A)(ii)",
+      "note": "Qualified distributions from an inherited Roth IRA are not included in the beneficiary's gross income (the 5-year period is counted from the owner's first Roth IRA). A non-spouse beneficiary is still subject to the 10-year rule, but pays no federal income tax on qualified distributions. RetireTier counts inherited Roth balances at full value."
+    },
+    {
+      "rule_id": "fed.inherited_property.step_up_tax_rate",
+      "value": "0",
+      "unit": "rate",
+      "effective_year": 2027,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-1014"
+      ],
+      "locator": "IRC 1014(a)(1)",
+      "note": "Step-up in basis at death: property acquired from a decedent takes a basis equal to its fair market value at death, so unrealized capital gains built up before death are not taxed to the heirs. RetireTier counts taxable brokerage at full market value, with no embedded capital gains tax."
     }
   ]
 }
