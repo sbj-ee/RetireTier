@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -35,32 +36,43 @@ struct ReturnHistory {
 ReturnHistory return_history_from_json(const nlohmann::json& doc);
 ReturnHistory load_return_history(const std::filesystem::path& path);
 
-// How plans are stressed. Each historical year's returns are made real
-// (net of that year's inflation) and then put back on the assumed
-// inflation, so they fit a plan whose spending, COLA and bracket growth are
-// fixed assumptions:
+// How plans are stressed.
+//
+// Historical & Bootstrap: each historical year's returns are made real (net of
+// that year's inflation) and then put back on the assumed inflation, so they
+// fit a plan whose spending, COLA and bracket growth are fixed assumptions:
 //   real(r)    = (1 + r) / (1 + that year's inflation) - 1
 //   investment = (1 + stock_share x real(stocks) + (1 - stock_share) x real(bonds))
 //                x (1 + inflation) - 1      (rebalanced every year)
 //   cash       = (1 + real(bills)) x (1 + inflation) - 1
 //   brokerage price return = investment - the account's dividend_yield
 // Each step is rounded half away from zero to 9 decimal places.
+//
+// Parametric: standard Monte Carlo simulation drawing independent annual
+// nominal investment returns from a lognormal distribution matched to
+// arithmetic mean `mean_return` and standard deviation `stddev_return`,
+// seeded deterministically with `seed` (mt19937_64 + Box-Muller). When
+// `stddev_return` is zero, every year equals `mean_return`.
 struct StressSpec {
   enum class Method {
     Historical,  // every run of consecutive years in the history (rolling windows)
     Bootstrap,   // runs of years drawn at random, with replacement
+    Parametric,  // Monte Carlo: independent annual returns from parametric distribution
   };
   Method method = Method::Historical;
-  Decimal stock_share;  // 0 to 1; the rest in 10-year Treasuries
+  Decimal stock_share;  // 0 to 1 (Historical/Bootstrap); the rest in 10-year Treasuries
   Decimal inflation;    // assumed, every year
-  int runs = 1000;      // Bootstrap
-  std::uint64_t seed = 1;  // Bootstrap: std::mt19937_64 seed
+  int runs = 1000;      // Bootstrap and Parametric trial count
+  std::uint64_t seed = 1;  // Bootstrap and Parametric: std::mt19937_64 seed
+  Decimal mean_return = Decimal::parse("0.07");    // Parametric: annual nominal mean return
+  Decimal stddev_return = Decimal::parse("0.12");  // Parametric: annual nominal return volatility
   unsigned threads = 0;    // 0: one per hardware thread
 };
 
-// The history years one run uses, in order, one per plan year.
+// The history years one run uses, in order, one per plan year (for Parametric
+// runs, `years` is empty and `label` is "#1", "#2", ...).
 struct ReturnSequence {
-  std::string label;  // "1966-1995" (historical) or "#17" (bootstrap, from 1)
+  std::string label;  // "1966-1995" (historical) or "#17" (bootstrap/parametric, from 1)
   std::vector<int> years;
 };
 
@@ -74,6 +86,21 @@ std::vector<ReturnSequence> stress_sequences(const ReturnHistory& history, const
 std::map<int, YearReturns> sequence_returns(const ReturnHistory& history, const StressSpec& spec,
                                             const ReturnSequence& sequence, const Plan& plan);
 
+// Parametric Monte Carlo: generates `spec.runs` independent annual nominal
+// return paths of `length` years (deterministic from `spec.seed`).
+std::vector<std::vector<Decimal>> parametric_return_paths(const StressSpec& spec, int length);
+
+// Converts one parametric annual return path into per-year returns for `plan`.
+std::map<int, YearReturns> parametric_returns(const std::vector<Decimal>& path, const Plan& plan);
+
+// Per-year ending total portfolio balance percentiles across all trials
+// (traditional + Roth + brokerage + cash at year-end, in integer cents).
+struct YearPercentileBand {
+  int year = 0;
+  Money p10, p25, p50, p75, p90;                           // nominal
+  Money p10_real, p25_real, p50_real, p75_real, p90_real;  // start-year dollars
+};
+
 struct StressRun {
   Money ending_after_tax;       // nominal, at the end of the plan
   Money ending_after_tax_real;  // in start-year dollars: divided by (1 + inflation) once per plan year
@@ -85,7 +112,8 @@ struct StressRun {
 
 struct StressPlanResult {
   std::string name;
-  std::vector<StressRun> runs;  // one per sequence, same order
+  std::vector<StressRun> runs;            // one per sequence/trial, same order
+  std::vector<YearPercentileBand> bands;  // one per plan year (start_year..end_year)
 };
 
 struct StressResult {
@@ -96,8 +124,14 @@ struct StressResult {
 // Runs every plan on every sequence (the same sequences for all, so plans
 // can be compared run by run). Every plan needs spending and
 // ending_traditional_tax_rate, and the same start and end years.
+// When spec.method == Method::Parametric, delegates to run_parametric_monte_carlo.
 StressResult run_stress(const std::vector<NamedPlan>& plans, const ReturnHistory& history, const StressSpec& spec,
                         const std::filesystem::path& rules_dir);
+
+// Runs parametric Monte Carlo on every plan without requiring a historical
+// returns file. Populates runs and per-year percentile bands (nominal & real).
+StressResult run_parametric_monte_carlo(const std::vector<NamedPlan>& plans, const StressSpec& spec,
+                                        const std::filesystem::path& rules_dir);
 
 // The p-th percentile (0 < p <= 100) by nearest rank: the smallest value
 // with at least p% of the values at or below it.

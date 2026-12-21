@@ -6,6 +6,8 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPixmap>
+#include <QPainterPath>
 #include <algorithm>
 #include <cmath>
 
@@ -566,6 +568,375 @@ void RangeChart::mouseMoveEvent(QMouseEvent* event) {
 }
 
 void RangeChart::leaveEvent(QEvent*) {
+  if (hovered_ != -1) {
+    hovered_ = -1;
+    update();
+  }
+}
+
+
+// ---- FanChart ------------------------------------------------------------
+
+FanChart::FanChart(QWidget* parent) : QWidget(parent) {
+  setMouseTracking(true);
+  setAttribute(Qt::WA_Hover);
+}
+
+void FanChart::set_data(const QString& title, const QString& badge_text, double success_rate, const QString& subtitle,
+                        std::vector<FanBandPoint> points) {
+  title_ = title;
+  badge_text_ = badge_text;
+  success_rate_ = std::clamp(success_rate, 0.0, 1.0);
+  subtitle_ = subtitle;
+  points_ = std::move(points);
+  if (hovered_ >= static_cast<int>(points_.size())) hovered_ = -1;
+  setAccessibleName(title_);
+  updateGeometry();
+  update();
+}
+
+void FanChart::clear() { set_data({}, {}, 1.0, {}, {}); }
+
+bool FanChart::export_png(const QString& path) const {
+  if (path.isEmpty()) return false;
+  const QSize sz = size().isEmpty() ? sizeHint() : size();
+  constexpr qreal kDpr = 2.0;
+  QPixmap pix(sz * kDpr);
+  pix.setDevicePixelRatio(kDpr);
+  pix.fill(Qt::transparent);
+  const_cast<FanChart*>(this)->render(&pix);
+  return pix.save(path, "PNG");
+}
+
+bool FanChart::dark() const { return palette().color(QPalette::Window).lightness() < 128; }
+
+std::pair<qint64, int> FanChart::axis() const {
+  qint64 top = 0;
+  for (const auto& pt : points_) {
+    top = std::max(top, pt.p90);
+    if (pt.baseline) top = std::max(top, *pt.baseline);
+  }
+  return nice_axis(top);
+}
+
+QSize FanChart::minimumSizeHint() const { return {320, 170}; }
+
+QSize FanChart::sizeHint() const { return {720, 320}; }
+
+FanChart::Layout FanChart::layout() const {
+  Layout l;
+  const QFontMetrics fm(font());
+  QFont bold = font();
+  bold.setPointSizeF(bold.pointSizeF() + 0.5);
+  bold.setBold(true);
+  int y = kPadY + QFontMetrics(bold).height() + 4;
+  l.subtitle_y = y;
+  if (!subtitle_.isEmpty()) y += fm.height() + 4;
+  l.key_y = y;
+  const int key_h = fm.height() + 10;
+  const int left = kPadX + fm.horizontalAdvance(QStringLiteral("$100.0M")) + 10;
+  const int right = kPadX + 12;
+  const int bottom = fm.height() + kPadY + 6;
+  const int plot_top = l.key_y + key_h;
+  l.plot = QRect(left, plot_top, std::max(10, width() - left - right), std::max(10, height() - plot_top - bottom));
+  return l;
+}
+
+double FanChart::x_of(int index, const QRect& plot) const {
+  const int n = static_cast<int>(points_.size());
+  if (n <= 1) return plot.left() + plot.width() * 0.5;
+  return plot.left() + static_cast<double>(plot.width()) * index / (n - 1);
+}
+
+double FanChart::y_of(qint64 cents, const QRect& plot, qint64 max_cents) const {
+  if (max_cents <= 0) return plot.bottom();
+  const double f = std::clamp(static_cast<double>(cents) / static_cast<double>(max_cents), 0.0, 1.0);
+  return plot.bottom() - f * plot.height();
+}
+
+int FanChart::index_at(const QPoint& p) const {
+  if (points_.empty()) return -1;
+  const Layout l = layout();
+  if (p.y() < l.plot.top() - 4 || p.y() > l.plot.bottom() + 4 || p.x() < l.plot.left() - 12 ||
+      p.x() > l.plot.right() + 12) {
+    return -1;
+  }
+  int best = 0;
+  double best_dist = std::abs(x_of(0, l.plot) - p.x());
+  for (int i = 1; i < static_cast<int>(points_.size()); ++i) {
+    const double d = std::abs(x_of(i, l.plot) - p.x());
+    if (d < best_dist) {
+      best_dist = d;
+      best = i;
+    }
+  }
+  return best;
+}
+
+QString FanChart::hover_text(int i) const {
+  if (i < 0 || i >= static_cast<int>(points_.size())) return {};
+  const auto& pt = points_.at(static_cast<std::size_t>(i));
+  const auto d = [](qint64 c) { return dollars(Money::from_cents(c)); };
+  QStringList lines{QString::number(pt.year),
+                    tr("90th percentile  %1").arg(d(pt.p90)),
+                    tr("75th  %1").arg(d(pt.p75)),
+                    tr("Median (50th)  %1").arg(d(pt.p50)),
+                    tr("25th  %1").arg(d(pt.p25)),
+                    tr("10th  %1").arg(d(pt.p10))};
+  if (pt.baseline) lines << tr("Baseline plan  %1").arg(d(*pt.baseline));
+  return lines.join(QLatin1Char('\n'));
+}
+
+void FanChart::paintEvent(QPaintEvent*) {
+  QPainter g(this);
+  g.setRenderHint(QPainter::Antialiasing);
+  const bool is_dark = dark();
+  const ChartTheme k = chart_theme(is_dark);
+  const QColor accent = k.series[0];
+  draw_chart_card(g, rect(), k);
+  const QFontMetrics fm(font());
+
+  // Header: title + funding-success KPI pill on the right.
+  QFont bold = font();
+  bold.setPointSizeF(bold.pointSizeF() + 0.5);
+  bold.setBold(true);
+  const QFontMetrics bfm(bold);
+  int badge_left = width() - kPadX;
+  if (!badge_text_.isEmpty()) {
+    QFont badge_font = font();
+    badge_font.setBold(true);
+    const QFontMetrics pfm(badge_font);
+    const int pw = pfm.horizontalAdvance(badge_text_) + 18;
+    const int ph = pfm.height() + 8;
+    badge_left = std::max(kPadX + 120, width() - kPadX - pw);
+    const QRect pill(badge_left, kPadY - 2, pw, ph);
+    QColor pill_bg, pill_fg, pill_border;
+    if (success_rate_ >= 0.90) {
+      pill_bg = is_dark ? QColor(22, 66, 48) : QColor(225, 246, 234);
+      pill_fg = is_dark ? QColor(140, 230, 178) : QColor(18, 108, 60);
+      pill_border = is_dark ? QColor(42, 118, 82) : QColor(168, 224, 190);
+    } else if (success_rate_ >= 0.75) {
+      pill_bg = is_dark ? QColor(74, 56, 18) : QColor(254, 243, 214);
+      pill_fg = is_dark ? QColor(246, 206, 112) : QColor(138, 86, 8);
+      pill_border = is_dark ? QColor(132, 98, 30) : QColor(238, 204, 132);
+    } else {
+      pill_bg = is_dark ? QColor(82, 28, 32) : QColor(253, 228, 230);
+      pill_fg = is_dark ? QColor(248, 152, 158) : QColor(158, 32, 40);
+      pill_border = is_dark ? QColor(138, 52, 58) : QColor(238, 176, 180);
+    }
+    g.setPen(QPen(pill_border, 1.0));
+    g.setBrush(pill_bg);
+    g.drawRoundedRect(pill, ph / 2.0, ph / 2.0);
+    g.setFont(badge_font);
+    g.setPen(pill_fg);
+    g.drawText(pill, Qt::AlignCenter, badge_text_);
+  }
+
+  g.setFont(bold);
+  g.setPen(k.primary);
+  const int title_max_w = std::max(60, badge_left - kPadX - 10);
+  g.drawText(QPoint(kPadX, kPadY + bfm.ascent()), bfm.elidedText(title_, Qt::ElideRight, title_max_w));
+  g.setFont(font());
+
+  if (points_.empty()) return;
+  const Layout l = layout();
+
+  if (!subtitle_.isEmpty()) {
+    g.setPen(k.secondary);
+    g.drawText(QPoint(kPadX, l.subtitle_y + fm.ascent()),
+               fm.elidedText(subtitle_, Qt::ElideRight, std::max(80, width() - 2 * kPadX)));
+  }
+
+  // Legend.
+  {
+    int x = l.plot.left();
+    const int cy = l.key_y + fm.height() / 2;
+    QColor outer = accent;
+    outer.setAlpha(is_dark ? 70 : 48);
+    g.setPen(Qt::NoPen);
+    g.setBrush(outer);
+    g.drawRoundedRect(QRectF(x, cy - 5, 16, 10), 2, 2);
+    x += 20;
+    const QString a = tr("10th–90th");
+    g.setPen(k.secondary);
+    g.drawText(QPoint(x, l.key_y + fm.ascent()), a);
+    x += fm.horizontalAdvance(a) + 14;
+
+    QColor inner = accent;
+    inner.setAlpha(is_dark ? 120 : 92);
+    g.setPen(Qt::NoPen);
+    g.setBrush(inner);
+    g.drawRoundedRect(QRectF(x, cy - 5, 16, 10), 2, 2);
+    x += 20;
+    const QString b = tr("25th–75th");
+    g.setPen(k.secondary);
+    g.drawText(QPoint(x, l.key_y + fm.ascent()), b);
+    x += fm.horizontalAdvance(b) + 14;
+
+    g.setPen(QPen(accent, 2.5));
+    g.drawLine(QPointF(x, cy), QPointF(x + 16, cy));
+    x += 20;
+    const QString c = tr("Median (50th)");
+    g.setPen(k.secondary);
+    g.drawText(QPoint(x, l.key_y + fm.ascent()), c);
+    x += fm.horizontalAdvance(c) + 14;
+
+    if (points_.front().baseline.has_value()) {
+      QPen dash(k.secondary, 1.5, Qt::DashLine);
+      dash.setDashPattern({4.0, 3.0});
+      g.setPen(dash);
+      g.drawLine(QPointF(x, cy), QPointF(x + 16, cy));
+      x += 20;
+      g.setPen(k.secondary);
+      g.drawText(QPoint(x, l.key_y + fm.ascent()), tr("Baseline plan"));
+    }
+  }
+
+  // Horizontal grid & Y axis.
+  const auto [max_cents, ticks] = axis();
+  QPen grid_pen(k.grid, 1.0, Qt::DashLine);
+  grid_pen.setDashPattern({3.0, 3.0});
+  for (int t = 0; t <= ticks; ++t) {
+    const qint64 val = max_cents / ticks * t;
+    const double yy = y_of(val, l.plot, max_cents);
+    g.setPen(t == 0 ? QPen(k.axis, 1.0) : grid_pen);
+    g.drawLine(QPointF(l.plot.left(), yy), QPointF(l.plot.right(), yy));
+    g.setPen(k.secondary);
+    const QString label = compact_dollars(val);
+    g.drawText(QPointF(l.plot.left() - 8 - fm.horizontalAdvance(label), yy + fm.ascent() / 2.0 - 1), label);
+  }
+
+  // X axis year labels (spaced so they never overlap).
+  const int n = static_cast<int>(points_.size());
+  const int min_label_w = fm.horizontalAdvance(QStringLiteral("2099")) + 12;
+  const int step = std::max(1, (n * min_label_w + std::max(1, l.plot.width()) - 1) / std::max(1, l.plot.width()));
+  g.setPen(k.secondary);
+  for (int i = 0; i < n; ++i) {
+    if (i != 0 && i != n - 1 && i % step != 0) continue;
+    if (i != n - 1 && n - 1 - i < step / 2) continue;
+    const QString yr = QString::number(points_[static_cast<std::size_t>(i)].year);
+    const double xx = x_of(i, l.plot);
+    g.drawText(QPointF(xx - fm.horizontalAdvance(yr) / 2.0, l.plot.bottom() + 5 + fm.ascent()), yr);
+  }
+
+  // Helper to build a closed band polygon from upper to lower percentile.
+  const auto band_poly = [&](auto upper_fn, auto lower_fn) {
+    QPolygonF poly;
+    poly.reserve(n * 2);
+    for (int i = 0; i < n; ++i) {
+      poly.append(QPointF(x_of(i, l.plot), y_of(upper_fn(points_[static_cast<std::size_t>(i)]), l.plot, max_cents)));
+    }
+    for (int i = n - 1; i >= 0; --i) {
+      poly.append(QPointF(x_of(i, l.plot), y_of(lower_fn(points_[static_cast<std::size_t>(i)]), l.plot, max_cents)));
+    }
+    return poly;
+  };
+
+  if (n >= 2) {
+    // 10th-90th outer band.
+    QColor outer = accent;
+    outer.setAlpha(is_dark ? 52 : 36);
+    g.setPen(Qt::NoPen);
+    g.setBrush(outer);
+    g.drawPolygon(band_poly([](const FanBandPoint& p) { return p.p90; }, [](const FanBandPoint& p) { return p.p10; }));
+
+    // 25th-75th inner band.
+    QColor inner = accent;
+    inner.setAlpha(is_dark ? 96 : 72);
+    g.setBrush(inner);
+    g.drawPolygon(band_poly([](const FanBandPoint& p) { return p.p75; }, [](const FanBandPoint& p) { return p.p25; }));
+
+    // Optional deterministic baseline line.
+    if (points_.front().baseline.has_value()) {
+      QPainterPath bp;
+      bool started = false;
+      for (int i = 0; i < n; ++i) {
+        if (!points_[static_cast<std::size_t>(i)].baseline) continue;
+        const QPointF pt(x_of(i, l.plot), y_of(*points_[static_cast<std::size_t>(i)].baseline, l.plot, max_cents));
+        if (!started) {
+          bp.moveTo(pt);
+          started = true;
+        } else {
+          bp.lineTo(pt);
+        }
+      }
+      QPen dash(k.secondary, 1.5, Qt::DashLine);
+      dash.setDashPattern({5.0, 4.0});
+      g.setPen(dash);
+      g.setBrush(Qt::NoBrush);
+      g.drawPath(bp);
+    }
+
+    // 50th percentile (median) crisp line.
+    QPainterPath mp;
+    for (int i = 0; i < n; ++i) {
+      const QPointF pt(x_of(i, l.plot), y_of(points_[static_cast<std::size_t>(i)].p50, l.plot, max_cents));
+      if (i == 0) mp.moveTo(pt);
+      else mp.lineTo(pt);
+    }
+    QPen mpen(accent, 2.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+    g.setPen(mpen);
+    g.setBrush(Qt::NoBrush);
+    g.drawPath(mp);
+  } else if (n == 1) {
+    const double xx = x_of(0, l.plot);
+    const auto& pt = points_[0];
+    g.setPen(QPen(accent, 2.5));
+    g.drawLine(QPointF(xx, y_of(pt.p10, l.plot, max_cents)), QPointF(xx, y_of(pt.p90, l.plot, max_cents)));
+    g.setPen(QPen(k.surface, 2.0));
+    g.setBrush(accent);
+    g.drawEllipse(QPointF(xx, y_of(pt.p50, l.plot, max_cents)), 4.5, 4.5);
+  }
+
+  // Hover crosshair + tooltip.
+  if (hovered_ >= 0 && hovered_ < n) {
+    const double hx = x_of(hovered_, l.plot);
+    const auto& pt = points_[static_cast<std::size_t>(hovered_)];
+    g.setPen(QPen(k.axis, 1.0));
+    g.drawLine(QPointF(hx, l.plot.top()), QPointF(hx, l.plot.bottom()));
+    for (qint64 val : {pt.p90, pt.p50, pt.p10}) {
+      g.setPen(QPen(k.surface, 1.5));
+      g.setBrush(val == pt.p50 ? accent : k.secondary);
+      g.drawEllipse(QPointF(hx, y_of(val, l.plot, max_cents)), val == pt.p50 ? 4.5 : 3.0, val == pt.p50 ? 4.5 : 3.0);
+    }
+    const QStringList lines = hover_text(hovered_).split(QLatin1Char('\n'));
+    int tw = 0;
+    for (const QString& ln : lines) tw = std::max(tw, fm.horizontalAdvance(ln));
+    const int bw = tw + 24;
+    const int bh = static_cast<int>(lines.size()) * (fm.height() + 2) + 14;
+    int tx = static_cast<int>(hx) + 12;
+    if (tx + bw > width() - 8) tx = static_cast<int>(hx) - 12 - bw;
+    tx = std::clamp(tx, 8, std::max(8, width() - bw - 8));
+    const int ty = std::clamp(l.plot.top() + 8, 8, std::max(8, height() - bh - 8));
+    const QRect box(tx, ty, bw, bh);
+    g.setPen(Qt::NoPen);
+    g.setBrush(k.tooltip_shadow);
+    g.drawRoundedRect(box.translated(0, 2), 7, 7);
+    g.setPen(QPen(k.tooltip_border, 1.0));
+    g.setBrush(k.tooltip_bg);
+    g.drawRoundedRect(box, 7, 7);
+    int ly = ty + 7;
+    for (int i = 0; i < lines.size(); ++i) {
+      QFont f = font();
+      f.setBold(i == 0 || i == 3);
+      g.setFont(f);
+      g.setPen(k.primary);
+      g.drawText(QPoint(tx + 12, ly + fm.ascent() + 1), lines.at(i));
+      ly += fm.height() + 2;
+    }
+    g.setFont(font());
+  }
+}
+
+void FanChart::mouseMoveEvent(QMouseEvent* event) {
+  const int i = index_at(event->position().toPoint());
+  if (i != hovered_) {
+    hovered_ = i;
+    update();
+  }
+}
+
+void FanChart::leaveEvent(QEvent*) {
   if (hovered_ != -1) {
     hovered_ = -1;
     update();

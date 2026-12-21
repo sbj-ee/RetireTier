@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <exception>
 #include <fstream>
 #include <limits>
@@ -11,12 +12,15 @@
 #include <thread>
 
 #include "retiretier/int128.hpp"
+#include "retiretier/real_dollars.hpp"
 
 namespace retiretier {
 namespace {
 
 using detail::i128;
 constexpr std::int64_t kNano = 1'000'000'000;  // returns are computed at 9 decimal places
+constexpr std::int64_t kMinReturnNano = -999'999'999;  // strictly above -1
+constexpr std::int64_t kMaxReturnNano = 100'000'000'000;  // +10,000% safety cap
 
 i128 to_nano(const Decimal& d) {
   i128 v = d.units();
@@ -25,6 +29,10 @@ i128 to_nano(const Decimal& d) {
 }
 
 Decimal from_nano(i128 v) { return Decimal::from_units(detail::to_i64(v), Decimal::kMaxScale); }
+
+double to_double(const Decimal& d) {
+  return static_cast<double>(to_nano(d)) / static_cast<double>(kNano);
+}
 
 // (1 + r) / (1 + inflation) - 1, in nano units.
 i128 real_nano(const Decimal& r, const Decimal& inflation) {
@@ -60,6 +68,169 @@ std::size_t uniform_index(std::mt19937_64& rng, std::size_t n) {
     const std::uint64_t x = rng();
     if (excess == 0 || x <= max - excess) return static_cast<std::size_t>(x % m);
   }
+}
+
+// Uniform double in (0, 1] using 53 bits of mt19937_64 output, portable
+// across standard libraries.
+double uniform_open_closed(std::mt19937_64& rng) {
+  constexpr double kInv2Pow53 = 1.0 / 9007199254740992.0;  // 2^-53
+  return (static_cast<double>(rng() >> 11) + 1.0) * kInv2Pow53;
+}
+
+// Portable Box-Muller standard normal generator on top of mt19937_64.
+struct StandardNormal {
+  bool has_spare = false;
+  double spare = 0.0;
+
+  double next(std::mt19937_64& rng) {
+    if (has_spare) {
+      has_spare = false;
+      return spare;
+    }
+    const double u1 = uniform_open_closed(rng);
+    const double u2 = uniform_open_closed(rng);
+    constexpr double kTwoPi = 6.283185307179586476925286766559;
+    const double mag = std::sqrt(-2.0 * std::log(u1));
+    const double angle = kTwoPi * u2;
+    spare = mag * std::sin(angle);
+    has_spare = true;
+    return mag * std::cos(angle);
+  }
+};
+
+Decimal brokerage_dividend_yield(const Plan& plan) {
+  if (plan.brokerage) return plan.brokerage->dividend_yield;
+  for (const auto& b : plan.brokerage_buckets) {
+    if (b.tax_treatment == BucketTaxTreatment::TaxableEquity) return b.dividend_yield;
+  }
+  return Decimal{};
+}
+
+Money total_balance_end(const PlanYear& y) {
+  Money total = y.cash_end + y.brokerage_end;
+  for (const auto& p : y.people) total += p.traditional_end + p.roth_end;
+  return total;
+}
+
+Money percentile_sorted(const std::vector<Money>& sorted, int p) {
+  const std::size_t n = sorted.size();
+  const std::size_t rank = (static_cast<std::size_t>(p) * n + 99) / 100;  // ceil(p n / 100), at least 1
+  return sorted[rank - 1];
+}
+
+void validate_stress_plans(const std::vector<NamedPlan>& plans) {
+  if (plans.empty()) throw std::invalid_argument("stress: no plans");
+  const Plan& base = plans.front().plan;
+  for (const auto& np : plans) {
+    if (!np.plan.spending) throw std::invalid_argument(np.name + ": the stress test needs spending");
+    if (!np.plan.ending_traditional_tax_rate) {
+      throw std::invalid_argument(np.name + ": the stress test needs ending_traditional_tax_rate");
+    }
+    if (np.plan.start_year != base.start_year || np.plan.end_year != base.end_year) {
+      throw std::invalid_argument(np.name + ": every plan must cover the same years");
+    }
+    validate_plan(np.plan);
+  }
+}
+
+void compute_bands(StressResult& result, const std::vector<Money>& yearly_balances, std::size_t num_years,
+                   int start_year, const Decimal& inflation) {
+  const std::size_t runs = result.sequences.size();
+  if (runs == 0 || num_years == 0) return;
+  const Deflator deflator(inflation, start_year, start_year + static_cast<int>(num_years) - 1);
+  std::vector<Money> col(runs);
+  for (std::size_t p = 0; p < result.plans.size(); ++p) {
+    auto& bands = result.plans[p].bands;
+    bands.resize(num_years);
+    for (std::size_t yi = 0; yi < num_years; ++yi) {
+      for (std::size_t r = 0; r < runs; ++r) {
+        col[r] = yearly_balances[(p * runs + r) * num_years + yi];
+      }
+      std::sort(col.begin(), col.end());
+      const int yr = start_year + static_cast<int>(yi);
+      YearPercentileBand b;
+      b.year = yr;
+      b.p10 = percentile_sorted(col, 10);
+      b.p25 = percentile_sorted(col, 25);
+      b.p50 = percentile_sorted(col, 50);
+      b.p75 = percentile_sorted(col, 75);
+      b.p90 = percentile_sorted(col, 90);
+      b.p10_real = deflator.end_of_year(b.p10, yr);
+      b.p25_real = deflator.end_of_year(b.p25, yr);
+      b.p50_real = deflator.end_of_year(b.p50, yr);
+      b.p75_real = deflator.end_of_year(b.p75, yr);
+      b.p90_real = deflator.end_of_year(b.p90, yr);
+      bands[yi] = b;
+    }
+  }
+}
+
+template <typename MakeReturns>
+StressResult execute_stress_runs(const std::vector<NamedPlan>& plans, std::vector<ReturnSequence> sequences,
+                                 const StressSpec& spec, const std::filesystem::path& rules_dir,
+                                 MakeReturns&& make_returns) {
+  const Plan& base = plans.front().plan;
+  const std::size_t num_years = static_cast<std::size_t>(base.end_year - base.start_year + 1);
+  const std::size_t runs = sequences.size();
+
+  StressResult result;
+  result.sequences = std::move(sequences);
+  for (const auto& np : plans) result.plans.push_back({np.name, std::vector<StressRun>(runs), {}});
+
+  std::vector<Money> yearly_balances(plans.size() * runs * num_years);
+  const Decimal one_plus_inflation = from_nano(kNano + to_nano(spec.inflation));
+  RulesCache rules(rules_dir);  // shared: every run reads the same years
+  const std::size_t tasks = plans.size() * runs;
+  std::atomic<std::size_t> next{0};
+  std::mutex error_mutex;
+  std::exception_ptr error;
+  std::atomic<bool> failed{false};
+
+  const auto work = [&] {
+    for (;;) {
+      const std::size_t t = next.fetch_add(1);
+      if (t >= tasks || failed.load()) return;
+      const std::size_t p = t / runs;
+      const std::size_t r = t % runs;
+      try {
+        Plan plan = plans[p].plan;
+        plan.returns_by_year = make_returns(r, plan);
+        const PlanResult pr = run_plan(plan, rules);
+        StressRun run;
+        run.ending_after_tax = *pr.ending_after_tax;
+        run.ending_after_tax_real = run.ending_after_tax;
+        for (std::size_t i = 0; i < pr.years.size(); ++i) {
+          run.ending_after_tax_real = divide(run.ending_after_tax_real, one_plus_inflation);
+          yearly_balances[(p * runs + r) * num_years + i] = total_balance_end(pr.years[i]);
+        }
+        run.total_tax = pr.total;
+        run.total_unfunded = pr.total_unfunded;
+        for (const auto& y : pr.years) {
+          if (y.unfunded > Money{}) {
+            run.first_unfunded_year = y.year;
+            break;
+          }
+        }
+        result.plans[p].runs[r] = run;
+      } catch (...) {
+        std::lock_guard<std::mutex> lock(error_mutex);
+        if (!error) error = std::current_exception();
+        failed = true;
+        return;
+      }
+    }
+  };
+
+  unsigned threads = spec.threads ? spec.threads : std::max(1u, std::thread::hardware_concurrency());
+  threads = static_cast<unsigned>(std::min<std::size_t>(threads, tasks));
+  std::vector<std::thread> pool;
+  for (unsigned i = 1; i < threads; ++i) pool.emplace_back(work);
+  work();
+  for (auto& t : pool) t.join();
+  if (error) std::rethrow_exception(error);
+
+  compute_bands(result, yearly_balances, num_years, base.start_year, spec.inflation);
+  return result;
 }
 
 }  // namespace
@@ -138,6 +309,8 @@ std::map<int, YearReturns> sequence_returns(const ReturnHistory& history, const 
   if (!(Decimal::parse("-1") < spec.inflation)) throw std::invalid_argument("stress: inflation must be above -1");
   const int first = history.years.front().year;
   const i128 s = to_nano(spec.stock_share);
+  const Decimal yield = brokerage_dividend_yield(plan);
+  const bool has_brok = plan.brokerage.has_value() || !plan.brokerage_buckets.empty();
   std::map<int, YearReturns> out;
   for (std::size_t i = 0; i < sequence.years.size(); ++i) {
     const int idx = sequence.years[i] - first;
@@ -152,16 +325,7 @@ std::map<int, YearReturns> sequence_returns(const ReturnHistory& history, const 
     const i128 investment = nominal_nano(mix, spec.inflation);
     r.investment = from_nano(investment);
     r.cash = from_nano(nominal_nano(real_nano(h.bills, h.inflation), spec.inflation));
-    if (plan.brokerage) {
-      r.brokerage_price = from_nano(investment - to_nano(plan.brokerage->dividend_yield));
-    } else if (!plan.brokerage_buckets.empty()) {
-      Decimal yield;
-      for (const auto& b : plan.brokerage_buckets) {
-        if (b.tax_treatment == BucketTaxTreatment::TaxableEquity) {
-          yield = b.dividend_yield;
-          break;
-        }
-      }
+    if (has_brok) {
       r.brokerage_price = from_nano(investment - to_nano(yield));
     }
     out.emplace(plan.start_year + static_cast<int>(i), r);
@@ -169,82 +333,104 @@ std::map<int, YearReturns> sequence_returns(const ReturnHistory& history, const 
   return out;
 }
 
+std::vector<std::vector<Decimal>> parametric_return_paths(const StressSpec& spec, int length) {
+  if (length < 1) throw std::invalid_argument("monte carlo: plan has no years");
+  if (spec.runs < 1) throw std::invalid_argument("monte carlo: runs must be at least 1");
+  if (!(Decimal::parse("-1") < spec.mean_return)) {
+    throw std::invalid_argument("monte carlo: mean_return must be above -1");
+  }
+  if (spec.stddev_return < Decimal{}) {
+    throw std::invalid_argument("monte carlo: stddev_return must be at least 0");
+  }
+  if (!(Decimal::parse("-1") < spec.inflation)) {
+    throw std::invalid_argument("monte carlo: inflation must be above -1");
+  }
+
+  std::vector<std::vector<Decimal>> paths(static_cast<std::size_t>(spec.runs),
+                                          std::vector<Decimal>(static_cast<std::size_t>(length)));
+  if (spec.stddev_return.is_zero()) {
+    for (auto& path : paths) std::fill(path.begin(), path.end(), spec.mean_return);
+    return paths;
+  }
+
+  const double m = 1.0 + to_double(spec.mean_return);
+  const double sd = to_double(spec.stddev_return);
+  const double var_ln = std::log1p((sd * sd) / (m * m));
+  const double sigma_ln = std::sqrt(var_ln);
+  const double mu_ln = std::log(m) - 0.5 * var_ln;
+
+  std::mt19937_64 rng(spec.seed);
+  StandardNormal normal;
+  for (int r = 0; r < spec.runs; ++r) {
+    auto& path = paths[static_cast<std::size_t>(r)];
+    for (int i = 0; i < length; ++i) {
+      const double z = normal.next(rng);
+      const double ret = std::exp(mu_ln + sigma_ln * z) - 1.0;
+      const double clamped = std::clamp(ret, -0.999999999, 100.0);
+      const auto nano = static_cast<std::int64_t>(std::llround(clamped * static_cast<double>(kNano)));
+      path[static_cast<std::size_t>(i)] =
+          from_nano(std::clamp(nano, kMinReturnNano, kMaxReturnNano));
+    }
+  }
+  return paths;
+}
+
+std::map<int, YearReturns> parametric_returns(const std::vector<Decimal>& path, const Plan& plan) {
+  const Decimal yield = brokerage_dividend_yield(plan);
+  const bool has_brok = plan.brokerage.has_value() || !plan.brokerage_buckets.empty();
+  const i128 yield_nano = to_nano(yield);
+  std::map<int, YearReturns> out;
+  for (std::size_t i = 0; i < path.size(); ++i) {
+    YearReturns r;
+    const i128 inv_nano = to_nano(path[i]);
+    r.investment = path[i];
+    r.cash = plan.cash_return;
+    if (has_brok) {
+      const i128 bp = std::max<i128>(inv_nano - yield_nano, kMinReturnNano);
+      r.brokerage_price = from_nano(bp);
+    }
+    out.emplace(plan.start_year + static_cast<int>(i), r);
+  }
+  return out;
+}
+
+StressResult run_parametric_monte_carlo(const std::vector<NamedPlan>& plans, const StressSpec& spec,
+                                        const std::filesystem::path& rules_dir) {
+  validate_stress_plans(plans);
+  const Plan& base = plans.front().plan;
+  const int length = base.end_year - base.start_year + 1;
+  const auto paths = parametric_return_paths(spec, length);
+  std::vector<ReturnSequence> sequences;
+  sequences.reserve(paths.size());
+  for (std::size_t r = 0; r < paths.size(); ++r) {
+    sequences.push_back({"#" + std::to_string(r + 1), {}});
+  }
+  return execute_stress_runs(plans, std::move(sequences), spec, rules_dir,
+                             [&](std::size_t r, const Plan& plan) { return parametric_returns(paths[r], plan); });
+}
+
 StressResult run_stress(const std::vector<NamedPlan>& plans, const ReturnHistory& history, const StressSpec& spec,
                         const std::filesystem::path& rules_dir) {
-  if (plans.empty()) throw std::invalid_argument("stress: no plans");
-  const Plan& base = plans.front().plan;
-  for (const auto& np : plans) {
-    if (!np.plan.spending) throw std::invalid_argument(np.name + ": the stress test needs spending");
-    if (!np.plan.ending_traditional_tax_rate) {
-      throw std::invalid_argument(np.name + ": the stress test needs ending_traditional_tax_rate");
-    }
-    if (np.plan.start_year != base.start_year || np.plan.end_year != base.end_year) {
-      throw std::invalid_argument(np.name + ": every plan must cover the same years");
-    }
-    validate_plan(np.plan);
+  if (spec.method == StressSpec::Method::Parametric) {
+    return run_parametric_monte_carlo(plans, spec, rules_dir);
   }
-  StressResult result;
-  result.sequences = stress_sequences(history, spec, base.end_year - base.start_year + 1);
-  const std::size_t runs = result.sequences.size();
-  for (const auto& np : plans) result.plans.push_back({np.name, std::vector<StressRun>(runs)});
-
-  const Decimal one_plus_inflation = from_nano(kNano + to_nano(spec.inflation));
-  RulesCache rules(rules_dir);  // shared: every run reads the same years
-  const std::size_t tasks = plans.size() * runs;
-  std::atomic<std::size_t> next{0};
-  std::mutex error_mutex;
-  std::exception_ptr error;
-  std::atomic<bool> failed{false};
-  const auto work = [&] {
-    for (;;) {
-      const std::size_t t = next.fetch_add(1);
-      if (t >= tasks || failed.load()) return;
-      const std::size_t p = t / runs;
-      const std::size_t r = t % runs;
-      try {
-        Plan plan = plans[p].plan;
-        plan.returns_by_year = sequence_returns(history, spec, result.sequences[r], plan);
-        const PlanResult pr = run_plan(plan, rules);
-        StressRun run;
-        run.ending_after_tax = *pr.ending_after_tax;
-        run.ending_after_tax_real = run.ending_after_tax;
-        for (std::size_t i = 0; i < pr.years.size(); ++i) {
-          run.ending_after_tax_real = divide(run.ending_after_tax_real, one_plus_inflation);
-        }
-        run.total_tax = pr.total;
-        run.total_unfunded = pr.total_unfunded;
-        for (const auto& y : pr.years) {
-          if (y.unfunded > Money{}) {
-            run.first_unfunded_year = y.year;
-            break;
-          }
-        }
-        result.plans[p].runs[r] = run;
-      } catch (...) {
-        std::lock_guard<std::mutex> lock(error_mutex);
-        if (!error) error = std::current_exception();
-        failed = true;
-        return;
-      }
-    }
-  };
-  unsigned threads = spec.threads ? spec.threads : std::max(1u, std::thread::hardware_concurrency());
-  threads = static_cast<unsigned>(std::min<std::size_t>(threads, tasks));
-  std::vector<std::thread> pool;
-  for (unsigned i = 1; i < threads; ++i) pool.emplace_back(work);
-  work();
-  for (auto& t : pool) t.join();
-  if (error) std::rethrow_exception(error);
-  return result;
+  validate_stress_plans(plans);
+  const Plan& base = plans.front().plan;
+  auto sequences = stress_sequences(history, spec, base.end_year - base.start_year + 1);
+  // Keep a view into sequences owned by result inside execute_stress_runs:
+  // capture a copy of sequences or index from result? Simpler: keep a local
+  // copy of sequences before moving, or pass const ref.
+  const auto seq_copy = sequences;
+  return execute_stress_runs(plans, std::move(sequences), spec, rules_dir, [&](std::size_t r, const Plan& plan) {
+    return sequence_returns(history, spec, seq_copy[r], plan);
+  });
 }
 
 Money percentile(std::vector<Money> values, int p) {
   if (values.empty()) throw std::invalid_argument("percentile of no values");
   if (p < 1 || p > 100) throw std::invalid_argument("percentile: p must be 1 to 100");
   std::sort(values.begin(), values.end());
-  const std::size_t n = values.size();
-  const std::size_t rank = (static_cast<std::size_t>(p) * n + 99) / 100;  // ceil(p n / 100), at least 1
-  return values[rank - 1];
+  return percentile_sorted(values, p);
 }
 
 std::vector<StressPlanSummary> summarize_stress(const StressResult& result) {
@@ -257,6 +443,8 @@ std::vector<StressPlanSummary> summarize_stress(const StressResult& result) {
     s.name = pr.name;
     s.runs = runs;
     std::vector<Money> ending, tax;
+    ending.reserve(runs);
+    tax.reserve(runs);
     std::size_t beats = 0;
     for (std::size_t i = 0; i < runs; ++i) {
       const auto& run = pr.runs.at(i);
@@ -272,12 +460,13 @@ std::vector<StressPlanSummary> summarize_stress(const StressResult& result) {
       }
     }
     if (&pr != &result.plans[0]) s.beats_base = beats;
-    s.p10 = percentile(ending, 10);
-    s.p25 = percentile(ending, 25);
-    s.p50 = percentile(ending, 50);
-    s.p75 = percentile(ending, 75);
-    s.p90 = percentile(ending, 90);
-    s.median_tax = percentile(tax, 50);
+    std::sort(ending.begin(), ending.end());
+    s.p10 = percentile_sorted(ending, 10);
+    s.p25 = percentile_sorted(ending, 25);
+    s.p50 = percentile_sorted(ending, 50);
+    s.p75 = percentile_sorted(ending, 75);
+    s.p90 = percentile_sorted(ending, 90);
+    s.median_tax = percentile(std::move(tax), 50);
     out.push_back(std::move(s));
   }
   return out;
