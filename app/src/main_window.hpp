@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "annotated_charts.hpp"
+#include "sankey_chart.hpp"
 #include "chart.hpp"
 #include "models.hpp"
 #include "plan_editor.hpp"
@@ -27,6 +28,7 @@ class QTimer;
 class QCloseEvent;
 class QShowEvent;
 class QComboBox;
+class QSlider;
 class QDockWidget;
 class QHBoxLayout;
 class QProgressBar;
@@ -129,6 +131,9 @@ class MainWindow : public QMainWindow {
   QTabWidget* charts_tabs() const { return charts_tabs_; }
   MagiIrmaaChart* magi_irmaa_chart() const { return magi_irmaa_chart_; }
   ScenarioCompareChart* scenario_compare_chart() const { return scenario_compare_chart_; }
+  SankeyChartWidget* sankey_chart() const { return sankey_chart_; }
+  QComboBox* sankey_year_picker() const { return sankey_year_picker_; }
+  QSlider* sankey_year_slider() const { return sankey_year_slider_; }
   QComboBox* compare_metric_picker() const { return compare_metric_picker_; }
   QCheckBox* compare_annotations_toggle() const { return compare_annotations_toggle_; }
   const std::vector<QCheckBox*>& variant_toggles() const { return variant_toggles_; }
@@ -228,6 +233,12 @@ class MainWindow : public QMainWindow {
   QHBoxLayout* variant_toggles_layout_ = nullptr;
   std::vector<QCheckBox*> variant_toggles_;
   QLabel* scenario_compare_note_ = nullptr;
+  SankeyChartWidget* sankey_chart_ = nullptr;
+  QComboBox* sankey_year_picker_ = nullptr;
+  QSlider* sankey_year_slider_ = nullptr;
+  QPushButton* sankey_prev_btn_ = nullptr;
+  QPushButton* sankey_next_btn_ = nullptr;
+  QLabel* sankey_note_ = nullptr;
   QCheckBox* search_toggle_ = nullptr;
   QLabel* search_summary_ = nullptr;
   QTableView* search_view_ = nullptr;

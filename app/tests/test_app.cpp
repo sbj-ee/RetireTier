@@ -1624,6 +1624,113 @@ class AppTest : public QObject {
     QVERIFY(!QImage(png_path).isNull());
   }
 
+  void sankey_chart_renders_switches_years_and_has_zero_idle_repaints() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("sankey-plan.json"));
+    write(path, nlohmann::json::parse(R"({
+      "name": "sankey-demo",
+      "start_year": 2026,
+      "end_year": 2030,
+      "filing_status": "mfj",
+      "state": "us-wi",
+      "people": [
+        {"name": "Casey", "birth_date": "1962-05-01", "traditional_balance": "500000", "roth_balance": "100000",
+         "wages": "85000", "retirement_date": "2028-01-01", "social_security_annual": "26000",
+         "social_security_start_year": 2029},
+        {"name": "Devon", "birth_date": "1964-07-10", "traditional_balance": "250000", "roth_balance": "60000"}
+      ],
+      "spending": "75000",
+      "spending_growth": "0.025",
+      "cash_balance": "100000",
+      "cash_return": "0.03",
+      "investment_return": "0.05",
+      "ss_cola": "0.025",
+      "inflation": "0.03",
+      "conversions": {"strategy": "fill_bracket", "fill_rate": "0.22"},
+      "rules_growth": {"cpi_u": "0.025", "chained_cpi_u": "0.023", "part_b_premium": "0.05", "awi": "0.035", "part_d_premium": "0.06"}
+    })"));
+
+    MainWindow w(kRules);
+    w.resize(960, 640);
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    w.open(path);
+    QVERIFY(done.wait(20000));
+    w.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&w));
+
+    w.tabs()->setCurrentWidget(w.charts_page());
+    QCOMPARE(w.charts_tabs()->count(), 4);
+    w.charts_tabs()->setCurrentIndex(3);  // Cashflow Sankey
+
+    auto* chart = w.sankey_chart();
+    QVERIFY(chart != nullptr);
+    QCOMPARE(chart->year_count(), 5);
+    QVERIFY(chart->current_sankey() != nullptr);
+    QCOMPARE(chart->current_sankey()->year, 2026);
+    QCOMPARE(chart->current_sankey()->source_total(), chart->current_sankey()->use_total());
+
+    // Switching years via picker and slider updates the displayed year cleanly.
+    w.sankey_year_picker()->setCurrentIndex(2);
+    QCOMPARE(chart->year_index(), 2);
+    QCOMPARE(w.sankey_year_slider()->value(), 2);
+    QCOMPARE(chart->current_sankey()->year, 2028);
+
+    w.sankey_year_slider()->setValue(4);
+    QCOMPARE(chart->year_index(), 4);
+    QCOMPARE(w.sankey_year_picker()->currentIndex(), 4);
+    QCOMPARE(chart->current_sankey()->year, 2030);
+
+    // Nominal -> Real dollars toggle updates totals and preserves the selected year.
+    const qint64 nom_total = chart->current_sankey()->total.cents();
+    w.units_picker()->setCurrentIndex(1);
+    QCOMPARE(chart->current_sankey()->year, 2030);
+    QVERIFY(chart->current_sankey()->total.cents() < nom_total);
+    w.units_picker()->setCurrentIndex(0);
+    QCOMPARE(chart->current_sankey()->total.cents(), nom_total);
+
+    // Hover over a ribbon highlights it and produces tooltip text.
+    const QPointF mid = chart->ribbon_midpoint(0);
+    QVERIFY(!mid.isNull());
+    QMouseEvent move_evt(QEvent::MouseMove, mid, chart->mapToGlobal(mid.toPoint()), Qt::NoButton, Qt::NoButton,
+                         Qt::NoModifier);
+    QCoreApplication::sendEvent(chart, &move_evt);
+    QCOMPARE(chart->hovered_ribbon(), 0);
+    QVERIFY(chart->hover_text().contains(QStringLiteral("->")));
+    QVERIFY(chart->hover_text().contains(QStringLiteral("$")));
+    QEvent leave_evt(QEvent::Leave);
+    QCoreApplication::sendEvent(chart, &leave_evt);
+    QCOMPARE(chart->hovered_ribbon(), -1);
+
+    // Render cleanly in both Light and Dark themes and export PNG.
+    apply_app_theme(ThemeMode::Dark);
+    QVERIFY(!chart->grab().toImage().isNull());
+    apply_app_theme(ThemeMode::Light);
+    QVERIFY(!chart->grab().toImage().isNull());
+    const QString png_path = dir.filePath(QStringLiteral("sankey.png"));
+    QVERIFY(chart->export_png(png_path, 2.0));
+    QVERIFY(!QImage(png_path).isNull());
+
+    // Zero idle repaints: after the event loop settles, 300 ms idle yields 0 paints.
+    struct PaintCounter : QObject {
+      int paints = 0;
+      bool eventFilter(QObject* /*obj*/, QEvent* ev) override {
+        if (ev->type() == QEvent::Paint) ++paints;
+        return false;
+      }
+    };
+    QTest::qWait(80);
+    PaintCounter counter;
+    chart->installEventFilter(&counter);
+    QTest::qWait(300);
+    QCOMPARE(counter.paints, 0);
+    chart->removeEventFilter(&counter);
+
+    // Empty-state safety.
+    SankeyChartWidget empty;
+    empty.resize(460, 300);
+    QVERIFY(!empty.grab().toImage().isNull());
+  }
+
   void annotated_charts_edge_cases() {
     // Single-person younger plan: no variants, no Medicare/IRMAA years.
     QTemporaryDir dir;

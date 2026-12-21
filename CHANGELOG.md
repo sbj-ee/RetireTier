@@ -6,6 +6,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Cashflow Sankey chart:** Year-by-year household cashflow Sankey diagram (`build_year_sankey` in `core/` with balanced integer-cent inflows and outflows) integrated into the Qt 6 desktop app (Charts -> Cashflow Sankey, with year picker/slider, nominal/real toggle, light/dark themes, hover tooltips, PNG export, and zero idle repaints) and the self-contained HTML report (inline SVG, zero network loads).
+
+## [Unreleased]
+
 ## [0.21.0] - 2026-12-21
 
 ### Added

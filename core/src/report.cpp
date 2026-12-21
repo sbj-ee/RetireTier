@@ -4,6 +4,7 @@
 #include <optional>
 
 #include "retiretier/real_dollars.hpp"
+#include "retiretier/sankey.hpp"
 
 #include <stdexcept>
 #include <string_view>
@@ -99,7 +100,8 @@ json year_json(const PlanYear& y) {
          {"estate_exclusion", cents(y.estate_exclusion)},
          {"federal_rules", y.federal_rules},
          {"state_rules", y.state_rules},
-         {"notes", y.notes}};
+         {"notes", y.notes},
+         {"sankey", sankey_to_json(build_year_sankey(y))}};
   if (!y.cash_buckets.empty()) {
     json arr = json::array();
     for (const auto& cb : y.cash_buckets) {

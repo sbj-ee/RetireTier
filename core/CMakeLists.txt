@@ -17,6 +17,7 @@ add_library(retiretier-core
   src/plan.cpp
   src/stress.cpp
   src/report.cpp
+  src/sankey.cpp
   src/ss_benefits.cpp
   src/claiming.cpp
   src/aca.cpp

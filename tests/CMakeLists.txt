@@ -22,6 +22,7 @@ add_executable(retiretier-unit-tests
   unit/test_plan.cpp
   unit/test_stress.cpp
   unit/test_report.cpp
+  unit/test_sankey.cpp
   unit/test_spouse_balances.cpp
   unit/test_ss_benefits.cpp
   unit/test_claiming.cpp

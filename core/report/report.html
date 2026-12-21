@@ -137,6 +137,10 @@ section { margin-top: 28px; }
 .chart-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
 .chart { position: relative; margin-top: 8px; }
 .chart svg { display: block; overflow: visible; }
+.sankey-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0 4px; }
+.sankey-bar label { font-size: 13px; color: var(--text-secondary); font-weight: 600; }
+.sankey-bar input[type="range"] { flex: 1 1 160px; min-width: 120px; accent-color: var(--series-1); }
+.sankey-bar .sankey-total { margin-left: auto; font-size: 13px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; color: var(--text-secondary); font-size: 13px; }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .key-rect { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
@@ -553,6 +557,189 @@ table.heat td.short { background: var(--muted-mark); color: var(--text-primary);
   let selected = 0;
   let base = plans[0];
 
+  // ---------- cashflow Sankey diagram (inline SVG, zero network loads) ----------
+  function sankeyColor(id, col) {
+    if (col === "hub") return css("text-secondary");
+    const map = {
+      wages: css("series-1"),
+      social_security: css("series-3"),
+      pensions_other: css("seq-5"),
+      interest_dividends: css("seq-4"),
+      traditional_withdrawal: css("series-4"),
+      roth_conversion_in: css("seq-6"),
+      roth_conversion_out: css("seq-6"),
+      roth_withdrawal: css("good"),
+      brokerage_sale: css("series-1"),
+      event_inflows: css("series-3"),
+      cash_drawdown: css("muted-mark"),
+      unfunded: css("critical"),
+      spending: css("series-1"),
+      federal_tax: css("series-2"),
+      state_tax: css("series-4"),
+      healthcare: css("critical"),
+      mortgage_events: css("seq-6"),
+      qcd: css("seq-5"),
+      surplus: css("series-3"),
+    };
+    return map[id] || (col === "source" ? css("series-1") : css("series-2"));
+  }
+
+  function resolveLabelYs(ys, minGap, minY, maxY) {
+    if (!ys.length) return;
+    for (let i = 1; i < ys.length; i++) if (ys[i] < ys[i - 1] + minGap) ys[i] = ys[i - 1] + minGap;
+    if (ys[ys.length - 1] > maxY) {
+      const ov = ys[ys.length - 1] - maxY;
+      for (let i = 0; i < ys.length; i++) ys[i] -= ov;
+    }
+    if (ys[0] < minY) {
+      const sh = minY - ys[0];
+      for (let i = 0; i < ys.length; i++) ys[i] += sh;
+    }
+    for (let i = 1; i < ys.length; i++) if (ys[i] < ys[i - 1] + minGap) ys[i] = ys[i - 1] + minGap;
+  }
+
+  function sankeyChart(box, s) {
+    box.textContent = "";
+    if (!s || !s.total || s.total <= 0) {
+      el("p", { class: "sub" }, box, "No cashflow data for this year.");
+      return;
+    }
+    const W = Math.max(460, Math.floor(box.clientWidth || 860));
+    const maxCount = Math.max(s.sources.length, s.uses.length, 3);
+    const H = Math.max(320, Math.min(520, maxCount * 42 + 84));
+    const topY = 44;
+    const botPad = 18;
+    const availH = H - topY - botPad;
+    const barW = 14;
+    const hubW = 16;
+    const labelW = Math.max(120, Math.min(220, Math.floor(W * 0.24)));
+    const leftX = labelW + 14;
+    const rightX = W - labelW - 14 - barW;
+    const hubX = Math.round((leftX + barW + rightX) * 0.5 - hubW * 0.5);
+    const gap = 8;
+    const minH = 4;
+
+    const svg = svgEl("svg", {
+      width: W, height: H, role: "img", tabindex: 0,
+      "aria-label": "Cashflow Sankey for " + s.year + ", total " + dollars(s.total)
+    }, box);
+    const tip = makeTooltip(box);
+
+    svgText(svg, leftX + barW, 18, "SOURCES (INFLOWS)", { "text-anchor": "end", fill: css("text-secondary"), "font-size": 11, "font-weight": 600 });
+    svgText(svg, rightX, 18, "USES (OUTFLOWS)", { "text-anchor": "start", fill: css("text-secondary"), "font-size": 11, "font-weight": 600 });
+
+    function placeCol(items, x, col) {
+      const n = items.length;
+      if (!n) return [];
+      const totalGaps = gap * Math.max(0, n - 1);
+      const usableH = Math.max(n * minH, availH - totalGaps);
+      let hs = items.map((it) => Math.max(minH, (it.amount / s.total) * usableH));
+      let sumH = hs.reduce((a, b) => a + b, 0);
+      if (sumH > usableH && sumH > 0) {
+        const sc = usableH / sumH;
+        hs = hs.map((h) => Math.max(minH, h * sc));
+        sumH = hs.reduce((a, b) => a + b, 0);
+      }
+      let y = topY + Math.max(0, (availH - (sumH + totalGaps)) * 0.5);
+      const placed = items.map((it, i) => {
+        const h = hs[i];
+        const node = {
+          id: it.id, label: it.label, amount: it.amount, share: it.amount / s.total,
+          col: col, x: x, y: y, w: barW, h: h, labelY: y + h * 0.5, color: sankeyColor(it.id, col)
+        };
+        y += h + gap;
+        return node;
+      });
+      const lys = placed.map((p) => p.labelY);
+      resolveLabelYs(lys, 26, topY + 12, topY + availH - 12);
+      placed.forEach((p, i) => { p.labelY = lys[i]; });
+      return placed;
+    }
+
+    const leftNodes = placeCol(s.sources, leftX, "source");
+    const rightNodes = placeCol(s.uses, rightX, "use");
+    const hubH = Math.max(36, availH * 0.82);
+    const hubTop = topY + (availH - hubH) * 0.5;
+    const hub = { id: s.hub.id, label: s.hub.label, amount: s.total, share: 1, col: "hub", x: hubX, y: hubTop, w: hubW, h: hubH, color: sankeyColor(s.hub.id, "hub") };
+
+    function ribbonD(x0, y0t, y0b, x1, y1t, y1b) {
+      const cx = (x0 + x1) * 0.5;
+      return "M" + x0 + " " + y0t + " C" + cx + " " + y0t + " " + cx + " " + y1t + " " + x1 + " " + y1t +
+             " L" + x1 + " " + y1b + " C" + cx + " " + y1b + " " + cx + " " + y0b + " " + x0 + " " + y0b + " Z";
+    }
+
+    const ribbonEls = [];
+    const gRibbons = svgEl("g", {}, svg);
+
+    function setFocus(id) {
+      for (const r of ribbonEls) {
+        const hit = !id || r.from === id || r.to === id || r.key === id;
+        r.el.setAttribute("fill-opacity", !id ? "0.38" : (hit ? "0.78" : "0.14"));
+      }
+    }
+
+    let hlY = hubTop;
+    for (const src of leftNodes) {
+      const sh = Math.max(1.5, src.share * hubH);
+      const y1b = Math.min(hubTop + hubH, hlY + sh);
+      const key = src.id + "->" + hub.id;
+      const pEl = svgEl("path", { d: ribbonD(src.x + src.w, src.y, src.y + src.h, hub.x, hlY, y1b), fill: src.color, "fill-opacity": "0.38" }, gRibbons);
+      ribbonEls.push({ el: pEl, from: src.id, to: hub.id, key: key });
+      const midX = (src.x + src.w + hub.x) * 0.5;
+      const midY = ((src.y + src.h * 0.5) + (hlY + y1b) * 0.5) * 0.5;
+      pEl.addEventListener("pointerenter", () => {
+        setFocus(key);
+        tip.show(midX, midY, src.label + " -> " + hub.label, [{ value: dollars(src.amount), name: pct(src.share) + " of cashflow", color: src.color }]);
+      });
+      pEl.addEventListener("pointerleave", () => { setFocus(null); tip.hide(); });
+      hlY = y1b;
+    }
+
+    let hrY = hubTop;
+    for (const use of rightNodes) {
+      const sh = Math.max(1.5, use.share * hubH);
+      const y0b = Math.min(hubTop + hubH, hrY + sh);
+      const key = hub.id + "->" + use.id;
+      const pEl = svgEl("path", { d: ribbonD(hub.x + hub.w, hrY, y0b, use.x, use.y, use.y + use.h), fill: use.color, "fill-opacity": "0.38" }, gRibbons);
+      ribbonEls.push({ el: pEl, from: hub.id, to: use.id, key: key });
+      const midX = (hub.x + hub.w + use.x) * 0.5;
+      const midY = ((hrY + y0b) * 0.5 + (use.y + use.h * 0.5)) * 0.5;
+      pEl.addEventListener("pointerenter", () => {
+        setFocus(key);
+        tip.show(midX, midY, hub.label + " -> " + use.label, [{ value: dollars(use.amount), name: pct(use.share) + " of cashflow", color: use.color }]);
+      });
+      pEl.addEventListener("pointerleave", () => { setFocus(null); tip.hide(); });
+      hrY = y0b;
+    }
+
+    const gNodes = svgEl("g", {}, svg);
+    function drawNode(n) {
+      const rect = svgEl("rect", { x: n.x, y: n.y, width: n.w, height: n.h, rx: 3, fill: n.color }, gNodes);
+      rect.addEventListener("pointerenter", () => {
+        setFocus(n.id);
+        tip.show(n.x + n.w * 0.5, n.y + n.h * 0.5, n.label, [{ value: dollars(n.amount), name: pct(n.share) + " of cashflow", color: n.color }]);
+      });
+      rect.addEventListener("pointerleave", () => { setFocus(null); tip.hide(); });
+      if (n.col === "hub") {
+        svgText(gNodes, n.x + n.w * 0.5, n.y - 18, n.label, { "text-anchor": "middle", fill: css("text-primary"), "font-size": 12, "font-weight": 600 });
+        svgText(gNodes, n.x + n.w * 0.5, n.y - 5, dollars(n.amount), { "text-anchor": "middle", fill: css("text-secondary"), "font-size": 11, "font-variant-numeric": "tabular-nums" });
+      } else if (n.col === "source") {
+        const t1 = svgText(gNodes, n.x - 8, n.labelY - 2, n.label, { "text-anchor": "end", fill: css("text-primary"), "font-size": 12, "font-weight": 600 });
+        fitText(t1, labelW - 4);
+        const t2 = svgText(gNodes, n.x - 8, n.labelY + 11, dollars(n.amount) + " (" + pct(n.share) + ")", { "text-anchor": "end", fill: css("text-secondary"), "font-size": 11, "font-variant-numeric": "tabular-nums" });
+        fitText(t2, labelW - 4);
+      } else {
+        const t1 = svgText(gNodes, n.x + n.w + 8, n.labelY - 2, n.label, { "text-anchor": "start", fill: css("text-primary"), "font-size": 12, "font-weight": 600 });
+        fitText(t1, labelW - 4);
+        const t2 = svgText(gNodes, n.x + n.w + 8, n.labelY + 11, dollars(n.amount) + " (" + pct(n.share) + ")", { "text-anchor": "start", fill: css("text-secondary"), "font-size": 11, "font-variant-numeric": "tabular-nums" });
+        fitText(t2, labelW - 4);
+      }
+    }
+    for (const n of leftNodes) drawNode(n);
+    drawNode(hub);
+    for (const n of rightNodes) drawNode(n);
+  }
+
   function describe(p) {
     const bits = [p.start_year + "–" + p.end_year, STATUS[p.filing] || p.filing];
     if (p.state) bits.push(STATES[p.state] || p.state);
@@ -627,6 +814,7 @@ table.heat td.short { background: var(--muted-mark); color: var(--text-primary);
   let claiming = data.claiming;
   const claimSec = claiming ? el("section", {}, app) : null;
   let horizonIndex = claiming ? claiming.horizons.length - 1 : 0;
+  let sankeyYearIndex = 0;
   const yearly = el("section", {}, app);
   const foot = el("footer", {}, app);
 
@@ -982,6 +1170,56 @@ table.heat td.short { background: var(--muted-mark); color: var(--text-primary);
     drawers.push(() => stackedColumns(tc.box, { years: years, series: ts, events: events, titleAt: ages, label: "Tax by year: federal, state and IRMAA" }));
     table(tc.tableWrap, [{ label: "Year", get: (y) => String(y.year) }].concat(ts.map((s) => ({ label: s.name, get: (y) => dollars(y[s.field]) })),
       [{ label: "Total", get: (y) => dollars(y.total_tax) }]), p.years);
+
+    const sc = chartCard(grid, "Cashflow Sankey",
+      "Sources (left) balance Uses (right) through household cashflow for the selected year.");
+    if (p.years.length) {
+      sankeyYearIndex = Math.max(0, Math.min(sankeyYearIndex, p.years.length - 1));
+      const sbar = el("div", { class: "sankey-bar no-print" }, sc.card);
+      sc.card.insertBefore(sbar, sc.box);
+      el("label", { for: "sankey-year-select" }, sbar, "Year");
+      const prevBtn = el("button", { type: "button", "aria-label": "Previous year" }, sbar, "Prev");
+      const yrSelect = el("select", { id: "sankey-year-select" }, sbar);
+      p.years.forEach((y, i) => {
+        const o = el("option", { value: String(i) }, yrSelect, String(y.year));
+        if (i === sankeyYearIndex) o.selected = true;
+      });
+      const nextBtn = el("button", { type: "button", "aria-label": "Next year" }, sbar, "Next");
+      const slider = el("input", { type: "range", min: "0", max: String(p.years.length - 1), value: String(sankeyYearIndex), "aria-label": "Select year for Cashflow Sankey" }, sbar);
+      const totalSpan = el("span", { class: "sankey-total" }, sbar, "");
+
+      function updateSankeyTable(s) {
+        sc.tableWrap.textContent = "";
+        if (!s || !s.total) return;
+        const trows = [];
+        for (const n of s.sources) trows.push({ side: "Source", label: n.label, amount: n.amount, share: n.amount / s.total });
+        for (const n of s.uses) trows.push({ side: "Use", label: n.label, amount: n.amount, share: n.amount / s.total });
+        table(sc.tableWrap, [
+          { label: "Side", text: true, get: (r) => r.side },
+          { label: "Category", text: true, get: (r) => r.label },
+          { label: "Amount", get: (r) => dollars(r.amount) },
+          { label: "Share", get: (r) => pct(r.share) },
+        ], trows);
+      }
+
+      function drawSankey() {
+        const y = p.years[sankeyYearIndex];
+        const s = y && y.sankey ? y.sankey : null;
+        yrSelect.value = String(sankeyYearIndex);
+        slider.value = String(sankeyYearIndex);
+        prevBtn.disabled = sankeyYearIndex <= 0;
+        nextBtn.disabled = sankeyYearIndex >= p.years.length - 1;
+        totalSpan.textContent = s ? ("Total cashflow: " + dollars(s.total)) : "";
+        sankeyChart(sc.box, s);
+        updateSankeyTable(s);
+      }
+
+      prevBtn.addEventListener("click", () => { if (sankeyYearIndex > 0) { sankeyYearIndex--; drawSankey(); } });
+      nextBtn.addEventListener("click", () => { if (sankeyYearIndex < p.years.length - 1) { sankeyYearIndex++; drawSankey(); } });
+      yrSelect.addEventListener("change", () => { sankeyYearIndex = Number(yrSelect.value); drawSankey(); });
+      slider.addEventListener("input", () => { sankeyYearIndex = Number(slider.value); drawSankey(); });
+      drawers.push(drawSankey);
+    }
 
     const full = el("div", { class: "card" }, grid);
     el("h3", {}, full, "All figures");
