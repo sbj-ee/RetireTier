@@ -45,15 +45,21 @@ std::shared_ptr<const SessionResult> run_plan_file(const QString& path, const QS
   if (stress) {
     // The plans ran; a stress test that cannot run says why on its own tab.
     try {
-      if (stress->returns_file.isEmpty()) throw std::runtime_error("no market history file (data/returns/us-annual.json) found");
-      const ReturnHistory history = load_return_history(QFile::encodeName(stress->returns_file).toStdString());
       SessionStress s;
       s.spec = stress->spec;
       s.plan_inflation = !inflation.is_zero();
       s.spec.inflation = s.plan_inflation ? inflation : stress->default_inflation;
-      s.history_first = history.years.front().year;
-      s.history_last = history.years.back().year;
-      s.result = run_stress(out->plans, history, s.spec, QFile::encodeName(rules_dir).toStdString());
+      if (s.spec.method == StressSpec::Method::Parametric) {
+        s.result = run_parametric_monte_carlo(out->plans, s.spec, QFile::encodeName(rules_dir).toStdString());
+      } else {
+        if (stress->returns_file.isEmpty()) {
+          throw std::runtime_error("no market history file (data/returns/us-annual.json) found");
+        }
+        const ReturnHistory history = load_return_history(QFile::encodeName(stress->returns_file).toStdString());
+        s.history_first = history.years.front().year;
+        s.history_last = history.years.back().year;
+        s.result = run_stress(out->plans, history, s.spec, QFile::encodeName(rules_dir).toStdString());
+      }
       s.summary = summarize_stress(s.result);
       out->stress = std::move(s);
     } catch (const std::exception& e) {
