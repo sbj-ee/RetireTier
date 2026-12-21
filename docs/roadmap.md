@@ -10,7 +10,8 @@ tax warning, federal AMT, planned brokerage sales), the Wisconsin homestead
 and married couple credits, Form SSA-44 override years (which cover IRMAA
 after a death), a guard against committing real plans, updates installed
 from a root-owned copy of the package (v0.19.1), the desktop app's PDF
-report (v0.20.0), and `run_plan` split into named yearly steps.
+report (v0.20.0), `run_plan` split into named yearly steps (v0.20.1), and the
+Social Security earnings test.
 
 ## Waiting on published sources
 
@@ -25,8 +26,6 @@ report (v0.20.0), and `run_plan` split into named yearly steps.
 
 ## Larger additions
 
-- [ ] The Social Security earnings test for wages before full retirement age
-      (social-security.md)
 - [ ] Other states (only Wisconsin is modeled)
 - [ ] Specific-lot sales and tax-loss harvesting in the brokerage account, with
       wash sales and short-term gains and losses (plan-format.md)
@@ -85,6 +84,8 @@ Marketplace coverage (aca.md):
 - [ ] Medicare premiums in the ACA model (only IRMAA)
 
 Social Security (social-security.md):
+- [ ] In the earnings test: self-employment, a worker's excess earnings charged
+      against a spouse's benefit on their record, and grace years after the first
 - [ ] The family maximum, and benefits for children
 - [ ] Divorced spouses and disability benefits
 - [ ] Restricted applications (deemed filing is assumed)
