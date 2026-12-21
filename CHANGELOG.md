@@ -6,7 +6,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-21
+
 ### Added
+
 - **Edit Plan… modal dialog & comprehensive plain-English tooltips (Qt 6 desktop app):**
   - Replaced the permanently docked right-hand `PlanEditor` side panel with a dedicated, resizable modal `EditPlanDialog` opened via **Edit Plan…** (toolbar button, **Edit > Edit Plan…**, or `Ctrl+E`), giving Summary, Years, Charts (including Sankey and Monte Carlo fan chart), and Compare the full main-window width.
   - Added staged **Apply**, **OK**, and **Cancel** semantics: edits stage and validate in memory without mutating the active plan or file on disk until **Apply** (saves and updates live views while keeping the dialog open) or **OK** (saves and closes); **Cancel** discards unapplied edits cleanly (preserving any prior **Apply**).
