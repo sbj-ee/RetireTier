@@ -16,6 +16,7 @@ add_library(retiretier-app-lib STATIC
   src/privacy_dialog.cpp
   src/explain_dialog.cpp
   src/references_view.cpp
+  src/theme.cpp
   src/update_dialog.cpp
   src/main_window.cpp)
 target_include_directories(retiretier-app-lib PUBLIC src)

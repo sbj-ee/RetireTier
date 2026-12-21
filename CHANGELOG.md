@@ -6,6 +6,19 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-20
+
+### Added
+
+- **Desktop app: Light / Dark / System appearance toggle** (`View > Appearance > System / Light / Dark`), persisted in `QSettings` and applied live without restart across charts, tables, Summary KPI cards, badges, tabs, menus, and the Edit plan dock.
+- **Desktop app: Summary KPI cards & dismissible stale-rules top banner:** upgraded the Summary tab with a clean 2×2 KPI card grid, refined Best Scenario callout card, and Notes card; moved the stale-rules warning out of the bottom status bar into a clean dismissible top info banner with a working **View References** link and `×` dismiss button.
+- **Desktop app: Brokerage series in Balances chart for multi-bucket plans:** plans using `brokerage_buckets` now display their **Brokerage** balances as a distinct emerald-teal series in the **Balances at the end of each year** stacked bar chart and in Summary's **Ending balances** card (without double-counting Cash).
+
+### Changed
+
+- **Desktop app: labels & top toolbar polish:** escaped `&` mnemonics in chart sub-tab titles (`Balances && Tax`, `MAGI && IRMAA`) and Privacy dialog (`Exports && Backups`) so literal `&` renders cleanly instead of underscores; styled **Edit plan** as a bordered checkable button with clear hover and active states; formatted filing status in the Summary heading in plain English.
+- **Desktop app: decluttered status bar, charts & tables:** removed the truncated rules directory path from the main status text (showing the concise ruleset pill with the full folder path in tooltips); refined chart typography, dashed horizontal gridlines, crisp framing, and aligned hover tooltips (preserving zero idle paints); polished data tables with right-aligned numeric headers, generous row spacing, and a subtle best-scenario highlight in **Strategies compared**.
+
 ## [0.18.0] - 2026-12-20
 
 ### Added

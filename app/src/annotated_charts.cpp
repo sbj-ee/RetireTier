@@ -13,6 +13,7 @@
 
 #include "chart.hpp"
 #include "format.hpp"
+#include "theme.hpp"
 #include "retiretier/filing.hpp"
 #include "retiretier/projection.hpp"
 #include "retiretier/real_dollars.hpp"
@@ -31,12 +32,9 @@ struct ChartInk {
 };
 
 ChartInk chart_ink(bool dark) {
-  if (dark) {
-    return {QColor("#191919"), QColor("#efefef"), QColor("#9c9c9c"), QColor("#303030"),
-            QColor("#474747"), QColor(255, 255, 255, 18), QColor("#252525")};
-  }
-  return {QColor("#ffffff"), QColor("#191919"), QColor("#666666"), QColor("#e7e7e7"),
-          QColor("#c2c2c2"), QColor(11, 11, 11, 12), QColor("#f7f8fa")};
+  const ChartTheme t = chart_theme(dark);
+  return {t.surface, t.primary, t.secondary, t.grid, t.axis, t.wash,
+          dark ? QColor("#252c38") : QColor("#f3f6fa")};
 }
 
 QColor tier_band_color(int tier, bool dark) {

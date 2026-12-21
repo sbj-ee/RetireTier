@@ -12,6 +12,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
+#include <QGridLayout>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -36,6 +37,7 @@
 #include <QTime>
 #include <QToolTip>
 #include <QToolBar>
+#include <QToolButton>
 #include <QHelpEvent>
 #include <QVBoxLayout>
 #include <limits>
@@ -72,10 +74,30 @@ QTableView* make_table(QWidget* parent, QSortFilterProxyModel* proxy) {
   view->setSortingEnabled(true);
   view->sortByColumn(-1, Qt::AscendingOrder);  // file order until a header is clicked
   view->setAlternatingRowColors(true);
+  view->setShowGrid(false);
+  view->setFrameShape(QFrame::StyledPanel);
   view->setSelectionBehavior(QAbstractItemView::SelectRows);
   view->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+  view->horizontalHeader()->setHighlightSections(false);
   view->verticalHeader()->setVisible(false);
+  view->verticalHeader()->setDefaultSectionSize(30);
   return view;
+}
+
+QString filing_status_label(FilingStatus s) {
+  switch (s) {
+    case FilingStatus::Single:
+      return MainWindow::tr("Single");
+    case FilingStatus::MarriedJoint:
+      return MainWindow::tr("Married filing jointly");
+    case FilingStatus::MarriedSeparate:
+      return MainWindow::tr("Married filing separately");
+    case FilingStatus::HeadOfHousehold:
+      return MainWindow::tr("Head of household");
+    case FilingStatus::QualifyingSurvivingSpouse:
+      return MainWindow::tr("Qualifying surviving spouse");
+  }
+  return QString::fromStdString(status_key(s));
 }
 
 
@@ -259,6 +281,26 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   auto* revert = edit_menu->addAction(tr("Re&vert unsaved edits"), this, [this] { editor_->revert_pending(); });
   revert->setEnabled(false);
 
+  auto* view_menu = menuBar()->addMenu(tr("&View"));
+  auto* appearance_menu = view_menu->addMenu(tr("&Appearance"));
+  theme_group_ = new QActionGroup(this);
+  theme_group_->setExclusive(true);
+  theme_system_action_ = appearance_menu->addAction(tr("&System"), this, [this] { set_theme_mode(ThemeMode::System); });
+  theme_system_action_->setObjectName(QStringLiteral("action_theme_system"));
+  theme_system_action_->setCheckable(true);
+  theme_light_action_ = appearance_menu->addAction(tr("&Light"), this, [this] { set_theme_mode(ThemeMode::Light); });
+  theme_light_action_->setObjectName(QStringLiteral("action_theme_light"));
+  theme_light_action_->setCheckable(true);
+  theme_dark_action_ = appearance_menu->addAction(tr("&Dark"), this, [this] { set_theme_mode(ThemeMode::Dark); });
+  theme_dark_action_->setObjectName(QStringLiteral("action_theme_dark"));
+  theme_dark_action_->setCheckable(true);
+  for (QAction* act : {theme_system_action_, theme_light_action_, theme_dark_action_}) {
+    theme_group_->addAction(act);
+  }
+  theme_mode_ = load_theme_mode();
+  dark_theme_ = apply_app_theme(theme_mode_);
+  if (QAction* active = theme_action(theme_mode_)) active->setChecked(true);
+
   auto* help_menu = menuBar()->addMenu(tr("&Help"));
   check_for_updates_action_ = help_menu->addAction(
       tr("Check for &Updates…"), this, [this] { check_for_updates_dialog(); });
@@ -267,14 +309,18 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   help_menu->addAction(tr("&About RetireTier"), this, [this] { about_dialog(); });
 
   auto* bar = addToolBar(tr("View"));
+  bar->setObjectName(QStringLiteral("view_toolbar"));
   bar->setMovable(false);
-  bar->addWidget(new QLabel(tr(" Plan "), bar));
+  bar->setFloatable(false);
+  bar->addWidget(new QLabel(tr("Plan"), bar));
   plan_picker_ = new QComboBox(bar);
   plan_picker_->setSizeAdjustPolicy(QComboBox::AdjustToContents);
   plan_picker_->setToolTip(tr("The plan the summary and year-by-year tabs show"));
   bar->addWidget(plan_picker_);
-  bar->addSeparator();
-  bar->addWidget(new QLabel(tr(" Dollars "), bar));
+  auto* spacer1 = new QWidget(bar);
+  spacer1->setFixedWidth(10);
+  bar->addWidget(spacer1);
+  bar->addWidget(new QLabel(tr("Dollars"), bar));
   units_picker_ = new QComboBox(bar);
   units_picker_->setSizeAdjustPolicy(QComboBox::AdjustToContents);
   bar->addWidget(units_picker_);
@@ -286,7 +332,6 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   error_ = make_label(central);
   error_->setObjectName(QStringLiteral("error"));
   error_->setFrameShape(QFrame::StyledPanel);
-  error_->setStyleSheet(QStringLiteral("QLabel#error { padding: 8px; border: 1px solid palette(mid); }"));
   error_->hide();
   layout->addWidget(error_);
   empty_ = make_label(central, tr("Open a plan file (File > Open plan…). RetireTier runs it, and runs it again "
@@ -340,29 +385,43 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
 
   stale_rules_banner_ = new QFrame(central);
   stale_rules_banner_->setObjectName(QStringLiteral("stale_rules_banner"));
-  stale_rules_banner_->setStyleSheet(
-      QStringLiteral("QFrame#stale_rules_banner { background: #fff3cd; border: 1px solid #e6c25b; border-radius: 4px; }"));
+  stale_rules_banner_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Maximum);
   {
     auto* sb_layout = new QHBoxLayout(stale_rules_banner_);
-    sb_layout->setContentsMargins(6, 0, 6, 0);
+    sb_layout->setContentsMargins(10, 5, 8, 5);
+    sb_layout->setSpacing(8);
+    auto* icon_lbl = new QLabel(QString::fromUtf8("\xE2\x9A\xA0"), stale_rules_banner_);
+    icon_lbl->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+    sb_layout->addWidget(icon_lbl, 0, Qt::AlignVCenter);
     stale_rules_label_ = new ElidedLabel(stale_rules_banner_);
     stale_rules_label_->setWordWrap(false);
-    stale_rules_label_->setStyleSheet(QStringLiteral("QLabel { color: #5c3c00; }"));
-    sb_layout->addWidget(stale_rules_label_, 1);
-    // A link rather than a button, so the banner is no taller than the status bar
-    // and showing it never resizes the results above.
+    sb_layout->addWidget(stale_rules_label_, 1, Qt::AlignVCenter);
     auto* jump_refs = new QLabel(QStringLiteral("<a href=\"#refs\">%1</a>").arg(tr("View References")),
                                  stale_rules_banner_);
     jump_refs->setObjectName(QStringLiteral("stale_rules_view_references"));
+    jump_refs->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     connect(jump_refs, &QLabel::linkActivated, this, [this](const QString&) {
       if (tabs_ && references_view_) {
         tabs_->show();
         tabs_->setCurrentWidget(references_view_);
       }
     });
-    sb_layout->addWidget(jump_refs);
+    sb_layout->addWidget(jump_refs, 0, Qt::AlignVCenter);
+    stale_rules_dismiss_ = new QToolButton(stale_rules_banner_);
+    stale_rules_dismiss_->setObjectName(QStringLiteral("stale_rules_dismiss"));
+    stale_rules_dismiss_->setText(QString::fromUtf8("\xC3\x97"));
+    stale_rules_dismiss_->setToolTip(tr("Dismiss warning"));
+    stale_rules_dismiss_->setAccessibleName(tr("Dismiss stale rules warning"));
+    stale_rules_dismiss_->setCursor(Qt::PointingHandCursor);
+    stale_rules_dismiss_->setAutoRaise(true);
+    connect(stale_rules_dismiss_, &QToolButton::clicked, this, [this] {
+      stale_rules_dismissed_ = true;
+      stale_rules_banner_->hide();
+    });
+    sb_layout->addWidget(stale_rules_dismiss_, 0, Qt::AlignVCenter);
   }
   stale_rules_banner_->hide();
+  layout->addWidget(stale_rules_banner_);
 
   tabs_ = new QTabWidget(central);
   layout->addWidget(tabs_, 1);
@@ -370,63 +429,114 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
 
   // Summary.
   summary_page_ = new QWidget(tabs_);
-  auto* form = new QFormLayout(summary_page_);
-  // Keep the Explain buttons clear of the splitter / dock edge on wide windows.
-  form->setContentsMargins(9, 9, 20, 9);
-  summary_title_ = make_label(summary_page_);
+  auto* summary_outer = new QVBoxLayout(summary_page_);
+  summary_outer->setContentsMargins(0, 0, 0, 0);
+  auto* summary_scroll = new QScrollArea(summary_page_);
+  summary_scroll->setFrameShape(QFrame::NoFrame);
+  summary_scroll->setWidgetResizable(true);
+  auto* summary_body = new QWidget(summary_scroll);
+  auto* summary_layout = new QVBoxLayout(summary_body);
+  summary_layout->setContentsMargins(18, 16, 18, 18);
+  summary_layout->setSpacing(12);
+
+  summary_title_ = make_label(summary_body);
   summary_title_->setObjectName(QStringLiteral("summary_title"));
   QFont big = summary_title_->font();
-  big.setPointSizeF(big.pointSizeF() * 1.3);
+  big.setPointSizeF(big.pointSizeF() * 1.35);
   big.setBold(true);
   summary_title_->setFont(big);
-  form->addRow(summary_title_);
-  summary_units_ = make_label(summary_page_);
-  form->addRow(summary_units_);
+  summary_layout->addWidget(summary_title_);
+
+  summary_units_ = make_label(summary_body);
+  summary_units_->setProperty("mutedNote", true);
+  summary_layout->addWidget(summary_units_);
+
   // With two or more plans: which plan has the highest ending value, and a
   // "Best" mark when that is the plan on show. Hidden for a single plan.
-  summary_best_ = make_label(summary_page_);
+  summary_best_ = make_label(summary_body);
   summary_best_->setObjectName(QStringLiteral("summary_best"));
   summary_best_->setFrameShape(QFrame::StyledPanel);
-  summary_best_->setStyleSheet(QStringLiteral("QLabel#summary_best { padding: 4px 8px; border: 1px solid palette(mid); }"));
   summary_best_->hide();
-  form->addRow(summary_best_);
-  summary_value_ = make_label(summary_page_);
+  summary_layout->addWidget(summary_best_);
+
+  const auto make_kpi_card = [&](const QString& heading, QWidget* content, std::optional<MetricKey> metric,
+                                 const char* obj_name) {
+    auto* card = new QFrame(summary_body);
+    card->setProperty("kpiCard", true);
+    card->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+    auto* cl = new QVBoxLayout(card);
+    cl->setContentsMargins(14, 12, 14, 12);
+    cl->setSpacing(6);
+    auto* hdr = new QHBoxLayout();
+    hdr->setContentsMargins(0, 0, 0, 0);
+    auto* title_lbl = new QLabel(heading, card);
+    title_lbl->setProperty("kpiHeading", true);
+    hdr->addWidget(title_lbl, 1);
+    if (metric && obj_name) {
+      auto* btn = new QPushButton(tr("Explain…"), card);
+      btn->setObjectName(QString::fromLatin1(obj_name));
+      btn->setProperty("explainBtn", true);
+      btn->setFlat(true);
+      btn->setCursor(Qt::PointingHandCursor);
+      btn->setToolTip(tr("Show step-by-step calculation breakdown and official citations"));
+      const MetricKey m = *metric;
+      connect(btn, &QPushButton::clicked, this, [this, m] { explain_summary_metric(m); });
+      hdr->addWidget(btn, 0, Qt::AlignRight | Qt::AlignVCenter);
+    }
+    cl->addLayout(hdr);
+    cl->addWidget(content, 1);
+    return card;
+  };
+
+  auto* kpi_grid = new QGridLayout();
+  kpi_grid->setContentsMargins(0, 2, 0, 0);
+  kpi_grid->setHorizontalSpacing(12);
+  kpi_grid->setVerticalSpacing(12);
+  kpi_grid->setColumnStretch(0, 1);
+  kpi_grid->setColumnStretch(1, 1);
+
+  summary_value_ = make_label(summary_body);
   QFont hero = summary_value_->font();
-  hero.setPointSizeF(hero.pointSizeF() * 2.2);
+  hero.setPointSizeF(hero.pointSizeF() * 2.0);
   hero.setBold(true);
   summary_value_->setFont(hero);
-  summary_value_note_ = make_label(summary_page_);
-  auto* value_box = new QWidget(summary_page_);
+  summary_value_note_ = make_label(summary_body);
+  summary_value_note_->setProperty("mutedNote", true);
+  auto* value_box = new QWidget(summary_body);
   auto* value_layout = new QVBoxLayout(value_box);
   value_layout->setContentsMargins(0, 0, 0, 0);
-  value_layout->setSpacing(2);
+  value_layout->setSpacing(4);
   value_layout->addWidget(summary_value_);
   value_layout->addWidget(summary_value_note_);
-  const auto with_explain = [&](QWidget* content, MetricKey metric, const char* obj_name) {
-    auto* row_w = new QWidget(summary_page_);
-    auto* hl = new QHBoxLayout(row_w);
-    hl->setContentsMargins(0, 0, 0, 0);
-    hl->setSpacing(8);
-    hl->addWidget(content, 1);
-    auto* btn = new QPushButton(tr("Explain…"), row_w);
-    btn->setObjectName(QString::fromLatin1(obj_name));
-    btn->setFlat(true);
-    btn->setCursor(Qt::PointingHandCursor);
-    btn->setToolTip(tr("Show step-by-step calculation breakdown and official citations"));
-    connect(btn, &QPushButton::clicked, this, [this, metric] { explain_summary_metric(metric); });
-    hl->addWidget(btn, 0, Qt::AlignTop);
-    return row_w;
-  };
-  form->addRow(tr("Ending value"), with_explain(value_box, MetricKey::SummaryEndingValue, "explain_summary_value"));
-  summary_tax_ = make_label(summary_page_);
-  form->addRow(tr("Lifetime tax"), with_explain(summary_tax_, MetricKey::SummaryLifetimeTax, "explain_summary_tax"));
-  summary_funded_ = make_label(summary_page_);
-  form->addRow(tr("Spending"), with_explain(summary_funded_, MetricKey::SummarySpending, "explain_summary_spending"));
-  summary_balances_ = make_label(summary_page_);
-  form->addRow(tr("Ending balances"),
-               with_explain(summary_balances_, MetricKey::SummaryEndingBalances, "explain_summary_balances"));
-  summary_notes_ = make_label(summary_page_);
-  form->addRow(tr("Notes"), summary_notes_);
+  kpi_grid->addWidget(
+      make_kpi_card(tr("ENDING VALUE"), value_box, MetricKey::SummaryEndingValue, "explain_summary_value"), 0, 0);
+
+  summary_tax_ = make_label(summary_body);
+  QFont metric_font = summary_tax_->font();
+  metric_font.setPointSizeF(metric_font.pointSizeF() * 1.1);
+  summary_tax_->setFont(metric_font);
+  kpi_grid->addWidget(
+      make_kpi_card(tr("LIFETIME TAX"), summary_tax_, MetricKey::SummaryLifetimeTax, "explain_summary_tax"), 0, 1);
+
+  summary_funded_ = make_label(summary_body);
+  summary_funded_->setFont(metric_font);
+  kpi_grid->addWidget(
+      make_kpi_card(tr("SPENDING"), summary_funded_, MetricKey::SummarySpending, "explain_summary_spending"), 1, 0);
+
+  summary_balances_ = make_label(summary_body);
+  summary_balances_->setFont(metric_font);
+  kpi_grid->addWidget(
+      make_kpi_card(tr("ENDING BALANCES"), summary_balances_, MetricKey::SummaryEndingBalances, "explain_summary_balances"),
+      1, 1);
+
+  summary_layout->addLayout(kpi_grid);
+
+  summary_notes_ = make_label(summary_body);
+  summary_layout->addWidget(make_kpi_card(tr("NOTES"), summary_notes_, std::nullopt, nullptr));
+  summary_layout->addStretch(1);
+
+  summary_scroll->setWidget(summary_body);
+  summary_outer->addWidget(summary_scroll);
   tabs_->addTab(summary_page_, tr("Summary"));
 
   // Charts.
@@ -439,13 +549,16 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   // Sub-tab 1: Balances & Tax (default, keeps existing charts visible first).
   auto* bal_tax_page = new QWidget(charts_tabs_);
   auto* bal_tax_layout = new QVBoxLayout(bal_tax_page);
+  bal_tax_layout->setContentsMargins(12, 12, 12, 10);
+  bal_tax_layout->setSpacing(10);
   balances_chart_ = new StackedBarChart(bal_tax_page);
   tax_chart_ = new StackedBarChart(bal_tax_page);
   charts_note_ = make_label(bal_tax_page);
+  charts_note_->setProperty("mutedNote", true);
   bal_tax_layout->addWidget(balances_chart_, 3);
   bal_tax_layout->addWidget(tax_chart_, 2);
   bal_tax_layout->addWidget(charts_note_);
-  charts_tabs_->addTab(bal_tax_page, tr("Balances & Tax"));
+  charts_tabs_->addTab(bal_tax_page, tr("Balances && Tax"));
 
   // Sub-tab 2: MAGI vs. IRMAA Brackets.
   auto* magi_page = new QWidget(charts_tabs_);
@@ -463,7 +576,8 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   magi_irmaa_note_ = make_label(magi_page);
   magi_layout->addWidget(magi_irmaa_chart_, 1);
   magi_layout->addWidget(magi_irmaa_note_);
-  charts_tabs_->addTab(magi_page, tr("MAGI & IRMAA"));
+  magi_irmaa_note_->setProperty("mutedNote", true);
+  charts_tabs_->addTab(magi_page, tr("MAGI && IRMAA"));
 
   // Sub-tab 3: Scenario Comparison (variant overlays & milestone annotations).
   auto* sc_page = new QWidget(charts_tabs_);
@@ -659,8 +773,18 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   toggle_editor->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_E));
   edit_menu->addSeparator();
   edit_menu->addAction(toggle_editor);
-  bar->addSeparator();
-  bar->addAction(toggle_editor);
+  view_menu->addSeparator();
+  view_menu->addAction(toggle_editor);
+  auto* bar_spacer = new QWidget(bar);
+  bar_spacer->setFixedWidth(12);
+  bar->addWidget(bar_spacer);
+  edit_plan_button_ = new QToolButton(bar);
+  edit_plan_button_->setObjectName(QStringLiteral("edit_plan_button"));
+  edit_plan_button_->setDefaultAction(toggle_editor);
+  edit_plan_button_->setAutoRaise(false);
+  edit_plan_button_->setToolButtonStyle(Qt::ToolButtonTextOnly);
+  edit_plan_button_->setCursor(Qt::PointingHandCursor);
+  bar->addWidget(edit_plan_button_);
   connect(editor_, &PlanEditor::undo_changed, this, [this, undo, redo] {
     undo->setEnabled(editor_->can_undo());
     redo->setEnabled(editor_->can_redo());
@@ -670,13 +794,11 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
     update_window_title();
   });
   status_ = new ElidedLabel(this);
+  status_->setContentsMargins(4, 0, 6, 0);
   statusBar()->addWidget(status_, 1);
-  // Kept in the status bar so showing it never resizes the results above. Its
-  // text elides instead of widening the window.
-  stale_rules_banner_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-  statusBar()->addWidget(stale_rules_banner_, 2);
   rules_badge_ = new ElidedLabel(this);
   rules_badge_->setObjectName(QStringLiteral("rules_badge"));
+  rules_badge_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
   rules_badge_->setContentsMargins(6, 0, 6, 0);
   statusBar()->addPermanentWidget(rules_badge_);
   network_badge_ = new QLabel(this);
@@ -742,6 +864,7 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
 }
 
 void MainWindow::open(const QString& path) {
+  stale_rules_dismissed_ = false;
   bool file_encrypted = false;
   try {
     file_encrypted = is_encrypted_plan_file(QFile::encodeName(path).toStdString());
@@ -1263,6 +1386,7 @@ void MainWindow::choose_rules() {
   const QString dir = QFileDialog::getExistingDirectory(this, tr("Rules folder"), session_.rules_dir());
   if (dir.isEmpty()) return;
   QSettings().setValue(QStringLiteral("rules_dir"), dir);
+  stale_rules_dismissed_ = false;
   session_.set_rules_dir(dir);
   refresh_rules_info();
 }
@@ -1316,11 +1440,12 @@ void MainWindow::finished(std::shared_ptr<const SessionResult> result) {
   QString ran = n == 1 ? tr("Ran 1 plan") : tr("Ran %1 plans").arg(n);
   if (result_->search) ran += tr(", %1 strategies").arg(result_->search->combinations);
   if (result_->stress) ran += tr(", %1 stress runs").arg(result_->stress->result.sequences.size());
-  status_->setText(tr("%4 in %1 ms at %2. Rules: %3")
-                       .arg(result_->milliseconds)
-                       .arg(QTime::currentTime().toString(QStringLiteral("HH:mm:ss")))
-                       .arg(QDir::toNativeSeparators(session_.rules_dir()))
-                       .arg(ran));
+  const QString status_text = tr("%1 in %2 ms at %3")
+                                  .arg(ran)
+                                  .arg(result_->milliseconds)
+                                  .arg(QTime::currentTime().toString(QStringLiteral("HH:mm:ss")));
+  status_->setText(status_text);
+  status_->setToolTip(tr("%1\nRules folder: %2").arg(status_text, QDir::toNativeSeparators(session_.rules_dir())));
 }
 
 void MainWindow::failed(const QString& message) {
@@ -1472,9 +1597,13 @@ void MainWindow::fill_charts(const Plan& plan, const PlanResult& r) {
     state.cents.push_back(y.state ? y.state->tax.cents() : 0);
     irmaa.cents.push_back(y.irmaa_surcharge.cents());
   }
+  const bool any_brokerage = plan.has_brokerage() ||
+                             std::any_of(brokerage.cents.begin(), brokerage.cents.end(), [](qint64 c) { return c > 0; });
+  const bool any_cash = plan.spending.has_value() ||
+                        std::any_of(cash.cents.begin(), cash.cents.end(), [](qint64 c) { return c > 0; });
   std::vector<ChartSeries> balances{trad, roth};
-  if (plan.brokerage) balances.push_back(brokerage);
-  if (plan.spending) balances.push_back(cash);
+  if (any_brokerage) balances.push_back(brokerage);
+  if (any_cash) balances.push_back(cash);
   const QString units = showing_real() ? tr(" (%1 dollars)").arg(plan.start_year) : QString();
   balances_chart_->set_data(tr("Balances at the end of each year") + units, years, std::move(balances));
   tax_chart_->set_data(tr("Tax each year") + units, years, {federal, state, irmaa});
@@ -1632,7 +1761,7 @@ void MainWindow::fill_summary(const Plan& plan, const PlanResult& r) {
                               .arg(QString::fromStdString(result_->plans.at(static_cast<std::size_t>(std::max(0, plan_picker_->currentIndex()))).name))
                               .arg(plan.start_year)
                               .arg(plan.end_year)
-                              .arg(QString::fromStdString(status_key(plan.filing.status))));
+                              .arg(filing_status_label(plan.filing.status)));
   summary_units_->setText(real ? tr("In %1 dollars: each year divided by %2 inflation a year since %1.")
                                      .arg(plan.start_year)
                                      .arg(percent(*result_->inflation))
@@ -1662,8 +1791,10 @@ void MainWindow::fill_summary(const Plan& plan, const PlanResult& r) {
     summary_funded_->setText(tr("Short by %1 in all, from %2.").arg(dollars(r.total_unfunded)).arg(first));
   }
   QString balances = tr("traditional %1, Roth %2").arg(dollars(r.ending_traditional), dollars(r.ending_roth));
-  if (plan.spending) balances += tr(", cash %1").arg(dollars(r.ending_cash));
-  if (plan.brokerage) balances += tr(", brokerage %1").arg(dollars(r.ending_brokerage));
+  if (plan.spending || r.ending_cash.cents() != 0) balances += tr(", cash %1").arg(dollars(r.ending_cash));
+  if (plan.has_brokerage() || r.ending_brokerage.cents() != 0) {
+    balances += tr(", brokerage %1").arg(dollars(r.ending_brokerage));
+  }
   summary_balances_->setText(balances);
   QStringList notes;
   if (r.irmaa_unknown) notes << tr("IRMAA is unknown for years with no MAGI on record; add magi_history.");
@@ -2076,6 +2207,7 @@ bool MainWindow::forget_saved_passphrase(QString* message_out) {
 
 
 void MainWindow::set_rules_reference_year_for_test(int year, const QString& date) {
+  stale_rules_dismissed_ = false;
   rules_ref_year_override_ = year;
   rules_ref_date_override_ = date;
   refresh_rules_info();
@@ -2111,16 +2243,21 @@ void MainWindow::refresh_rules_info() {
 
   if (rules_badge_) {
     rules_badge_->setText(QString::fromStdString(rule_freshness_.status_bar_text(plan_state)));
+    const QString path_tip = dir.isEmpty() ? QString() : tr("Rules folder: %1").arg(QDir::toNativeSeparators(dir));
     if (rule_freshness_.has_warnings()) {
       QStringList tips;
       for (const auto& w : rule_freshness_.warnings) tips.append(QString::fromStdString(w.message));
+      if (!path_tip.isEmpty()) tips.append(path_tip);
       rules_badge_->setToolTip(tips.join(QLatin1Char('\n')));
-      rules_badge_->setStyleSheet(QStringLiteral(
-          "QLabel { background: #fff3cd; color: #5c3c00; border: 1px solid #e6c25b; border-radius: 3px; padding: 1px 6px; }"));
+      rules_badge_->setProperty("stale", true);
     } else {
-      rules_badge_->setToolTip(tr("All loaded tax rule packs are current."));
-      rules_badge_->setStyleSheet(QString{});
+      QString tip = tr("All loaded tax rule packs are current.");
+      if (!path_tip.isEmpty()) tip += QLatin1Char('\n') + path_tip;
+      rules_badge_->setToolTip(tip);
+      rules_badge_->setProperty("stale", false);
     }
+    rules_badge_->style()->unpolish(rules_badge_);
+    rules_badge_->style()->polish(rules_badge_);
   }
 
   if (stale_rules_banner_ && stale_rules_label_) {
@@ -2129,10 +2266,14 @@ void MainWindow::refresh_rules_info() {
       if (rule_freshness_.warnings.size() > 1) {
         msg += tr(" (+%1 more)").arg(rule_freshness_.warnings.size() - 1);
       }
-      stale_rules_label_->setText(tr("Stale rules: %1").arg(msg));
-      stale_rules_banner_->show();
+      const QString full_msg = tr("Stale rules: %1").arg(msg);
+      stale_rules_label_->setText(full_msg);
+      stale_rules_label_->setToolTip(full_msg);
+      stale_rules_banner_->setVisible(!stale_rules_dismissed_);
     } else {
+      stale_rules_dismissed_ = false;
       stale_rules_label_->clear();
+      stale_rules_label_->setToolTip(QString());
       stale_rules_banner_->hide();
     }
   }
@@ -2191,6 +2332,32 @@ void MainWindow::open_explain_dialog(const CalculationExplanation& explanation) 
           });
   active_explain_dialog_ = dlg;
   dlg->show();
+}
+
+QAction* MainWindow::theme_action(ThemeMode mode) const {
+  switch (mode) {
+    case ThemeMode::Light:
+      return theme_light_action_;
+    case ThemeMode::Dark:
+      return theme_dark_action_;
+    case ThemeMode::System:
+    default:
+      return theme_system_action_;
+  }
+}
+
+void MainWindow::set_theme_mode(ThemeMode mode) {
+  theme_mode_ = mode;
+  save_theme_mode(mode);
+  if (QAction* act = theme_action(mode)) {
+    const QSignalBlocker block(act);
+    act->setChecked(true);
+  }
+  dark_theme_ = apply_app_theme(mode);
+  if (rules_badge_) {
+    rules_badge_->style()->unpolish(rules_badge_);
+    rules_badge_->style()->polish(rules_badge_);
+  }
 }
 
 }  // namespace retiretier::app
