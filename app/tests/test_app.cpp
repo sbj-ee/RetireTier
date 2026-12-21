@@ -4170,6 +4170,132 @@ class AppTest : public QObject {
     QVERIFY(w.explain_summary_metric(retiretier::MetricKey::SummaryHeirEstate));
   }
 
+  void fan_chart_renders_themes_hover_resize_and_zero_idle_paints() {
+    FanChart chart;
+    std::vector<FanBandPoint> pts;
+    for (int i = 0; i < 10; ++i) {
+      const qint64 base_c = (500'000 + i * 35'000) * 100LL;
+      pts.push_back({2026 + i, base_c - 150'000 * 100LL, base_c - 75'000 * 100LL, base_c,
+                     base_c + 90'000 * 100LL, base_c + 200'000 * 100LL, base_c + 10'000 * 100LL});
+    }
+    chart.set_data(QStringLiteral("Portfolio balance fan chart"),
+                   QStringLiteral("Success rate: 95.0% (950 / 1000 trials)"), 0.95,
+                   QStringLiteral("Ending 2035: 10th $665,000  ·  Median $815,000  ·  90th $1,015,000"), pts);
+    QCOMPARE(chart.points().size(), std::size_t{10});
+    QVERIFY(chart.axis_max() > 0);
+    QVERIFY(chart.badge_text().contains(QStringLiteral("95.0%")));
+
+    // Light theme render.
+    chart.setPalette(build_theme_palette(false));
+    chart.resize(720, 320);
+    chart.show();
+    QApplication::processEvents();
+    const QImage light_img = chart.grab().toImage();
+    QVERIFY(!light_img.isNull());
+    QVERIFY(light_img.pixelColor(4, 4).lightness() > 128);
+
+    // Dark theme render.
+    chart.setPalette(build_theme_palette(true));
+    chart.update();
+    QApplication::processEvents();
+    const QImage dark_img = chart.grab().toImage();
+    QVERIFY(!dark_img.isNull());
+    QVERIFY(dark_img.pixelColor(4, 4).lightness() < 128);
+
+    // Resize safety (tiny and large).
+    chart.resize(120, 90);
+    QApplication::processEvents();
+    QVERIFY(!chart.grab().isNull());
+    chart.resize(900, 400);
+    QApplication::processEvents();
+
+    // Hover text & index_at.
+    const QPoint mid(chart.width() / 2, chart.height() / 2);
+    const int idx = chart.index_at(mid);
+    QVERIFY(idx >= 0 && idx < 10);
+    const QString tip = chart.hover_text(idx);
+    QVERIFY(tip.contains(QString::number(2026 + idx)));
+    QVERIFY(tip.contains(QStringLiteral("90th percentile")));
+    QVERIFY(tip.contains(QStringLiteral("Median (50th)")));
+    QVERIFY(tip.contains(QStringLiteral("10th")));
+    QVERIFY(tip.contains(QStringLiteral("Baseline plan")));
+
+    // PNG export.
+    QTemporaryDir tmp;
+    const QString png_path = tmp.filePath(QStringLiteral("fan.png"));
+    QVERIFY(chart.export_png(png_path));
+    QVERIFY(QFileInfo(png_path).size() > 100);
+
+    // Zero idle repaints: after initial paint settles, no paint events fire while idle.
+    struct PaintCounter : QObject {
+      int count = 0;
+      bool eventFilter(QObject*, QEvent* e) override {
+        if (e->type() == QEvent::Paint) ++count;
+        return false;
+      }
+    };
+    for (int i = 0; i < 5; ++i) QApplication::processEvents();
+    PaintCounter pc;
+    chart.installEventFilter(&pc);
+    QElapsedTimer t;
+    t.start();
+    while (t.elapsed() < 200) QApplication::processEvents(QEventLoop::AllEvents, 25);
+    chart.removeEventFilter(&pc);
+    QCOMPARE(pc.count, 0);
+  }
+
+  void parametric_monte_carlo_end_to_end() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("plan.json"));
+    write(path, read(kSource + QStringLiteral("/docs/example-stress.json")));
+    MainWindow w(kRules);
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    w.open(path);
+    QVERIFY(done.wait(20000));
+
+    // Select Parametric Monte Carlo (index 2) and configure small fast trial count.
+    w.stress_method()->setCurrentIndex(2);
+    QVERIFY(!w.stress_stocks()->isEnabled());
+    QVERIFY(w.stress_mean()->isEnabled());
+    QVERIFY(w.stress_stddev()->isEnabled());
+    QVERIFY(w.stress_runs()->isEnabled());
+    QVERIFY(w.stress_seed()->isEnabled());
+
+    w.stress_runs()->setValue(40);
+    w.stress_seed()->setValue(11);
+    w.stress_mean()->setValue(7.0);
+    w.stress_stddev()->setValue(12.0);
+    w.stress_toggle()->setChecked(true);
+    for (int i = 0; i < 6 && !(w.result()->stress &&
+                               w.result()->stress->spec.method == StressSpec::Method::Parametric &&
+                               w.result()->stress->result.sequences.size() == 40 &&
+                               w.result()->stress->spec.seed == 11);
+         ++i) {
+      QVERIFY(done.wait(120000));
+    }
+    QVERIFY(w.result()->stress.has_value());
+    const auto& st = *w.result()->stress;
+    QCOMPARE(st.spec.method, StressSpec::Method::Parametric);
+    QCOMPARE(st.result.sequences.size(), std::size_t{40});
+    QVERIFY(w.stress_summary()->text().contains(QStringLiteral("parametric Monte Carlo")));
+    QCOMPARE(w.stress_fan_chart()->points().size(), st.result.plans[0].bands.size());
+    QVERIFY(w.stress_fan_chart()->badge_text().contains(QStringLiteral("Success rate:")));
+    for (const auto& pt : w.stress_fan_chart()->points()) {
+      QVERIFY(pt.p10 <= pt.p25 && pt.p25 <= pt.p50 && pt.p50 <= pt.p75 && pt.p75 <= pt.p90);
+    }
+
+    // Zero volatility collapses all percentile bands.
+    w.stress_stddev()->setValue(0.0);
+    for (int i = 0; i < 6 && !(w.result()->stress && w.result()->stress->spec.stddev_return.is_zero()); ++i) {
+      QVERIFY(done.wait(120000));
+    }
+    QVERIFY(w.result()->stress && w.result()->stress->spec.stddev_return.is_zero());
+    for (const auto& pt : w.stress_fan_chart()->points()) {
+      QCOMPARE(pt.p10, pt.p50);
+      QCOMPARE(pt.p50, pt.p90);
+    }
+  }
+
  private:
   QTemporaryDir settings_;
 };

@@ -260,4 +260,34 @@ with tempfile.TemporaryDirectory() as d:
 if failures:
     print(f"{len(failures)} failure(s)")
     sys.exit(1)
+
+# Parametric Monte Carlo CLI (--json, text, and self-contained HTML report --parametric).
+with tempfile.TemporaryDirectory() as tmp:
+    mc_plan = doc("example-stress.json")
+    mc_json = json.loads(
+        run("monte-carlo", RULES, mc_plan, "--trials", "40", "--seed", "42",
+            "--mean", "0.07", "--stddev", "0.12", "--json").stdout
+    )
+    check(mc_json["method"] == "parametric", "monte-carlo json: method")
+    check(mc_json["trials"] == 40 and mc_json["seed"] == 42, "monte-carlo json: trials/seed")
+    check(len(mc_json["plans"]) >= 1, "monte-carlo json: plans non-empty")
+    p0 = mc_json["plans"][0]
+    check(0.0 <= p0["funding_success_rate"] <= 1.0, "monte-carlo json: funding_success_rate in [0,1]")
+    check(len(p0["bands"]) == mc_json["end_year"] - mc_json["start_year"] + 1, "monte-carlo json: band count")
+    for b in p0["bands"]:
+        check(b["p10"] <= b["p25"] <= b["p50"] <= b["p75"] <= b["p90"], "monte-carlo json: monotonic bands")
+        check(b["p10_real"] <= b["p25_real"] <= b["p50_real"] <= b["p75_real"] <= b["p90_real"],
+              "monte-carlo json: monotonic real bands")
+
+    mc_txt = run("monte-carlo", RULES, mc_plan, "--trials", "25", "--seed", "7").stdout
+    check("parametric trials" in mc_txt and "funded" in mc_txt, "monte-carlo text output")
+
+    rep_path = os.path.join(tmp, "mc-report.html")
+    run("report", RULES, mc_plan, "-o", rep_path, "--parametric", "25", "--seed", "7",
+        "--mean", "0.07", "--stddev", "0.12")
+    html_text = open(rep_path, encoding="utf-8").read()
+    check("default-src 'none'" in html_text, "mc report: CSP default-src none")
+    check("function fanChart(" in html_text, "mc report: fanChart present")
+    check('"method":"parametric"' in html_text, "mc report: parametric data embedded")
+
 print("cli output tests passed")

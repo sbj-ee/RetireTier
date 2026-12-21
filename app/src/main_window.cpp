@@ -33,6 +33,7 @@
 #include <QPushButton>
 #include <QSettings>
 #include <QSortFilterProxyModel>
+#include <QDoubleSpinBox>
 #include <QSpinBox>
 #include <QStatusBar>
 #include <QTabWidget>
@@ -789,9 +790,29 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   stress_method_ = new QComboBox(stress_page_);
   stress_method_->addItem(tr("Every historical window"));
   stress_method_->addItem(tr("Years drawn at random"));
-  stress_method_->setToolTip(tr("Every run of consecutive years as long as the plan, or runs of years drawn at "
-                                "random from the whole history (a bootstrap)"));
+  stress_method_->addItem(tr("Parametric Monte Carlo"));
+  stress_method_->setToolTip(tr("Every run of consecutive years from market history, bootstrap draws from history, "
+                                "or parametric Monte Carlo trials (lognormal annual returns)"));
   stress_controls->addWidget(stress_method_);
+  stress_controls->addSpacing(12);
+  stress_controls->addWidget(new QLabel(tr("Mean"), stress_page_));
+  stress_mean_ = new QDoubleSpinBox(stress_page_);
+  stress_mean_->setRange(-20.0, 30.0);
+  stress_mean_->setDecimals(1);
+  stress_mean_->setSingleStep(0.5);
+  stress_mean_->setValue(7.0);
+  stress_mean_->setSuffix(QStringLiteral("%"));
+  stress_mean_->setToolTip(tr("Parametric Monte Carlo: annual nominal expected return"));
+  stress_controls->addWidget(stress_mean_);
+  stress_controls->addWidget(new QLabel(tr("Volatility"), stress_page_));
+  stress_stddev_ = new QDoubleSpinBox(stress_page_);
+  stress_stddev_->setRange(0.0, 60.0);
+  stress_stddev_->setDecimals(1);
+  stress_stddev_->setSingleStep(1.0);
+  stress_stddev_->setValue(12.0);
+  stress_stddev_->setSuffix(QStringLiteral("%"));
+  stress_stddev_->setToolTip(tr("Parametric Monte Carlo: annual nominal return standard deviation (0% = deterministic)"));
+  stress_controls->addWidget(stress_stddev_);
   stress_controls->addSpacing(12);
   stress_controls->addWidget(new QLabel(tr("Runs"), stress_page_));
   stress_runs_ = new QSpinBox(stress_page_);
@@ -803,7 +824,7 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   stress_seed_ = new QSpinBox(stress_page_);
   stress_seed_->setRange(1, std::numeric_limits<int>::max());
   stress_seed_->setValue(1);
-  stress_seed_->setToolTip(tr("The same seed draws the same years on every computer"));
+  stress_seed_->setToolTip(tr("The same seed produces the exact same draws on every computer"));
   stress_controls->addWidget(stress_seed_);
   stress_controls->addStretch(1);
   // The controls sit in a horizontal scroll area, so their one-row width never
@@ -828,8 +849,26 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   });
   stress_summary_ = make_label(stress_page_);
   stress_layout->addWidget(stress_summary_);
-  stress_chart_ = new RangeChart(stress_page_);
-  stress_layout->addWidget(stress_chart_, 2);
+  stress_chart_tabs_ = new QTabWidget(stress_page_);
+  stress_chart_tabs_->setDocumentMode(true);
+  auto* fan_tab = new QWidget(stress_chart_tabs_);
+  auto* fan_layout = new QVBoxLayout(fan_tab);
+  fan_layout->setContentsMargins(0, 6, 0, 0);
+  auto* fan_bar = new QHBoxLayout;
+  fan_bar->addStretch(1);
+  auto* fan_export = new QPushButton(tr("Export PNG…"), fan_tab);
+  connect(fan_export, &QPushButton::clicked, this, [this] {
+    export_chart_png(QStringLiteral("monte-carlo-fan-chart.png"),
+                     [this](const QString& path) { return stress_fan_chart_->export_png(path); });
+  });
+  fan_bar->addWidget(fan_export);
+  fan_layout->addLayout(fan_bar);
+  stress_fan_chart_ = new FanChart(fan_tab);
+  fan_layout->addWidget(stress_fan_chart_, 1);
+  stress_chart_tabs_->addTab(fan_tab, tr("Fan chart"));
+  stress_chart_ = new RangeChart(stress_chart_tabs_);
+  stress_chart_tabs_->addTab(stress_chart_, tr("Ending spread"));
+  stress_layout->addWidget(stress_chart_tabs_, 2);
   stress_sorted_ = new QSortFilterProxyModel(this);
   stress_sorted_->setSourceModel(&stress_model_);
   stress_view_ = make_table(stress_page_, stress_sorted_);
@@ -841,7 +880,14 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
     spin->setKeyboardTracking(false);  // run once the number is typed, not on every digit
     connect(spin, qOverload<int>(&QSpinBox::valueChanged), this, [this] { apply_stress(); });
   }
-  connect(stress_method_, qOverload<int>(&QComboBox::currentIndexChanged), this, [this] { apply_stress(); });
+  for (QDoubleSpinBox* dspin : {stress_mean_, stress_stddev_}) {
+    dspin->setKeyboardTracking(false);
+    connect(dspin, qOverload<double>(&QDoubleSpinBox::valueChanged), this, [this] { apply_stress(); });
+  }
+  connect(stress_method_, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int idx) {
+    if (idx == 2 && stress_chart_tabs_) stress_chart_tabs_->setCurrentIndex(0);
+    apply_stress();
+  });
   connect(stress_toggle_, &QCheckBox::toggled, this, [this] { apply_stress(); });
   apply_stress();
 
@@ -1126,6 +1172,7 @@ void MainWindow::wipe_displayed_data() {
   if (tax_chart_) tax_chart_->clear();
   if (magi_irmaa_chart_) magi_irmaa_chart_->clear();
   if (scenario_compare_chart_) scenario_compare_chart_->clear();
+  if (stress_fan_chart_) stress_fan_chart_->clear();
   if (sankey_chart_) sankey_chart_->clear();
   if (sankey_year_picker_) {
     const QSignalBlocker b(sankey_year_picker_);
@@ -1580,16 +1627,25 @@ void MainWindow::set_returns_file(const QString& path) {
 }
 
 void MainWindow::apply_stress() {
-  const bool bootstrap = stress_method_->currentIndex() == 1;
-  stress_runs_->setEnabled(bootstrap);
-  stress_seed_->setEnabled(bootstrap);
+  const int idx = stress_method_->currentIndex();
+  const bool bootstrap = idx == 1;
+  const bool parametric = idx == 2;
+  stress_stocks_->setEnabled(!parametric);
+  stress_mean_->setEnabled(parametric);
+  stress_stddev_->setEnabled(parametric);
+  stress_runs_->setEnabled(bootstrap || parametric);
+  stress_seed_->setEnabled(bootstrap || parametric);
   if (stress_toggle_->isChecked()) {
     StressOptions o;
     o.returns_file = returns_file_;
     o.spec.stock_share = Decimal::from_units(stress_stocks_->value(), 2);
-    o.spec.method = bootstrap ? StressSpec::Method::Bootstrap : StressSpec::Method::Historical;
+    o.spec.method = parametric ? StressSpec::Method::Parametric
+                               : (bootstrap ? StressSpec::Method::Bootstrap : StressSpec::Method::Historical);
     o.spec.runs = stress_runs_->value();
     o.spec.seed = static_cast<std::uint64_t>(stress_seed_->value());
+    o.spec.mean_return = Decimal::from_units(static_cast<std::int64_t>(std::llround(stress_mean_->value() * 10.0)), 3);
+    o.spec.stddev_return =
+        Decimal::from_units(static_cast<std::int64_t>(std::llround(stress_stddev_->value() * 10.0)), 3);
     session_.set_stress(std::move(o));
   } else {
     session_.set_stress(std::nullopt);
@@ -1601,22 +1657,30 @@ void MainWindow::fill_stress() {
   // Only a result run with the settings now shown; a rerun is on its way otherwise.
   const SessionStress* s = result_ && result_->stress && stress_toggle_->isChecked() ? &*result_->stress : nullptr;
   if (s) {
-    const bool bootstrap = stress_method_->currentIndex() == 1;
+    const int idx = stress_method_->currentIndex();
+    const StressSpec::Method wanted = idx == 2 ? StressSpec::Method::Parametric
+                                               : (idx == 1 ? StressSpec::Method::Bootstrap : StressSpec::Method::Historical);
     const auto& spec = s->spec;
-    if (spec.stock_share != Decimal::from_units(stress_stocks_->value(), 2) ||
-        (spec.method == StressSpec::Method::Bootstrap) != bootstrap ||
-        (bootstrap && (spec.runs != stress_runs_->value() ||
-                       spec.seed != static_cast<std::uint64_t>(stress_seed_->value())))) {
+    const Decimal mean_dec =
+        Decimal::from_units(static_cast<std::int64_t>(std::llround(stress_mean_->value() * 10.0)), 3);
+    const Decimal sd_dec =
+        Decimal::from_units(static_cast<std::int64_t>(std::llround(stress_stddev_->value() * 10.0)), 3);
+    if (spec.method != wanted ||
+        (wanted != StressSpec::Method::Parametric && spec.stock_share != Decimal::from_units(stress_stocks_->value(), 2)) ||
+        ((wanted == StressSpec::Method::Bootstrap || wanted == StressSpec::Method::Parametric) &&
+         (spec.runs != stress_runs_->value() || spec.seed != static_cast<std::uint64_t>(stress_seed_->value()))) ||
+        (wanted == StressSpec::Method::Parametric && (spec.mean_return != mean_dec || spec.stddev_return != sd_dec))) {
       s = nullptr;
     }
   }
   stress_model_.set_result(s ? &s->result : nullptr, s ? &s->summary : nullptr);
   if (!s) {
+    stress_fan_chart_->clear();
     stress_chart_->clear();
     if (!stress_toggle_->isChecked()) {
       stress_summary_->setText(tr("Turn the stress test on to run every plan in the file on real sequences of market "
-                                  "returns since 1928 and see how often each runs out of money and how wide its "
-                                  "outcomes are. See docs/stress-test.md."));
+                                  "returns since 1928 or parametric Monte Carlo trials and see how often each runs "
+                                  "out of money and how wide its outcomes are. See docs/stress-test.md."));
     } else if (result_ && !result_->stress_error.isEmpty() && !session_.running()) {
       stress_summary_->setText(tr("The stress test could not run: %1").arg(result_->stress_error));
     } else {
@@ -1628,23 +1692,35 @@ void MainWindow::fill_stress() {
   const int start = result_->plans.front().plan.start_year;
   const int end = result_->plans.front().plan.end_year;
   const auto runs = s->result.sequences.size();
-  QString text = spec.method == StressSpec::Method::Historical
-                     ? tr("%1 historical runs of %2 years: every window in %3–%4.")
-                           .arg(runs)
-                           .arg(end - start + 1)
-                           .arg(s->history_first)
-                           .arg(s->history_last)
-                     : tr("%1 runs of %2 years drawn at random from %3–%4 (seed %5).")
-                           .arg(runs)
-                           .arg(end - start + 1)
-                           .arg(s->history_first)
-                           .arg(s->history_last)
-                           .arg(spec.seed);
-  text += tr(" %1 stocks, the rest 10-year Treasuries; cash earns T-bill returns. Returns are made real, then put "
-             "on %2 inflation (%3). Ending values are after tax, in %4 dollars.")
-              .arg(percent(spec.stock_share), percent(spec.inflation),
-                   s->plan_inflation ? tr("the plan's") : tr("the plan sets none, so 2.5% is assumed"))
-              .arg(start);
+  QString text;
+  if (spec.method == StressSpec::Method::Parametric) {
+    text = tr("%1 parametric Monte Carlo trials of %2 years (seed %3): annual nominal return mean %4, volatility %5 "
+              "(lognormal), on %6 inflation (%7). Ending values are after tax, in %8 dollars.")
+               .arg(runs)
+               .arg(end - start + 1)
+               .arg(spec.seed)
+               .arg(percent(spec.mean_return), percent(spec.stddev_return), percent(spec.inflation),
+                    s->plan_inflation ? tr("the plan's") : tr("the plan sets none, so 2.5% is assumed"))
+               .arg(start);
+  } else {
+    text = spec.method == StressSpec::Method::Historical
+               ? tr("%1 historical runs of %2 years: every window in %3–%4.")
+                     .arg(runs)
+                     .arg(end - start + 1)
+                     .arg(s->history_first)
+                     .arg(s->history_last)
+               : tr("%1 runs of %2 years drawn at random from %3–%4 (seed %5).")
+                     .arg(runs)
+                     .arg(end - start + 1)
+                     .arg(s->history_first)
+                     .arg(s->history_last)
+                     .arg(spec.seed);
+    text += tr(" %1 stocks, the rest 10-year Treasuries; cash earns T-bill returns. Returns are made real, then put "
+               "on %2 inflation (%3). Ending values are after tax, in %4 dollars.")
+                .arg(percent(spec.stock_share), percent(spec.inflation),
+                     s->plan_inflation ? tr("the plan's") : tr("the plan sets none, so 2.5% is assumed"))
+                .arg(start);
+  }
   QStringList shorts;
   for (std::size_t i = 0; i < s->summary.size(); ++i) {
     const auto& p = s->summary[i];
@@ -1666,8 +1742,50 @@ void MainWindow::fill_stress() {
   } else {
     text += QLatin1Char(' ') + shorts.join(QLatin1Char(' '));
   }
-  text += tr(" Past returns, not a forecast.");
+  text += spec.method == StressSpec::Method::Parametric ? tr(" Parametric model, not a forecast.")
+                                                        : tr(" Past returns, not a forecast.");
   stress_summary_->setText(text);
+
+  // Populate year-by-year fan chart for the selected plan.
+  const std::size_t sel =
+      std::min<std::size_t>(static_cast<std::size_t>(std::max(0, plan_picker_->currentIndex())), s->result.plans.size() - 1);
+  const auto& pr = s->result.plans[sel];
+  const auto& ps = s->summary[sel];
+  const bool use_real = showing_real();
+  const auto& det_vec = use_real ? result_->real : result_->nominal;
+  const PlanResult* det = sel < det_vec.size() ? &det_vec[sel] : nullptr;
+  std::vector<FanBandPoint> fan_points;
+  fan_points.reserve(pr.bands.size());
+  for (std::size_t i = 0; i < pr.bands.size(); ++i) {
+    const auto& b = pr.bands[i];
+    FanBandPoint pt;
+    pt.year = b.year;
+    pt.p10 = (use_real ? b.p10_real : b.p10).cents();
+    pt.p25 = (use_real ? b.p25_real : b.p25).cents();
+    pt.p50 = (use_real ? b.p50_real : b.p50).cents();
+    pt.p75 = (use_real ? b.p75_real : b.p75).cents();
+    pt.p90 = (use_real ? b.p90_real : b.p90).cents();
+    if (det && i < det->years.size()) {
+      const auto& y = det->years[i];
+      Money tot = y.cash_end + y.brokerage_end;
+      for (const auto& person : y.people) tot += person.traditional_end + person.roth_end;
+      pt.baseline = tot.cents();
+    }
+    fan_points.push_back(pt);
+  }
+  const double rate = runs > 0 ? static_cast<double>(ps.funded) / static_cast<double>(runs) : 1.0;
+  const QString badge = tr("Success rate: %1 (%2 / %3 trials)").arg(share(ps.funded, runs)).arg(ps.funded).arg(runs);
+  const QString units = use_real ? tr("%1 dollars").arg(start) : tr("nominal dollars");
+  const QString fan_title = tr("Portfolio balance fan chart — %1 (%2)").arg(QString::fromStdString(pr.name), units);
+  QString fan_sub;
+  if (!fan_points.empty()) {
+    const auto& last = fan_points.back();
+    fan_sub = tr("Ending %1: 10th %2  ·  Median %3  ·  90th %4")
+                  .arg(last.year)
+                  .arg(dollars(Money::from_cents(last.p10)), dollars(Money::from_cents(last.p50)),
+                       dollars(Money::from_cents(last.p90)));
+  }
+  stress_fan_chart_->set_data(fan_title, badge, rate, fan_sub, std::move(fan_points));
 
   std::vector<RangeRow> rows;
   for (const auto& p : s->summary) {

@@ -2,6 +2,7 @@
 
 #include <QString>
 #include <QWidget>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -113,6 +114,66 @@ class RangeChart : public QWidget {
 
   QString title_;
   std::vector<RangeRow> rows_;
+  int hovered_ = -1;
+};
+
+
+// One year of a Monte Carlo / stress-test fan chart (values in integer cents).
+struct FanBandPoint {
+  int year = 0;
+  qint64 p10 = 0, p25 = 0, p50 = 0, p75 = 0, p90 = 0;
+  std::optional<qint64> baseline;  // optional deterministic plan balance
+};
+
+// Year-by-year Monte Carlo percentile fan chart (pure QPainter, zero idle
+// repaints): shaded 10th-90th outer band, shaded 25th-75th inner band, solid
+// 50th percentile (median) line, optional dashed deterministic baseline,
+// funding-success KPI badge, hover crosshair & tooltip, and PNG export.
+class FanChart : public QWidget {
+  Q_OBJECT
+
+ public:
+  explicit FanChart(QWidget* parent = nullptr);
+
+  void set_data(const QString& title, const QString& badge_text, double success_rate, const QString& subtitle,
+                std::vector<FanBandPoint> points);
+  void clear();
+  bool export_png(const QString& path) const;
+
+  // For tests and accessibility.
+  const std::vector<FanBandPoint>& points() const { return points_; }
+  const QString& badge_text() const { return badge_text_; }
+  int index_at(const QPoint& p) const;
+  int hovered() const { return hovered_; }
+  QString hover_text(int index) const;
+  qint64 axis_max() const { return axis().first; }
+  int axis_ticks() const { return axis().second; }
+
+  QSize minimumSizeHint() const override;
+  QSize sizeHint() const override;
+
+ protected:
+  void paintEvent(QPaintEvent* event) override;
+  void mouseMoveEvent(QMouseEvent* event) override;
+  void leaveEvent(QEvent* event) override;
+
+ private:
+  struct Layout {
+    QRect plot;
+    int subtitle_y = 0;
+    int key_y = 0;
+  };
+  Layout layout() const;
+  std::pair<qint64, int> axis() const;
+  double x_of(int index, const QRect& plot) const;
+  double y_of(qint64 cents, const QRect& plot, qint64 max_cents) const;
+  bool dark() const;
+
+  QString title_;
+  QString badge_text_;
+  double success_rate_ = 1.0;
+  QString subtitle_;
+  std::vector<FanBandPoint> points_;
   int hovered_ = -1;
 };
 
