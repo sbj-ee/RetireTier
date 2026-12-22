@@ -3899,3 +3899,45 @@ TEST_CASE("plan: survivor benefit reduced before survivor full retirement age (a
   own_only["people"][0].erase("death_date");
   CHECK(r.years[1].people[1].social_security == run(own_only).years[1].people[1].social_security);
 }
+
+TEST_CASE("plan: survivor benefit of a deceased who claimed early or hadn't claimed (annual amounts)",
+          "[plan][survivor][social_security]") {
+  // Made-up couple; Kit, past survivor full retirement age, has a small
+  // benefit of their own.
+  auto doc = couple_doc();
+  doc["end_year"] = 2028;
+  // Ash's annual amount with COLAs in a year, from the same plan without the
+  // death and with the benefit started.
+  const auto full_in = [&](const nlohmann::json& d, int year) {
+    auto alive = d;
+    alive["people"][0].erase("death_date");
+    alive["people"][0]["social_security_start_year"] = 2016;
+    return run(alive).years[static_cast<std::size_t>(year - 2026)].people[0].social_security;
+  };
+  const auto dime_down = [](std::int64_t cents) { return Money::from_cents(cents / 10 * 10); };
+
+  // Claimed at 62 (born 1950-02-02, 62 in February 2012), 48 months early:
+  // the full benefit is 4/3 of what they were paid, and the survivor gets
+  // 82.5% of it.
+  doc["people"][0]["birth_date"] = "1950-02-02";
+  doc["people"][0]["social_security_start_year"] = 2012;
+  const Money paid27 = full_in(doc, 2027);
+  const Money pia27 = Money::from_cents((paid27.cents() * 4 + 1) / 3);
+  auto r = run(doc);
+  CHECK(r.years[1].people[1].social_security == dime_down(pia27.cents() * 825 / 1000));
+  CHECK(has_note(r.years[1], "Kit takes the larger survivor benefit from 2027-01, "));
+  CHECK(has_note(r.years[1], "(from Ash's full benefit of " + pia27.to_string() +
+                                 "; they claimed early; limited to the larger of Ash's benefit and 82.5% of their full benefit)"));
+
+  // Hadn't claimed, planning to at 70 in 2030 (FRA 67 in May 2027: 36
+  // credits, 24%), and died before full retirement age: the full benefit.
+  doc["people"][0]["birth_date"] = "1960-05-15";
+  doc["people"][0]["social_security_start_year"] = 2030;
+  const Money planned27 = full_in(doc, 2027);
+  r = run(doc);
+  CHECK(r.years[0].people[0].social_security == Money{});
+  const Money pia = Money::from_cents((planned27.cents() * 100 + 62) / 124);
+  CHECK(r.years[1].people[1].social_security == pia);
+  CHECK(has_note(r.years[1], "(from Ash's full benefit of " + pia.to_string() + "; they hadn't claimed)"));
+  CHECK(r.years[2].people[1].social_security > r.years[1].people[1].social_security);  // COLA
+}

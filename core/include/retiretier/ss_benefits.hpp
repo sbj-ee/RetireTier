@@ -88,6 +88,26 @@ Money survivor_benefit(Rules rules, const Date& survivor_birth, YearMonth surviv
 // the reduction rounded up to the next 10 cents.
 Money reduced_survivor_benefit(Rules rules, const Date& survivor_birth, YearMonth survivor_entitlement, Money amount);
 
+// A survivor benefit when the deceased's record is known only by an
+// old-age benefit amount: `benefit`, what they were paid, or would be paid,
+// from `entitlement` (clamped to 62 through 70). Their PIA is taken as the
+// amount that benefit implies at that age (to the cent). If they claimed
+// (`claimed`) at or after full retirement age, the survivor gets that
+// benefit; if they claimed before it, the PIA, at most the larger of their
+// benefit and 82.5% of the PIA (404.338(c)); if they hadn't claimed, the
+// PIA with every credit earned up to the month of death. Then reduced for
+// the survivor's months before survivor full retirement age.
+struct SurvivorFromBenefit {
+  Money pia;       // the deceased's PIA, implied by `benefit`
+  Money original;  // before the survivor's reduction and the limit
+  Money paid;      // the survivor benefit
+  bool limited = false;  // the 82.5% limit applied
+};
+SurvivorFromBenefit survivor_benefit_from_benefit(Rules rules, const Date& survivor_birth,
+                                                  YearMonth survivor_entitlement, const Date& deceased_birth,
+                                                  Money benefit, YearMonth entitlement, bool claimed,
+                                                  YearMonth death);
+
 // The earliest month a survivor can start survivor benefits: the month of
 // death, or the month they reach 60.
 YearMonth earliest_survivor_month(Rules rules, const Date& survivor_birth, YearMonth death);

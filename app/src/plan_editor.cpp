@@ -1290,7 +1290,7 @@ void PlanEditor::build_people_tab(QVBoxLayout* layout) {
     add(p, parent, tr("Social Security a year"), at + QStringLiteral("social_security_annual"), Kind::Money, true,
         tr("In first-year dollars, instead of a PIA"));
     add(p, parent, tr("Social Security from year"), at + QStringLiteral("social_security_start_year"), Kind::Year, true,
-        tr("Four-digit calendar year when the flat annual Social Security benefit begins (used with Social Security a year, instead of PIA + Claiming age)."));
+        tr("Four-digit calendar year when the flat annual Social Security benefit begins (used with Social Security a year, instead of PIA + Claiming age). The age reached that year is taken as the claiming age for a survivor benefit."));
     add(p, parent, tr("RMD applicable age"), at + QStringLiteral("rmd_applicable_age"), Kind::Integer, true,
         tr("Required for birth year 1959 (73 or 75)"));
     add(p, parent, tr("Annual QCD"), at + QStringLiteral("qcd_annual"), Kind::Money, true,

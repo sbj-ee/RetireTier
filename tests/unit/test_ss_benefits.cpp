@@ -139,3 +139,38 @@ TEST_CASE("ss: survivor's benefits, 20 CFR 404.410(c) and 404.338", "[ss]") {
   CHECK(earliest_survivor_month(rules(), d("1970-01-15"), ym(2027, 6)) == ym(2030, 1));
   CHECK_THROWS(survivor_benefit(rules(), d("1970-01-15"), ym(2029, 12), unclaimed));
 }
+
+TEST_CASE("ss: survivor's benefits from a benefit amount (no PIA)", "[ss]") {
+  const Date older = d("1953-07-01");  // past survivor full retirement age: no reduction
+  // Claimed at 62 (born on the 2nd: 62 throughout February 2012), 48 months
+  // early: 25% off, so 750 implies a 1000 PIA; the survivor gets at most the
+  // larger of 750 and 82.5% of it.
+  auto s = survivor_benefit_from_benefit(rules(), older, ym(2026, 5), d("1950-02-02"), usd("750"), ym(2012, 2), true,
+                                         ym(2026, 4));
+  CHECK(s.pia == usd("1000"));
+  CHECK(s.original == usd("1000"));
+  CHECK(s.paid == usd("825"));
+  CHECK(s.limited);
+  // Claimed at full retirement age: what they were paid, reduced for a
+  // survivor 78 months before 67 (28.5% x 78/84 = 264.64 -> 264.70).
+  s = survivor_benefit_from_benefit(rules(), d("1966-07-15"), ym(2027, 1), d("1950-02-02"), usd("1000"), ym(2016, 2), true,
+                                    ym(2026, 4));
+  CHECK(s.original == usd("1000"));
+  CHECK(s.paid == usd("735.30"));
+  CHECK_FALSE(s.limited);
+  // Hadn't claimed, planning to at 70 (36 credits, 24%): 1240 implies a 1000
+  // PIA, and dying before full retirement age earned no credits.
+  s = survivor_benefit_from_benefit(rules(), d("1960-01-10"), ym(2027, 1), d("1960-05-15"), usd("1240"), ym(2030, 5), false,
+                                    ym(2026, 4));
+  CHECK(s.pia == usd("1000"));
+  CHECK(s.paid == usd("1000"));
+  // Hadn't claimed, past full retirement age (66y8m, January 2025): 40
+  // credits planned (1900 implies 1500), 15 earned to April 2026.
+  s = survivor_benefit_from_benefit(rules(), older, ym(2026, 5), d("1958-05-15"), usd("1900"), ym(2028, 5), false,
+                                    ym(2026, 4));
+  CHECK(s.pia == usd("1500"));
+  CHECK(s.paid == usd("1650"));
+  // A claim before 62 is taken as at 62, after 70 as at 70.
+  CHECK(survivor_benefit_from_benefit(rules(), older, ym(2026, 5), d("1950-02-02"), usd("750"), ym(2010, 1), true, ym(2026, 4))
+            .pia == usd("1000"));
+}
