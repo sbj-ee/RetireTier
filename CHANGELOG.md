@@ -6,6 +6,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-21
+
 ### Added
 
 - **Federal estate tax.** Instead of only warning when an estate is over the exclusion, each year-end figures the federal estate tax as if the estate passed then (IRC 2001(b)): the tentative tax on the taxable estate plus adjusted taxable gifts, less the gift tax payable on those gifts and the unified credit on the applicable exclusion amount. New rules, with sources: `fed.estate.rate_schedule` (the IRC 2001(c) schedule, 18% to 40%) and `fed.gift.annual_exclusion` ($19,000 in 2026, Rev. Proc. 2025-32; $20,000 in 2027, Rev. Proc. 2026-35). Deductions from the estate: `estate.debts_and_expenses` (IRC 2053), `estate.charitable_bequest` and `estate.charitable_share` (IRC 2055). Lifetime taxable gifts use up the exclusion: `estate.prior_taxable_gifts` by person, and a new `gift` life event (shared among `donees`, from a `donor` or split between spouses under IRC 2513) whose amount over the annual exclusions is a taxable gift. A couple's first to die leaves everything to the survivor, whose exclusion adds the first's unused part less the first's taxable gifts (IRC 2010(c)(4)). Each year reports `estate_deductions`, `estate_charity`, `estate_taxable`, `estate_adjusted_taxable_gifts`, `estate_tax` and `taxable_gifts`, with a note. The after-tax estate to heirs subtracts the accounts' share of the estate tax and charitable bequests; the CLI, the desktop Compare table and the HTML report's comparison show an estate tax column. The desktop plan editor's Estate section has the deductions, and its events tab has a Gift event. Plans under the exclusion, without gifts or deductions, give the same results as before.
