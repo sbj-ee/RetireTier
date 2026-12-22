@@ -93,6 +93,7 @@ PlanResult to_base_year_dollars(const Plan& plan, const PlanResult& result, cons
                      &y.payroll.additional_medicare, &y.payroll_tax, &y.early_withdrawal_penalty, &y.total_tax, &y.spending, &y.cash_start,
                      &y.cash_interest, &y.unfunded,
                      &y.brokerage_start, &y.dividends, &y.brokerage_interest, &y.brokerage_sale, &y.planned_sale, &y.realized_gain,
+                     &y.realized_short_term_gain, &y.harvested_loss, &y.harvested_loss_short_term, &y.harvested_gain,
                      &y.health_premiums, &y.roth_for_limit, &y.event_cash_in, &y.event_cash_out,
                      &y.event_brokerage_deposit, &y.home_sale_gain_excluded, &y.home_sale_gain_taxable,
                      &y.mortgage_payment, &y.mortgage_interest, &y.mortgage_principal, &y.taxable_gifts}) {
@@ -112,7 +113,10 @@ PlanResult to_base_year_dollars(const Plan& plan, const PlanResult& result, cons
       e(cb.end);
     }
     for (auto& bb : y.brokerage_buckets) {
-      for (Money* m : {&bb.start, &bb.interest, &bb.dividends, &bb.sale, &bb.realized_gain}) f(*m);
+      for (Money* m : {&bb.start, &bb.interest, &bb.dividends, &bb.sale, &bb.realized_gain, &bb.realized_short_term_gain,
+                        &bb.harvested_loss, &bb.harvested_loss_short_term, &bb.harvested_gain}) {
+        f(*m);
+      }
       e(bb.end);
       e(bb.basis_end);
     }

@@ -81,6 +81,240 @@ Money basis_of_sale(Money sale, Money value, Money basis) {
   return Money::from_cents(detail::to_i64(detail::round_div(n, value.cents())));
 }
 
+// Tax lots of a brokerage account. Times are half-years: 2 x year is the
+// start of the year (sales for spending, event deposits), 2 x year + 1
+// its end (harvests). Average cost keeps one lot of the whole account.
+constexpr int kLongAgo = -1000000;  // bought before the plan, long-term
+struct Lot {
+  int bought = kLongAgo;
+  Money value;
+  Money basis;
+};
+using Lots = std::vector<Lot>;
+
+struct Realized {
+  Money short_term;
+  Money long_term;
+  Money total() const { return short_term + long_term; }
+};
+
+// Held more than a year: a start-of-year purchase is long-term from the end
+// of the next year, a year-end one from the start of the year after next.
+bool long_term(int bought, int sold) { return sold - bought >= 3; }
+
+Money lots_value(const Lots& lots) {
+  Money t;
+  for (const Lot& l : lots) t += l.value;
+  return t;
+}
+
+Money lots_basis(const Lots& lots) {
+  Money t;
+  for (const Lot& l : lots) t += l.basis;
+  return t;
+}
+
+// The starting lots: one at average cost, else the plan's lots (or the
+// whole account as one lot bought before the plan).
+Lots starting_lots(LotMethod method, const std::vector<BrokerageLot>& lots, Money balance, Money basis) {
+  if (method == LotMethod::Average || lots.empty()) return {Lot{kLongAgo, balance, basis}};
+  Lots out;
+  for (const BrokerageLot& l : lots) out.push_back(Lot{2 * l.acquired, l.balance, l.basis});
+  return out;
+}
+
+// The order a sale takes lots in: fifo by purchase, hifo by cost per dollar
+// of value (all lots of an account move together, so that is cost per
+// share), highest first; ties in lot order.
+std::vector<std::size_t> sale_order(const Lots& lots, LotMethod method) {
+  std::vector<std::size_t> order(lots.size());
+  for (std::size_t k = 0; k < order.size(); ++k) order[k] = k;
+  if (method == LotMethod::Fifo) {
+    std::stable_sort(order.begin(), order.end(),
+                     [&](std::size_t a, std::size_t b) { return lots[a].bought < lots[b].bought; });
+  } else if (method == LotMethod::Hifo) {
+    // basis_a / value_a > basis_b / value_b, without dividing; a lot worth
+    // nothing sorts last.
+    std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
+      const Lot& la = lots[a];
+      const Lot& lb = lots[b];
+      if (la.value <= Money{} || lb.value <= Money{}) return la.value > Money{} && lb.value <= Money{};
+      return static_cast<detail::i128>(la.basis.cents()) * lb.value.cents() >
+             static_cast<detail::i128>(lb.basis.cents()) * la.value.cents();
+    });
+  }
+  return order;
+}
+
+void drop_empty(Lots& lots) {
+  if (lots.size() <= 1) return;
+  std::erase_if(lots, [](const Lot& l) { return l.value == Money{} && l.basis == Money{}; });
+  if (lots.empty()) lots.push_back(Lot{});
+}
+
+// Sells `amount` (at most the account's value) at time `when`.
+Realized sell_lots(Lots& lots, LotMethod method, Money amount, int when) {
+  Realized r;
+  Money left = min(amount, lots_value(lots));
+  for (std::size_t k : sale_order(lots, method)) {
+    if (left <= Money{}) break;
+    Lot& l = lots[k];
+    if (l.value <= Money{}) continue;
+    const Money take = min(left, l.value);
+    const Money sold_basis = basis_of_sale(take, l.value, l.basis);
+    const Money gain = take - sold_basis;
+    if (method == LotMethod::Average || long_term(l.bought, when)) {
+      r.long_term += gain;
+    } else {
+      r.short_term += gain;
+    }
+    l.value -= take;
+    l.basis -= sold_basis;
+    left -= take;
+  }
+  drop_empty(lots);
+  return r;
+}
+
+// Money put in at time `when`: a new lot, or at average cost into the one.
+void deposit_lots(Lots& lots, LotMethod method, Money amount, int when) {
+  if (amount <= Money{}) return;
+  if (method == LotMethod::Average) {
+    if (lots.empty()) lots.push_back(Lot{});
+    lots[0].value += amount;
+    lots[0].basis += amount;
+    return;
+  }
+  lots.push_back(Lot{when, amount, amount});
+}
+
+void grow_lots(Lots& lots, const Decimal& rate) {
+  for (Lot& l : lots) l.value = grow(l.value, rate);
+}
+
+// The year-end step-up at a death: every lot's basis to its value (full),
+// or halfway (the decedent's half of joint property). Inherited property is
+// long-term (IRC 1223(9)); the survivor's half keeps its own holding
+// period, taken as long-term too.
+void step_up_lots(Lots& lots, Brokerage::StepUp step) {
+  if (step == Brokerage::StepUp::None) return;
+  for (Lot& l : lots) {
+    if (step == Brokerage::StepUp::Full) {
+      l.basis = l.value;
+    } else {
+      l.basis = Money::from_cents(
+          detail::to_i64(detail::round_div(static_cast<detail::i128>(l.basis.cents()) + l.value.cents(), 2)));
+    }
+    l.bought = kLongAgo;
+  }
+}
+
+// Year-end loss harvest: every lot with a loss of at least `threshold` of
+// its basis is sold and the money put in a similar fund (one new lot, or
+// the average-cost pool at its value). Returns the losses (negative).
+Realized harvest_losses(Lots& lots, LotMethod method, const Decimal& threshold, int when) {
+  Realized r;
+  Money replaced;
+  for (Lot& l : lots) {
+    const Money loss = l.basis - l.value;
+    if (loss <= Money{} || loss < multiply(l.basis, threshold)) continue;
+    if (method == LotMethod::Average || long_term(l.bought, when)) {
+      r.long_term -= loss;
+    } else {
+      r.short_term -= loss;
+    }
+    if (method == LotMethod::Average) {
+      l.basis = l.value;
+    } else {
+      replaced += l.value;
+      l.value = Money{};
+      l.basis = Money{};
+    }
+  }
+  if (replaced > Money{}) lots.push_back(Lot{when, replaced, replaced});
+  drop_empty(lots);
+  return r;
+}
+
+// The long-term gains a year-end gain harvest could realize.
+Money harvestable_gain(const Lots& lots, LotMethod method, int when) {
+  Money g;
+  for (const Lot& l : lots) {
+    if (l.value > l.basis && (method == LotMethod::Average || long_term(l.bought, when))) g += l.value - l.basis;
+  }
+  return g;
+}
+
+// Year-end gain harvest of up to `target` of long-term gain: lots with the
+// most gain for their value first, the last one in part; what is sold is
+// bought back at once (one new lot, or the average-cost pool's basis
+// raised). Returns the gain realized.
+Money harvest_gains(Lots& lots, LotMethod method, Money target, int when) {
+  if (target <= Money{}) return Money{};
+  std::vector<std::size_t> order;
+  for (std::size_t k = 0; k < lots.size(); ++k) {
+    const Lot& l = lots[k];
+    if (l.value > l.basis && (method == LotMethod::Average || long_term(l.bought, when))) order.push_back(k);
+  }
+  // Lowest basis for the value first.
+  std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
+    return static_cast<detail::i128>(lots[a].basis.cents()) * lots[b].value.cents() <
+           static_cast<detail::i128>(lots[b].basis.cents()) * lots[a].value.cents();
+  });
+  Money left = target;
+  Money realized;
+  Money bought_back;
+  for (std::size_t k : order) {
+    if (left <= Money{}) break;
+    Lot& l = lots[k];
+    Money take = l.value;
+    if (l.value - l.basis > left) {
+      // The part of the lot whose gain is `left`: value x left / gain, to
+      // the cent, the most whose gain (after rounding) isn't over it.
+      take = Money::from_cents(detail::to_i64(static_cast<detail::i128>(left.cents()) * l.value.cents() /
+                                              (l.value - l.basis).cents()));
+      const auto gain_of_take = [&](Money t) { return t - basis_of_sale(t, l.value, l.basis); };
+      while (take > Money{} && gain_of_take(take) > left) take -= Money::from_cents(1);
+      while (take < l.value && gain_of_take(take + Money::from_cents(1)) <= left) take += Money::from_cents(1);
+    }
+    const Money sold_basis = basis_of_sale(take, l.value, l.basis);
+    const Money gain = take - sold_basis;
+    realized += gain;
+    left -= gain;
+    if (method == LotMethod::Average) {
+      l.basis += gain;  // sold and bought back
+    } else {
+      l.value -= take;
+      l.basis -= sold_basis;
+      bought_back += take;
+    }
+  }
+  if (bought_back > Money{}) lots.push_back(Lot{when, bought_back, bought_back});
+  drop_empty(lots);
+  return realized;
+}
+
+// One account's year: the start-of-year sale, the year's deposits, growth,
+// then the year-end loss harvest (the gain harvest, which needs the year's
+// taxes, is separate). With `death`, the step-up instead of harvesting.
+struct LotYear {
+  Realized sale;
+  Realized harvested;  // losses
+};
+LotYear lots_through_year(Lots& lots, LotMethod method, const Harvesting& harvest, Money sale, Money deposit,
+                          const Decimal& rate, int year, std::optional<Brokerage::StepUp> death) {
+  LotYear y;
+  y.sale = sell_lots(lots, method, sale, 2 * year);
+  deposit_lots(lots, method, deposit, 2 * year);
+  grow_lots(lots, rate);
+  if (death) {
+    step_up_lots(lots, *death);
+  } else if (harvest.loss_threshold) {
+    y.harvested = harvest_losses(lots, method, *harvest.loss_threshold, 2 * year + 1);
+  }
+  return y;
+}
+
 Decimal require_rate(const std::string& name, const Decimal& r) {
   if (r < Decimal{} || Decimal::parse("1") < r) throw std::invalid_argument(name + ": between 0 and 1");
   return r;
@@ -196,8 +430,18 @@ bool reaches_age_by_dec_31(const Date& birth, const Decimal& age, int year) {
   return month_index / 12 <= year;
 }
 
+// A brokerage sale's year in every account, figured on copies of the lots:
+// the sale's gains, the year-end loss harvest, and the long-term gains a
+// gain harvest could realize.
+struct BrokerageTrial {
+  Realized sale;
+  Realized harvested;
+  Money harvestable_gain;
+};
+
 struct Evaluation {
   HouseholdYear household;
+  Money harvested_gain;  // year-end gain harvest in the 0% bracket
   HouseholdTax federal;
   std::optional<WisconsinTax> state;
   Money tax;  // federal + state
@@ -313,6 +557,22 @@ void check_yearly_amount(const std::string& key, const YearlyAmount& a) {
 }
 
 }  // namespace
+
+std::string lot_method_key(LotMethod m) {
+  switch (m) {
+    case LotMethod::Average: return "average";
+    case LotMethod::Fifo: return "fifo";
+    case LotMethod::Hifo: return "hifo";
+  }
+  throw std::invalid_argument("unknown LotMethod");
+}
+
+LotMethod parse_lot_method(const std::string& s) {
+  if (s == "average") return LotMethod::Average;
+  if (s == "fifo") return LotMethod::Fifo;
+  if (s == "hifo") return LotMethod::Hifo;
+  throw std::invalid_argument("lot_method: \"" + s + "\" (expected average, fifo or hifo)");
+}
 
 std::string tax_treatment_key(BucketTaxTreatment t) {
   switch (t) {
@@ -433,6 +693,24 @@ void validate_mortgage_terms(const std::string& where, const MortgageTerms& m) {
   require_non_negative(where + "principal", m.principal);
   if (m.annual_rate < Decimal{}) throw std::invalid_argument(where + "annual_rate must not be negative");
   if (m.term_years <= 0) throw std::invalid_argument(where + "term_years must be positive");
+}
+
+}  // namespace
+
+namespace {
+
+// A brokerage account's lots and harvesting (`where` ends in ".").
+void validate_lots(const std::string& where, const std::vector<BrokerageLot>& lots, const Harvesting& harvest,
+                   int start_year) {
+  for (std::size_t k = 0; k < lots.size(); ++k) {
+    const std::string w = where + "lots[" + std::to_string(k) + "].";
+    if (lots[k].acquired < 1900 || lots[k].acquired >= start_year) {
+      throw std::invalid_argument(w + "acquired: a year from 1900 to the year before start_year");
+    }
+    require_non_negative(w + "balance", lots[k].balance);
+    require_non_negative(w + "basis", lots[k].basis);
+  }
+  if (harvest.loss_threshold) require_rate(where + "harvest_losses", *harvest.loss_threshold);
 }
 
 }  // namespace
@@ -788,6 +1066,7 @@ void validate_plan(const Plan& p) {
           "brokerage.step_up_at_death is required with a death_date: half (joint tenancy), full (community or "
           "Wisconsin marital property) or none");
     }
+    validate_lots("brokerage.", b.lots, b.harvest, p.start_year);
   }
   if (!p.brokerage_buckets.empty()) {
     if (!p.spending) throw std::invalid_argument("brokerage_buckets need spending (use \"0\" for none)");
@@ -806,6 +1085,9 @@ void validate_plan(const Plan& p) {
       if (b.dividend_yield < Decimal{}) throw std::invalid_argument(w + "dividend_yield must not be negative");
       if (b.tax_treatment == BucketTaxTreatment::TaxableEquity) {
         require_rate(w + "qualified_share", b.qualified_share);
+        validate_lots(w, b.lots, b.harvest, p.start_year);
+      } else if (b.lot_method != LotMethod::Average || !b.lots.empty() || b.harvest.any()) {
+        throw std::invalid_argument(w + "lot_method, lots and harvesting: only for taxable_equity buckets");
       }
       if (!(Decimal::parse("-1") < b.price_return)) {
         throw std::invalid_argument(w + "price_return must be above -1");
@@ -882,6 +1164,8 @@ struct Carried {
   Money cash, brokerage, basis;
   std::vector<Money> cash_bal, cash_deferred;  // cash buckets: balance, I-bond interest not yet taxed
   std::vector<Money> brok_bal, brok_basis;     // brokerage buckets
+  Lots lots;                                   // the brokerage account's tax lots
+  std::vector<Lots> brok_lots;                 // each brokerage bucket's
   CapitalLossCarryovers carry;
   std::vector<CharitableCarryover> gift_carry;
   std::vector<CharitableCarryover> wi_gift_carry;  // Wisconsin's own
@@ -1021,7 +1305,10 @@ class YearPass {
   void medicare_premiums();
   void marketplace();
   void conversion_limits();
-  Money gain_of(Money amount) const;
+  BrokerageTrial brokerage_trial(Money amount) const;
+  Decimal year_rate_of_bucket(std::size_t i) const;
+  std::size_t deposit_bucket() const;
+  std::optional<Brokerage::StepUp> step_up_this_year(const std::optional<Brokerage::StepUp>& step) const;
   Returns returns(HouseholdYear h, bool traced) const;
   HouseholdTax search_federal(const HouseholdYear& h) const;
   Money early_penalty_for(Money x, const std::vector<Money>& roth_w, Money* roth_earnings_out = nullptr) const;
@@ -1078,6 +1365,8 @@ class YearPass {
   std::vector<Money>& cash_deferred;
   std::vector<Money>& brok_bal;
   std::vector<Money>& brok_basis;
+  Lots& lots;
+  std::vector<Lots>& brok_lots;
   CapitalLossCarryovers& carry;
   std::vector<CharitableCarryover>& gift_carry;
   std::vector<CharitableCarryover>& wi_gift_carry;
@@ -1127,6 +1416,7 @@ class YearPass {
   Money extra;  // spending withdrawal from traditional accounts
   // A planned sale is the least the year sells; spending can raise it.
   Money sale;
+  Money harvest_gain_target;  // the settled evaluation's gain harvest
   bool limit_already_passed = false;  // by income and any planned sale, before more is drawn
 };
 
@@ -1194,7 +1484,11 @@ PlanRun::PlanRun(const Plan& the_plan, RulesCache& the_rules, Trace* the_trace)
   for (const auto& b : plan.brokerage_buckets) {
     brok_bal.push_back(b.balance);
     brok_basis.push_back(b.basis);
+    carried.brok_lots.push_back(starting_lots(b.lot_method, b.lots, b.balance, b.basis));
   }
+  carried.lots = plan.brokerage ? starting_lots(plan.brokerage->lot_method, plan.brokerage->lots,
+                                                plan.brokerage->balance, plan.brokerage->basis)
+                                : Lots{Lot{}};
   brok_order = priority_order(plan.brokerage_buckets);
   carried.cash = multi_cash ? sum(cash_bal) : plan.cash_balance;
   spending = plan.spending.value_or(Money{});
@@ -1583,6 +1877,8 @@ YearPass::YearPass(PlanRun& run, const YearSetup& setup)
       cash_deferred(run.carried.cash_deferred),
       brok_bal(run.carried.brok_bal),
       brok_basis(run.carried.brok_basis),
+      lots(run.carried.lots),
+      brok_lots(run.carried.brok_lots),
       carry(run.carried.carry),
       gift_carry(run.carried.gift_carry),
       wi_gift_carry(run.carried.wi_gift_carry),
@@ -2413,15 +2709,59 @@ void YearPass::conversion_limits() {
   room_total = sum(room);
 }
 
-// Long-term gain (negative: loss) realized by a brokerage sale.
-Money YearPass::gain_of(Money amount) const {
-  if (!multi_brokerage) return amount - basis_of_sale(amount, brokerage, basis);
-  const std::vector<Money> sales = take_in_order(amount, brok_bal, brok_order);
-  Money total_gain;
-  for (std::size_t i = 0; i < brok_bal.size(); ++i) {
-    total_gain += sales[i] - basis_of_sale(sales[i], brok_bal[i], brok_basis[i]);
+// The bucket life-event deposits go into: the first taxable equity one.
+std::size_t YearPass::deposit_bucket() const {
+  for (std::size_t i = 0; i < plan.brokerage_buckets.size(); ++i) {
+    if (plan.brokerage_buckets[i].tax_treatment == BucketTaxTreatment::TaxableEquity) return i;
   }
-  return total_gain;
+  return 0;
+}
+
+// The year's price return of brokerage bucket i.
+Decimal YearPass::year_rate_of_bucket(std::size_t i) const {
+  const auto& b = plan.brokerage_buckets[i];
+  return (has_year_returns && b.tax_treatment == BucketTaxTreatment::TaxableEquity) ? rates.brokerage_price
+                                                                                     : b.price_return;
+}
+
+// In the year of a death, the account's step-up (none if unset); else
+// nullopt, and harvesting may run.
+std::optional<Brokerage::StepUp> YearPass::step_up_this_year(const std::optional<Brokerage::StepUp>& step) const {
+  if (!(deceased && year == death_year)) return std::nullopt;
+  return step.value_or(Brokerage::StepUp::None);
+}
+
+// A brokerage sale of `amount` at the start of the year, with the year's
+// deposits, growth and loss harvest, on copies of the lots.
+BrokerageTrial YearPass::brokerage_trial(Money amount) const {
+  BrokerageTrial t;
+  const auto add = [&](Lots copy, LotMethod method, const Harvesting& harvest, Money s, Money deposit,
+                       const Decimal& rate, const std::optional<Brokerage::StepUp>& step) {
+    const LotYear y = lots_through_year(copy, method, harvest, s, deposit, rate, year, step_up_this_year(step));
+    t.sale.short_term += y.sale.short_term;
+    t.sale.long_term += y.sale.long_term;
+    t.harvested.short_term += y.harvested.short_term;
+    t.harvested.long_term += y.harvested.long_term;
+    if (harvest.gains && !(deceased && year == death_year)) {
+      t.harvestable_gain += harvestable_gain(copy, method, 2 * year + 1);
+    }
+  };
+  if (multi_brokerage) {
+    const std::vector<Money> sales = take_in_order(amount, brok_bal, brok_order);
+    for (std::size_t i = 0; i < brok_bal.size(); ++i) {
+      const auto& b = plan.brokerage_buckets[i];
+      add(brok_lots[i], b.lot_method, b.harvest, sales[i], i == deposit_bucket() ? brokerage_deposits_after_sale : Money{},
+          year_rate_of_bucket(i), b.step_up_at_death);
+    }
+  } else if (plan.brokerage) {
+    const Brokerage& b = *plan.brokerage;
+    add(lots, b.lot_method, b.harvest, amount, brokerage_deposits_after_sale, rates.brokerage_price, b.step_up_at_death);
+  } else {
+    // No account in the plan: only money a life event put in, at average
+    // cost, without growth (as before).
+    t.sale.long_term += amount - basis_of_sale(amount, brokerage, basis);
+  }
+  return t;
 }
 
 // The year's returns for a household: the premium tax credit (from
@@ -2504,7 +2844,9 @@ Evaluation YearPass::eval_once(Money x, Money s, Money ibond_int, bool traced) c
   Money roth_earnings_taxable;
   e.early_withdrawal_penalty = early_penalty_for(x, roth_withdraw_trial, &roth_earnings_taxable);
   e.household.income.ira_distributions += x + roth_earnings_taxable;
-  e.household.income.long_term_capital_gains += gain_of(s);
+  const BrokerageTrial bt = brokerage_trial(s);
+  e.household.income.long_term_capital_gains += bt.sale.long_term + bt.harvested.long_term;
+  e.household.income.short_term_capital_gains += bt.sale.short_term + bt.harvested.short_term;
   if (ibond_int > Money{}) {
     e.household.income.taxable_interest += ibond_int;
     e.household.income.us_government_interest += ibond_int;
@@ -2549,6 +2891,22 @@ Evaluation YearPass::eval_once(Money x, Money s, Money ibond_int, bool traced) c
     }
   }
   e.household.income.roth_conversions = e.conversion;
+  if (bt.harvestable_gain > Money{}) {
+    // Gain harvest: as much long-term gain as keeps taxable income within
+    // the 0% bracket (and under any conversion IRMAA or ACA cap).
+    const Money zero_top = fed.money("fed.capital_gains.zero_rate_max." + federal_status_key(filing.status));
+    const auto fits = [&](Money g) {
+      HouseholdYear trial = e.household;
+      trial.income.long_term_capital_gains += g;
+      const HouseholdTax t = search_federal(trial);
+      if (t.taxable_income > zero_top) return false;
+      if (out.irmaa_magi_cap && t.irmaa_magi > *out.irmaa_magi_cap) return false;
+      if (out.aca_income_cap && aca_household_income(trial, t) > *out.aca_income_cap) return false;
+      return true;
+    };
+    e.harvested_gain = largest_fitting(bt.harvestable_gain, fits);
+    e.household.income.long_term_capital_gains += e.harvested_gain;
+  }
   Returns r = returns(e.household, traced);
   e.household = std::move(r.taxes.household);
   e.federal = std::move(r.taxes.federal);
@@ -2653,7 +3011,9 @@ void YearPass::fund_spending() {
         const auto broken = [&](Money x, Money s) -> std::string {
           HouseholdYear h = h0;
           h.income.ira_distributions += x;
-          h.income.long_term_capital_gains += gain_of(s);
+          const BrokerageTrial bt = brokerage_trial(s);
+          h.income.long_term_capital_gains += bt.sale.long_term + bt.harvested.long_term;
+          h.income.short_term_capital_gains += bt.sale.short_term + bt.harvested.short_term;
           const HouseholdTax t = search_federal(h);
           if (wl_top && t.ordinary_taxable_income > *wl_top) return "bracket";
           if (wl_irmaa && t.irmaa_magi > *wl_irmaa) return "irmaa";
@@ -2740,6 +3100,7 @@ Evaluation YearPass::settle_returns() {
 
 // The returns into the year, and notes on them.
 void YearPass::note_returns(const Evaluation& e) {
+  harvest_gain_target = e.harvested_gain;
   out.conversion_stopped_by = e.stopped_by;
   out.household = e.household;
   out.federal = e.federal;
@@ -3050,45 +3411,71 @@ void YearPass::move_money(const Evaluation& e) {
 
 // Brokerage: the sale's basis leaves; the rest grows.
 void YearPass::brokerage_year_end() {
+  // One account's year on its lots, then the share of the gain harvest it
+  // takes; the year's figures, and notes for harvests and a step-up.
+  Money gain_left = harvest_gain_target;
+  struct AccountYear {
+    Realized sale;
+    Realized harvested;
+    Money harvested_gain;
+  };
+  const auto account_year = [&](Lots& account, LotMethod method, const Harvesting& harvest, Money s, Money deposit,
+                                const Decimal& rate, const std::optional<Brokerage::StepUp>& step,
+                                const std::string& who) {
+    AccountYear a;
+    const std::optional<Brokerage::StepUp> death = step_up_this_year(step);
+    const LotYear y = lots_through_year(account, method, harvest, s, deposit, rate, year, death);
+    a.sale = y.sale;
+    a.harvested = y.harvested;
+    if (harvest.gains && !death && gain_left > Money{}) {
+      a.harvested_gain = harvest_gains(account, method, gain_left, 2 * year + 1);
+      gain_left -= a.harvested_gain;
+    }
+    const std::string prefix = who.empty() ? std::string("brokerage") : who;
+    if (a.harvested.total() < Money{}) {
+      std::string note = prefix + ": harvested a loss of " + (-a.harvested.total()).to_string();
+      if (a.harvested.short_term < Money{}) note += " (short-term " + (-a.harvested.short_term).to_string() + ")";
+      note += " at year-end, reinvested in a similar fund (not substantially identical: no wash sale, IRC 1091)";
+      out.notes.push_back(std::move(note));
+    }
+    if (a.harvested_gain > Money{}) {
+      out.notes.push_back(prefix + ": harvested " + a.harvested_gain.to_string() +
+                          " of long-term gain at year-end in the 0% bracket, bought back at once (basis raised)");
+    }
+    if (death && *death != Brokerage::StepUp::None && lots_value(account) > Money{}) {
+      out.notes.push_back((who.empty() ? std::string() : who + ": ") + "brokerage basis stepped up (" +
+                          (*death == Brokerage::StepUp::Full ? "full" : "half") + ") to " +
+                          lots_basis(account).to_string() + " at year-end value");
+    }
+    return a;
+  };
+  const auto add_up = [&](const AccountYear& a) {
+    out.realized_gain += a.sale.long_term;
+    out.realized_short_term_gain += a.sale.short_term;
+    out.harvested_loss += a.harvested.total();
+    out.harvested_loss_short_term += a.harvested.short_term;
+    out.harvested_gain += a.harvested_gain;
+  };
+  out.realized_gain = Money{};
   if (multi_brokerage) {
     const std::vector<Money> sales = take_in_order(sale, brok_bal, brok_order);
     out.brokerage_sale = sale;
-    out.realized_gain = Money{};
-    std::size_t deposit_bucket_idx = 0;
-    for (std::size_t i = 0; i < plan.brokerage_buckets.size(); ++i) {
-      if (plan.brokerage_buckets[i].tax_treatment == BucketTaxTreatment::TaxableEquity) {
-        deposit_bucket_idx = i;
-        break;
-      }
-    }
     for (std::size_t i = 0; i < brok_bal.size(); ++i) {
       const auto& b = plan.brokerage_buckets[i];
-      const Money s_i = sales[i];
-      const Money sb_i = basis_of_sale(s_i, brok_bal[i], brok_basis[i]);
-      const Money g_i = s_i - sb_i;
-      out.realized_gain += g_i;
-      const Money dep_i = (i == deposit_bucket_idx) ? brokerage_deposits_after_sale : Money{};
-      brok_basis[i] = brok_basis[i] - sb_i + dep_i;
-      const Decimal gr =
-          (has_year_returns && b.tax_treatment == BucketTaxTreatment::TaxableEquity) ? rates.brokerage_price : b.price_return;
-      brok_bal[i] = grow(brok_bal[i] - s_i + dep_i, gr);
-      if (deceased && year == death_year && brok_bal[i] > Money{}) {
-        const auto step = *b.step_up_at_death;
-        if (step == Brokerage::StepUp::Full) {
-          brok_basis[i] = brok_bal[i];
-        } else if (step == Brokerage::StepUp::Half) {
-          brok_basis[i] = Money::from_cents(detail::to_i64(detail::round_div(
-              static_cast<detail::i128>(brok_basis[i].cents()) + brok_bal[i].cents(), 2)));
-        }
-        if (step != Brokerage::StepUp::None) {
-          out.notes.push_back(b.name + ": brokerage basis stepped up (" +
-                              (step == Brokerage::StepUp::Full ? "full" : "half") + ") to " +
-                              brok_basis[i].to_string() + " at year-end value");
-        }
-      }
+      const Money dep_i = i == deposit_bucket() ? brokerage_deposits_after_sale : Money{};
+      const AccountYear a =
+          account_year(brok_lots[i], b.lot_method, b.harvest, sales[i], dep_i, year_rate_of_bucket(i),
+                       b.step_up_at_death, b.name);
+      add_up(a);
+      brok_bal[i] = lots_value(brok_lots[i]);
+      brok_basis[i] = lots_basis(brok_lots[i]);
       auto& bby = out.brokerage_buckets[i];
-      bby.sale = s_i;
-      bby.realized_gain = g_i;
+      bby.sale = sales[i];
+      bby.realized_gain = a.sale.long_term;
+      bby.realized_short_term_gain = a.sale.short_term;
+      bby.harvested_loss = a.harvested.total();
+      bby.harvested_loss_short_term = a.harvested.short_term;
+      bby.harvested_gain = a.harvested_gain;
       bby.end = brok_bal[i];
       bby.basis_end = brok_basis[i];
     }
@@ -3097,31 +3484,17 @@ void YearPass::brokerage_year_end() {
     out.brokerage_end = brokerage;
     out.brokerage_basis_end = basis;
   } else if (plan.brokerage) {
-    const Money sold_basis = basis_of_sale(sale, brokerage, basis);
+    const Brokerage& b = *plan.brokerage;
     out.brokerage_sale = sale;
     if (out.planned_sale > Money{}) {
       out.notes.push_back("planned brokerage sale " + out.planned_sale.to_string() +
                           (sale > out.planned_sale ? ", and " + (sale - out.planned_sale).to_string() + " more for spending"
                                                    : std::string()));
     }
-    out.realized_gain = gain_of(sale);
-    basis = basis - sold_basis + brokerage_deposits_after_sale;
-    brokerage = grow(brokerage - sale + brokerage_deposits_after_sale, rates.brokerage_price);
-    if (deceased && year == death_year && brokerage > Money{}) {
-      const auto step = *plan.brokerage->step_up_at_death;
-      if (step == Brokerage::StepUp::Full) {
-        basis = brokerage;
-      } else if (step == Brokerage::StepUp::Half) {
-        // The decedent's half takes its year-end value; the survivor's half keeps its basis.
-        basis = Money::from_cents(detail::to_i64(detail::round_div(
-            static_cast<detail::i128>(basis.cents()) + brokerage.cents(), 2)));
-      }
-      if (step != Brokerage::StepUp::None) {
-        out.notes.push_back(std::string("brokerage basis stepped up (") +
-                            (step == Brokerage::StepUp::Full ? "full" : "half") + ") to " + basis.to_string() +
-                            " at year-end value");
-      }
-    }
+    add_up(account_year(lots, b.lot_method, b.harvest, sale, brokerage_deposits_after_sale, rates.brokerage_price,
+                        b.step_up_at_death, ""));
+    brokerage = lots_value(lots);
+    basis = lots_basis(lots);
     out.brokerage_end = brokerage;
     out.brokerage_basis_end = basis;
   } else if (brokerage > Money{} || brokerage_deposits_after_sale > Money{}) {
@@ -3249,6 +3622,50 @@ void check_keys(const json& j, std::initializer_list<const char*> allowed, const
     for (const char* a : allowed) ok = ok || k == a;
     if (!ok) throw std::invalid_argument(where + ": unknown field \"" + k + "\"");
   }
+}
+
+// lot_method, lots, harvest_losses and harvest_gains of a brokerage
+// account or bucket. With lots, the balance and basis are their sums; a
+// balance or basis also given must equal them.
+void parse_lots(const json& j, const std::string& w, LotMethod& method, std::vector<BrokerageLot>& lots,
+                Harvesting& harvest, Money& balance, Money& basis) {
+  if (j.contains("lot_method")) {
+    if (!j.at("lot_method").is_string()) throw std::invalid_argument(w + "lot_method: expected a string");
+    method = parse_lot_method(j.at("lot_method").get<std::string>());
+  }
+  if (j.contains("harvest_losses")) harvest.loss_threshold = rate_field(j, "harvest_losses", w);
+  if (j.contains("harvest_gains")) {
+    if (!j.at("harvest_gains").is_boolean()) throw std::invalid_argument(w + "harvest_gains: true or false");
+    harvest.gains = j.at("harvest_gains").get<bool>();
+  }
+  if (!j.contains("lots")) return;
+  const auto& arr = j.at("lots");
+  if (!arr.is_array() || arr.empty()) throw std::invalid_argument(w + "lots: expected a non-empty array");
+  Money total_balance, total_basis;
+  for (std::size_t k = 0; k < arr.size(); ++k) {
+    const std::string wl = w + "lots[" + std::to_string(k) + "].";
+    check_keys(arr[k], {"acquired", "balance", "basis"}, wl);
+    if (!arr[k].contains("acquired") || !arr[k].at("acquired").is_number_integer()) {
+      throw std::invalid_argument(wl + "acquired: required year");
+    }
+    BrokerageLot lot;
+    lot.acquired = arr[k].at("acquired").get<int>();
+    lot.balance = money_field(arr[k], "balance", wl);
+    lot.basis = arr[k].contains("basis") ? money_field(arr[k], "basis", wl) : lot.balance;
+    total_balance += lot.balance;
+    total_basis += lot.basis;
+    lots.push_back(lot);
+  }
+  if (j.contains("balance") && money_field(j, "balance", w) != total_balance) {
+    throw std::invalid_argument(w + "balance: " + money_field(j, "balance", w).to_string() +
+                                " is not the lots' total of " + total_balance.to_string() + " (leave it out)");
+  }
+  if (j.contains("basis") && money_field(j, "basis", w) != total_basis) {
+    throw std::invalid_argument(w + "basis: " + money_field(j, "basis", w).to_string() +
+                                " is not the lots' total of " + total_basis.to_string() + " (leave it out)");
+  }
+  balance = total_balance;
+  basis = total_basis;
 }
 
 }  // namespace
@@ -3662,7 +4079,7 @@ Plan plan_from_json(const json& doc) {
     const auto& b = doc.at("brokerage");
     check_keys(b,
                {"balance", "basis", "dividend_yield", "qualified_share", "price_return", "step_up_at_death",
-                "planned_sales"},
+                "planned_sales", "lot_method", "lots", "harvest_losses", "harvest_gains"},
                "brokerage");
     Brokerage br;
     const std::string w = "brokerage.";
@@ -3684,6 +4101,7 @@ Plan plan_from_json(const json& doc) {
         throw std::invalid_argument("brokerage.step_up_at_death: \"" + v + "\" (expected half, full or none)");
       }
     }
+    parse_lots(b, w, br.lot_method, br.lots, br.harvest, br.balance, br.basis);
     p.brokerage = br;
   }
   if (doc.contains("brokerage_buckets")) {
@@ -3692,7 +4110,8 @@ Plan plan_from_json(const json& doc) {
     for (const auto& j : arr) {
       check_keys(j,
                  {"name", "balance", "basis", "dividend_yield", "interest_rate", "qualified_share", "price_return",
-                  "tax_treatment", "state_tax_exempt", "withdrawal_priority", "step_up_at_death"},
+                  "tax_treatment", "state_tax_exempt", "withdrawal_priority", "step_up_at_death", "lot_method", "lots",
+                  "harvest_losses", "harvest_gains"},
                  "brokerage_buckets[]");
       if (!j.contains("name") || !j.at("name").is_string()) {
         throw std::invalid_argument("brokerage_buckets[].name: required string");
@@ -3745,6 +4164,7 @@ Plan plan_from_json(const json& doc) {
           throw std::invalid_argument(w + "step_up_at_death: \"" + v + "\" (expected half, full or none)");
         }
       }
+      parse_lots(j, w, b.lot_method, b.lots, b.harvest, b.balance, b.basis);
       p.brokerage_buckets.push_back(std::move(b));
     }
   }

@@ -1425,6 +1425,21 @@ void PlanEditor::build_brokerage_tab(QVBoxLayout* layout) {
       tr("Required in a joint plan with a death date: half (joint tenancy), full (community/Wisconsin marital "
          "property), or none"),
       {QString(), QStringLiteral("half"), QStringLiteral("full"), QStringLiteral("none")});
+  add(br, parent, tr("Lot method"), QStringLiteral("brokerage/lot_method"), Kind::Choice, true,
+      tr("Which lots a sale takes: average cost (empty: the default; every gain long-term), fifo (oldest "
+         "first) or hifo (highest cost for the value first, usually the least tax). Tax lots (acquired year, "
+         "value and basis each) are listed in the file as brokerage.lots; with them, Market value and Cost "
+         "basis are their totals."),
+      {QString(), QStringLiteral("average"), QStringLiteral("fifo"), QStringLiteral("hifo")});
+  add(br, parent, tr("Harvest losses at %"), QStringLiteral("brokerage/harvest_losses"), Kind::Rate, true,
+      tr("Tax-loss harvesting at each year-end: a lot down by at least this share of its cost (0: any loss) is "
+         "sold and the money put in a similar fund that isn't substantially identical, so the wash sale rule "
+         "(IRC 1091) doesn't disallow the loss. Empty: no loss harvesting."));
+  add(br, parent, tr("Harvest gains in the 0% bracket"), QStringLiteral("brokerage/harvest_gains"), Kind::Flag, true,
+      tr("Tax-gain harvesting at each year-end: long-term gains are realized and bought back at once, raising "
+         "the basis, as far as taxable income stays in the 0% long-term capital gain bracket and under any "
+         "conversion IRMAA or ACA cap. It can raise state tax, Social Security taxation, IRMAA and ACA premiums."),
+      {QString(), QStringLiteral("true"), QStringLiteral("false")});
   // A row for each of the plan's first years (brokerage.planned_sales);
   // later years are edited in the file.
   constexpr int kPlannedSaleRows = 5;

@@ -27,8 +27,10 @@ Social Security earnings test.
 ## Larger additions
 
 - [ ] Other states (only Wisconsin is modeled)
-- [ ] Specific-lot sales and tax-loss harvesting in the brokerage account, with
-      wash sales and short-term gains and losses (plan-format.md)
+- [x] Specific-lot sales and tax-loss harvesting in the brokerage account, with
+      short-term gains and losses, and tax-gain harvesting in the 0% bracket
+      (plan-format.md, "Lots, short-term gains and harvesting")
+- [ ] Wash sales: a disallowed loss added to the replacement's basis
 - [ ] The reference (`tests/golden/reference`) covering what it now refuses:
       Marketplace coverage, Social Security from a PIA, withdrawal limits,
       planned withdrawals, medical expenses and property tax, amounts grown by

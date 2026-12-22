@@ -194,6 +194,40 @@ struct ConversionStrategy {
   // same person's Roth account.
   std::optional<std::string> source;
 };
+// Which lots a brokerage sale takes. Average: one pool at average cost,
+// every gain long-term (as a mutual fund's average basis method is often
+// used). Fifo: the oldest lots first. Hifo: the lots with the highest
+// cost for their value first (specific identification, IRS Pub. 550,
+// "Identifying Stock or Bonds Sold").
+enum class LotMethod { Average, Fifo, Hifo };
+
+std::string lot_method_key(LotMethod m);
+LotMethod parse_lot_method(const std::string& s);
+
+// A tax lot held before start_year: bought in `acquired` (taken as the
+// start of that year), worth `balance` with cost basis `basis` on December
+// 31 before start_year.
+struct BrokerageLot {
+  int acquired = 0;
+  Money balance;
+  Money basis;
+};
+
+// Year-end harvesting in a taxable equity account. Losses: a lot whose
+// loss is at least loss_threshold of its basis (0: any loss) is sold and
+// the money put into a similar fund that is not substantially identical,
+// so the wash sale rule (IRC 1091) doesn't disallow the loss; the new lot
+// starts a new holding period. Gains: long-term gains are realized, and
+// the money bought back at once (no wash sale rule for gains, which
+// raises the basis), as far as the household's taxable income stays
+// within the 0% long-term capital gain bracket (IRC 1(h)(1)(B)) and any
+// conversion IRMAA or ACA caps. Not in the year of a death.
+struct Harvesting {
+  std::optional<Decimal> loss_threshold;  // unset: no loss harvesting
+  bool gains = false;
+  bool any() const { return loss_threshold.has_value() || gains; }
+};
+
 
 // A taxable brokerage account, held jointly in a joint plan. Each year:
 // dividends = start-of-year value x dividend_yield, paid out in cash (not
@@ -223,6 +257,9 @@ struct Brokerage {
   // sell more; what spending does not need goes to the cash account.
   // withdrawal_limits do not hold a planned sale back.
   std::map<int, Money> planned_sales;
+  LotMethod lot_method = LotMethod::Average;
+  std::vector<BrokerageLot> lots;  // optional: balance and basis are their sums
+  Harvesting harvest;
 };
 
 // Tax treatment of a cash or brokerage bucket's annual income (interest or
@@ -267,6 +304,10 @@ struct BrokerageBucket {
   Decimal price_return;           // annual growth of remaining holdings, yield aside
   int withdrawal_priority = 0;    // lower drawn first; ties broken by array order
   std::optional<Brokerage::StepUp> step_up_at_death;
+  // TaxableEquity only, as on Brokerage.
+  LotMethod lot_method = LotMethod::Average;
+  std::vector<BrokerageLot> lots;
+  Harvesting harvest;
 };
 
 // Capital loss carryovers, as positive amounts: federal (Schedule D) and
@@ -629,7 +670,13 @@ struct PlanYear {
   Money brokerage_interest;  // interest from non-equity brokerage buckets (ordinary/treasury/municipal)
   Money brokerage_sale;  // all of it: the planned sale and any more spending needed
   Money planned_sale;    // brokerage.planned_sales for the year, up to the account's value
-  Money realized_gain;  // long-term; negative for a loss
+  Money realized_gain;  // the sales' long-term gain; negative for a loss
+  Money realized_short_term_gain;  // the sales' short-term gain (fifo and hifo lots held a year or less)
+  // Year-end harvests: losses realized (0 or negative), their short-term
+  // part, and long-term gains realized in the 0% bracket.
+  Money harvested_loss;
+  Money harvested_loss_short_term;
+  Money harvested_gain;
   // Capital loss carryovers left after this year, into the next (halved
   // at the end of the year of death).
   CapitalLossCarryovers capital_loss_carryover_next;
@@ -661,7 +708,11 @@ struct PlanYear {
     Money interest;
     Money dividends;
     Money sale;
-    Money realized_gain;
+    Money realized_gain;  // long-term
+    Money realized_short_term_gain;
+    Money harvested_loss;
+    Money harvested_loss_short_term;
+    Money harvested_gain;
     Money end;
     Money basis_end;
   };

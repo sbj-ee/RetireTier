@@ -91,6 +91,10 @@ json year_json(const PlanYear& y) {
          {"brokerage_interest", cents(y.brokerage_interest)},
          {"brokerage_sale", cents(y.brokerage_sale)},
          {"realized_gain", cents(y.realized_gain)},
+         {"realized_short_term_gain", cents(y.realized_short_term_gain)},
+         {"harvested_loss", cents(y.harvested_loss)},
+         {"harvested_loss_short_term", cents(y.harvested_loss_short_term)},
+         {"harvested_gain", cents(y.harvested_gain)},
          {"capital_loss_carryover",
           cents(y.capital_loss_carryover_next.short_term + y.capital_loss_carryover_next.long_term)},
          {"brokerage_end", cents(y.brokerage_end)},
@@ -148,6 +152,10 @@ json year_json(const PlanYear& y) {
                      {"dividends", cents(bb.dividends)},
                      {"sale", cents(bb.sale)},
                      {"realized_gain", cents(bb.realized_gain)},
+                     {"realized_short_term_gain", cents(bb.realized_short_term_gain)},
+                     {"harvested_loss", cents(bb.harvested_loss)},
+                     {"harvested_loss_short_term", cents(bb.harvested_loss_short_term)},
+                     {"harvested_gain", cents(bb.harvested_gain)},
                      {"end", cents(bb.end)},
                      {"basis_end", cents(bb.basis_end)}});
     }
