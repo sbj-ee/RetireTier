@@ -25,6 +25,16 @@ std::string rules_label(const RuleSet& set) {
 
 Money grow(Money m, const Decimal& rate) { return m + multiply(m, rate); }
 
+// "0.10" -> "10%", "-0.125" -> "-12.5%" (to 0.01%).
+std::string rate_text(const Decimal& rate) {
+  std::string t = multiply(Money::dollars(100), rate).to_string();
+  if (t.find('.') != std::string::npos) {
+    while (t.back() == '0') t.pop_back();
+    if (t.back() == '.') t.pop_back();
+  }
+  return t + "%";
+}
+
 void require_non_negative(const std::string& name, Money m) {
   if (m < Money{}) throw std::invalid_argument(name + " must not be negative");
 }
@@ -995,6 +1005,15 @@ void validate_plan(const Plan& p) {
   } else if (p.cash_balance != Money{} || !p.cash_return.is_zero() || !p.spending_growth.is_zero()) {
     throw std::invalid_argument("cash_balance, cash_return and spending_growth need spending (use \"0\" for none)");
   }
+  if (p.spending_guardrails) {
+    if (!p.spending) throw std::invalid_argument("spending_guardrails need spending");
+    const Decimal one = Decimal::from_int(1);
+    const auto& g = *p.spending_guardrails;
+    if (!(Decimal{} < g.band && g.band < one)) throw std::invalid_argument("spending_guardrails.band: above 0 and below 1");
+    if (!(Decimal{} < g.adjustment && g.adjustment < one)) {
+      throw std::invalid_argument("spending_guardrails.adjustment: above 0 and below 1");
+    }
+  }
   require_non_negative("cash_balance", p.cash_balance);
   if (p.ending_traditional_tax_rate) require_rate("ending_traditional_tax_rate", *p.ending_traditional_tax_rate);
   require_rate("ending_capital_gains_tax_rate", p.ending_capital_gains_tax_rate);
@@ -1229,6 +1248,8 @@ class PlanRun {
 
   void run_year(int year);
   bool grow_amounts(const RuleSet& fed_set, const Rules& fed);
+  Money accounts_total() const;
+  void spending_guardrails(int year);
   PlanYear settle_ssa44_year(YearSetup& setup, const Rules& fed);
   void gifts(int year, const RuleSet& fed_set, const Rules& fed, PlanYear& out);
   void estate_tax(int year, const RuleSet& fed_set, const Rules& fed, PlanYear& out);
@@ -1266,6 +1287,16 @@ class PlanRun {
 
   // Start-year amounts, grown each year.
   Money spending;
+  // Guardrails: a note for the year's adjustment.
+  std::string guardrail_note;
+ public:
+  // Each year's spending, once grown, and the accounts' total at its start;
+  // and the same from the plan's run on its own returns, for guardrails.
+  std::vector<std::pair<Money, Money>> path;
+  const std::vector<std::pair<Money, Money>>* expected = nullptr;
+
+ private:
+  int run_year_now = 0;
   ExpenseAmounts expense_amounts;
   Decimal expense_growth;
   // Estate tax: other assets, debts and expenses, and the fixed charitable
@@ -1577,12 +1608,59 @@ void PlanRun::run_year(int year) {
     setup.state_set = &rules.get(*plan.state, year, plan.rules_growth);
     result.any_projected_rules = result.any_projected_rules || setup.state_set->projected_from().has_value();
   }
+  run_year_now = year;
+  guardrail_note.clear();
   if (year > plan.start_year) setup.cola_published = grow_amounts(fed_set, fed);
+  path.emplace_back(spending, accounts_total());
+  if (plan.spending_guardrails) spending_guardrails(year);
   setup.ssa44 = plan.ssa44_override_years.count(year) > 0;
   PlanYear out = setup.ssa44 ? settle_ssa44_year(setup, fed) : YearPass(*this, setup).figure();
+  if (!guardrail_note.empty()) out.notes.insert(out.notes.begin(), guardrail_note);
   gifts(year, fed_set, fed, out);
   estate_tax(year, fed_set, fed, out);
   add_to_totals(std::move(out));
+}
+
+// Every account at the start of the year (the end of the last).
+Money PlanRun::accounts_total() const {
+  return sum(carried.traditional) + sum(carried.roth) + carried.cash + carried.brokerage;
+}
+
+// Spending guardrails (Plan::spending_guardrails): this year's withdrawal
+// rate (spending, once grown, over the accounts' total at the start of the
+// year) against the rate the plan has that year on its own fixed returns
+// (`expected`, from a run without returns_by_year or guardrails).
+void PlanRun::spending_guardrails(int year) {
+  const auto& g = *plan.spending_guardrails;
+  if (!expected || year == plan.start_year) return;
+  const auto index = static_cast<std::size_t>(year - plan.start_year);
+  if (index >= expected->size()) return;
+  const auto [s_exp, t_exp] = (*expected)[index];
+  if (!(s_exp > Money{}) || !(t_exp > Money{})) return;
+  const Money total = accounts_total();
+  using detail::i128;
+  // rate / expected rate = spending x t_exp / (s_exp x total), against 1 +- band.
+  const i128 now = static_cast<i128>(spending.cents()) * t_exp.cents() * g.band.denominator();
+  const i128 base = static_cast<i128>(s_exp.cents()) * max(total, Money{}).cents();
+  const auto rate_of = [](Money s, Money t) {
+    // A withdrawal rate to 0.1%.
+    if (!(t > Money{})) return std::string("(no money left)");
+    const i128 tenths = detail::round_div(static_cast<i128>(s.cents()) * 1000, t.cents());
+    return std::to_string(static_cast<long long>(tenths / 10)) + "." + std::to_string(static_cast<long long>(tenths % 10)) + "%";
+  };
+  const std::string why = "withdrawal rate " + rate_of(spending, total) + ", against " + rate_of(s_exp, t_exp) +
+                          " on the plan's own returns";
+  std::string note;
+  if (now > base * (g.band.denominator() + g.band.units())) {
+    spending -= multiply(spending, g.adjustment);
+    ++result.spending_cuts;
+    note = "spending cut " + rate_text(g.adjustment) + " to " + spending.to_string() + " (" + why + ")";
+  } else if (now < base * (g.band.denominator() - g.band.units())) {
+    spending += multiply(spending, g.adjustment);
+    ++result.spending_raises;
+    note = "spending raised " + rate_text(g.adjustment) + " to " + spending.to_string() + " (" + why + ")";
+  }
+  if (!note.empty()) guardrail_note = guardrail_note.empty() ? note : guardrail_note + "; " + note;
 }
 
 // Social Security (every benefit keeps its COLAs, so a survivor can step up
@@ -1597,7 +1675,18 @@ bool PlanRun::grow_amounts(const RuleSet& fed_set, const Rules& fed) {
   }
   for (auto& s : ss) s = grow(s, cola);
   for (auto& p : pia) p = apply_cola(p, cola);
-  spending = grow(spending, plan.spending_growth);
+  if (plan.spending_guardrails && plan.spending_guardrails->no_raise_after_loss) {
+    const int last = run_year_now - 1;
+    auto it = plan.returns_by_year.find(last);
+    const Decimal r = it != plan.returns_by_year.end() ? it->second.investment : plan.investment_return;
+    if (r < Decimal{}) {
+      guardrail_note = "spending not raised after a year with a " + rate_text(r) + " investment return";
+    } else {
+      spending = grow(spending, plan.spending_growth);
+    }
+  } else {
+    spending = grow(spending, plan.spending_growth);
+  }
   for (Money* m : {&expense_amounts.medical_expenses, &expense_amounts.medical_insurance_premiums,
                    &expense_amounts.property_tax, &expense_amounts.mortgage_interest,
                    &expense_amounts.charitable_gifts, &expense_amounts.wi_mortgage_interest}) {
@@ -3644,7 +3733,20 @@ PlanResult run_plan(const Plan& plan, const std::filesystem::path& rules_dir, Tr
 
 PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
   validate_plan(plan);
-  return PlanRun(plan, rules, trace).run();
+  PlanRun run(plan, rules, trace);
+  // Guardrails act on returns that differ from the plan's own: against the
+  // plan's path on those.
+  Plan on_own_returns;
+  std::optional<PlanRun> own;
+  if (plan.spending_guardrails && !plan.returns_by_year.empty()) {
+    on_own_returns = plan;
+    on_own_returns.returns_by_year.clear();
+    on_own_returns.spending_guardrails.reset();
+    own.emplace(on_own_returns, rules, nullptr);
+    (void)own->run();
+    run.expected = &own->path;
+  }
+  return run.run();
 }
 
 std::optional<Money> after_tax_value(const Plan& plan, const PlanYear& y) {
@@ -3761,7 +3863,7 @@ Plan plan_from_json(const json& doc) {
   check_keys(doc,
              {"name", "description", "variants", "start_year", "end_year", "filing_status", "lived_with_spouse", "people",
               "survivor_filing_status", "recurring_income", "state", "wisconsin_exclude_conversions", "conversions",
-              "magi_history", "investment_return", "ss_cola", "rules_growth", "spending", "spending_growth",
+              "magi_history", "investment_return", "ss_cola", "rules_growth", "spending", "spending_growth", "spending_guardrails",
               "cash_balance", "cash_return", "cash_buckets", "ending_traditional_tax_rate", "brokerage",
               "brokerage_buckets", "withdrawal_order", "ending_capital_gains_tax_rate", "heir_marginal_rate", "estate", "capital_loss_carryover",
               "health_premium_growth", "withdrawal_limits", "inflation", "wisconsin_credits", "deductions",
@@ -4088,6 +4190,21 @@ Plan plan_from_json(const json& doc) {
   }
   if (doc.contains("spending")) p.spending = money_field(doc, "spending", "");
   p.spending_growth = rate_field(doc, "spending_growth", "");
+  if (doc.contains("spending_guardrails")) {
+    const auto& g = doc.at("spending_guardrails");
+    if (!g.is_object()) throw std::invalid_argument("spending_guardrails: an object");
+    check_keys(g, {"band", "adjustment", "no_raise_after_loss"}, "spending_guardrails");
+    Plan::SpendingGuardrails sg;
+    if (g.contains("band")) sg.band = rate_field(g, "band", "spending_guardrails.");
+    if (g.contains("adjustment")) sg.adjustment = rate_field(g, "adjustment", "spending_guardrails.");
+    if (g.contains("no_raise_after_loss")) {
+      if (!g.at("no_raise_after_loss").is_boolean()) {
+        throw std::invalid_argument("spending_guardrails.no_raise_after_loss: true or false");
+      }
+      sg.no_raise_after_loss = g.at("no_raise_after_loss").get<bool>();
+    }
+    p.spending_guardrails = sg;
+  }
   if (doc.contains("cash_buckets") && (doc.contains("cash_balance") || doc.contains("cash_return"))) {
     throw std::invalid_argument("specify either cash_balance/cash_return or cash_buckets, not both");
   }

@@ -107,6 +107,13 @@ struct StressRun {
   Money total_tax;
   Money total_unfunded;
   std::optional<int> first_unfunded_year;
+  // With spending: the least any year spent, in start-year dollars (divided
+  // by 1 + inflation once per year after the first); and how many years
+  // spending guardrails cut it.
+  Money lowest_spending_real;
+  Money total_spending_real;  // every year's, in start-year dollars
+  int spending_cuts = 0;
+  int spending_raises = 0;
   bool funded() const { return total_unfunded == Money{}; }
 };
 
@@ -114,6 +121,8 @@ struct StressPlanResult {
   std::string name;
   std::vector<StressRun> runs;            // one per sequence/trial, same order
   std::vector<YearPercentileBand> bands;  // one per plan year (start_year..end_year)
+  bool guardrails = false;                // the plan has spending_guardrails
+  Money planned_spending_real{};  // spending as the plan sets it, every year, in start-year dollars
 };
 
 struct StressResult {
@@ -150,6 +159,14 @@ struct StressPlanSummary {
   Money median_tax;               // lifetime tax, nominal
   std::size_t worst = 0;  // the run with the lowest ending value (then the most unfunded)
   std::vector<std::size_t> short_runs;  // runs with an unfunded year, in order
+  // Plans with spending guardrails: percentiles of each run's lowest
+  // spending (StressRun::lowest_spending_real), the median of its lifetime
+  // spending, and the runs with a cut or a raise.
+  bool guardrails = false;
+  Money lowest_spending_p10, lowest_spending_p50;
+  Money median_spending_real;   // lifetime, against StressPlanResult::planned_spending_real
+  Money planned_spending_real;
+  std::size_t runs_with_cuts = 0, runs_with_raises = 0;
 };
 std::vector<StressPlanSummary> summarize_stress(const StressResult& result);
 

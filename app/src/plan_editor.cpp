@@ -786,6 +786,16 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
       tr("After-tax spending in first-year dollars. Empty: taxes are only reported"));
   add(money, parent, tr("Spending growth %"), QStringLiteral("spending_growth"), Kind::Rate, true,
       tr("Annual percentage rate that after-tax spending grows each year (e.g. 2.5 for 2.5%). Leave empty for 0%."));
+  add(money, parent, tr("Guardrail band %"), QStringLiteral("spending_guardrails/band"), Kind::Rate, true,
+      tr("Spending guardrails: from the second year, spending over all the accounts at the start of the year is "
+         "compared with the first year's rate. More than this share above it (20 for 20%), spending is cut by the "
+         "adjustment; more than this share below it, raised. Empty: 20 if any guardrail field is set"));
+  add(money, parent, tr("Guardrail adjustment %"), QStringLiteral("spending_guardrails/adjustment"), Kind::Rate, true,
+      tr("How much a guardrail cuts or raises spending (10 for 10%); the new amount grows from then on. "
+         "Empty: 10 if any guardrail field is set"));
+  add(money, parent, tr("No raise after a loss"), QStringLiteral("spending_guardrails/no_raise_after_loss"),
+      Kind::Flag, true, tr("Spending doesn't grow in a year after one with a negative investment return"),
+      {QString(), QStringLiteral("true"), QStringLiteral("false")});
   add(money, parent, tr("Cash balance"), QStringLiteral("cash_balance"), Kind::Money, true,
       tr("Starting taxable cash balance in dollars on December 31 before First year (leave empty if using named Cash buckets below)."));
   add(money, parent, tr("Cash return %"), QStringLiteral("cash_return"), Kind::Rate, true,

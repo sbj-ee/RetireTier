@@ -1,0 +1,31 @@
+{
+  "description": "Example of spending guardrails for retiretier-cli stress: the couple of example-stress.json, filling the 12% bracket with conversions, spending as planned or with guardrails that cut spending 10% when the withdrawal rate runs 20% above the plan's own path and raise it 10% when it runs 20% below.",
+  "name": "as planned",
+  "start_year": 2026,
+  "end_year": 2055,
+  "filing_status": "mfj",
+  "state": "us-wi",
+  "people": [
+    {"name": "Sam", "birth_date": "1961-02-10", "traditional_balance": "1100000", "roth_balance": "80000",
+     "social_security_annual": "38000", "social_security_start_year": 2028},
+    {"name": "Robin", "birth_date": "1961-09-05", "traditional_balance": "450000",
+     "social_security_annual": "24000", "social_security_start_year": 2028}
+  ],
+  "magi_history": {"2024": {"magi": "210000", "filing_status": "mfj"}, "2025": {"magi": "220000", "filing_status": "mfj"}},
+  "investment_return": "0.05",
+  "ss_cola": "0.025",
+  "rules_growth": {"cpi_u": "0.025", "chained_cpi_u": "0.023", "part_b_premium": "0.05", "awi": "0.035", "part_d_premium": "0.06"},
+  "spending": "125000",
+  "spending_growth": "0.025",
+  "cash_balance": "60000",
+  "cash_return": "0.03",
+  "brokerage": {"balance": "400000", "basis": "250000", "dividend_yield": "0.018", "qualified_share": "0.95",
+                "price_return": "0.032"},
+  "ending_traditional_tax_rate": "0.24",
+  "conversions": {"strategy": "fill_bracket", "fill_rate": "0.12"},
+  "variants": [
+    {"name": "guardrails", "patch": {"spending_guardrails": {"band": "0.20", "adjustment": "0.10"}}},
+    {"name": "guardrails, no raise after a loss",
+     "patch": {"spending_guardrails": {"band": "0.20", "adjustment": "0.10", "no_raise_after_loss": true}}}
+  ]
+}

@@ -283,6 +283,14 @@ json stress_json(const ReportStress& s) {
                      {"worst_ending", cents(s.result.plans[k].runs[p.worst].ending_after_tax_real)},
                      {"short_runs", short_runs},
                      {"bands", bands}});
+    if (p.guardrails) {
+      plans.back()["guardrails"] = {{"runs_with_cuts", p.runs_with_cuts},
+                                    {"runs_with_raises", p.runs_with_raises},
+                                    {"median_spending_real", cents(p.median_spending_real)},
+                                    {"planned_spending_real", cents(p.planned_spending_real)},
+                                    {"lowest_spending_p10", cents(p.lowest_spending_p10)},
+                                    {"lowest_spending_p50", cents(p.lowest_spending_p50)}};
+    }
   }
   const bool bootstrap = s.spec.method == StressSpec::Method::Bootstrap;
   const bool parametric = s.spec.method == StressSpec::Method::Parametric;

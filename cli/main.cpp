@@ -2247,6 +2247,15 @@ int main(int argc, char** argv) {
         if (short_runs.size() > listed) std::cout << ", and " << short_runs.size() - listed << " more";
         std::cout << '\n';
       }
+      for (const auto& s : summary) {
+        if (!s.guardrails) continue;
+        std::cout << "  " << s.name << ": guardrails cut spending in " << share(s.runs_with_cuts, runs)
+                  << " of runs and raised it in " << share(s.runs_with_raises, runs) << "; in " << base.start_year
+                  << " dollars, lifetime spending " << whole_dollars(s.median_spending_real) << " (median; "
+                  << whole_dollars(s.planned_spending_real) << " as planned), the lowest year "
+                  << whole_dollars(s.lowest_spending_p50) << " (median; 10th " << whole_dollars(s.lowest_spending_p10)
+                  << ")\n";
+      }
       std::cout << "  funded: no year left spending or tax unfunded. median tax: lifetime federal, state and\n"
                    "  IRMAA, nominal. worst run: lowest ending value (then most unfunded). beats base: runs where\n"
                    "  the plan ends above the base plan on the same returns. --show RUN prints a run year by year.\n";

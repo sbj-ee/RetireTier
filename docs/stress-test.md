@@ -101,12 +101,52 @@ large tax bills in the first ten years come out of money that the poor real
 returns of 1966-1982 then shrink. It runs short of money in four sequences,
 those starting from 1965 to 1969.
 
+## Spending guardrails
+
+A plan's `spending_guardrails` cut spending after bad markets and raise it
+after good ones (after Guyton and Klinger). From the second year, once
+spending has grown, the year's withdrawal rate is spending over every
+account's total at the start of the year. It is compared with the rate the
+plan has that year on its own fixed returns (`investment_return` and the
+accounts' own rates), which already allows for Social Security starting
+later, RMDs and conversion taxes. More than `band` above it (a share of it:
+20% by default), spending is cut by `adjustment` (10% by default); more than
+`band` below, raised by it. The new amount is what grows from then on, and
+the next year is compared again, so a long slump cuts more than once. With
+`no_raise_after_loss`, spending doesn't grow in a year after one whose
+investment return was below zero. On the plan's own returns nothing
+changes. Each change is in the year's notes.
+
+The report adds a line for each plan with guardrails: the share of runs
+with a cut and with a raise, the median lifetime spending against the plan's
+(in start-year dollars), and the lowest year's spending (median and 10th
+percentile):
+
+~~~sh
+./build/cli/retiretier-cli stress rules data/returns/us-annual.json docs/example-guardrails.json \
+  --stocks 0.6 --inflation 0.025
+~~~
+
+~~~
+  plan                                funded     10th   median     90th  median tax  worst run                beats base
+  as planned                          100.0%   918737  2821620  6230415      665180  1966-1995    162879
+  guardrails                          100.0%   712867  1335896  1913645      739091  1952-1981    562054         24.6%
+  ...
+  guardrails: guardrails cut spending in 94.2% of runs and raised it in 100.0%; in 2026 dollars, lifetime spending 5078779 (median; 3750000 as planned), the lowest year 112500 (median; 10th 91125)
+~~~
+
+The plan assumes a 5% return; history at 60% stocks did better in most
+runs, so the guardrails raised spending in every run and spent the gain: a
+median $5.1 million over the 30 years against $3.75 million planned, and a
+smaller estate. In the worst runs they cut it, to $91,125 or less in one
+year in a tenth of them, and the worst run ends with $562,054 instead of
+$162,879.
+
 ## Not modeled
 
 - Changes in inflation from year to year: spending, the COLA and the brackets
   grow at their fixed assumptions in every run.
-- Spending cuts in bad years (guardrails), and a separate asset mix for each
-  account.
+- A separate asset mix for each account.
 - Fees, and returns outside the US.
 
 ## Parametric Monte Carlo

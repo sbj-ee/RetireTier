@@ -4209,6 +4209,27 @@ class AppTest : public QObject {
     (void)run_plan(saved[0].plan, kRules.toStdString());
   }
 
+  void editor_edits_spending_guardrails() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString plan_path = dir.filePath(QStringLiteral("plan.json"));
+    QVERIFY(QFile::copy(kSource + QStringLiteral("/docs/example-brokerage.json"), plan_path));
+    QFile::setPermissions(plan_path, QFile::ReadOwner | QFile::WriteOwner);
+    PlanEditor editor;
+    editor.load(plan_path);
+    QVERIFY(editor.edit(QStringLiteral("spending_guardrails/band"), QStringLiteral("20")));
+    QVERIFY(editor.edit(QStringLiteral("spending_guardrails/adjustment"), QStringLiteral("10")));
+    QVERIFY(editor.edit(QStringLiteral("spending_guardrails/no_raise_after_loss"), QStringLiteral("true")));
+    const auto doc = read(plan_path);
+    QCOMPARE(QString::fromStdString(doc["spending_guardrails"]["band"].get<std::string>()), QStringLiteral("0.20"));
+    QCOMPARE(QString::fromStdString(doc["spending_guardrails"]["adjustment"].get<std::string>()), QStringLiteral("0.10"));
+    QVERIFY(doc["spending_guardrails"]["no_raise_after_loss"].get<bool>());
+    const auto saved = plans_from_json(doc);
+    QVERIFY(saved[0].plan.spending_guardrails.has_value());
+    QVERIFY(saved[0].plan.spending_guardrails->no_raise_after_loss);
+    (void)run_plan(saved[0].plan, kRules.toStdString());
+  }
+
   void heir_estate_editor_summary_and_compare() {
     QTemporaryDir dir;
     const QString path = dir.filePath(QStringLiteral("heir-plan.json"));
