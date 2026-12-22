@@ -106,7 +106,7 @@ Social Security (social-security.md):
 - [ ] The PIA from an earnings record
 
 Stress tests (stress-test.md):
-- [ ] Inflation that changes from year to year
+- [x] Inflation that changes from year to year
 - [x] Spending cuts in bad years (guardrails)
 - [ ] A separate asset mix for each account
 - [ ] Fees, and returns outside the US

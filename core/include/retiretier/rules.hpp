@@ -159,6 +159,7 @@ class RuleSet {
   friend RuleSet project_rules(const RuleSet& base, int year, const ProjectionAssumptions& assumptions);
   friend RuleSet resolve_rules(const std::filesystem::path& rules_dir, const std::string& jurisdiction, int year,
                                const ProjectionAssumptions& assumptions);
+  friend class RulesCache;
 
   std::string origin_;
   std::string jurisdiction_;

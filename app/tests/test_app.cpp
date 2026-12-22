@@ -544,6 +544,32 @@ class AppTest : public QObject {
     QVERIFY(c.rows().empty());
   }
 
+  void stress_with_historical_inflation() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("plan.json"));
+    write(path, read(kSource + QStringLiteral("/docs/example-brokerage.json")));
+    MainWindow w(kRules);
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    w.open(path);
+    QVERIFY(done.wait(20000));
+    QVERIFY(w.stress_historical_inflation()->isEnabled());
+    w.stress_historical_inflation()->setChecked(true);
+    w.stress_toggle()->setChecked(true);
+    QVERIFY(done.wait(120000));
+    QVERIFY(w.result()->stress);
+    const auto& st = *w.result()->stress;
+    QVERIFY(st.spec.historical_inflation);
+    QVERIFY(w.stress_summary()->text().contains(QStringLiteral("Returns and inflation are each year's own")));
+    // The same as the engine on its own.
+    const auto plans = plans_from_json(read(path));
+    const auto history = load_return_history(w.returns_file().toStdString());
+    const auto direct = summarize_stress(run_stress(plans, history, st.spec, kRules.toStdString()));
+    QCOMPARE(st.summary.at(0).p50.cents(), direct.at(0).p50.cents());
+    // Parametric has no history to take inflation from.
+    w.stress_method()->setCurrentIndex(2);
+    QVERIFY(!w.stress_historical_inflation()->isEnabled());
+  }
+
   void stress_matches_the_engine() {
     QTemporaryDir dir;
     const QString path = dir.filePath(QStringLiteral("plan.json"));

@@ -4000,3 +4000,67 @@ TEST_CASE("plan: spending guardrails", "[plan][guardrails]") {
   doc.erase("spending_growth");
   CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("spending_guardrails need spending"));
 }
+
+TEST_CASE("plan: inflation by year", "[plan][inflation]") {
+  // Made-up: everything assumes 2.5% inflation; 2028 has 8%.
+  auto doc = single_doc();
+  doc["end_year"] = 2030;
+  doc["spending"] = "40000";
+  doc["spending_growth"] = "0.025";
+  doc["ss_cola"] = "0.025";
+  doc["inflation"] = "0.025";
+  doc["rules_growth"] = {{"cpi_u", "0.025"}, {"chained_cpi_u", "0.025"}};
+  const auto steady = run(doc);
+  doc["inflation_by_year"] = {{"2028", "0.08"}};
+  const auto r = run(doc);
+  const auto grown = [](Money m, const char* rate) { return m + multiply(m, Decimal::parse(rate)); };
+  // Through 2028 nothing changes; growing into 2029, 8% instead of 2.5%.
+  CHECK(r.years[2].spending == steady.years[2].spending);
+  CHECK(r.years[3].spending == grown(r.years[2].spending, "0.08"));
+  CHECK(r.years[4].spending == grown(r.years[3].spending, "0.025"));
+  CHECK(r.years[3].people[0].social_security == grown(r.years[2].people[0].social_security, "0.08"));
+  // 2029's projected rules are indexed by it too.
+  CHECK(r.years[3].federal.standard_deduction > steady.years[3].federal.standard_deduction);
+  CHECK(r.years[2].federal.standard_deduction == steady.years[2].federal.standard_deduction);
+
+  // 2026's inflation moves spending into 2027, but 2027's COLA is published.
+  doc["inflation_by_year"] = {{"2026", "0.08"}};
+  const auto early = run(doc);
+  CHECK(early.years[1].spending == grown(early.years[0].spending, "0.08"));
+  CHECK(early.years[1].people[0].social_security == steady.years[1].people[0].social_security);
+
+  // Input checks.
+  doc["inflation_by_year"] = {{"2031", "0.03"}};
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("inflation_by_year 2031: not a plan year"));
+  doc["inflation_by_year"] = {{"2027", "-0.6"}};
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("above -50%"));
+  doc["inflation_by_year"] = {{"20x7", "0.03"}};
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("is not a year"));
+}
+
+TEST_CASE("plan: guardrails with inflation by year", "[plan][guardrails][inflation]") {
+  // Made-up. Returns that match the plan's own at the inflation that
+  // happened (a 5% return with 2.5% assumed is 10.12% in an 8% year) leave
+  // spending alone.
+  auto doc = single_doc();
+  doc["end_year"] = 2030;
+  doc["spending"] = "40000";
+  doc["spending_growth"] = "0.025";
+  doc["inflation"] = "0.025";
+  doc["investment_return"] = "0.05";
+  doc["rules_growth"] = {{"cpi_u", "0.025"}, {"chained_cpi_u", "0.025"}};
+  doc["spending_guardrails"] = {{"band", "0.05"}, {"adjustment", "0.10"}};
+  doc["inflation_by_year"] = {{"2027", "0.08"}, {"2028", "0.08"}};
+  Plan p = plan_from_json(doc);
+  for (int y = 2026; y <= 2030; ++y) {
+    const Decimal i = p.inflation_by_year.count(y) ? p.inflation_by_year.at(y) : Decimal::parse("0.025");
+    p.returns_by_year[y] = YearReturns{shifted_rate(Decimal::parse("0.05"), i, Decimal::parse("0.025")), Decimal{}, Decimal{}};
+  }
+  auto r = run_plan(p, test::rules_dir());
+  CHECK(r.spending_cuts == 0);
+  CHECK(r.spending_raises == 0);
+  // The same returns with no inflation by year look like a windfall.
+  p.inflation_by_year.clear();
+  r = run_plan(p, test::rules_dir());
+  CHECK(r.spending_raises > 0);
+}

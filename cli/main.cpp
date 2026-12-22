@@ -27,7 +27,8 @@
 //     Runs the plan and its variants on historical return sequences
 //     (data/returns/us-annual.json): every window of the plan's length, or
 //     N bootstrap samples. S is the stock share (the rest 10-year
-//     Treasuries); R the inflation assumed. --show prints the year-by-year
+//     Treasuries); R the inflation assumed, or "historical" for each
+//     year's own inflation. --show prints the year-by-year
 //     tables for one run ("1966-1995" or "#17"). See docs/stress-test.md.
 // "tax" uses the rate schedule for the rules file's own jurisdiction
 // (federal or Wisconsin). Negative taxable income is an error.
@@ -85,7 +86,11 @@ bool stress_flag(const std::string& flag, const std::string& v, retiretier::Stre
     spec.stock_share = retiretier::Decimal::parse(v);
     have_stocks = true;
   } else if (flag == "--inflation") {
-    spec.inflation = retiretier::Decimal::parse(v);
+    if (v == "historical") {
+      spec.historical_inflation = true;
+    } else {
+      spec.inflation = retiretier::Decimal::parse(v);
+    }
     have_inflation = true;
   } else if (flag == "--bootstrap") {
     spec.method = retiretier::StressSpec::Method::Bootstrap;
@@ -289,6 +294,7 @@ int usage() {
                "                   (plan and compare), e.g. 0.32; overrides heir_marginal_rate.\n"
                "  retiretier-cli stress <rules-dir> <returns.json> <plan.json> --stocks S --inflation R\n"
                "                      [--bootstrap N] [--seed N] [--threads N] [--show RUN] [--json]\n"
+               "    --inflation historical: each year's own inflation and nominal returns.\n"
                "  retiretier-cli monte-carlo <rules-dir> <plan.json> [--trials N] [--seed N]\n"
                "                           [--mean R] [--stddev SD] [--inflation R] [--threads N] [--json]\n"
                "  retiretier-cli claiming <rules-dir> <plan.json> [--ages A,B,...] [--horizons Y,Y,...]\n"
@@ -2192,6 +2198,7 @@ int main(int argc, char** argv) {
         for (const auto& np : plans) {
           retiretier::Plan plan = np.plan;
           plan.returns_by_year = retiretier::sequence_returns(history, spec, *it, plan);
+          if (spec.historical_inflation) plan.inflation_by_year = retiretier::sequence_inflation(history, *it, plan);
           std::cout << "\n== " << np.name << " ==\n";
           print_plan(plan, retiretier::run_plan(plan, args[1]));
         }
@@ -2211,8 +2218,11 @@ int main(int argc, char** argv) {
       }
       std::cout << "  " << short_percent(spec.stock_share) << " stocks (S&P 500), the rest 10-year Treasuries, rebalanced "
                    "yearly; cash earns T-bill returns\n"
-                << "  returns are real (net of each year's inflation), then put on " << short_percent(spec.inflation)
-                << " assumed inflation\n"
+                << (spec.historical_inflation
+                        ? std::string("  returns and inflation as they were each year: spending, the COLA and brackets "
+                                      "follow that year's inflation\n")
+                        : "  returns are real (net of each year's inflation), then put on " +
+                              short_percent(spec.inflation) + " assumed inflation\n")
                 << "  after tax at the end, in " << base.start_year << " dollars (whole dollars)\n";
       std::size_t width = 8;
       for (const auto& np : plans) width = std::max(width, np.name.size());

@@ -40,7 +40,8 @@ coverage before Medicare and the premium tax credit).
 | `brokerage` | A taxable brokerage account (below); needs `spending`. |
 | `brokerage_buckets` | Optional array of named brokerage buckets with per-bucket `tax_treatment` and `withdrawal_priority` (below); mutually exclusive with `brokerage`, needs `spending`. |
 | `health_premium_growth` | Annual growth of Marketplace premiums, apart from age. Required with Marketplace coverage. See [aca.md](aca.md). |
-| `inflation` | Annual inflation that `--real` and the report take out to show start-year dollars (below). Default: `rules_growth.cpi_u`. Changes nothing else. |
+| `inflation` | Annual inflation that `--real` and the report take out to show start-year dollars (below). Default: `rules_growth.cpi_u`. It is also the inflation the growth rates assume, for `inflation_by_year`; it changes nothing else. |
+| `inflation_by_year` | `{"2027": "0.06", ...}`: the inflation during those years (plan years), when it differs from `inflation`. See [Inflation by year](#inflation-by-year). |
 | `withdrawal_order` | `brokerage_first` (default) or `traditional_first`: which funds spending first after income and the cash account. Roth is always last, unless `withdrawal_limits` bring it forward. |
 | `withdrawal_limits` | Limits on the income that spending withdrawals and sales may create; Roth pays past them (below). Needs `spending`. |
 | `ending_traditional_tax_rate` | Tax rate assumed on traditional money left at the end, for the after-tax ending value. |
@@ -293,6 +294,38 @@ filed.
 
 With `spending_growth` equal to `inflation`, spending is the same in every
 year in start-year dollars (to the cent), which is a quick check.
+
+With `inflation_by_year`, each year's own inflation is taken out in place
+of `inflation` for the years it lists.
+
+### Inflation by year
+
+`inflation_by_year` gives the inflation during some years, when it differs
+from the plan's `inflation` (by default `rules_growth.cpi_u`), the
+inflation the plan's growth rates assume. Growing into the year after one
+it lists, every inflation-linked rate g becomes
+(1 + g) x (1 + that year's inflation) / (1 + `inflation`) - 1, rounded to 9
+decimal places:
+
+- spending (`spending_growth`), the deductible expenses and rent that grow,
+  Marketplace premiums (`health_premium_growth`), and the estate's debts and
+  charitable bequest;
+- the Social Security COLA (`ss_cola`), in years without a published one;
+- the projection of rules for years with no published file
+  (`rules_growth`): brackets, the standard deduction, IRMAA tiers and so on
+  follow the inflation that happened, as indexing does. Values the statute
+  grows by a fixed rate (the SALT limit's 1%) are not shifted.
+
+So a 6% year with 2.5% assumed raises the next year's spending, COLA and
+brackets by about 6% instead of 2.5%. Published rules and COLAs stay as
+published. Not changed: investment returns (set them yourself, or let the
+stress test do it), recurring income such as a pension without a COLA, the
+fixed thresholds of the law (the Social Security tax thresholds, the NIIT
+threshold, the $3,000 capital loss limit), cost basis, and mortgage
+payments. Those are what high inflation erodes or taxes.
+
+The stress test can take each year's inflation from history:
+[stress-test.md](stress-test.md#historical-inflation).
 
 ### Dollars of another base year
 
@@ -751,15 +784,15 @@ be written with those limits in mind. Each linked section has the details.
   modeled. With `social_security_annual`, the survivor benefit takes the
   deceased's claiming age to be their age in `social_security_start_year`
   (use `social_security_pia` for an exact month).
-- **Uncertainty**: a plan run uses one set of returns and one inflation
-  rate. Use the stress test ([stress-test.md](stress-test.md)) for market
-  history.
+- **Uncertainty**: a plan run uses one set of returns, and one inflation
+  rate unless `inflation_by_year` says otherwise. Use the stress test
+  ([stress-test.md](stress-test.md)) for market history.
 
 ## How a year runs
 
 1. Rules for the year: published, or projected from the latest published year.
 2. Filing status: the plan's, or after the year of a death the survivor's.
-3. Social Security grows by the published COLA for the year if there is one, otherwise `ss_cola`; spending grows by `spending_growth`.
+3. Social Security grows by the published COLA for the year if there is one, otherwise `ss_cola`; spending grows by `spending_growth` (both shifted by `inflation_by_year`, above).
 4. Brokerage dividends (taxable, paid in cash). Per person: RMD (prior year-end balance / Uniform Lifetime divisor for the age reached that year, from the first RMD year; the first-year deferral to April 1 is not used), QCD, and withdrawal = max(RMD, planned + QCD).
 5. A planned brokerage sale (`brokerage.planned_sales`), if the year has one. Then with `spending`, after the cash account and that sale: more brokerage sales and extra traditional withdrawals, in `withdrawal_order`. Each source is used in full if needed, and the one that finishes the job is sized to the smallest whole-dollar amount that funds the year, including its own tax; the conversion is recomputed for each candidate. With `withdrawal_limits`, each source goes only as far as the limits allow, then Roth pays, and only if Roth runs out do the sources go past the limits.
 6. Roth conversion, per the strategy, from what is left.

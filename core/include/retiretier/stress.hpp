@@ -61,7 +61,12 @@ struct StressSpec {
   };
   Method method = Method::Historical;
   Decimal stock_share;  // 0 to 1 (Historical/Bootstrap); the rest in 10-year Treasuries
-  Decimal inflation;    // assumed, every year
+  Decimal inflation;    // assumed, every year (not with historical_inflation)
+  // Historical/Bootstrap: keep each history year's nominal returns and give
+  // the plan that year's inflation (Plan::inflation_by_year, against the
+  // plan's own assumed inflation), instead of real returns on `inflation`.
+  // Ending values in start-year dollars take out the run's own inflation.
+  bool historical_inflation = false;
   int runs = 1000;      // Bootstrap and Parametric trial count
   std::uint64_t seed = 1;  // Bootstrap and Parametric: std::mt19937_64 seed
   Decimal mean_return = Decimal::parse("0.07");    // Parametric: annual nominal mean return
@@ -82,9 +87,17 @@ struct ReturnSequence {
 // returns and inflation together.
 std::vector<ReturnSequence> stress_sequences(const ReturnHistory& history, const StressSpec& spec, int length);
 
-// The returns a plan gets in plan year `start_year + i` from `sequence`.
+// The returns a plan gets in plan year `start_year + i` from `sequence`:
+// real returns on spec.inflation, or with spec.historical_inflation the
+// nominal mix (investment = stock_share x stocks + the rest x bonds; cash =
+// bills).
 std::map<int, YearReturns> sequence_returns(const ReturnHistory& history, const StressSpec& spec,
                                             const ReturnSequence& sequence, const Plan& plan);
+
+// The inflation of each plan year from `sequence` (for
+// spec.historical_inflation): Plan::inflation_by_year.
+std::map<int, Decimal> sequence_inflation(const ReturnHistory& history, const ReturnSequence& sequence,
+                                          const Plan& plan);
 
 // Parametric Monte Carlo: generates `spec.runs` independent annual nominal
 // return paths of `length` years (deterministic from `spec.seed`).
@@ -104,6 +117,7 @@ struct YearPercentileBand {
 struct StressRun {
   Money ending_after_tax;       // nominal, at the end of the plan
   Money ending_after_tax_real;  // in start-year dollars: divided by (1 + inflation) once per plan year
+                                // (each year's own with historical_inflation)
   Money total_tax;
   Money total_unfunded;
   std::optional<int> first_unfunded_year;

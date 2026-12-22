@@ -277,3 +277,47 @@ TEST_CASE("indexing is validated", "[projection][rules]") {
   sunset["effective_through"] = 2025;
   CHECK(mentions(problems(sunset), "before effective_year"));
 }
+
+TEST_CASE("inflation by year shifts the projection", "[projection][inflation]") {
+  using retiretier::shifted_rate;
+  // (1 + g) x (1 + actual) / (1 + assumed) - 1, to 9 places.
+  CHECK(shifted_rate(Decimal::parse("0.025"), Decimal::parse("0.08"), Decimal::parse("0.025")) == Decimal::parse("0.08"));
+  CHECK(shifted_rate(Decimal::parse("0.03"), Decimal::parse("0.10"), Decimal::parse("0.02")) ==
+        Decimal::parse("0.110784314"));  // 1.133 / 1.02 = 1.1107843137...
+  CHECK(shifted_rate(Decimal::parse("0.05"), Decimal::parse("0.02"), Decimal::parse("0.02")) == Decimal::parse("0.05"));
+
+  // 2027's inflation is 10% against 3% assumed: growth into 2028 is 10%,
+  // into 2029 3% again.
+  auto a = rates("0.03", "0.03", "0.06", "0.04");
+  a.assumed_inflation = Decimal::parse("0.03");
+  a.inflation_by_year[2027] = Decimal::parse("0.10");
+  CHECK(a.varies(2027, 2029));
+  CHECK(a.varies(2027, 2028));
+  CHECK_FALSE(a.varies(2028, 2029));
+  CHECK(a.rate_for("chained_cpi_u", 2028) == Decimal::parse("0.1"));
+  CHECK(a.rate_for("chained_cpi_u", 2029) == Decimal::parse("0.03"));
+  const auto rs = retiretier::project_rules(fed_2027(), 2029, a);
+  const auto r = Rules::untraced(rs);
+  // 33,200 x 1.10 = 36,520; x 1.03 = 37,615.60; down to $50 = 37,600.
+  CHECK(r.money("fed.standard_deduction.mfj") == Money::dollars(37600));
+  // 224,000 x 1.10 x 1.03 = 253,792, nearest $1,000.
+  CHECK(r.table("irmaa.partb.tiers.joint").at(0).at("magi_max") == "254000.00");
+  CHECK_THAT(rs.status_note(), ContainsSubstring("shifted by inflation by year against 3% assumed"));
+  CHECK_THAT(r.get("fed.standard_deduction.mfj").method, ContainsSubstring("chained_cpi_u 3%/yr shifted by inflation by year"));
+  // A statutory rate is not shifted: the SALT limit's 101% a year.
+  const RuleSet constant_set = retiretier::project_rules(fed_2027(), 2029, rates("0.03", "0.03", "0.06", "0.04"));
+  CHECK(r.money("fed.salt.limit") == Rules::untraced(constant_set).money("fed.salt.limit"));
+
+  // The cache: projected afresh when the years vary, otherwise the cached set.
+  retiretier::RulesCache cache(retiretier::test::rules_dir());
+  const auto varying = cache.get_varying("us-federal", 2029, a);
+  REQUIRE(varying);
+  CHECK(Rules::untraced(*varying).money("fed.standard_deduction.mfj") == Money::dollars(37600));
+  CHECK_FALSE(cache.get_varying("us-federal", 2027, a));  // published
+  auto later = a;
+  later.inflation_by_year = {{2029, Decimal::parse("0.10")}};
+  CHECK_FALSE(cache.get_varying("us-federal", 2029, later));  // only moves 2030
+  // get ignores inflation_by_year.
+  CHECK(Rules::untraced(cache.get("us-federal", 2029, a)).money("fed.standard_deduction.mfj") ==
+        Rules::untraced(cache.get("us-federal", 2029, rates("0.03", "0.03", "0.06", "0.04"))).money("fed.standard_deduction.mfj"));
+}

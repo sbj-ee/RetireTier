@@ -950,6 +950,14 @@ void validate_plan(const Plan& p) {
     }
   }
   if (p.inflation && !(Decimal::parse("-1") < *p.inflation)) throw std::invalid_argument("inflation must be above -1");
+  for (const auto& [y, rate] : p.inflation_by_year) {
+    if (y < p.start_year || y > p.end_year) {
+      throw std::invalid_argument("inflation_by_year " + std::to_string(y) + ": not a plan year");
+    }
+    if (!(Decimal::parse("-0.5") < rate) || Decimal::from_int(1) < rate) {
+      throw std::invalid_argument("inflation_by_year " + std::to_string(y) + ": above -50% and at most 100%");
+    }
+  }
   const auto& wl = p.withdrawal_limits;
   if (wl.any() && !p.spending) throw std::invalid_argument("withdrawal_limits need spending (use \"0\" for none)");
   if (wl.max_irmaa_tier && *wl.max_irmaa_tier < 0) throw std::invalid_argument("withdrawal_limits.max_irmaa_tier < 0");
@@ -1250,6 +1258,11 @@ class PlanRun {
   bool grow_amounts(const RuleSet& fed_set, const Rules& fed);
   Money accounts_total() const;
   void spending_guardrails(int year);
+  // A rule set for a year, with inflation_by_year when it changes it.
+  const RuleSet& rule_set(const std::string& jurisdiction, int year);
+  // A growth rate into `year`, shifted by the inflation of the year before
+  // when inflation_by_year gives it.
+  Decimal shifted(const Decimal& rate, int year) const;
   PlanYear settle_ssa44_year(YearSetup& setup, const Rules& fed);
   void gifts(int year, const RuleSet& fed_set, const Rules& fed, PlanYear& out);
   void estate_tax(int year, const RuleSet& fed_set, const Rules& fed, PlanYear& out);
@@ -1284,6 +1297,10 @@ class PlanRun {
   std::size_t cash_deposit_idx = 0;     // where a surplus goes
   bool has_withdrawable_ibond = false;
   std::vector<std::size_t> brok_order;
+
+  // rules_growth with inflation_by_year, and the rule sets it changes.
+  ProjectionAssumptions growth;
+  std::map<std::string, RuleSet> varying_sets;
 
   // Start-year amounts, grown each year.
   Money spending;
@@ -1359,8 +1376,8 @@ class YearPass {
   void account_balances();
 
   // From the run.
+  PlanRun& owner;
   const Plan& plan;
-  RulesCache& rules;
   Trace* trace;
   const std::size_t n;
   const std::optional<std::size_t>& deceased;
@@ -1459,6 +1476,9 @@ class YearPass {
 
 PlanRun::PlanRun(const Plan& the_plan, RulesCache& the_rules, Trace* the_trace)
     : plan(the_plan), rules(the_rules), trace(the_trace), n(the_plan.people.size()) {
+  growth = plan.rules_growth;
+  growth.inflation_by_year = plan.inflation_by_year;
+  growth.assumed_inflation = plan.inflation.value_or(plan.rules_growth.cpi_u);
   by_pia = !plan.people.empty() && plan.people[0].social_security_pia.has_value();
   pia.resize(n);
   entitlement.resize(n);
@@ -1600,12 +1620,12 @@ void PlanRun::run_year(int year) {
                             plan.brokerage ? plan.brokerage->price_return : Decimal{}};
   setup.has_year_returns = plan.returns_by_year.count(year) > 0;
   if (auto it = plan.returns_by_year.find(year); it != plan.returns_by_year.end()) setup.rates = it->second;
-  const RuleSet& fed_set = rules.get("us-federal", year, plan.rules_growth);
+  const RuleSet& fed_set = rule_set("us-federal", year);
   const Rules fed = view(fed_set, trace);
   setup.fed_set = &fed_set;
   result.any_projected_rules = result.any_projected_rules || fed_set.projected_from().has_value();
   if (plan.state) {
-    setup.state_set = &rules.get(*plan.state, year, plan.rules_growth);
+    setup.state_set = &rule_set(*plan.state, year);
     result.any_projected_rules = result.any_projected_rules || setup.state_set->projected_from().has_value();
   }
   run_year_now = year;
@@ -1663,12 +1683,26 @@ void PlanRun::spending_guardrails(int year) {
   if (!note.empty()) guardrail_note = guardrail_note.empty() ? note : guardrail_note + "; " + note;
 }
 
+const RuleSet& PlanRun::rule_set(const std::string& jurisdiction, int year) {
+  if (plan.inflation_by_year.empty()) return rules.get(jurisdiction, year, plan.rules_growth);
+  const std::string key = jurisdiction + "/" + std::to_string(year);
+  if (auto it = varying_sets.find(key); it != varying_sets.end()) return it->second;
+  if (auto v = rules.get_varying(jurisdiction, year, growth)) return varying_sets.emplace(key, std::move(*v)).first->second;
+  return rules.get(jurisdiction, year, plan.rules_growth);
+}
+
+Decimal PlanRun::shifted(const Decimal& rate, int year) const {
+  const auto it = plan.inflation_by_year.find(year - 1);
+  return it == plan.inflation_by_year.end() ? rate : shifted_rate(rate, it->second, growth.assumed_inflation);
+}
+
 // Social Security (every benefit keeps its COLAs, so a survivor can step up
 // to the deceased's) and spending, from the second year on. True when the
 // rules publish the year's COLA.
 bool PlanRun::grow_amounts(const RuleSet& fed_set, const Rules& fed) {
   bool published = false;
-  Decimal cola = plan.ss_cola;
+  const int year = fed_set.tax_year();
+  Decimal cola = shifted(plan.ss_cola, year);
   if (fed_set.has("ss.cola")) {
     cola = fed.decimal("ss.cola");
     published = true;
@@ -1676,26 +1710,27 @@ bool PlanRun::grow_amounts(const RuleSet& fed_set, const Rules& fed) {
   for (auto& s : ss) s = grow(s, cola);
   for (auto& p : pia) p = apply_cola(p, cola);
   if (plan.spending_guardrails && plan.spending_guardrails->no_raise_after_loss) {
-    const int last = run_year_now - 1;
-    auto it = plan.returns_by_year.find(last);
+    auto it = plan.returns_by_year.find(year - 1);
     const Decimal r = it != plan.returns_by_year.end() ? it->second.investment : plan.investment_return;
     if (r < Decimal{}) {
       guardrail_note = "spending not raised after a year with a " + rate_text(r) + " investment return";
     } else {
-      spending = grow(spending, plan.spending_growth);
+      spending = grow(spending, shifted(plan.spending_growth, year));
     }
   } else {
-    spending = grow(spending, plan.spending_growth);
+    spending = grow(spending, shifted(plan.spending_growth, year));
   }
+  const Decimal expenses = shifted(expense_growth, year);
   for (Money* m : {&expense_amounts.medical_expenses, &expense_amounts.medical_insurance_premiums,
                    &expense_amounts.property_tax, &expense_amounts.mortgage_interest,
                    &expense_amounts.charitable_gifts, &expense_amounts.wi_mortgage_interest}) {
-    *m = grow(*m, expense_growth);
+    *m = grow(*m, expenses);
   }
-  rent_amount = grow(rent_amount, rent_growth);
+  rent_amount = grow(rent_amount, shifted(rent_growth, year));
   if (plan.health_premium_growth) {
-    for (auto& m : benchmark_base) m = grow(m, *plan.health_premium_growth);
-    for (auto& m : premium_base) m = grow(m, *plan.health_premium_growth);
+    const Decimal premiums = shifted(*plan.health_premium_growth, year);
+    for (auto& m : benchmark_base) m = grow(m, premiums);
+    for (auto& m : premium_base) m = grow(m, premiums);
   }
   return published;
 }
@@ -1847,8 +1882,8 @@ void PlanRun::estate_tax(int year, const RuleSet& fed_set, const Rules& fed, Pla
   const std::vector<Money>& roth = carried.roth;
   if (year > plan.start_year && plan.estate) {
     other_assets = grow(other_assets, plan.estate->growth);
-    estate_debts = grow(estate_debts, plan.spending_growth);
-    estate_bequest = grow(estate_bequest, plan.spending_growth);
+    estate_debts = grow(estate_debts, shifted(plan.spending_growth, year));
+    estate_bequest = grow(estate_bequest, shifted(plan.spending_growth, year));
   }
   if (!fed_set.has("fed.estate.basic_exclusion") || !fed_set.has("fed.estate.rate_schedule")) return;
   const Money exclusion = fed.money("fed.estate.basic_exclusion");
@@ -1952,8 +1987,8 @@ void PlanRun::add_to_totals(PlanYear out) {
 // ---------------------------------------------------------------- YearPass
 
 YearPass::YearPass(PlanRun& run, const YearSetup& setup)
-    : plan(run.plan),
-      rules(run.rules),
+    : owner(run),
+      plan(run.plan),
       trace(run.trace),
       n(run.n),
       deceased(run.deceased),
@@ -2873,7 +2908,7 @@ void YearPass::conversion_limits() {
         out.irmaa_magi_cap = irmaa_tier_ceiling(fed, filing, *c.max_irmaa_tier);
         out.irmaa_cap_premium_year = year;
       } else if (!plan.ssa44_override_years.count(year + lookback)) {
-        const RuleSet& premium_set = rules.get("us-federal", year + lookback, plan.rules_growth);
+        const RuleSet& premium_set = owner.rule_set("us-federal", year + lookback);
         out.irmaa_magi_cap = irmaa_tier_ceiling(view(premium_set, trace), filing, *c.max_irmaa_tier);
         out.irmaa_cap_premium_year = year + lookback;
       }
@@ -3177,7 +3212,7 @@ void YearPass::fund_spending() {
           if (ssa44) {
             wl_irmaa = irmaa_tier_ceiling(fed, filing, *wl.max_irmaa_tier);
           } else if (!plan.ssa44_override_years.count(year + lookback)) {
-            const RuleSet& premium_set = rules.get("us-federal", year + lookback, plan.rules_growth);
+            const RuleSet& premium_set = owner.rule_set("us-federal", year + lookback);
             wl_irmaa = irmaa_tier_ceiling(view(premium_set, trace), filing, *wl.max_irmaa_tier);
           }
         }
@@ -3742,6 +3777,14 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
     on_own_returns = plan;
     on_own_returns.returns_by_year.clear();
     on_own_returns.spending_guardrails.reset();
+    // With inflation by year, the plan's returns at the inflation that
+    // happened: shifted like its other rates.
+    const Decimal assumed = plan.inflation.value_or(plan.rules_growth.cpi_u);
+    for (const auto& [y, i] : plan.inflation_by_year) {
+      on_own_returns.returns_by_year[y] =
+          YearReturns{shifted_rate(plan.investment_return, i, assumed), shifted_rate(plan.cash_return, i, assumed),
+                      shifted_rate(plan.brokerage ? plan.brokerage->price_return : Decimal{}, i, assumed)};
+    }
     own.emplace(on_own_returns, rules, nullptr);
     (void)own->run();
     run.expected = &own->path;
@@ -3866,7 +3909,7 @@ Plan plan_from_json(const json& doc) {
               "magi_history", "investment_return", "ss_cola", "rules_growth", "spending", "spending_growth", "spending_guardrails",
               "cash_balance", "cash_return", "cash_buckets", "ending_traditional_tax_rate", "brokerage",
               "brokerage_buckets", "withdrawal_order", "ending_capital_gains_tax_rate", "heir_marginal_rate", "estate", "capital_loss_carryover",
-              "health_premium_growth", "withdrawal_limits", "inflation", "wisconsin_credits", "deductions",
+              "health_premium_growth", "withdrawal_limits", "inflation", "inflation_by_year", "wisconsin_credits", "deductions",
               "ssa44_override_years", "mortgages", "life_events"},
              "plan");
   Plan p;
@@ -4176,6 +4219,16 @@ Plan plan_from_json(const json& doc) {
   p.ss_cola = rate_field(doc, "ss_cola", "");
   if (doc.contains("health_premium_growth")) p.health_premium_growth = rate_field(doc, "health_premium_growth", "");
   if (doc.contains("inflation")) p.inflation = rate_field(doc, "inflation", "");
+  if (doc.contains("inflation_by_year")) {
+    const auto& ib = doc.at("inflation_by_year");
+    if (!ib.is_object()) throw std::invalid_argument("inflation_by_year: an object of years");
+    for (const auto& [y, v] : ib.items()) {
+      if (y.size() != 4 || !std::all_of(y.begin(), y.end(), [](char c) { return c >= '0' && c <= '9'; })) {
+        throw std::invalid_argument("inflation_by_year: \"" + y + "\" is not a year");
+      }
+      p.inflation_by_year[std::stoi(y)] = rate_field(ib, y, "inflation_by_year.");
+    }
+  }
   if (doc.contains("rules_growth")) {
     const auto& g = doc.at("rules_growth");
     check_keys(g, {"cpi_u", "chained_cpi_u", "part_b_premium", "awi", "part_d_premium"}, "rules_growth");

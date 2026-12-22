@@ -3,6 +3,8 @@
 #include <filesystem>
 #include <map>
 #include <mutex>
+#include <optional>
+#include <vector>
 #include <string>
 
 #include "retiretier/decimal.hpp"
@@ -25,20 +27,38 @@ namespace retiretier {
 //                   through 2029 by the Inflation Reduction Act)
 //   awi             national average wage index (Social Security wage
 //                   base, earnings test, quarter of coverage)
+//
+// Inflation that changes from year to year: `inflation_by_year` gives the
+// inflation during a year, against `assumed_inflation`, the inflation the
+// rates above assume. Growing into year Y after a year Y - 1 listed there,
+// every rate g becomes (1 + g) x (1 + that inflation) / (1 + assumed) - 1
+// (shifted_rate): indexing follows the inflation that happened.
 struct ProjectionAssumptions {
   Decimal cpi_u;
   Decimal chained_cpi_u;
   Decimal part_b_premium;
   Decimal awi;
   Decimal part_d_premium;
+  std::map<int, Decimal> inflation_by_year{};
+  Decimal assumed_inflation{};
 
   static ProjectionAssumptions constant_dollars() { return {}; }
   // The rate for an index name used in rules files; throws RulesError for
   // an unknown name.
   const Decimal& rate_for(const std::string& index) const;
+  // The same for growing into `year`, shifted by inflation_by_year.
+  Decimal rate_for(const std::string& index, int year) const;
+  // True when inflation_by_year shifts growth into some year after `from`
+  // through `to`.
+  bool varies(int from, int to) const;
   // "cpi_u 2.5%, chained_cpi_u 2.3%, ..." for method strings and reports.
   std::string describe() const;
 };
+
+// (1 + rate) x (1 + actual) / (1 + assumed) - 1, rounded half away from
+// zero to 9 decimal places: a growth rate assumed with `assumed` inflation,
+// in a year with `actual` inflation.
+Decimal shifted_rate(const Decimal& rate, const Decimal& actual, const Decimal& assumed);
 
 enum class Rounding { Down, Up, Nearest };
 
@@ -50,6 +70,8 @@ Money round_to_multiple(Money value, Money to, Rounding mode);
 // grow at all it is returned unchanged, so constant dollars is an exact
 // identity even for a published amount that is off the rounding grid.
 Money project_amount(Money value, const Decimal& rate, int years, Money to, Rounding mode);
+// The same with one rate for each year, in order.
+Money project_amount(Money value, const std::vector<Decimal>& rates, Money to, Rounding mode);
 
 // Builds the rule set for `year` (> base.tax_year()) from a published or
 // partial base. Per rule, by its "indexing":
@@ -86,8 +108,14 @@ class RulesCache {
   RulesCache& operator=(const RulesCache&) = delete;
 
   const std::filesystem::path& dir() const { return dir_; }
-  // The reference stays valid as long as the cache.
+  // The reference stays valid as long as the cache. Ignores
+  // assumptions.inflation_by_year.
   const RuleSet& get(const std::string& jurisdiction, int year, const ProjectionAssumptions& assumptions);
+  // When assumptions.inflation_by_year shifts the projection into `year`:
+  // that rule set, projected afresh from the cached base and not kept.
+  // Otherwise nullopt (get gives it).
+  std::optional<RuleSet> get_varying(const std::string& jurisdiction, int year,
+                                     const ProjectionAssumptions& assumptions);
 
  private:
   std::filesystem::path dir_;
