@@ -46,13 +46,17 @@ ReturnHistory load_return_history(const std::filesystem::path& path);
 //                x (1 + inflation) - 1      (rebalanced every year)
 //   cash       = (1 + real(bills)) x (1 + inflation) - 1
 //   brokerage price return = investment - the account's dividend_yield
+// An account with its own stock share (PlanPerson::traditional_stock_share,
+// roth_stock_share, Brokerage::stock_share, BrokerageBucket::stock_share)
+// uses it in place of stock_share.
 // Each step is rounded half away from zero to 9 decimal places.
 //
 // Parametric: standard Monte Carlo simulation drawing independent annual
 // nominal investment returns from a lognormal distribution matched to
 // arithmetic mean `mean_return` and standard deviation `stddev_return`,
 // seeded deterministically with `seed` (mt19937_64 + Box-Muller). When
-// `stddev_return` is zero, every year equals `mean_return`.
+// `stddev_return` is zero, every year equals `mean_return`. Stock shares do
+// not apply: every account gets the same return.
 struct StressSpec {
   enum class Method {
     Historical,  // every run of consecutive years in the history (rolling windows)
@@ -60,7 +64,7 @@ struct StressSpec {
     Parametric,  // Monte Carlo: independent annual returns from parametric distribution
   };
   Method method = Method::Historical;
-  Decimal stock_share;  // 0 to 1 (Historical/Bootstrap); the rest in 10-year Treasuries
+  Decimal stock_share;  // 0 to 1 (Historical/Bootstrap), for accounts without their own; the rest in 10-year Treasuries
   Decimal inflation;    // assumed, every year (not with historical_inflation)
   // Historical/Bootstrap: keep each history year's nominal returns and give
   // the plan that year's inflation (Plan::inflation_by_year, against the
@@ -93,6 +97,10 @@ std::vector<ReturnSequence> stress_sequences(const ReturnHistory& history, const
 // bills).
 std::map<int, YearReturns> sequence_returns(const ReturnHistory& history, const StressSpec& spec,
                                             const ReturnSequence& sequence, const Plan& plan);
+
+// The accounts with their own stock share: "Ash's traditional 20%, Ash's
+// Roth 90%, brokerage 60%"; empty when there are none.
+std::string own_stock_shares(const Plan& plan);
 
 // The inflation of each plan year from `sequence` (for
 // spec.historical_inflation): Plan::inflation_by_year.
@@ -128,6 +136,7 @@ struct StressRun {
   Money total_spending_real;  // every year's, in start-year dollars
   int spending_cuts = 0;
   int spending_raises = 0;
+  std::optional<Decimal> stocks_at_end{};  // as StressPlanResult::stocks_at_end
   bool funded() const { return total_unfunded == Money{}; }
 };
 
@@ -137,6 +146,12 @@ struct StressPlanResult {
   std::vector<YearPercentileBand> bands;  // one per plan year (start_year..end_year)
   bool guardrails = false;                // the plan has spending_guardrails
   Money planned_spending_real{};  // spending as the plan sets it, every year, in start-year dollars
+  std::string own_stock_shares{};  // own_stock_shares(plan)
+  // With own stock shares (not parametric): stocks as a share of all the
+  // money, cash included, before the first year and at the end (the median
+  // of the runs with money left). Accounts are not rebalanced against each
+  // other, so it drifts: up when the accounts left to grow hold the stocks.
+  std::optional<Decimal> stocks_at_start{}, stocks_at_end{};
 };
 
 struct StressResult {

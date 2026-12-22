@@ -143,6 +143,8 @@ TEST_CASE("report: stress summary", "[report][stress]") {
   CHECK(s[1].worst == 2);  // tied at 0: the more unfunded
   CHECK(s[1].short_runs == std::vector<std::size_t>{1, 2});
 
+  r.plans[1].own_stock_shares = "brokerage 40%";
+  r.plans[1].stocks_at_start = Decimal::parse("0.5");
   ReportStress rs{StressSpec{}, 1928, 2025, r};
   rs.spec.method = StressSpec::Method::Bootstrap;
   rs.spec.seed = 7;
@@ -161,6 +163,10 @@ TEST_CASE("report: stress summary", "[report][stress]") {
   CHECK(st["plans"][1]["short_runs"][0]["run"] == "b");
   CHECK(st["plans"][1]["short_runs"][0]["first_unfunded_year"] == 2030);
   CHECK(st["plans"][1]["p50"] == Money::dollars(0).cents());
+  CHECK_FALSE(st["plans"][0].contains("own_stock_shares"));
+  CHECK(st["plans"][1]["own_stock_shares"] == "brokerage 40%");
+  CHECK(st["plans"][1]["stocks_at_start"] == "0.5");
+  CHECK(st["plans"][1]["stocks_at_end"].is_null());
 }
 
 TEST_CASE("report: claiming comparison", "[report][claiming]") {

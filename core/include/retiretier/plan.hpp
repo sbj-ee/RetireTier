@@ -145,6 +145,11 @@ struct PlanPerson {
   // falls back to Plan::investment_return.
   std::optional<Decimal> traditional_return;
   std::optional<Decimal> roth_return;
+  // Stress test only (stress.hpp): the share of each account in stocks, the
+  // rest in 10-year Treasuries; unset: StressSpec::stock_share. After a
+  // death the survivor's accounts, with what they inherit, keep their own.
+  std::optional<Decimal> traditional_stock_share;
+  std::optional<Decimal> roth_stock_share;
   // Pre-59 1/2 withdrawal rules (IRC 72(t), Notice 2022-6, IRC 408A(d)(4)):
   // Rule of 55: portion of traditional_balance in the separating employer's
   // qualified plan (401(k)/403(b), not IRAs), exempt from the 10% penalty when
@@ -243,6 +248,7 @@ struct Brokerage {
   Decimal dividend_yield;
   Decimal qualified_share = Decimal::parse("1");  // of dividends
   Decimal price_return;  // annual growth of the holdings, dividends aside
+  std::optional<Decimal> stock_share;  // stress test only, as PlanPerson::traditional_stock_share
   // Joint plans with a death_date: the basis after the death, at the end
   // of the year of death. "half": the decedent's half steps up to market
   // value (IRC 1014, 2040(b): joint tenancy in a common-law state). "full":
@@ -302,6 +308,7 @@ struct BrokerageBucket {
   Decimal dividend_yield;         // annual yield / distribution rate, paid out in cash
   Decimal qualified_share = Decimal::parse("1");  // TaxableEquity only: share of dividends that are qualified
   Decimal price_return;           // annual growth of remaining holdings, yield aside
+  std::optional<Decimal> stock_share;  // TaxableEquity only, as on Brokerage
   int withdrawal_priority = 0;    // lower drawn first; ties broken by array order
   std::optional<Brokerage::StepUp> step_up_at_death;
   // TaxableEquity only, as on Brokerage.
@@ -346,6 +353,11 @@ struct YearReturns {
   Decimal investment;       // traditional and Roth accounts
   Decimal cash;             // the cash account's interest; below 0, a loss of value that is not taxed
   Decimal brokerage_price;  // the brokerage account's price return (dividends aside)
+  // By person, in place of `investment`; and by brokerage bucket, in place
+  // of `brokerage_price` (used for TaxableEquity ones). Empty: the same for all.
+  std::vector<Decimal> traditional{};
+  std::vector<Decimal> roth{};
+  std::vector<Decimal> brokerage_buckets{};
 };
 
 // Deductible expenses (DeductibleExpenses): federal Schedule A, the

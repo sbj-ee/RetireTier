@@ -39,6 +39,16 @@ nlohmann::json plan_doc() {
   })");
 }
 
+// a - b, at the 9 places returns have.
+Decimal less(const Decimal& a, const Decimal& b) {
+  const auto nano = [](const Decimal& d) {
+    std::int64_t v = d.units();
+    for (int k = d.scale(); k < 9; ++k) v *= 10;
+    return v;
+  };
+  return Decimal::from_units(nano(a) - nano(b), 9);
+}
+
 StressSpec spec_of(const char* stocks, const char* inflation) {
   StressSpec s;
   s.stock_share = dec(stocks);
@@ -423,4 +433,147 @@ TEST_CASE("stress: historical inflation", "[stress][inflation]") {
   mc.method = StressSpec::Method::Parametric;
   mc.runs = 2;
   CHECK_THROWS_WITH(run_stress({{"base", plan}}, h, mc, test::rules_dir()), ContainsSubstring("historical inflation"));
+}
+
+TEST_CASE("stress: a stock share for each account", "[stress][mix]") {
+  // Made-up figures.
+  const auto h = return_history_from_json(history_doc());
+  auto spec = spec_of("0.6", "0.025");
+  const auto returns_at = [&](const char* share, const Plan& plan) {
+    auto s = spec;
+    s.stock_share = dec(share);
+    return sequence_returns(h, s, stress_sequences(h, s, 2)[0], plan);
+  };
+  auto doc = plan_doc();
+  const Plan plain = plan_from_json(doc);
+  doc["people"][0]["traditional_stock_share"] = "0.2";
+  doc["people"][0]["roth_stock_share"] = "1";
+  doc["people"][0]["roth_balance"] = "50000";
+  doc["brokerage"] = {{"balance", "100000"}, {"basis", "60000"}, {"dividend_yield", "0.02"}, {"stock_share", "0"}};
+  const Plan own = plan_from_json(doc);
+
+  // Each account gets what the whole plan gets at that share; the brokerage
+  // price is its mix less the dividends.
+  const auto mine = returns_at("0.6", own);
+  for (int y : {2026, 2027}) {
+    const auto& r = mine.at(y);
+    CHECK(r.investment == returns_at("0.6", plain).at(y).investment);
+    CHECK(r.traditional == std::vector<Decimal>{returns_at("0.2", plain).at(y).investment});
+    CHECK(r.roth == std::vector<Decimal>{returns_at("1", plain).at(y).investment});
+    CHECK(r.brokerage_price == less(returns_at("0", plain).at(y).investment, dec("0.02")));
+    // Without its own share an account has the test's.
+    CHECK(returns_at("0.6", plain).at(y).traditional == std::vector<Decimal>{r.investment});
+  }
+
+  // The run grows each account at its own return.
+  Plan run_with = own;
+  run_with.returns_by_year = mine;
+  const auto result = run_plan(run_with, test::rules_dir());
+  const auto& person = result.years[0].people[0];
+  const Money roth_before = Money::dollars(50000) + person.conversion - person.roth_withdrawal;
+  CHECK(person.roth_end == roth_before + multiply(roth_before, mine.at(2026).roth[0]));
+  const Money trad_before = own.people[0].traditional_balance - person.withdrawal - person.conversion;
+  CHECK(person.traditional_end == trad_before + multiply(trad_before, mine.at(2026).traditional[0]));
+
+  // Giving every account the test's share changes nothing.
+  auto same = doc;
+  same["people"][0]["traditional_stock_share"] = "0.6";
+  same["people"][0]["roth_stock_share"] = "0.6";
+  same["brokerage"]["stock_share"] = "0.6";
+  auto unset = doc;
+  unset["people"][0].erase("traditional_stock_share");
+  unset["people"][0]["roth_stock_share"] = nullptr;
+  unset["brokerage"].erase("stock_share");
+  for (const bool historical : {false, true}) {
+    spec.historical_inflation = historical;
+    const auto r = run_stress({{"same", plan_from_json(same)}, {"unset", plan_from_json(unset)}, {"own", own}}, h, spec,
+                              test::rules_dir());
+    for (std::size_t i = 0; i < r.sequences.size(); ++i) {
+      CHECK(r.plans[0].runs[i].ending_after_tax == r.plans[1].runs[i].ending_after_tax);
+      CHECK(r.plans[2].runs[i].ending_after_tax != r.plans[1].runs[i].ending_after_tax);
+    }
+    CHECK(r.plans[1].own_stock_shares.empty());
+    CHECK_FALSE(r.plans[1].stocks_at_start);
+    // 400000 x 20% + 50000 x 100%, of 570000 with the cash and brokerage.
+    CHECK(r.plans[2].stocks_at_start == dec("0.228"));
+    CHECK(r.plans[2].stocks_at_end);
+    CHECK(r.plans[2].own_stock_shares ==
+          own.people[0].name + "'s traditional 20%, " + own.people[0].name + "'s Roth 100%, brokerage 0%");
+  }
+
+  const auto& last = result.years.back();
+  const auto& end = last.people[0];
+  const std::int64_t in_stocks = end.traditional_end.cents() * 2 + end.roth_end.cents() * 10;  // tenths
+  const std::int64_t all = (end.traditional_end + end.roth_end + last.brokerage_end + last.cash_end).cents();
+  spec.historical_inflation = false;
+  const auto first = run_stress({{"own", own}}, h, spec, test::rules_dir()).plans[0].runs[0].stocks_at_end;
+  REQUIRE(first);
+  CHECK(*first == Decimal::from_units((in_stocks * 100 + all / 2) / all, 3));
+
+  // A plan run without market returns does not use them.
+  CHECK(run_plan(plan_from_json(same), test::rules_dir()).ending_after_tax ==
+        run_plan(own, test::rules_dir()).ending_after_tax);
+
+  for (const char* bad : {"-0.1", "1.01"}) {
+    auto b = doc;
+    b["people"][0]["roth_stock_share"] = bad;
+    CHECK_THROWS_WITH(plan_from_json(b), ContainsSubstring("roth_stock_share: from 0 to 1"));
+    b = doc;
+    b["brokerage"]["stock_share"] = bad;
+    CHECK_THROWS_WITH(plan_from_json(b), ContainsSubstring("brokerage.stock_share: from 0 to 1"));
+  }
+  Plan wrong = own;
+  wrong.returns_by_year = mine;
+  wrong.returns_by_year[2026].roth.push_back(dec("0.1"));
+  CHECK_THROWS_WITH(validate_plan(wrong), ContainsSubstring("one return for each account"));
+}
+
+TEST_CASE("stress: brokerage buckets each take their own yield and stock share", "[stress][mix]") {
+  const auto h = return_history_from_json(history_doc());
+  const auto spec = spec_of("0.6", "0.025");
+  auto doc = plan_doc();
+  doc["brokerage_buckets"] = nlohmann::json::array(
+      {{{"name", "growth"}, {"balance", "50000"}, {"dividend_yield", "0.01"}, {"stock_share", "1"}},
+       {{"name", "income"}, {"balance", "50000"}, {"dividend_yield", "0.04"}},
+       {{"name", "bills"}, {"balance", "20000"}, {"dividend_yield", "0.03"}, {"tax_treatment", "treasury"},
+        {"price_return", "0.001"}}});
+  const Plan plan = plan_from_json(doc);
+  const auto r = sequence_returns(h, spec, stress_sequences(h, spec, 2)[0], plan).at(2026);
+  auto all_stocks = spec;
+  all_stocks.stock_share = dec("1");
+  const auto s = sequence_returns(h, all_stocks, stress_sequences(h, spec, 2)[0], plan).at(2026);
+  REQUIRE(r.brokerage_buckets.size() == 3);
+  CHECK(r.brokerage_buckets[0] == less(s.investment, dec("0.01")));
+  CHECK(r.brokerage_buckets[1] == less(r.investment, dec("0.04")));
+  CHECK(r.brokerage_buckets[2] == dec("0.001"));
+  // Parametric: one return for all, less each bucket's own yield.
+  const auto p = parametric_returns({dec("0.07"), dec("0.07")}, plan).at(2026);
+  CHECK(p.brokerage_buckets[0] == dec("0.06"));
+  CHECK(p.brokerage_buckets[1] == dec("0.03"));
+  CHECK(p.traditional.empty());
+
+  doc["brokerage_buckets"][2]["stock_share"] = "0.5";
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("stock_share: only for taxable_equity"));
+}
+
+TEST_CASE("stress: guardrails compare with the accounts' own returns under historical inflation", "[stress][mix]") {
+  // Returns that are the plan's own, in a year at the assumed inflation,
+  // leave spending alone when the accounts' rates differ from investment_return.
+  auto doc = plan_doc();
+  doc["investment_return"] = "0.02";
+  doc["people"][0]["traditional_return"] = "0.09";
+  doc["people"][0]["roth_return"] = "0.09";
+  doc["inflation"] = "0.025";
+  doc["spending_guardrails"] = {{"band", "0.02"}};
+  Plan p = plan_from_json(doc);
+  for (int y = p.start_year; y <= p.end_year; ++y) {
+    p.inflation_by_year[y] = dec("0.025");
+    YearReturns r{dec("0.02"), p.cash_return, Decimal{}};
+    r.traditional = {dec("0.09")};
+    r.roth = {dec("0.09")};
+    p.returns_by_year[y] = r;
+  }
+  const auto r = run_plan(p, test::rules_dir());
+  CHECK(r.spending_cuts == 0);
+  CHECK(r.spending_raises == 0);
 }

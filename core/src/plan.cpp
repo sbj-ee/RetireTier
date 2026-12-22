@@ -325,6 +325,12 @@ LotYear lots_through_year(Lots& lots, LotMethod method, const Harvesting& harves
   return y;
 }
 
+void require_share(const std::string& name, const std::optional<Decimal>& share) {
+  if (share && (*share < Decimal{} || Decimal::from_int(1) < *share)) {
+    throw std::invalid_argument(name + ": from 0 to 1");
+  }
+}
+
 Decimal require_rate(const std::string& name, const Decimal& r) {
   if (r < Decimal{} || Decimal::parse("1") < r) throw std::invalid_argument(name + ": between 0 and 1");
   return r;
@@ -846,6 +852,8 @@ void validate_plan(const Plan& p) {
     if (person.roth_return) {
       require_rate(person.name + ".roth_return", *person.roth_return);
     }
+    require_share(person.name + ".traditional_stock_share", person.traditional_stock_share);
+    require_share(person.name + ".roth_stock_share", person.roth_stock_share);
     require_non_negative(person.name + ".rule_of_55_balance", person.rule_of_55_balance);
     if (person.rule_of_55_balance > person.traditional_balance) {
       throw std::invalid_argument(person.name + ".rule_of_55_balance: exceeds traditional_balance");
@@ -1090,6 +1098,7 @@ void validate_plan(const Plan& p) {
     if (b.dividend_yield < Decimal{}) throw std::invalid_argument("brokerage.dividend_yield must not be negative");
     require_rate("brokerage.qualified_share", b.qualified_share);
     if (!(Decimal::parse("-1") < b.price_return)) throw std::invalid_argument("brokerage.price_return must be above -1");
+    require_share("brokerage.stock_share", b.stock_share);
     for (const auto& [y, m] : b.planned_sales) require_non_negative("brokerage.planned_sales", m);
     if (deaths > 0 && b.balance > Money{} && !b.step_up_at_death) {
       throw std::invalid_argument(
@@ -1121,6 +1130,11 @@ void validate_plan(const Plan& p) {
       }
       if (!(Decimal::parse("-1") < b.price_return)) {
         throw std::invalid_argument(w + "price_return must be above -1");
+      }
+      require_share(w + "stock_share", b.stock_share);
+      if (b.stock_share && b.tax_treatment != BucketTaxTreatment::TaxableEquity) {
+        throw std::invalid_argument(w + "stock_share: only for taxable_equity buckets (the stress test leaves the "
+                                        "others at their own rates)");
       }
       if (b.state_tax_exempt && b.tax_treatment != BucketTaxTreatment::Municipal) {
         throw std::invalid_argument(w + "state_tax_exempt: only applies to municipal buckets "
@@ -1172,6 +1186,19 @@ void validate_plan(const Plan& p) {
     if (!(minus_one < yr.investment) || !(minus_one < yr.cash) || !(minus_one < yr.brokerage_price)) {
       throw std::invalid_argument("returns_by_year " + std::to_string(y) + ": every return must be above -1");
     }
+    const auto check_each = [&minus_one](int in_year, const std::vector<Decimal>& rates, std::size_t count) {
+      if (!rates.empty() && rates.size() != count) {
+        throw std::invalid_argument("returns_by_year " + std::to_string(in_year) + ": one return for each account");
+      }
+      for (const Decimal& each : rates) {
+        if (!(minus_one < each)) {
+          throw std::invalid_argument("returns_by_year " + std::to_string(in_year) + ": every return must be above -1");
+        }
+      }
+    };
+    check_each(y, yr.traditional, p.people.size());
+    check_each(y, yr.roth, p.people.size());
+    check_each(y, yr.brokerage_buckets, p.brokerage_buckets.size());
   }
 }
 
@@ -2931,8 +2958,8 @@ std::size_t YearPass::deposit_bucket() const {
 // The year's price return of brokerage bucket i.
 Decimal YearPass::year_rate_of_bucket(std::size_t i) const {
   const auto& b = plan.brokerage_buckets[i];
-  return (has_year_returns && b.tax_treatment == BucketTaxTreatment::TaxableEquity) ? rates.brokerage_price
-                                                                                     : b.price_return;
+  if (!has_year_returns || b.tax_treatment != BucketTaxTreatment::TaxableEquity) return b.price_return;
+  return rates.brokerage_buckets.empty() ? rates.brokerage_price : rates.brokerage_buckets[i];
 }
 
 // In the year of a death, the account's step-up (none if unset); else
@@ -3723,9 +3750,12 @@ void YearPass::brokerage_year_end() {
 void YearPass::account_balances() {
   for (std::size_t i = 0; i < n; ++i) {
     auto& py = out.people[i];
-    const Decimal trad_rate = has_year_returns ? rates.investment
+    const auto year_rate = [&](const std::vector<Decimal>& by_person) {
+      return by_person.empty() ? rates.investment : by_person[i];
+    };
+    const Decimal trad_rate = has_year_returns ? year_rate(rates.traditional)
                                                : plan.people[i].traditional_return.value_or(rates.investment);
-    const Decimal roth_rate = has_year_returns ? rates.investment
+    const Decimal roth_rate = has_year_returns ? year_rate(rates.roth)
                                                : plan.people[i].roth_return.value_or(rates.investment);
     traditional[i] = grow(traditional[i] - py.withdrawal - py.conversion, trad_rate) +
                      py.traditional_contribution + py.employer_match + py.pension_lump_sum;
@@ -3781,9 +3811,14 @@ PlanResult run_plan(const Plan& plan, RulesCache& rules, Trace* trace) {
     // happened: shifted like its other rates.
     const Decimal assumed = plan.inflation.value_or(plan.rules_growth.cpi_u);
     for (const auto& [y, i] : plan.inflation_by_year) {
-      on_own_returns.returns_by_year[y] =
-          YearReturns{shifted_rate(plan.investment_return, i, assumed), shifted_rate(plan.cash_return, i, assumed),
-                      shifted_rate(plan.brokerage ? plan.brokerage->price_return : Decimal{}, i, assumed)};
+      YearReturns r{shifted_rate(plan.investment_return, i, assumed), shifted_rate(plan.cash_return, i, assumed),
+                    shifted_rate(plan.brokerage ? plan.brokerage->price_return : Decimal{}, i, assumed)};
+      for (const auto& person : plan.people) {
+        r.traditional.push_back(shifted_rate(person.traditional_return.value_or(plan.investment_return), i, assumed));
+        r.roth.push_back(shifted_rate(person.roth_return.value_or(plan.investment_return), i, assumed));
+      }
+      for (const auto& b : plan.brokerage_buckets) r.brokerage_buckets.push_back(shifted_rate(b.price_return, i, assumed));
+      on_own_returns.returns_by_year[y] = std::move(r);
     }
     own.emplace(on_own_returns, rules, nullptr);
     (void)own->run();
@@ -3830,6 +3865,12 @@ Decimal rate_field(const json& j, const std::string& key, const std::string& whe
   } catch (const std::exception& e) {
     throw std::invalid_argument(where + key + ": " + e.what());
   }
+}
+
+// A share from 0 to 1; not given (or null): nullopt.
+std::optional<Decimal> share_field(const json& j, const std::string& key, const std::string& where) {
+  if (!j.contains(key) || j.at(key).is_null()) return std::nullopt;
+  return rate_field(j, key, where);
 }
 
 std::map<int, Money> by_year(const json& j, const std::string& key, const std::string& where) {
@@ -3937,6 +3978,7 @@ Plan plan_from_json(const json& doc) {
                 "medicare_part_d", "retirement_date", "medicare_start_year", "medicare_start_month",
                 "defer_medicare_until_retirement", "wages", "traditional_contribution", "roth_contribution",
                 "employer_match", "pension_lump_sum", "traditional_return", "roth_return",
+                "traditional_stock_share", "roth_stock_share",
                 "rule_of_55_balance", "separation_year", "roth_contribution_basis", "sepp"},
                "people[]");
     PlanPerson person;
@@ -4021,6 +4063,8 @@ Plan plan_from_json(const json& doc) {
     if (j.contains("roth_return") && !j.at("roth_return").is_null()) {
       person.roth_return = rate_field(j, "roth_return", where);
     }
+    person.traditional_stock_share = share_field(j, "traditional_stock_share", where);
+    person.roth_stock_share = share_field(j, "roth_stock_share", where);
     if (j.contains("rule_of_55_balance") && !j.at("rule_of_55_balance").is_null()) {
       person.rule_of_55_balance = money_field(j, "rule_of_55_balance", where);
     }
@@ -4335,7 +4379,7 @@ Plan plan_from_json(const json& doc) {
   if (doc.contains("brokerage")) {
     const auto& b = doc.at("brokerage");
     check_keys(b,
-               {"balance", "basis", "dividend_yield", "qualified_share", "price_return", "step_up_at_death",
+               {"balance", "basis", "dividend_yield", "qualified_share", "price_return", "stock_share", "step_up_at_death",
                 "planned_sales", "lot_method", "lots", "harvest_losses", "harvest_gains"},
                "brokerage");
     Brokerage br;
@@ -4345,6 +4389,7 @@ Plan plan_from_json(const json& doc) {
     br.dividend_yield = rate_field(b, "dividend_yield", w);
     if (b.contains("qualified_share")) br.qualified_share = rate_field(b, "qualified_share", w);
     br.price_return = rate_field(b, "price_return", w);
+    br.stock_share = share_field(b, "stock_share", w);
     br.planned_sales = by_year(b, "planned_sales", w);
     if (b.contains("step_up_at_death")) {
       const std::string v = b.at("step_up_at_death").get<std::string>();
@@ -4366,7 +4411,7 @@ Plan plan_from_json(const json& doc) {
     if (!arr.is_array()) throw std::invalid_argument("brokerage_buckets: expected an array");
     for (const auto& j : arr) {
       check_keys(j,
-                 {"name", "balance", "basis", "dividend_yield", "interest_rate", "qualified_share", "price_return",
+                 {"name", "balance", "basis", "dividend_yield", "interest_rate", "qualified_share", "price_return", "stock_share",
                   "tax_treatment", "state_tax_exempt", "withdrawal_priority", "step_up_at_death", "lot_method", "lots",
                   "harvest_losses", "harvest_gains"},
                  "brokerage_buckets[]");
@@ -4399,6 +4444,7 @@ Plan plan_from_json(const json& doc) {
         b.qualified_share = Decimal{};
       }
       b.price_return = rate_field(j, "price_return", w);
+      b.stock_share = share_field(j, "stock_share", w);
       if (j.contains("state_tax_exempt")) {
         if (!j.at("state_tax_exempt").is_boolean()) throw std::invalid_argument(w + "state_tax_exempt: true or false");
         b.state_tax_exempt = j.at("state_tax_exempt").get<bool>();

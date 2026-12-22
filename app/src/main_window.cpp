@@ -781,7 +781,7 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   stress_stocks_->setSingleStep(5);
   stress_stocks_->setValue(60);
   stress_stocks_->setSuffix(QStringLiteral("%"));
-  stress_stocks_->setToolTip(tr("The traditional and Roth accounts' share in the S&P 500; the rest is in 10-year "
+  stress_stocks_->setToolTip(tr("The share of each account in the S&P 500, unless the plan gives the account its own; the rest is in 10-year "
                                 "Treasuries, rebalanced every year"));
   stress_controls->addWidget(stress_stocks_);
   stress_controls->addSpacing(12);
@@ -1741,6 +1741,19 @@ void MainWindow::fill_stress() {
                   .arg(percent(spec.stock_share), percent(spec.inflation),
                        s->plan_inflation ? tr("the plan's") : tr("the plan sets none, so 2.5% is assumed"))
                   .arg(start);
+    }
+  }
+  for (const auto& p : s->result.plans) {
+    if (p.own_stock_shares.empty()) continue;
+    text += spec.method == StressSpec::Method::Parametric
+                ? tr(" %1's stock shares by account don't apply here: every account gets the same return.")
+                      .arg(QString::fromStdString(p.name))
+                : tr(" In %1, stocks are %2; other accounts %3.")
+                      .arg(QString::fromStdString(p.name), QString::fromStdString(p.own_stock_shares),
+                           percent(spec.stock_share));
+    if (p.stocks_at_start && p.stocks_at_end) {
+      text += tr(" Of all its money, %1 is in stocks at the start and %2 at the end (median).")
+                  .arg(percent(*p.stocks_at_start), percent(*p.stocks_at_end));
     }
   }
   QStringList shorts;

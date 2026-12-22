@@ -2153,6 +2153,12 @@ int main(int argc, char** argv) {
                 << short_percent(spec.stddev_return) << " (lognormal); assumed inflation "
                 << short_percent(spec.inflation) << "\n"
                 << "  after tax at the end, in " << base.start_year << " dollars (whole dollars)\n";
+      for (const auto& pr : result.plans) {
+        if (!pr.own_stock_shares.empty()) {
+          std::cout << "  " << pr.name << ": its stock shares by account don't apply here; every account gets the same "
+                       "return\n";
+        }
+      }
       std::size_t width = 8;
       for (const auto& np : plans) width = std::max(width, np.name.size());
       std::cout << "  " << std::left << std::setw(static_cast<int>(width)) << "plan" << std::right
@@ -2200,6 +2206,10 @@ int main(int argc, char** argv) {
           plan.returns_by_year = retiretier::sequence_returns(history, spec, *it, plan);
           if (spec.historical_inflation) plan.inflation_by_year = retiretier::sequence_inflation(history, *it, plan);
           std::cout << "\n== " << np.name << " ==\n";
+          if (const auto own = retiretier::own_stock_shares(plan); !own.empty()) {
+            std::cout << "stocks: " << own << "; other accounts, and the return column, " << short_percent(spec.stock_share)
+                      << "\n";
+          }
           print_plan(plan, retiretier::run_plan(plan, args[1]));
         }
         return 0;
@@ -2224,6 +2234,17 @@ int main(int argc, char** argv) {
                         : "  returns are real (net of each year's inflation), then put on " +
                               short_percent(spec.inflation) + " assumed inflation\n")
                 << "  after tax at the end, in " << base.start_year << " dollars (whole dollars)\n";
+      for (const auto& pr : result.plans) {
+        if (!pr.own_stock_shares.empty()) {
+          std::cout << "  " << pr.name << ": stocks are " << pr.own_stock_shares << "; other accounts "
+                    << short_percent(spec.stock_share);
+          if (pr.stocks_at_start && pr.stocks_at_end) {
+            std::cout << ". Of all the money, " << short_percent(*pr.stocks_at_start) << " is in stocks at the start and "
+                      << short_percent(*pr.stocks_at_end) << " at the end (median)";
+          }
+          std::cout << "\n";
+        }
+      }
       std::size_t width = 8;
       for (const auto& np : plans) width = std::max(width, np.name.size());
       std::cout << "  " << std::left << std::setw(static_cast<int>(width)) << "plan" << std::right

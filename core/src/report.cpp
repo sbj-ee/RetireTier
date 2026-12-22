@@ -283,6 +283,11 @@ json stress_json(const ReportStress& s) {
                      {"worst_ending", cents(s.result.plans[k].runs[p.worst].ending_after_tax_real)},
                      {"short_runs", short_runs},
                      {"bands", bands}});
+    if (const auto& pr = s.result.plans[k]; !pr.own_stock_shares.empty()) {
+      plans.back()["own_stock_shares"] = pr.own_stock_shares;
+      plans.back()["stocks_at_start"] = pr.stocks_at_start ? json(pr.stocks_at_start->to_string()) : json(nullptr);
+      plans.back()["stocks_at_end"] = pr.stocks_at_end ? json(pr.stocks_at_end->to_string()) : json(nullptr);
+    }
     if (p.guardrails) {
       plans.back()["guardrails"] = {{"runs_with_cuts", p.runs_with_cuts},
                                     {"runs_with_raises", p.runs_with_raises},

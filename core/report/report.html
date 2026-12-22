@@ -1096,6 +1096,14 @@ table.heat td.short { background: var(--muted-mark); color: var(--text-primary);
         : "Returns are net of each year's inflation, then put on " + pct(Number(s.inflation)) + " assumed inflation.");
     }
     el("p", { class: "sub" }, sh, subtitle);
+    for (const p of s.plans) {
+      if (!p.own_stock_shares) continue;
+      el("p", { class: "sub" }, sh, s.method === "parametric"
+        ? p.name + ": its stock shares by account don't apply here; every account gets the same return."
+        : p.name + ": stocks are " + p.own_stock_shares + "; other accounts " + pct(Number(s.stock_share)) + "."
+          + (p.stocks_at_start && p.stocks_at_end ? " Of all the money, " + pct(Number(p.stocks_at_start)) +
+            " is in stocks at the start and " + pct(Number(p.stocks_at_end)) + " at the end (median)." : ""));
+    }
     const selPlan = s.plans[selected] || s.plans[0];
     if (selPlan && selPlan.bands && selPlan.bands.length) {
       const bands = selPlan.bands;
