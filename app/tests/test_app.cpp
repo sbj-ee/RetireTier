@@ -21,6 +21,8 @@
 #include <QScrollArea>
 #include <QStatusBar>
 #include <QTabBar>
+#include <QGroupBox>
+#include <QFormLayout>
 #include <QMenu>
 #include <QMenuBar>
 #include <QFile>
@@ -38,6 +40,10 @@
 #include "format.hpp"
 #include "minisign_test_helper.hpp"
 #include "update_dialog.hpp"
+#include "theme.hpp"
+#include "retiretier/version.hpp"
+#include <QDir>
+#include <QImage>
 #include "main_window.hpp"
 #include <QListWidget>
 #include <QTableWidget>
@@ -4433,6 +4439,415 @@ class AppTest : public QObject {
     QVERIFY(done.wait(20000));
     QCOMPARE(w.editor()->field_text(QStringLiteral("spending")), QStringLiteral("91000"));
     QCOMPARE(QString::fromStdString(read(path)["spending"].get<std::string>()), QStringLiteral("91000"));
+  }
+
+
+  void modal_dialogs_have_elevated_surface_and_border() {
+    struct CountingTransport final : UpdateTransport {
+      void get(const QUrl&, int, std::function<void(UpdateFetchResult)> done) override {
+        done({false, {}, QStringLiteral("offline test")});
+      }
+      void cancel() override {}
+    };
+    for (const bool dark : {true, false}) {
+      MainWindow w(kRules);
+      w.show();
+      QSignalSpy done(&w.session(), &PlanSession::finished);
+      w.open(kSource + QStringLiteral("/docs/example-compare.json"));
+      QVERIFY(done.wait(20000));
+      w.set_update_transport_for_test(std::make_shared<CountingTransport>());
+
+      auto upd = w.create_update_dialog();
+      w.open_edit_plan_dialog();
+      for (int i = 0; i < 5; ++i) QApplication::processEvents();
+      auto* edit = w.edit_plan_dialog();
+      QVERIFY(edit != nullptr);
+      // The main window applies the saved theme when it opens; choose the theme after that.
+      apply_app_theme(dark ? ThemeMode::Dark : ThemeMode::Light);
+      const QColor canvas_now = QApplication::palette().color(QPalette::Window);
+      const QColor canvas = canvas_now;
+
+      QList<QDialog*> dialogs{upd.get(), edit};
+      for (QDialog* dlg : dialogs) {
+        dlg->show();
+        for (int i = 0; i < 5; ++i) QApplication::processEvents();
+        const QImage img = dlg->grab().toImage().convertToFormat(QImage::Format_ARGB32);
+        QVERIFY(!img.isNull());
+        const QString tag = QStringLiteral("%1 %2").arg(QString::fromLatin1(dlg->metaObject()->className()),
+                                                        dark ? QStringLiteral("dark") : QStringLiteral("light"));
+        img.save(QDir::temp().filePath(QStringLiteral("rt-polish-%1-%2.png")
+                                           .arg(QString::fromLatin1(dlg->metaObject()->className()),
+                                                dark ? QStringLiteral("dark") : QStringLiteral("light"))));
+        // Border: the outermost pixels on each edge differ clearly from the surface just inside.
+        // Sample inside the top-left corner margin: clear of text and buttons in every state.
+        const QColor surface = img.pixelColor(6, 6);
+        const QList<QColor> edges{img.pixelColor(0, img.height() / 2), img.pixelColor(img.width() - 1, img.height() / 2),
+                                  img.pixelColor(img.width() / 2, 0), img.pixelColor(img.width() / 2, img.height() - 1)};
+        for (const QColor& edge : edges) {
+          const int diff = std::abs(edge.red() - surface.red()) + std::abs(edge.green() - surface.green()) +
+                           std::abs(edge.blue() - surface.blue());
+          QVERIFY2(diff >= 60, qPrintable(QStringLiteral("%1: edge %2 vs surface %3 (diff %4)")
+                                             .arg(tag, edge.name(), surface.name())
+                                             .arg(diff)));
+        }
+        if (dark) {
+          // Elevated surface: clearly lighter than the dark main window canvas.
+          QVERIFY2(surface.lightness() >= canvas.lightness() + 15,
+                   qPrintable(QStringLiteral("%1: surface %2 not clearly lighter than canvas %3")
+                                  .arg(tag, surface.name(), canvas.name())));
+        } else {
+          QVERIFY2(surface.lightness() >= canvas.lightness(),
+                   qPrintable(QStringLiteral("%1: surface %2 darker than canvas %3")
+                                  .arg(tag, surface.name(), canvas.name())));
+        }
+        // Text stays high contrast against the dialog surface.
+        const QColor text = dlg->palette().color(QPalette::WindowText);
+        QVERIFY2(std::abs(text.lightness() - surface.lightness()) >= 120,
+                 qPrintable(QStringLiteral("%1: text %2 vs surface %3").arg(tag, text.name(), surface.name())));
+        qInfo().noquote() << tag << "surface" << surface.name() << "edge" << edges[0].name() << "canvas"
+                          << canvas.name() << "text" << text.name() << "size" << img.size();
+      }
+      edit->reject();
+    }
+    apply_app_theme(ThemeMode::Light);
+  }
+
+  void update_dialog_up_to_date_is_compact() {
+    struct SameVersionTransport final : UpdateTransport {
+      void get(const QUrl&, int, std::function<void(UpdateFetchResult)> done) override {
+        const QString json = QStringLiteral(
+            "{\"tag_name\": \"v%1\", \"name\": \"RetireTier %1\", \"body\": \"Synthetic notes.\","
+            " \"html_url\": \"https://github.com/sbj-ee/RetireTier/releases/tag/v%1\","
+            " \"draft\": false, \"prerelease\": false, \"assets\": []}")
+                                 .arg(QString::fromLatin1(kVersion));
+        done({true, json.toUtf8(), {}});
+      }
+      void cancel() override {}
+    };
+    MainWindow w(kRules);
+    retiretier::PrivacyPolicy policy = w.privacy_policy();
+    policy.network.allow_update_checks = true;
+    w.set_privacy_policy(policy);
+    w.set_update_transport_for_test(std::make_shared<SameVersionTransport>());
+    auto dlg = w.create_update_dialog();
+    dlg->show();
+    dlg->start_check();
+    QTRY_COMPARE(dlg->stage(), UpdateStage::UpToDate);
+    for (int i = 0; i < 5; ++i) QApplication::processEvents();
+    QTest::qWait(20);
+
+    auto* heading = dlg->findChild<QLabel*>(QStringLiteral("updateHeading"));
+    auto* status = dlg->findChild<QLabel*>(QStringLiteral("updateStatus"));
+    QVERIFY(heading && status);
+    QVERIFY(heading->text().contains(QStringLiteral("RetireTier is up to date")));
+    QVERIFY(status->text().contains(QStringLiteral("you are up to date")));
+    const int heading_bottom = heading->geometry().bottom();
+    const int status_top = status->geometry().top();
+    const int gap = status_top - heading_bottom - 1;
+    qInfo() << "up-to-date gap" << gap << "dialog size" << dlg->size() << "heading" << heading->geometry()
+            << "status" << status->geometry();
+    dlg->grab().save(QDir::temp().filePath(QStringLiteral("rt-polish-uptodate.png")));
+    QVERIFY2(gap <= 12, qPrintable(QStringLiteral("gap between heading and body is %1 px").arg(gap)));
+    // The body sits right below the heading, and the buttons right below the body.
+    QVERIFY(status->geometry().top() > heading->geometry().top());
+    // Compact: the dialog is no longer held at the tall release-notes height.
+    QVERIFY2(dlg->height() < 300, qPrintable(QStringLiteral("dialog height %1").arg(dlg->height())));
+  }
+
+  void lived_with_spouse_is_mfs_only_in_editor() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("plan.json"));
+    auto doc = read(kSource + QStringLiteral("/docs/example-plan.json"));
+    // A one-person mfs plan with the flag set, so switching to single/hoh/qss is valid.
+    doc["filing_status"] = "mfs";
+    doc["lived_with_spouse"] = true;
+    auto people = doc["people"];
+    doc["people"] = nlohmann::json::array({people[0]});
+    doc["magi_history"] = {{"2024", {{"magi", "50000"}, {"filing_status", "mfs"}, {"lived_with_spouse", true}}},
+                           {"2025", {{"magi", "52000"}, {"filing_status", "single"}}}};
+    write(path, doc);
+
+    PlanEditor ed;
+    ed.load(path);
+    auto* status = ed.findChild<QComboBox*>(QStringLiteral("filing_status"));
+    auto* lived = ed.findChild<QComboBox*>(QStringLiteral("lived_with_spouse"));
+    auto* magi_status = ed.findChild<QComboBox*>(QStringLiteral("magi_filing_status"));
+    auto* magi_lived = ed.findChild<QComboBox*>(QStringLiteral("magi_lived_with_spouse"));
+    QVERIFY(status && lived && magi_status && magi_lived);
+
+    // Plan tab: mfs -> enabled.
+    QCOMPARE(status->currentText(), QStringLiteral("mfs"));
+    QVERIFY(lived->isEnabled());
+    QCOMPARE(lived->currentText(), QStringLiteral("true"));
+    QVERIFY(lived->toolTip().contains(QStringLiteral("only applies to Married Filing Separately (mfs)")));
+    QVERIFY(lived->toolTip().contains(QStringLiteral("(not set)")));
+    QVERIFY(lived->toolTip().contains(QStringLiteral("mfj")));
+
+    // Switching away from mfs clears and disables it.
+    QVERIFY(ed.edit(QStringLiteral("filing_status"), QStringLiteral("single")));
+    QCOMPARE(status->currentText(), QStringLiteral("single"));
+    QVERIFY(!lived->isEnabled());
+    QCOMPARE(lived->currentIndex(), 0);
+    QVERIFY(!read(path).contains("lived_with_spouse"));
+
+    // Back to mfs: enabled again, still (not set).
+    QVERIFY(ed.edit(QStringLiteral("filing_status"), QStringLiteral("mfs")));
+    QVERIFY(lived->isEnabled());
+    QCOMPARE(lived->currentIndex(), 0);
+    QVERIFY(ed.edit(QStringLiteral("lived_with_spouse"), QStringLiteral("false")));
+    QCOMPARE(read(path)["lived_with_spouse"], nlohmann::json(false));
+    QVERIFY(ed.edit(QStringLiteral("filing_status"), QStringLiteral("hoh")));
+    QVERIFY(!lived->isEnabled());
+    QVERIFY(!read(path).contains("lived_with_spouse"));
+
+    // MAGI history row editor.
+    QListWidget* magi_list = nullptr;
+    for (auto* lw : ed.findChildren<QListWidget*>()) {
+      if (lw->count() == 2 && lw->item(0)->text().startsWith(QStringLiteral("2024:"))) magi_list = lw;
+    }
+    QVERIFY(magi_list != nullptr);
+    // Default row editor state is mfj -> disabled.
+    QCOMPARE(magi_status->currentText(), QStringLiteral("mfj"));
+    QVERIFY(!magi_lived->isEnabled());
+    QVERIFY(magi_lived->toolTip().contains(QStringLiteral("only applies to Married Filing Separately (mfs)")));
+    QVERIFY(magi_lived->toolTip().contains(QStringLiteral("(not set)")));
+
+    magi_list->setCurrentRow(0);  // 2024: mfs, lived true
+    QCOMPARE(magi_status->currentText(), QStringLiteral("mfs"));
+    QVERIFY(magi_lived->isEnabled());
+    QCOMPARE(magi_lived->currentText(), QStringLiteral("true"));
+
+    // Choose mfj for that year: cleared and disabled; saving omits the flag.
+    magi_status->setCurrentIndex(magi_status->findText(QStringLiteral("mfj")));
+    QVERIFY(!magi_lived->isEnabled());
+    QCOMPARE(magi_lived->currentIndex(), 0);
+    QPushButton* save = nullptr;
+    for (auto* b : ed.findChildren<QPushButton*>()) {
+      if (b->text() == QStringLiteral("Add / Update year")) save = b;
+    }
+    QVERIFY(save != nullptr);
+    save->click();
+    QVERIFY(!read(path)["magi_history"]["2024"].contains("lived_with_spouse"));
+    QCOMPARE(read(path)["magi_history"]["2024"]["filing_status"], nlohmann::json("mfj"));
+
+    // Choose mfs again: enabled.
+    magi_status->setCurrentIndex(magi_status->findText(QStringLiteral("mfs")));
+    QVERIFY(magi_lived->isEnabled());
+    magi_lived->setCurrentIndex(2);  // false
+    save->click();
+    QCOMPARE(read(path)["magi_history"]["2024"]["lived_with_spouse"], nlohmann::json(false));
+
+    // Selecting the single 2025 row disables it.
+    magi_list->setCurrentRow(1);
+    QCOMPARE(magi_status->currentText(), QStringLiteral("single"));
+    QVERIFY(!magi_lived->isEnabled());
+    QCOMPARE(magi_lived->currentIndex(), 0);
+
+    // An mfj plan on load: disabled from the start.
+    const QString mfj_path = dir.filePath(QStringLiteral("mfj.json"));
+    QVERIFY(QFile::copy(kSource + QStringLiteral("/docs/example-plan.json"), mfj_path));
+    PlanEditor ed2;
+    ed2.load(mfj_path);
+    auto* lived2 = ed2.findChild<QComboBox*>(QStringLiteral("lived_with_spouse"));
+    QVERIFY(lived2 != nullptr);
+    QVERIFY(!lived2->isEnabled());
+  }
+
+
+  void edit_plan_dialog_internal_contrast() {
+    auto dist = [](const QColor& a, const QColor& b) {
+      return std::abs(a.red() - b.red()) + std::abs(a.green() - b.green()) + std::abs(a.blue() - b.blue());
+    };
+    // Brightest (dark theme) or darkest (light theme) pixel inside a label-like widget, i.e. its text.
+    auto text_pixel = [](const QImage& img, bool dark) {
+      QColor best = img.pixelColor(0, 0);
+      for (int y = 0; y < img.height(); ++y) {
+        for (int x = 0; x < img.width(); ++x) {
+          const QColor c = img.pixelColor(x, y);
+          if (dark ? c.lightness() > best.lightness() : c.lightness() < best.lightness()) best = c;
+        }
+      }
+      return best;
+    };
+    for (const bool dark : {true, false}) {
+      MainWindow w(kRules);
+      w.show();
+      QSignalSpy done(&w.session(), &PlanSession::finished);
+      w.open(kSource + QStringLiteral("/docs/example-compare.json"));
+      QVERIFY(done.wait(20000));
+      w.open_edit_plan_dialog();
+      for (int i = 0; i < 5; ++i) QApplication::processEvents();
+      apply_app_theme(dark ? ThemeMode::Dark : ThemeMode::Light);
+      auto* dlg = w.edit_plan_dialog();
+      QVERIFY(dlg != nullptr && dlg->isVisible());
+      for (int i = 0; i < 5; ++i) QApplication::processEvents();
+      const QString tag = dark ? QStringLiteral("dark") : QStringLiteral("light");
+      const QImage full = dlg->grab().toImage().convertToFormat(QImage::Format_ARGB32);
+      full.save(QDir::temp().filePath(QStringLiteral("rt-polish-internal-%1.png").arg(tag)));
+      const QColor dialog_surface = full.pixelColor(6, 6);
+
+      auto local = [](QWidget* child) {
+        QImage img = child->grab().toImage().convertToFormat(QImage::Format_ARGB32);
+        return img;
+      };
+      auto bg_of_parent = [&](QWidget* child) {
+        const QPoint p = child->mapTo(dlg, QPoint(0, 0));
+        const QPoint sample(std::max(2, p.x() - 3), p.y() + child->height() / 2);
+        // Scrolled out of the visible dialog area: report black so the caller
+        // compares against the widget's own fill instead.
+        if (!full.rect().contains(sample)) return QColor(Qt::black);
+        return full.pixelColor(sample);
+      };
+
+      // Tab bar: selected vs unselected tabs are visibly different, and unselected text is readable.
+      auto* tabs = dlg->findChild<QTabWidget*>();
+      QVERIFY(tabs != nullptr);
+      QTabBar* bar = tabs->tabBar();
+      const QImage bar_img = local(bar);
+      const QRect sel = bar->tabRect(tabs->currentIndex());
+      const QRect unsel = bar->tabRect(tabs->currentIndex() == 0 ? 1 : 0);
+      const QColor sel_bg = bar_img.pixelColor(sel.left() + 4, sel.center().y());
+      const QColor unsel_bg = bar_img.pixelColor(unsel.left() + 4, unsel.center().y());
+      const QColor sel_accent = bar_img.pixelColor(sel.center().x(), sel.top() + 1);
+      QVERIFY2(dist(sel_bg, unsel_bg) >= 20,
+               qPrintable(QStringLiteral("%1: selected tab %2 vs unselected %3").arg(tag, sel_bg.name(), unsel_bg.name())));
+      QVERIFY2(sel_accent.blue() > sel_accent.red() + 60,
+               qPrintable(QStringLiteral("%1: selected tab accent %2").arg(tag, sel_accent.name())));
+      const QColor unsel_text = text_pixel(bar_img.copy(unsel), dark);
+      QVERIFY2(std::abs(unsel_text.lightness() - unsel_bg.lightness()) >= 70,
+               qPrintable(QStringLiteral("%1: unselected tab text %2 on %3")
+                              .arg(tag, unsel_text.name(), unsel_bg.name())));
+
+      // Tab pane border.
+      const QPoint pane_p = tabs->mapTo(dlg, QPoint(0, 0));
+      // The pane frame is drawn inside the tab widget; scan inward from its left side.
+      const int pane_y = pane_p.y() + tabs->height() / 2;
+      QColor pane_inside = full.pixelColor(pane_p.x() + 14, pane_y);
+      QColor pane_edge = pane_inside;
+      for (int x = pane_p.x(); x < pane_p.x() + 14; ++x) {
+        const QColor c = full.pixelColor(x, pane_y);
+        if (dist(c, pane_inside) > dist(pane_edge, pane_inside)) pane_edge = c;
+      }
+      QVERIFY2(dist(pane_edge, pane_inside) >= 60,
+               qPrintable(QStringLiteral("%1: pane edge %2 vs inside %3").arg(tag, pane_edge.name(), pane_inside.name())));
+
+      // Section (QGroupBox) border and title.
+      QGroupBox* group = nullptr;
+      for (auto* g : dlg->findChildren<QGroupBox*>()) {
+        if (g->isVisible() && g->title() == QStringLiteral("Plan")) group = g;
+      }
+      QVERIFY(group != nullptr);
+      const QImage group_img = local(group);
+      const QColor group_bg = group_img.pixelColor(group->width() / 2, group->height() - 4);
+      QColor group_edge = group_bg;
+      for (int x = 0; x < 4; ++x) {
+        const QColor c = group_img.pixelColor(x, group->height() / 2);
+        if (dist(c, group_bg) > dist(group_edge, group_bg)) group_edge = c;
+      }
+      QVERIFY2(dist(group_edge, group_bg) >= 60,
+               qPrintable(QStringLiteral("%1: group border %2 vs fill %3").arg(tag, group_edge.name(), group_bg.name())));
+      const QColor group_title = text_pixel(group_img.copy(0, 0, group->width() / 3, 16), dark);
+      QVERIFY2(std::abs(group_title.lightness() - group_bg.lightness()) >= 120,
+               qPrintable(QStringLiteral("%1: section title %2 on %3").arg(tag, group_title.name(), group_bg.name())));
+
+      // Field labels and input borders.
+      auto* name = dlg->findChild<QLineEdit*>(QStringLiteral("name"));
+      QVERIFY(name != nullptr);
+      auto* form = qobject_cast<QFormLayout*>(name->parentWidget()->layout());
+      QVERIFY(form != nullptr);
+      auto* name_label = qobject_cast<QLabel*>(form->labelForField(name));
+      QVERIFY(name_label != nullptr);
+      const QImage label_img = local(name_label);
+      const QColor label_bg = label_img.pixelColor(label_img.width() - 1, label_img.height() / 2);
+      const QColor label_text = text_pixel(label_img, dark);
+      QVERIFY2(std::abs(label_text.lightness() - label_bg.lightness()) >= 120,
+               qPrintable(QStringLiteral("%1: field label %2 on %3").arg(tag, label_text.name(), label_bg.name())));
+
+      QList<QWidget*> inputs{name, dlg->findChild<QComboBox*>(QStringLiteral("filing_status"))};
+      // Lists and multi-line editors live on other tabs: show each tab in turn.
+      const int saved_tab = tabs->currentIndex();
+      for (int t = 0; t < tabs->count(); ++t) {
+        tabs->setCurrentIndex(t);
+        for (int i = 0; i < 3; ++i) QApplication::processEvents();
+        for (auto* lw : tabs->widget(t)->findChildren<QListWidget*>()) inputs << lw;
+        for (auto* pt : tabs->widget(t)->findChildren<QPlainTextEdit*>()) inputs << pt;
+      }
+      QVERIFY(inputs[1] != nullptr);
+      for (QWidget* in : inputs) {
+        if (!in) continue;
+        const QImage img = local(in);
+        const QColor fill = img.pixelColor(img.width() / 2, 3);
+        QColor edge = fill;
+        for (int y = 0; y < 3; ++y) {
+          const QColor c = img.pixelColor(img.width() / 2, y);
+          if (dist(c, fill) > dist(edge, fill)) edge = c;
+        }
+        QColor around = bg_of_parent(in);
+        // Widgets grabbed from a tab that is not showing are not in the dialog
+        // snapshot; compare their border with their own fill instead.
+        if (around == QColor(Qt::black) && fill != QColor(Qt::black)) around = fill;
+        QVERIFY2(dist(edge, around) >= 60,
+                 qPrintable(QStringLiteral("%1: %2 border %3 vs surroundings %4")
+                                .arg(tag, QString::fromLatin1(in->metaObject()->className()), edge.name(), around.name())));
+        qInfo().noquote() << tag << in->metaObject()->className() << in->objectName() << "border" << edge.name()
+                          << "fill" << fill.name() << "around" << around.name();
+      }
+
+      tabs->setCurrentIndex(saved_tab);
+      for (int i = 0; i < 3; ++i) QApplication::processEvents();
+
+      // Check boxes, if any are visible: indicator border stands out.
+      for (auto* cb : dlg->findChildren<QCheckBox*>()) {
+        if (!cb->isVisible()) continue;
+        const QImage img = local(cb);
+        const QColor around = bg_of_parent(cb);
+        int best = 0;
+        for (int y = 0; y < img.height(); ++y) {
+          for (int x = 0; x < std::min(img.width(), img.height() + 4); ++x) {
+            best = std::max(best, dist(img.pixelColor(x, y), around));
+          }
+        }
+        QVERIFY2(best >= 60, qPrintable(QStringLiteral("%1: checkbox indicator contrast %2").arg(tag).arg(best)));
+        break;
+      }
+
+      // Buttons: crisp border on Cancel/Apply, primary OK filled with the accent color and white text.
+      auto* ok = dlg->ok_button();
+      auto* cancel = dlg->cancel_button();
+      auto* apply = dlg->apply_button();
+      QVERIFY(ok && cancel && apply);
+      QVERIFY(ok->isDefault());
+      const QImage ok_img = local(ok);
+      const QColor ok_fill = ok_img.pixelColor(ok->width() / 2, 3);
+      QVERIFY2(ok_fill.blue() > ok_fill.red() + 60,
+               qPrintable(QStringLiteral("%1: OK fill %2 is not the primary accent").arg(tag, ok_fill.name())));
+      const QColor ok_text = text_pixel(ok_img, true);
+      QVERIFY2(ok_text.lightness() >= 200,
+               qPrintable(QStringLiteral("%1: OK text %2").arg(tag, ok_text.name())));
+      for (QPushButton* b : {cancel, apply}) {
+        const QImage img = local(b);
+        const QColor fill = img.pixelColor(img.width() / 2, 3);
+        QColor edge = fill;
+        for (int y = 0; y < 3; ++y) {
+          const QColor c = img.pixelColor(img.width() / 2, y);
+          if (dist(c, fill) > dist(edge, fill)) edge = c;
+        }
+        QVERIFY2(dist(edge, dialog_surface) >= 60,
+                 qPrintable(QStringLiteral("%1: %2 border %3 vs dialog %4")
+                                .arg(tag, b->text(), edge.name(), dialog_surface.name())));
+        const QColor txt = text_pixel(img, dark);
+        QVERIFY2(std::abs(txt.lightness() - fill.lightness()) >= 100,
+                 qPrintable(QStringLiteral("%1: %2 text %3 on %4").arg(tag, b->text(), txt.name(), fill.name())));
+        qInfo().noquote() << tag << b->text() << "border" << edge.name() << "fill" << fill.name() << "text" << txt.name();
+      }
+      qInfo().noquote() << tag << "dialog" << dialog_surface.name() << "tabs sel" << sel_bg.name() << "unsel"
+                        << unsel_bg.name() << "accent" << sel_accent.name() << "unsel text" << unsel_text.name()
+                        << "pane edge" << pane_edge.name() << "group edge" << group_edge.name() << "group title"
+                        << group_title.name() << "label" << label_text.name() << "on" << label_bg.name() << "OK"
+                        << ok_fill.name() << "OK text" << ok_text.name();
+      dlg->reject();
+    }
+    apply_app_theme(ThemeMode::Light);
   }
 
   void edit_plan_dialog_complete_tooltip_coverage() {

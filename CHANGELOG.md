@@ -6,6 +6,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Dark-mode modal contrast (Qt 6 desktop app):** `QDialog` modals, including **Check for Updates**, **Edit Plan…**, Explain, Privacy Preferences, and message boxes, now use an elevated surface (`#252d3b`, clearly lighter than the `#161a20` main window) with a crisp 2 px `#7c8ca8` border in dark mode, and a white surface with a visible `#8a97ab` border in light mode, so dialog edges stand out against the window behind them.
+- **Edit Plan… internal contrast (Qt 6 desktop app):** inside modal dialogs, tabs, section frames and headings, field labels, inputs (`QLineEdit`, `QComboBox`, `QPlainTextEdit`, `QListWidget`, check boxes), and buttons now have brighter text and crisper borders, and the default **OK** button uses a clear blue primary style, in both dark and light themes.
+- **Check for Updates spacing (Qt 6 desktop app):** the heading, subheading, and status text are top-aligned and no longer stretch, spare height collects below the buttons, and compact states (up to date, checking, error, offline) shrink to their content, removing the empty gap between "RetireTier is up to date" and the line below it.
+- **"Lived with spouse" is MFS only (Qt 6 desktop app):** on the Plan tab and in the MAGI history row editor, the control is labeled "Lived with spouse (MFS only)", is disabled whenever the matching filing status is not `mfs`, and its tooltip explains that it only applies to Married Filing Separately (`mfs`) and should be left `(not set)` for `mfj` and other filing statuses. Switching the filing status away from `mfs` clears the flag automatically.
+- **Clearer `lived_with_spouse` validation message:** when `lived_with_spouse` is set on a plan or `magi_history` entry that is not `mfs`, the error now says that `lived_with_spouse` is only valid for `mfs` (Married Filing Separately) and should be omitted/unset for `mfj` and other filing statuses.
+
 ## [0.22.0] - 2026-12-21
 
 ### Added

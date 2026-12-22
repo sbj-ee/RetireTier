@@ -322,6 +322,127 @@ QHeaderView::section {
   padding: 6px 10px;
   font-weight: 600;
 }
+/* Modal dialogs sit on an elevated surface with a crisp border so their
+   edges stand out against the darker main window behind them. */
+QDialog {
+  background-color: #252d3b;
+  border: 2px solid #7c8ca8;
+}
+QMessageBox {
+  background-color: #252d3b;
+  border: 2px solid #7c8ca8;
+}
+
+/* Edit Plan and other modal dialogs: strong internal contrast on the
+   elevated #252d3b dialog surface. */
+QDialog QLabel {
+  color: #f1f5fb;
+}
+QDialog QLabel:disabled {
+  color: #9aa6b8;
+}
+QDialog QTabWidget::pane {
+  background: #1c2431;
+  border: 1px solid #6b7c99;
+  border-radius: 6px;
+  top: -1px;
+}
+QDialog QTabBar::tab {
+  background: #2a3446;
+  color: #d5deeb;
+  border: 1px solid #5c6c86;
+  border-bottom: none;
+  border-top-left-radius: 6px;
+  border-top-right-radius: 6px;
+  padding: 6px 13px;
+  margin-right: 2px;
+  font-weight: 500;
+}
+QDialog QTabBar::tab:hover:!selected {
+  background: #354258;
+  color: #ffffff;
+}
+QDialog QTabBar::tab:selected {
+  background: #1c2431;
+  color: #ffffff;
+  border-color: #8b9bb4;
+  border-top: 2px solid #60a5fa;
+  font-weight: 600;
+}
+QDialog QGroupBox {
+  background: #202838;
+  border: 1px solid #6b7c99;
+  border-radius: 6px;
+  margin-top: 12px;
+  padding-top: 6px;
+}
+QDialog QGroupBox::title {
+  subcontrol-origin: margin;
+  subcontrol-position: top left;
+  left: 10px;
+  padding: 0 4px;
+  color: #f8fafc;
+  font-weight: 600;
+}
+QDialog QLineEdit, QDialog QPlainTextEdit, QDialog QTextEdit, QDialog QSpinBox,
+QDialog QDoubleSpinBox, QDialog QDateEdit, QDialog QListWidget, QDialog QTableView,
+QDialog QTextBrowser {
+  background: #151a23;
+  color: #f8fafc;
+  border: 1px solid #8b9bb4;
+  border-radius: 5px;
+}
+QDialog QComboBox {
+  background: #151a23;
+  color: #f8fafc;
+  border: 1px solid #8b9bb4;
+  border-radius: 5px;
+}
+QDialog QLineEdit:focus, QDialog QPlainTextEdit:focus, QDialog QComboBox:focus,
+QDialog QSpinBox:focus, QDialog QDoubleSpinBox:focus, QDialog QListWidget:focus {
+  border: 1px solid #60a5fa;
+}
+QDialog QLineEdit:disabled, QDialog QComboBox:disabled, QDialog QPlainTextEdit:disabled {
+  color: #9aa6b8;
+  border-color: #5c6a80;
+  background: #1a202b;
+}
+QDialog QCheckBox {
+  color: #f1f5fb;
+}
+QDialog QCheckBox::indicator {
+  width: 14px;
+  height: 14px;
+  border: 1px solid #8b9bb4;
+  background: #151a23;
+  border-radius: 3px;
+}
+QDialog QCheckBox::indicator:checked {
+  background: #3b82f6;
+  border-color: #93c5fd;
+}
+QDialog QPushButton {
+  background: #323d50;
+  color: #f8fafc;
+  border: 1px solid #93a4c0;
+  border-radius: 6px;
+  padding: 4px 14px;
+  min-height: 22px;
+}
+QDialog QPushButton:hover {
+  background: #3d4a61;
+  border-color: #b6c3d8;
+}
+QDialog QPushButton:default {
+  background: #2563eb;
+  color: #ffffff;
+  border: 1px solid #93c5fd;
+  font-weight: 600;
+}
+QDialog QPushButton:disabled {
+  color: #9aa6b8;
+  border-color: #5c6a80;
+}
 QLabel#error {
   background: #35181c;
   color: #fecdd3;
@@ -513,6 +634,127 @@ QHeaderView::section {
   border-right: 1px solid #e5eaf1;
   padding: 6px 10px;
   font-weight: 600;
+}
+/* Modal dialogs: a clean white elevated surface with a visible border
+   against the light main window behind them. */
+QDialog {
+  background-color: #ffffff;
+  border: 1px solid #8a97ab;
+}
+QMessageBox {
+  background-color: #ffffff;
+  border: 1px solid #8a97ab;
+}
+
+/* Edit Plan and other modal dialogs: strong internal contrast on the
+   white dialog surface. */
+QDialog QLabel {
+  color: #171c24;
+}
+QDialog QLabel:disabled {
+  color: #6b7686;
+}
+QDialog QTabWidget::pane {
+  background: #f8fafc;
+  border: 1px solid #8a97ab;
+  border-radius: 6px;
+  top: -1px;
+}
+QDialog QTabBar::tab {
+  background: #e8edf4;
+  color: #3b4656;
+  border: 1px solid #a9b5c6;
+  border-bottom: none;
+  border-top-left-radius: 6px;
+  border-top-right-radius: 6px;
+  padding: 6px 13px;
+  margin-right: 2px;
+  font-weight: 500;
+}
+QDialog QTabBar::tab:hover:!selected {
+  background: #dde5ef;
+  color: #171c24;
+}
+QDialog QTabBar::tab:selected {
+  background: #f8fafc;
+  color: #0f172a;
+  border-color: #8a97ab;
+  border-top: 2px solid #2563eb;
+  font-weight: 600;
+}
+QDialog QGroupBox {
+  background: #f8fafc;
+  border: 1px solid #8a97ab;
+  border-radius: 6px;
+  margin-top: 12px;
+  padding-top: 6px;
+}
+QDialog QGroupBox::title {
+  subcontrol-origin: margin;
+  subcontrol-position: top left;
+  left: 10px;
+  padding: 0 4px;
+  color: #0f172a;
+  font-weight: 600;
+}
+QDialog QLineEdit, QDialog QPlainTextEdit, QDialog QTextEdit, QDialog QSpinBox,
+QDialog QDoubleSpinBox, QDialog QDateEdit, QDialog QListWidget, QDialog QTableView,
+QDialog QTextBrowser {
+  background: #ffffff;
+  color: #171c24;
+  border: 1px solid #7b8798;
+  border-radius: 5px;
+}
+QDialog QComboBox {
+  background: #ffffff;
+  color: #171c24;
+  border: 1px solid #7b8798;
+  border-radius: 5px;
+}
+QDialog QLineEdit:focus, QDialog QPlainTextEdit:focus, QDialog QComboBox:focus,
+QDialog QSpinBox:focus, QDialog QDoubleSpinBox:focus, QDialog QListWidget:focus {
+  border: 1px solid #2563eb;
+}
+QDialog QLineEdit:disabled, QDialog QComboBox:disabled, QDialog QPlainTextEdit:disabled {
+  color: #6b7686;
+  border-color: #b4bdca;
+  background: #f1f4f8;
+}
+QDialog QCheckBox {
+  color: #171c24;
+}
+QDialog QCheckBox::indicator {
+  width: 14px;
+  height: 14px;
+  border: 1px solid #7b8798;
+  background: #ffffff;
+  border-radius: 3px;
+}
+QDialog QCheckBox::indicator:checked {
+  background: #2563eb;
+  border-color: #1d4ed8;
+}
+QDialog QPushButton {
+  background: #ffffff;
+  color: #171c24;
+  border: 1px solid #7b8798;
+  border-radius: 6px;
+  padding: 4px 14px;
+  min-height: 22px;
+}
+QDialog QPushButton:hover {
+  background: #eef2f7;
+  border-color: #5b6778;
+}
+QDialog QPushButton:default {
+  background: #2563eb;
+  color: #ffffff;
+  border: 1px solid #1d4ed8;
+  font-weight: 600;
+}
+QDialog QPushButton:disabled {
+  color: #8a94a3;
+  border-color: #c5cedb;
 }
 QLabel#error {
   background: #fef2f2;

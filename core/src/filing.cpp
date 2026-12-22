@@ -28,7 +28,8 @@ bool is_married(FilingStatus s) { return s == FilingStatus::MarriedJoint || s ==
 
 std::string threshold_column(const Filing& filing) {
   if (filing.lived_with_spouse && filing.status != FilingStatus::MarriedSeparate) {
-    throw std::invalid_argument("lived_with_spouse applies only to married filing separately (status is " +
+    throw std::invalid_argument("lived_with_spouse is only valid for mfs (Married Filing Separately) and should be "
+                                "omitted/unset for mfj and other filing statuses (status is " +
                                 status_key(filing.status) + ")");
   }
   switch (filing.status) {
