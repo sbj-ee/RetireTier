@@ -116,6 +116,7 @@ json year_json(const PlanYear& y) {
          {"estate_taxable", cents(y.estate_taxable)},
          {"estate_adjusted_taxable_gifts", cents(y.estate_adjusted_taxable_gifts)},
          {"estate_tax", cents(y.estate_tax)},
+         {"estate_tax_on_ird", cents(y.estate_tax_on_ird)},
          {"taxable_gifts", cents(y.taxable_gifts)},
          {"federal_rules", y.federal_rules},
          {"state_rules", y.state_rules},
@@ -166,6 +167,7 @@ json year_json(const PlanYear& y) {
 
 json heir_estate_json(const HeirEstateSummary& h) {
   return {{"traditional", cents(h.traditional)},
+          {"ird_deduction", cents(h.ird_deduction)},
           {"traditional_heir_tax", cents(h.traditional_heir_tax)},
           {"traditional_after_tax", cents(h.traditional_after_tax)},
           {"roth", cents(h.roth)},
@@ -227,6 +229,7 @@ json plan_json(const NamedPlan& np, const PlanResult& r) {
            {"mortgage", cents(r.ending_mortgage_balance)},
            {"estate", cents(r.ending_estate)},
            {"estate_tax", cents(r.ending_estate_tax)},
+           {"estate_tax_on_ird", cents(r.ending_estate_tax_on_ird)},
            {"estate_charity", cents(r.ending_estate_charity)},
            {"after_tax", r.ending_after_tax ? cents(*r.ending_after_tax) : json(nullptr)}}},
          {"ending_traditional_tax_rate",

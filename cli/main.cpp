@@ -859,6 +859,9 @@ void print_heir_estate(const retiretier::Plan& plan, const retiretier::PlanResul
   std::cout << "  after-tax estate to heirs: " << h.net_after_tax_estate.to_string() << " (gross ending "
             << h.gross_ending.to_string() << "; traditional " << h.traditional.to_string() << " less heir tax "
             << h.traditional_heir_tax.to_string() << " at " << rate;
+  if (h.ird_deduction > retiretier::Money{}) {
+    std::cout << " after deducting " << h.ird_deduction.to_string() << " of estate tax (IRC 691(c))";
+  }
   if (h.estate_tax > retiretier::Money{}) std::cout << "; less estate tax " << h.estate_tax.to_string();
   if (h.charity > retiretier::Money{}) std::cout << "; less charity " << h.charity.to_string();
   std::cout << ")\n";

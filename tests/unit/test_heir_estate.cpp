@@ -171,6 +171,7 @@ TEST_CASE("heir estate: report JSON and self-contained HTML report", "[heir][rep
   const HeirEstateSummary h = heir_estate(plan, r);
   CHECK(j["net_after_tax_estate"].get<std::int64_t>() == h.net_after_tax_estate.cents());
   CHECK(j["traditional_heir_tax"].get<std::int64_t>() == h.traditional_heir_tax.cents());
+  CHECK(j["ird_deduction"].get<std::int64_t>() == h.ird_deduction.cents());
   CHECK(j["heir_marginal_rate"] == "0.24");
   CHECK(j["heir_rate_is_default"] == true);
   REQUIRE(data["real"]["plans"][0].contains("heir_estate"));
@@ -220,4 +221,22 @@ TEST_CASE("heir estate: the accounts' share of estate tax and charity comes out"
   // No estate figured (no rules): nothing.
   r.ending_estate = Money{};
   CHECK(heir_estate(plan, r).estate_tax == Money{});
+}
+
+TEST_CASE("heir estate: the IRC 691(c) deduction comes off the traditional balance", "[heir][estate]") {
+  Plan plan = plan_from_json(base_doc());
+  plan.heir_marginal_rate = Decimal::parse("0.32");
+  PlanResult r = endings(Money::dollars(2'000'000), Money{}, Money{}, Money{}, Money{});
+  r.ending_estate = Money::dollars(20'000'000);
+  r.ending_estate_tax = Money::dollars(2'000'000);
+  r.ending_estate_tax_on_ird = Money::dollars(800'000);
+  HeirEstateSummary h = heir_estate(plan, r);
+  CHECK(h.ird_deduction == Money::dollars(800'000));
+  CHECK(h.traditional_heir_tax == Money::dollars(384'000));  // (2,000,000 - 800,000) x 32%
+  CHECK(h.traditional_after_tax == Money::dollars(1'616'000));
+  // Never more than the balance.
+  r.ending_estate_tax_on_ird = Money::dollars(3'000'000);
+  h = heir_estate(plan, r);
+  CHECK(h.ird_deduction == Money::dollars(2'000'000));
+  CHECK(h.traditional_heir_tax == Money{});
 }

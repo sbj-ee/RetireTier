@@ -1351,8 +1351,16 @@ CalculationExplanation explain_summary_metric(const Plan& plan, const PlanResult
           "here as one liquidation at that rate, without growth or spreading over the 10 years. Qualified inherited "
           "Roth distributions are tax-free, and taxable brokerage gets a step-up in basis at death.";
       ex.steps.push_back({"Ending traditional", format_usd(h.traditional), "Pre-tax"});
+      if (h.ird_deduction > Money{}) {
+        ex.steps.push_back({"Estate tax on the traditional balance", format_usd(h.ird_deduction),
+                            "IRC 691(c): the estate tax less the tax figured without the traditional balance; heirs "
+                            "deduct it (an itemized deduction, IRC 67(b)(7)) from the income they take out"});
+      }
       ex.steps.push_back({"Heir tax on traditional at " + h.heir_marginal_rate.to_string(),
-                          format_usd(h.traditional_heir_tax), "Traditional x heir marginal rate, rounded to the cent"});
+                          format_usd(h.traditional_heir_tax),
+                          h.ird_deduction > Money{}
+                              ? "(Traditional - estate tax on it) x heir marginal rate, rounded to the cent"
+                              : "Traditional x heir marginal rate, rounded to the cent"});
       ex.steps.push_back({"Traditional after heir tax", format_usd(h.traditional_after_tax), ""});
       ex.steps.push_back({"Ending Roth", format_usd(h.roth), "Tax-free to heirs (IRC 408A(d))"});
       ex.steps.push_back({"Ending brokerage", format_usd(h.brokerage),

@@ -101,7 +101,7 @@ PlanResult to_base_year_dollars(const Plan& plan, const PlanResult& result, cons
     }
     for (Money* m : {&y.cash_end, &y.brokerage_end, &y.brokerage_basis_end, &y.mortgage_balance_end, &y.estate, &y.estate_exclusion,
                      &y.estate_deductions, &y.estate_charity, &y.estate_taxable, &y.estate_adjusted_taxable_gifts,
-                     &y.estate_tax,
+                     &y.estate_tax, &y.estate_tax_on_ird,
                      &y.capital_loss_carryover_next.short_term,
                      &y.capital_loss_carryover_next.long_term, &y.capital_loss_carryover_next.wi_short_term,
                      &y.capital_loss_carryover_next.wi_long_term}) {
@@ -142,7 +142,7 @@ PlanResult to_base_year_dollars(const Plan& plan, const PlanResult& result, cons
   const int last = plan.end_year;
   for (Money* m : {&r.ending_traditional, &r.ending_roth, &r.ending_cash, &r.ending_brokerage,
                    &r.ending_brokerage_basis, &r.ending_mortgage_balance, &r.ending_estate,
-                   &r.ending_estate_tax, &r.ending_estate_charity}) {
+                   &r.ending_estate_tax, &r.ending_estate_tax_on_ird, &r.ending_estate_charity}) {
     *m = d.end_of_year(*m, last);
   }
   if (r.ending_after_tax) r.ending_after_tax = d.end_of_year(*r.ending_after_tax, last);

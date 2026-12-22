@@ -77,8 +77,8 @@ Estate (plan-format.md, Federal estate tax):
       (IRC 2035(b))
 - [ ] Gifts of future interests, gifts to a spouse who isn't a US citizen,
       and 529 five-year election
-- [ ] The IRC 691(c) deduction for heirs of estate tax on inherited
-      traditional money
+- [x] The IRC 691(c) deduction for heirs of estate tax on inherited
+      traditional money (plan-format.md, "After-tax estate to heirs")
 - [ ] Bequests to the spouse other than everything (a credit shelter trust)
 - [ ] State estate and inheritance taxes outside the modeled states
 
