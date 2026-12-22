@@ -126,6 +126,17 @@ live views while keeping the dialog open) or **OK** (saves and closes);
 clicking **Cancel** discards any unapplied edits since opening the dialog or
 since the last **Apply**:
 
+Some fields need others: filling a tax bracket needs the bracket, a Social
+Security PIA needs a claiming age (and, for a couple, both for each person).
+When a change needs something more, the form keeps it and marks each field
+still needed **(required)**, or **(clear this)** when the new value replaces
+an old one. The message above the tabs lists them, with the person and the
+tab when they are elsewhere. Picking from a list moves the cursor to the
+field it needs. Everything is saved together once the last one is filled in;
+until then **Apply** and **OK** take you to what is missing. Setting the
+first field back, or **Cancel**, drops the change. An asterisk marks fields the
+plan's current choices require.
+
 The **Plan** tab's Deductions section also has a row for each of the 5 years
 before the plan's first year, **Carryover from** that year: gifts to charity
 made then that your last return carries over

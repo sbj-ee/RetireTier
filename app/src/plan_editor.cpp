@@ -368,8 +368,8 @@ void PlanEditor::show_message(const QString& text, bool error) {
 }
 
 void PlanEditor::update_dirty() {
-  bool now_dirty = false;
-  if (text_) {
+  bool now_dirty = text_ && has_held_edits();
+  if (text_ && !now_dirty) {
     for (const auto& f : fields_) {
       if (auto* line = qobject_cast<QLineEdit*>(f.widget)) {
         if (line->isReadOnly()) continue;
@@ -442,6 +442,7 @@ void PlanEditor::clear_sensitive_state(bool emit_signals) {
     staged_baseline_.reset();
   }
   staged_mode_ = false;
+  clear_held();
   if (passphrase_) {
     passphrase_->clear();
     passphrase_.reset();
@@ -506,6 +507,7 @@ std::optional<std::string> PlanEditor::seal_dirty_fields_for_lock() const {
       field_map[f.key.toStdString()] = le->text().toStdString();
     }
   }
+  for (const auto& [key, typed] : held_) field_map[key.toStdString()] = typed.toStdString();
   if (field_map.empty()) return std::nullopt;
   draft["fields"] = std::move(field_map);
   std::string raw = draft.dump();
@@ -525,8 +527,22 @@ void PlanEditor::restore_dirty_fields_from_lock(const std::string& envelope, con
     if (Field* f = field(QString::fromStdString(it.key())); f != nullptr) {
       if (auto* le = qobject_cast<QLineEdit*>(f->widget)) {
         le->setText(QString::fromStdString(it.value().get<std::string>()));
+      } else {  // a choice held for the fields it needs
+        held_[f->key] = QString::fromStdString(it.value().get<std::string>());
       }
     }
+  }
+  if (!held_.empty()) {
+    // fill() would put the saved text back in the line edits, so set the
+    // held choices here.
+    for (const auto& [key, typed] : held_) {
+      const Field* f = field(key);
+      if (auto* combo = f ? qobject_cast<QComboBox*>(f->widget) : nullptr) {
+        combo->setCurrentIndex(static_cast<int>(f->choices.indexOf(typed)));
+      }
+    }
+    show_needs();
+    show_held_message();
   }
   update_dirty();
 }
@@ -556,6 +572,7 @@ void PlanEditor::load(const QString& path) {
   }
   path_ = path;
   encrypted_ = was_encrypted;
+  clear_held();
   try {
     std::string content_str(content_buf.as_string_view());
     content_buf.clear();
@@ -1646,11 +1663,16 @@ void PlanEditor::add(QFormLayout* form, QWidget* parent, const QString& label, c
   }
   f.widget->setObjectName(key);
   if (!tip.isEmpty()) f.widget->setToolTip(tip);
+  QWidget* row = f.widget;
   if (by_year && kind == Kind::Money) {
     add_by_year_button(form, parent, label, f.widget, key, false);
+    row = f.widget->parentWidget();
   } else {
     form->addRow(label, f.widget);
   }
+  f.label = qobject_cast<QLabel*>(form->labelForField(row));
+  f.label_text = label;
+  if (const auto* line = qobject_cast<QLineEdit*>(f.widget)) f.placeholder = line->placeholderText();
   fields_.push_back(std::move(f));
 }
 
@@ -1684,7 +1706,7 @@ void PlanEditor::add_variant_field(QFormLayout* form, QWidget* parent, const QSt
       const VariantField* x = variant_field(patch_key);
       if (idx < 0 || !x) return;
       auto* le = qobject_cast<QLineEdit*>(x->widget);
-      if (le->text() == shown_variant_field(idx, *x)) return;
+      if (le->text() == shown_variant_field(idx, *x) && !held_variant_.count(patch_key)) return;
       edit_variant_field(idx, patch_key, le->text());
     });
     connect(line, &QLineEdit::textEdited, this, [this] {
@@ -1693,11 +1715,16 @@ void PlanEditor::add_variant_field(QFormLayout* form, QWidget* parent, const QSt
   }
   vf.widget->setObjectName(QStringLiteral("variant_patch/") + patch_key);
   if (!tip.isEmpty()) vf.widget->setToolTip(tip);
+  QWidget* row = vf.widget;
   if (by_year && kind == Kind::Money) {
     add_by_year_button(form, parent, label, vf.widget, patch_key, true);
+    row = vf.widget->parentWidget();
   } else {
     form->addRow(label, vf.widget);
   }
+  vf.label = qobject_cast<QLabel*>(form->labelForField(row));
+  vf.label_text = label;
+  if (const auto* line = qobject_cast<QLineEdit*>(vf.widget)) vf.placeholder = line->placeholderText();
   variant_fields_.push_back(std::move(vf));
 }
 
@@ -1799,7 +1826,8 @@ void PlanEditor::fill() {
   for (auto& f : fields_) {
     if (f.years_before_start > 0) place_carryover(f);
     if (f.plan_year > 0) place_planned_sale(f);
-    const QString t = shown(f);
+    const auto held = held_.find(f.key);
+    const QString t = held != held_.end() ? held->second : shown(f);
     if (auto* combo = qobject_cast<QComboBox*>(f.widget)) {
       int i = static_cast<int>(f.choices.indexOf(t));
       if (i < 0) {  // a value the form doesn't list: show it as it is
@@ -1830,6 +1858,7 @@ void PlanEditor::fill() {
   fill_variants();
   filling_ = false;
   update_lived_with_spouse_controls();
+  show_needs();
   update_dirty();
 }
 
@@ -1917,6 +1946,8 @@ void PlanEditor::fill_selected_variant() {
   filling_ = true;
   const int idx = selected_variant();
   const bool valid = text_ && idx >= 0 && idx < variant_count();
+  if (idx != held_variant_index_) held_variant_.clear();
+  held_variant_index_ = idx;
   variant_box_->setEnabled(valid);
   if (variant_dup_) variant_dup_->setEnabled(valid);
   if (variant_remove_) variant_remove_->setEnabled(valid);
@@ -1937,6 +1968,7 @@ void PlanEditor::fill_selected_variant() {
     variant_patch_saved_.clear();
     if (variant_patch_) variant_patch_->clear();
     filling_ = prev_filling;
+    show_needs();
     update_dirty();
     return;
   }
@@ -1948,7 +1980,8 @@ void PlanEditor::fill_selected_variant() {
     variant_name_->setStyleSheet({});
   }
   for (auto& vf : variant_fields_) {
-    const QString t = shown_variant_field(idx, vf);
+    const auto held = held_variant_.find(vf.patch_key);
+    const QString t = held != held_variant_.end() ? held->second : shown_variant_field(idx, vf);
     if (auto* combo = qobject_cast<QComboBox*>(vf.widget)) {
       int ci = static_cast<int>(vf.choices.indexOf(t));
       if (ci < 0) {
@@ -1970,6 +2003,7 @@ void PlanEditor::fill_selected_variant() {
   variant_patch_saved_ = QString::fromStdString(patch.dump(2));
   if (variant_patch_) variant_patch_->setPlainText(variant_patch_saved_);
   filling_ = prev_filling;
+  show_needs();
   update_dirty();
 }
 
@@ -2097,7 +2131,8 @@ std::optional<json> PlanEditor::parse_typed_value(const QString& label, Kind kin
 bool PlanEditor::commit_doc(JsonText next, const QString& success_message) {
   if (!text_) return false;
   try {
-    (void)plans_from_json(next.value());  // the whole plan, variants included, must still read
+    // The whole plan, variants included, must still read.
+    if (!merge_held(next)) (void)plans_from_json(next.value());
   } catch (const std::exception& e) {
     show_message(tr("Not saved: %1").arg(QString::fromUtf8(e.what())), true);
     return false;
@@ -2122,6 +2157,255 @@ bool PlanEditor::commit_doc(JsonText next, const QString& success_message) {
   return true;
 }
 
+std::optional<json> PlanEditor::parse_field(const Field& f, const QString& typed, QString* error) const {
+  return parse_typed_value(f.label_text.isEmpty() ? f.key : f.label_text, f.kind, f.optional, typed, error);
+}
+
+void PlanEditor::apply_edit(JsonText& next, const Field& f, const std::optional<json>& value) const {
+  // lived_with_spouse is meaningful only for mfs: changing the plan's
+  // filing status away from mfs clears it in the same edit, so the plan
+  // never trips the core validation error.
+  if (f.key == QLatin1String("filing_status") && value && value->is_string() &&
+      value->get<std::string>() != "mfs") {
+    next.remove({std::string("lived_with_spouse")});
+  }
+  // Wisconsin's carryover starts as a copy of the federal one, so the
+  // years the form showed greyed stay as they were.
+  if (f.wisconsin && !next.find(kWisconsinCarryover)) {
+    const json* federal = next.find(kFederalCarryover);
+    next.set(kWisconsinCarryover, federal && federal->is_object() ? *federal : json::object());
+  }
+  if (value) {
+    next.set(f.path, *value);
+  } else {
+    next.remove(f.path);
+    if (f.path.size() == 2 && std::holds_alternative<std::string>(f.path[0])) {
+      const std::string& parent_key = std::get<std::string>(f.path[0]);
+      if (should_prune_empty_top_level(parent_key)) {
+        const json* parent_val = next.find({parent_key});
+        if (parent_val && parent_val->is_object() && parent_val->empty()) {
+          next.remove({parent_key});
+        }
+      }
+    }
+    // The last field of an object cleared (a carryover's last year, the
+    // brokerage account's last field): drop the empty object too, so
+    // the file says there is none. An empty Wisconsin carryover stays
+    // while there is a federal one: it means none, where leaving it out
+    // would mean the federal amounts.
+    const JsonPath parent(f.path.begin(), f.path.end() - 1);
+    const json* federal = next.find(kFederalCarryover);
+    const bool keep = f.wisconsin && federal && federal->is_object() && !federal->empty();
+    if (!parent.empty() && !keep) {
+      if (const json* p = next.find(parent); p && p->is_object() && p->empty()) next.remove(parent);
+    }
+  }
+}
+
+void PlanEditor::apply_variant_edit(JsonText& next, int index, const QString& patch_key,
+                                    const std::optional<json>& value) const {
+  const JsonPath p = variant_patch_path(index, patch_key);
+  if (value) {
+    next.set(p, *value);
+    return;
+  }
+  next.remove(p);
+  // If a nested object inside patch (e.g. conversions) became empty, prune it.
+  if (p.size() > 4) {
+    const JsonPath sub_parent(p.begin(), p.end() - 1);
+    const json* sub = next.find(sub_parent);
+    if (sub && sub->is_object() && sub->empty()) next.remove(sub_parent);
+  }
+}
+
+void PlanEditor::apply_held(JsonText& next) const {
+  for (const auto& [key, typed] : held_) {
+    const Field* f = field(key);
+    QString err;
+    const auto value = f ? parse_field(*f, typed, &err) : std::nullopt;
+    if (f && err.isEmpty()) apply_edit(next, *f, value);
+  }
+}
+
+void PlanEditor::apply_held_variant(JsonText& next) const {
+  for (const auto& [key, typed] : held_variant_) {
+    const VariantField* vf = variant_field(key);
+    QString err;
+    const auto value = vf ? parse_typed_value(vf->label_text, vf->kind, true, typed, &err) : std::nullopt;
+    if (vf && err.isEmpty()) apply_variant_edit(next, held_variant_index_, key, value);
+  }
+}
+
+bool PlanEditor::merge_held(JsonText& next) {
+  if (held_.empty()) return false;
+  try {
+    JsonText with = next;
+    apply_held(with);
+    (void)plans_from_json(with.value());
+    next = std::move(with);
+  } catch (const std::exception&) {
+    return false;
+  }
+  held_.clear();
+  return true;
+}
+
+void PlanEditor::clear_held() {
+  held_.clear();
+  held_variant_.clear();
+  missing_.clear();
+  missing_variant_.clear();
+}
+
+QStringList PlanEditor::missing_fields() const {
+  QStringList keys;
+  for (const PlanNeed& n : missing_) keys << n.key;
+  return keys;
+}
+
+QStringList PlanEditor::missing_variant_fields() const {
+  QStringList keys;
+  for (const PlanNeed& n : missing_variant_) keys << n.key;
+  return keys;
+}
+
+namespace {
+
+// How a field's label and box show what the plan needs of it. The words
+// carry it, so it does not rest on the color.
+enum class Mark { None, Required, Missing, Clear };
+
+void mark_field(QWidget* widget, QLabel* label, const QString& label_text, const QString& placeholder, Mark mark) {
+  const bool stands_out = mark == Mark::Missing || mark == Mark::Clear;
+  if (label) {
+    label->setText(mark == Mark::Missing    ? PlanEditor::tr("%1 (required)").arg(label_text)
+                   : mark == Mark::Clear    ? PlanEditor::tr("%1 (clear this)").arg(label_text)
+                   : mark == Mark::Required ? PlanEditor::tr("%1 *").arg(label_text)
+                                            : label_text);
+    label->setStyleSheet(stands_out ? QStringLiteral("QLabel { color: #c2660a; font-weight: bold; }") : QString());
+  }
+  if (auto* line = qobject_cast<QLineEdit*>(widget)) {
+    line->setPlaceholderText(mark == Mark::Missing ? PlanEditor::tr("required") : placeholder);
+    if (stands_out) {
+      line->setStyleSheet(QStringLiteral("QLineEdit { border: 2px solid #c2660a; }"));
+    } else if (line->styleSheet().contains(QStringLiteral("#c2660a"))) {
+      line->setStyleSheet({});
+    }
+  }
+}
+
+}  // namespace
+
+void PlanEditor::show_needs() {
+  missing_.clear();
+  missing_variant_.clear();
+  if (!text_) return;
+
+  std::vector<PlanNeed> needs;
+  try {
+    JsonText with = *text_;
+    apply_held(with);
+    needs = plan_needs(with.value());
+  } catch (const std::exception&) {
+    needs.clear();
+  }
+  for (Field& f : fields_) {
+    // Carryover and planned sale rows name their own labels, and nothing needs them.
+    if (f.years_before_start > 0 || f.plan_year > 0) continue;
+    const auto n = std::find_if(needs.begin(), needs.end(), [&](const PlanNeed& x) { return x.key == f.key; });
+    Mark mark = Mark::None;
+    if (n != needs.end()) {
+      if (!n->met && !held_.empty()) {
+        mark = n->clear ? Mark::Clear : Mark::Missing;
+        missing_.push_back(*n);
+      } else if (!n->clear) {
+        mark = Mark::Required;
+      }
+    }
+    mark_field(f.widget, f.label, f.label_text, f.placeholder, mark);
+  }
+
+  std::vector<PlanNeed> variant_needs;
+  const int idx = selected_variant();
+  if (!held_variant_.empty() && idx == held_variant_index_ && idx >= 0 && idx < variant_count()) {
+    try {
+      JsonText with = *text_;
+      apply_held_variant(with);
+      json merged = with.value();
+      const json variant = merged["variants"][static_cast<std::size_t>(idx)];
+      merged.erase("variants");
+      if (variant.contains("patch")) merged.merge_patch(variant["patch"]);
+      variant_needs = plan_needs(merged);
+    } catch (const std::exception&) {
+      variant_needs.clear();
+    }
+  }
+  for (VariantField& vf : variant_fields_) {
+    const auto n = std::find_if(variant_needs.begin(), variant_needs.end(),
+                                [&](const PlanNeed& x) { return x.key == vf.patch_key && !x.met; });
+    const bool missing = n != variant_needs.end();
+    if (missing) missing_variant_.push_back(*n);
+    mark_field(vf.widget, vf.label, vf.label_text, vf.placeholder,
+               !missing ? Mark::None : (n->clear ? Mark::Clear : Mark::Missing));
+  }
+}
+
+QString PlanEditor::place_of(const Field& f) const {
+  QStringList where;
+  if (f.key.startsWith(QStringLiteral("people/")) && people_ > 1) {
+    const QString name = field_text(f.key.section(QLatin1Char('/'), 0, 1) + QStringLiteral("/name"));
+    if (!name.isEmpty()) where << name;
+  }
+  for (int i = 0; i < tabs_->count(); ++i) {
+    if (i != tabs_->currentIndex() && tabs_->widget(i)->isAncestorOf(f.widget)) {
+      where << tr("%1 tab").arg(tabs_->tabText(i));
+    }
+  }
+  return where.isEmpty() ? f.label_text : tr("%1 (%2)").arg(f.label_text, where.join(QStringLiteral(", ")));
+}
+
+void PlanEditor::show_held_message(const QString& problem) {
+  QStringList fill_in, clear;
+  QString cause;
+  for (const PlanNeed& n : missing_) {
+    const Field* f = field(n.key);
+    if (!f) continue;
+    (n.clear ? clear : fill_in) << place_of(*f);
+    if (const Field* c = field(n.cause); c && cause.isEmpty()) cause = c->label_text;
+  }
+  for (const PlanNeed& n : missing_variant_) {
+    const VariantField* vf = variant_field(n.key);
+    if (!vf) continue;
+    (n.clear ? clear : fill_in) << vf->label_text;
+    if (const VariantField* c = variant_field(n.cause); c && cause.isEmpty()) cause = c->label_text;
+  }
+  if (fill_in.isEmpty() && clear.isEmpty()) {
+    show_message(problem.isEmpty() ? tr("Not saved yet.") : tr("Not saved: %1").arg(problem), true);
+    return;
+  }
+  QStringList parts{tr("Not saved yet.")};
+  if (!fill_in.isEmpty()) {
+    const QString fields = fill_in.join(QStringLiteral(", "));
+    parts << (cause.isEmpty() ? tr("Still needed: %1.").arg(fields) : tr("\"%1\" also needs: %2.").arg(cause, fields));
+  }
+  if (!clear.isEmpty()) {
+    const QString fields = clear.join(QStringLiteral(", "));
+    parts << (cause.isEmpty() ? tr("Clear: %1.").arg(fields) : tr("\"%1\" replaces, so clear: %2.").arg(cause, fields));
+  }
+  message_->setText(parts.join(QLatin1Char(' ')));
+  message_->setProperty("error", false);
+  message_->setStyleSheet(QStringLiteral("QLabel { color: #c2660a; font-weight: bold; }"));
+}
+
+void PlanEditor::go_to(QWidget* field_widget) {
+  for (int i = 0; i < tabs_->count(); ++i) {
+    if (!tabs_->widget(i)->isAncestorOf(field_widget)) continue;
+    tabs_->setCurrentIndex(i);
+    if (auto* scroll = qobject_cast<QScrollArea*>(tabs_->widget(i))) scroll->ensureWidgetVisible(field_widget);
+  }
+  field_widget->setFocus(Qt::OtherFocusReason);
+}
+
 bool PlanEditor::commit(Field& f) {
   if (filling_ || !text_) return true;
   QString typed;
@@ -2134,8 +2418,19 @@ bool PlanEditor::commit(Field& f) {
     if (line->isReadOnly()) return true;
     typed = line->text().trimmed();
   }
+  const bool was_held = held_.erase(f.key) > 0;
   if (typed == shown(f)) {
     if (line) line->setStyleSheet({});
+    if (was_held) {
+      // Back to the saved value. What is still held may be complete now.
+      if (!commit_doc(*text_, tr("Saved the changes that were waiting"))) return false;
+      fill();
+      if (held_.empty()) {
+        show_message(tr("%1 is back to its saved value.").arg(f.label_text), false);
+      } else {
+        show_held_message();
+      }
+    }
     update_dirty();
     return true;
   }
@@ -2152,52 +2447,48 @@ bool PlanEditor::commit(Field& f) {
   };
 
   QString parse_err;
-  const std::optional<json> value = parse_typed_value(f.key, f.kind, f.optional, typed, &parse_err);
+  const std::optional<json> value = parse_field(f, typed, &parse_err);
   if (!parse_err.isEmpty()) return refuse(parse_err);
 
+  // One of several fields the held edits wait for is held with them, so
+  // they are saved (and undone) as one change.
+  const bool awaited = std::any_of(missing_.begin(), missing_.end(), [&](const PlanNeed& n) { return n.key == f.key; });
   JsonText next = *text_;
   try {
-    // lived_with_spouse is meaningful only for mfs: changing the plan's
-    // filing status away from mfs clears it in the same edit, so the plan
-    // never trips the core validation error.
-    if (f.key == QLatin1String("filing_status") && value && value->is_string() &&
-        value->get<std::string>() != "mfs") {
-      next.remove({std::string("lived_with_spouse")});
-    }
-    // Wisconsin's carryover starts as a copy of the federal one, so the
-    // years the form showed greyed stay as they were.
-    if (f.wisconsin && !next.find(kWisconsinCarryover)) {
-      const json* federal = next.find(kFederalCarryover);
-      next.set(kWisconsinCarryover, federal && federal->is_object() ? *federal : json::object());
-    }
-    if (value) {
-      next.set(f.path, *value);
-    } else {
-      next.remove(f.path);
-      if (f.path.size() == 2 && std::holds_alternative<std::string>(f.path[0])) {
-        const std::string& parent_key = std::get<std::string>(f.path[0]);
-        if (should_prune_empty_top_level(parent_key)) {
-          const json* parent_val = next.find({parent_key});
-          if (parent_val && parent_val->is_object() && parent_val->empty()) {
-            next.remove({parent_key});
-          }
-        }
+    apply_edit(next, f, value);
+    // The whole plan, variants included, must still read: with the edits
+    // held for this one if it completes them, or on its own.
+    if (!merge_held(next)) {
+      if (awaited && !held_.empty()) {
+        JsonText with = next;
+        apply_held(with);
+        (void)plans_from_json(with.value());  // throws: merge_held just refused it
       }
-      // The last field of an object cleared (a carryover's last year, the
-      // brokerage account's last field): drop the empty object too, so
-      // the file says there is none. An empty Wisconsin carryover stays
-      // while there is a federal one: it means none, where leaving it out
-      // would mean the federal amounts.
-      const JsonPath parent(f.path.begin(), f.path.end() - 1);
-      const json* federal = next.find(kFederalCarryover);
-      const bool keep = f.wisconsin && federal && federal->is_object() && !federal->empty();
-      if (!parent.empty() && !keep) {
-        if (const json* p = next.find(parent); p && p->is_object() && p->empty()) next.remove(parent);
-      }
+      (void)plans_from_json(next.value());
     }
-    (void)plans_from_json(next.value());  // the whole plan, variants included, must still read
   } catch (const std::exception& e) {
-    return refuse(tr("Not saved: %1").arg(QString::fromUtf8(e.what())));
+    const QString problem = QString::fromUtf8(e.what());
+    if (!in_plan_needs(f.key)) return refuse(tr("Not saved: %1").arg(problem));
+    // Keep it in the form if it waits on other fields.
+    const bool others = !held_.empty();
+    held_[f.key] = typed;
+    show_needs();
+    if (missing_.empty() && !others) {
+      held_.erase(f.key);
+      show_needs();
+      return refuse(tr("Not saved: %1").arg(problem));
+    }
+    if (line) line->setStyleSheet({});
+    show_needs();
+    show_held_message(problem);
+    update_dirty();
+    // From a list, go on to the field it needs. Leaving a text field already
+    // moves the focus to where the user chose.
+    if (!line && isVisible() && !missing_.empty()) {
+      const Field* first = field(missing_.front().key);
+      if (first && tabs_->currentWidget()->isAncestorOf(first->widget)) go_to(first->widget);
+    }
+    return false;
   }
   const std::string before = text_->text();
   if (staged_mode_) {
@@ -2230,6 +2521,17 @@ bool PlanEditor::commit_pending() {
       }
     }
   }
+  // Held edits still wait on something: show what, and go there.
+  const auto still_held = [&](QWidget* first) {
+    show_held_message(message_->text().section(QStringLiteral("Not saved: "), 1));
+    if (first && isVisible()) go_to(first);
+    update_dirty();
+    return false;
+  };
+  if (!held_.empty()) {
+    const Field* first = missing_.empty() ? nullptr : field(missing_.front().key);
+    return still_held(first ? first->widget : nullptr);
+  }
   const int idx = selected_variant();
   if (idx >= 0 && idx < variant_count()) {
     const auto& v = text_->value()["variants"][static_cast<std::size_t>(idx)];
@@ -2243,6 +2545,10 @@ bool PlanEditor::commit_pending() {
           if (!edit_variant_field(idx, vf.patch_key, line->text())) all_ok = false;
         }
       }
+    }
+    if (!held_variant_.empty()) {
+      const VariantField* first = missing_variant_.empty() ? nullptr : variant_field(missing_variant_.front().key);
+      return still_held(first ? first->widget : nullptr);
     }
     if (variant_patch_ && variant_patch_->toPlainText() != variant_patch_saved_) {
       try {
@@ -2265,6 +2571,7 @@ bool PlanEditor::commit_pending() {
 
 void PlanEditor::revert_pending() {
   if (!text_) return;
+  clear_held();
   fill();
   show_message(tr("Reverted unsaved changes."), false);
 }
@@ -2309,6 +2616,7 @@ bool PlanEditor::apply_staged() {
 void PlanEditor::discard_staged() {
   const bool was_staged = staged_mode_;
   staged_mode_ = false;
+  clear_held();
   if (was_staged && staged_baseline_) {
     try {
       auto restored = std::make_unique<JsonText>(std::string(*staged_baseline_));
@@ -2595,6 +2903,7 @@ bool PlanEditor::duplicate_variant(int index) {
 
 bool PlanEditor::remove_variant(int index) {
   if (!text_ || index < 0 || index >= variant_count()) return false;
+  held_variant_.clear();
   JsonText next = *text_;
   try {
     next.remove({std::string("variants"), static_cast<std::size_t>(index)});
@@ -2645,6 +2954,7 @@ bool PlanEditor::set_variant_patch(int index, const json& patch) {
     show_message(tr("Not saved: %1").arg(QString::fromUtf8(e.what())), true);
     return false;
   }
+  held_variant_.clear();  // the patch says it all
   return commit_doc(std::move(next), tr("Saved variant patch."));
 }
 
@@ -2669,23 +2979,55 @@ bool PlanEditor::edit_variant_field(int index, const QString& patch_key, const Q
     update_dirty();
     return false;
   }
+  if (index != held_variant_index_) held_variant_.clear();
+  held_variant_index_ = index;
+  held_variant_.erase(patch_key);
+  const bool others = !held_variant_.empty();
+  const auto reads = [](const JsonText& doc, QString* problem) {
+    try {
+      (void)plans_from_json(doc.value());
+      return true;
+    } catch (const std::exception& e) {
+      *problem = QString::fromUtf8(e.what());
+      return false;
+    }
+  };
   JsonText next = *text_;
-  const JsonPath p = variant_patch_path(index, patch_key);
+  QString problem;
   try {
-    if (val) {
-      next.set(p, *val);
-    } else {
-      next.remove(p);
-      // If a nested object inside patch (e.g. conversions) became empty, prune it.
-      if (p.size() > 4) {
-        JsonPath sub_parent(p.begin(), p.end() - 1);
-        const json* sub = next.find(sub_parent);
-        if (sub && sub->is_object() && sub->empty()) next.remove(sub_parent);
+    apply_variant_edit(next, index, patch_key, val);
+    JsonText with = next;
+    if (others) apply_held_variant(with);
+    if (others && reads(with, &problem)) {
+      held_variant_.clear();
+      next = std::move(with);
+    } else if (!reads(next, &problem)) {
+      // Keep it in the form if it waits on other fields.
+      if (index == selected_variant() && in_plan_needs(patch_key)) held_variant_[patch_key] = trimmed;
+      show_needs();
+      if (!held_variant_.empty() && (others || !missing_variant_.empty())) {
+        show_held_message(problem);
+        update_dirty();
+        if (qobject_cast<QComboBox*>(vf->widget) && isVisible() && !missing_variant_.empty()) {
+          go_to(variant_field(missing_variant_.front().key)->widget);
+        }
+        return false;
       }
+      held_variant_.clear();
+      if (qobject_cast<QComboBox*>(vf->widget)) fill_selected_variant();  // back to the saved choice
+      show_needs();
+      show_message(tr("Not saved: %1").arg(problem), true);
+      update_dirty();
+      return false;
     }
   } catch (const std::exception& e) {
     show_message(tr("Not saved: %1").arg(QString::fromUtf8(e.what())), true);
     return false;
+  }
+  if (next.text() == text_->text()) {  // back to the saved value
+    fill_selected_variant();
+    if (!held_variant_.empty()) show_held_message();
+    return true;
   }
   return commit_doc(std::move(next), tr("Saved variant %1.").arg(patch_key));
 }
@@ -2790,7 +3132,14 @@ bool PlanEditor::set_variant_yearly_amount(int index, const QString& patch_key, 
 
 bool PlanEditor::edit_yearly_amount(const QString& key, int variant) {
   if (!text_) return false;
-  if (dirty_ && !commit_pending()) return false;
+  if (dirty_ && !commit_pending()) {
+    // Held edits may be waiting for this very amount; anything else unsaved is refused.
+    const bool only_held = has_held_edits() && std::all_of(fields_.begin(), fields_.end(), [&](const Field& f) {
+      const auto* line = qobject_cast<QLineEdit*>(f.widget);
+      return !line || line->isReadOnly() || held_.count(f.key) || line->text() == shown(f);
+    });
+    if (!only_held) return false;
+  }
   const json current = variant >= 0 ? variant_yearly_amount(variant, key) : yearly_amount(key);
   if (!current.is_null() && !current.is_string() && !current.is_object()) return false;
   QString label = key;
@@ -2898,6 +3247,7 @@ void PlanEditor::undo() {
   if (undo_.empty() || !text_) return;
   const std::string target = undo_.back();
   if (!write_to(path_, target)) return;
+  clear_held();
   redo_.push_back(text_->text());
   undo_.pop_back();
   *text_ = JsonText(target);
@@ -2911,6 +3261,7 @@ void PlanEditor::redo() {
   if (redo_.empty() || !text_) return;
   const std::string target = redo_.back();
   if (!write_to(path_, target)) return;
+  clear_held();
   undo_.push_back(text_->text());
   redo_.pop_back();
   *text_ = JsonText(target);

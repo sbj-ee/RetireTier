@@ -6,6 +6,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **Edit Plan shows what a choice needs.** Choosing something that depends on another field (filling a tax bracket needs the bracket) used to be refused and set back. The form now keeps the choice, marks each field still needed as required (or to be cleared), moves to it, and saves them together once they are filled in. This also makes it possible to enter fields that need each other, such as a Social Security PIA and claiming age, which the form refused in either order. Variants work the same way.
+
 ## [0.25.0] - 2026-12-22
 
 ### Added
