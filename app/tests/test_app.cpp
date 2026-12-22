@@ -4179,6 +4179,27 @@ class AppTest : public QObject {
     QVERIFY(res.years.at(1).taxable_gifts == Money::dollars(40000));
   }
 
+  void editor_edits_lot_method_and_harvesting() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString plan_path = dir.filePath(QStringLiteral("plan.json"));
+    QVERIFY(QFile::copy(kSource + QStringLiteral("/docs/example-brokerage.json"), plan_path));
+    QFile::setPermissions(plan_path, QFile::ReadOwner | QFile::WriteOwner);
+    PlanEditor editor;
+    editor.load(plan_path);
+    QVERIFY(editor.edit(QStringLiteral("brokerage/lot_method"), QStringLiteral("hifo")));
+    QVERIFY(editor.edit(QStringLiteral("brokerage/harvest_losses"), QStringLiteral("5")));
+    QVERIFY(editor.edit(QStringLiteral("brokerage/harvest_gains"), QStringLiteral("true")));
+    const auto doc = read(plan_path);
+    QCOMPARE(QString::fromStdString(doc["brokerage"]["lot_method"].get<std::string>()), QStringLiteral("hifo"));
+    QCOMPARE(QString::fromStdString(doc["brokerage"]["harvest_losses"].get<std::string>()), QStringLiteral("0.05"));
+    QVERIFY(doc["brokerage"]["harvest_gains"].get<bool>());
+    const auto saved = plans_from_json(doc);
+    QVERIFY(saved[0].plan.brokerage->lot_method == retiretier::LotMethod::Hifo);
+    QVERIFY(saved[0].plan.brokerage->harvest.gains);
+    (void)run_plan(saved[0].plan, kRules.toStdString());
+  }
+
   void heir_estate_editor_summary_and_compare() {
     QTemporaryDir dir;
     const QString path = dir.filePath(QStringLiteral("heir-plan.json"));

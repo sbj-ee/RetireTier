@@ -56,12 +56,17 @@ CashflowSankey build_year_sankey(const PlanYear& y) {
   // Investment income (taxable + tax-exempt interest, ordinary dividends, and
   // any recurring capital gains not already accounted for by brokerage sales or
   // home sales).
-  const Money recurring_ltcg = positive(y.household.income.long_term_capital_gains - positive(y.realized_gain) -
-                                        positive(y.home_sale_gain_taxable));
+  // Harvests are sold and bought back: no cash moves, so their gains (and
+  // the sales' own) are left out of income here.
+  const Money recurring_ltcg =
+      positive(y.household.income.long_term_capital_gains - positive(y.realized_gain) -
+               positive(y.home_sale_gain_taxable) - positive(y.harvested_gain));
+  const Money recurring_stcg = positive(y.household.income.short_term_capital_gains -
+                                        positive(y.realized_short_term_gain));
   const Money interest_dividends = positive(y.household.income.taxable_interest) +
                                    positive(y.household.income.tax_exempt_interest) +
                                    positive(y.household.income.ordinary_dividends) + recurring_ltcg +
-                                   positive(y.household.income.short_term_capital_gains);
+                                   recurring_stcg;
 
   const Money brokerage_sale = positive(y.brokerage_sale);
 

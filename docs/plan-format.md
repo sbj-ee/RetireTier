@@ -85,9 +85,60 @@ The brokerage account (held jointly in a joint plan):
 | `price_return` | Annual growth of what is left after sales, dividends aside. |
 | `planned_sales` | `{"2026": "1000000"}`: the least to sell that year, at the start of the year (all of the account if it holds less), such as a concentrated position sold at once or spread over years. Spending can sell more; what it doesn't need goes to the cash account. `withdrawal_limits` don't hold it back. Compare a one-year sale with a spread one as variants: a large gain in one year can bring AMT (below), the 20% rate and the net investment income tax. |
 | `step_up_at_death` | Required with a `death_date`: `half` (the decedent's half steps up to value, joint tenancy in a common-law state, IRC 2040(b)), `full` (community property, including Wisconsin marital property, IRC 1014(b)(6)), or `none`. The step-up uses the account's value at the end of the year of death. |
+| `lot_method` | `average` (default), `fifo` or `hifo`: which lots a sale takes (below). |
+| `lots` | Optional tax lots held before `start_year`: `[{"acquired": 2012, "balance": "60000", "basis": "20000"}, ...]` (`basis` defaults to `balance`; `acquired` is a year before `start_year`). With lots, `balance` and `basis` are their totals: leave them out, or give the same totals. |
+| `harvest_losses` | Tax-loss harvesting at each year-end (below): a lot down by at least this share of its basis is sold (`"0"`: any loss). Unset: none. |
+| `harvest_gains` | `true`: tax-gain harvesting at each year-end in the 0% bracket (below). Default `false`. |
 
-A sale's basis is its share of the account's average basis, and every gain is
-long-term. A sale below basis realizes a long-term loss. Each year's gains
+### Lots, short-term gains and harvesting
+
+With `lot_method` `average` (the default), a sale's basis is its share of the
+account's average basis, and every gain is long-term, as before. With `fifo`
+a sale takes the oldest lots first; with `hifo` it takes the lots with the
+highest cost for their value first, which usually realizes the least gain
+(specific identification: you name the lots sold to the broker; IRS Pub. 550,
+"Identifying Stock or Bonds Sold"). Part of a lot sold takes its share of that
+lot's basis. Without `lots`, the account is one lot bought before the plan.
+Money put in during the plan (a life event's deposit) is a new lot, bought at
+the start of its year.
+
+The plan works in years, so purchases and sales are at the start of a year
+(sales for spending, deposits) or at its end (harvests). A lot is long-term
+when sold more than a year after it was bought (IRC 1222): a lot bought at
+the start of a year is long-term from the end of the next year, one bought at
+year-end from the start of the year after next; a lot in `lots` counts as
+bought at the start of its `acquired` year. A short-term gain is ordinary
+income; a short-term loss nets against short-term gains first (Schedule D).
+
+**Tax-loss harvesting** (`harvest_losses`): at each year-end, every lot whose
+loss is at least that share of its basis is sold, and the money put in a
+similar fund that isn't substantially identical, so the wash sale rule (IRC
+1091) doesn't disallow the loss. That is an assumption: buying the same
+security within 30 days before or after would disallow it. The loss counts in
+that year's taxes, short- or long-term by how long the lot was held; the new
+lot's basis is its value, and its holding period starts over. With `average`,
+the whole account is harvested when it is down by that share.
+
+**Tax-gain harvesting** (`harvest_gains`): at each year-end, long-term gains
+are realized and the money bought back at once (the wash sale rule is only for
+losses), as far as the household's taxable income stays within the 0%
+long-term capital gain bracket (IRC 1(h)(1)(B); `fed.capital_gains.zero_rate_max`)
+and, with a `fill_bracket` conversion, under its IRMAA or ACA cap. It comes
+after the year's conversion, so a conversion fills the bracket first. The
+lots with the most gain for their value go first; the basis rises by the
+gain, so later sales realize less. The gain is free of federal income tax,
+but it can raise Social Security taxation, state tax (Wisconsin taxes 70% of
+a long-term gain), IRMAA two years later and Marketplace premiums, and it
+uses up a capital loss carryover. Compare with and without it as variants.
+
+Neither harvest runs in the year of a death; that year-end, each lot steps
+up instead (`step_up_at_death`), and the survivor's lots count as long-term.
+Each year reports `realized_gain` (the sales' long-term gain),
+`realized_short_term_gain`, `harvested_loss`, `harvested_loss_short_term` and
+`harvested_gain`, and the notes describe each harvest. In `brokerage_buckets`
+the same fields are on `taxable_equity` buckets.
+
+A sale below basis realizes a loss. Each year's gains
 and losses are netted with the carryovers in, as on Schedule D:
 
 - A net gain is taxed as usual. The 0/15/20% rates apply to the long-term
@@ -142,6 +193,7 @@ Each entry in `brokerage_buckets` (drawn during the brokerage phase according to
 | `price_return` | Annual growth of remaining holdings after sales, payout aside (default `"0"`, above `"-1"`). |
 | `withdrawal_priority` | Integer (default `0`): lower values are drawn first; ties break by array order. |
 | `step_up_at_death` | Required with a `death_date` when `balance > 0`: `half`, `full`, or `none`. |
+| `lot_method`, `lots`, `harvest_losses`, `harvest_gains` | For `taxable_equity` only, as on `brokerage` (above). Life-event deposits go into the first `taxable_equity` bucket. |
 
 Per-bucket `tax_treatment` rules:
 
@@ -149,7 +201,7 @@ Per-bucket `tax_treatment` rules:
 - `treasury`: U.S. Treasury / Treasury money-market interest — federal ordinary taxable (included in AGI, NIIT, Social Security provisional income, and IRMAA MAGI), **exempt from state income tax** (subtracted as U.S. government interest on Wisconsin returns).
 - `municipal`: tax-exempt municipal bond interest — **exempt from federal income tax and NIIT**, **included in Social Security provisional income and IRMAA MAGI**, and exempt from state income tax only when `state_tax_exempt: true` (national funds with `state_tax_exempt: false` are added back on Wisconsin returns).
 - `i_bond` (`cash_buckets` only): Series I savings bonds — **always exempt from state income tax** (subtracted as U.S. government interest on Wisconsin returns) and **federal ordinary interest is deferred until redemption**. Annual interest compounds inside the bucket into deferred interest with zero annual federal tax or MAGI impact while held; on partial or full withdrawal, federal ordinary interest is recognized pro-rata (`withdrawn × deferred_interest / balance`, or exact remaining deferred interest on full redemption) and included in federal taxable interest, AGI, NIIT, Social Security provisional income, and IRMAA MAGI.
-- `taxable_equity` (`brokerage_buckets` only): ordinary and qualified dividends, price growth, and average-cost realized long-term capital gains/losses on sales.
+- `taxable_equity` (`brokerage_buckets` only): ordinary and qualified dividends, price growth, and realized capital gains/losses on sales (average cost, all long-term, unless the bucket sets `lot_method`).
 
 Conversion strategies:
 
@@ -682,8 +734,10 @@ be written with those limits in mind. Each linked section has the details.
   and Roth contribution basis (`roth_contribution_basis`); the Roth
   conversion 5-year recapture rule and the first RMD's April 1 deferral
   are not modeled.
-- **Brokerage**: every gain or loss is long-term; short-term gains and
-  losses in the brokerage account are not modeled. Sales use average cost.
+- **Brokerage**: with `average` lots (the default) every gain or loss is
+  long-term. Lots bought within a year are timed by start and end of year,
+  not by day. Wash sales are not modeled (a harvest's replacement is taken
+  to be a similar fund), nor are lots bought with reinvested dividends.
 - **Payroll**: employer payroll tax is not modeled, only the employee's.
 - **Medicare**: the Part D plan premium itself is not modeled (only the
   Part D IRMAA add-on). Marketplace coverage is not extended when Medicare

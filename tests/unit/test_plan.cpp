@@ -3601,3 +3601,182 @@ TEST_CASE("plan: cash-to-brokerage deployment, one-off expense/inflow, real doll
   CHECK(html.find("Events net") != std::string::npos);
   CHECK(html.find("Deploy house fund") != std::string::npos);
 }
+
+TEST_CASE("plan: brokerage lots: average, fifo and hifo", "[plan][brokerage][lots]") {
+  auto doc = single_doc();
+  doc["end_year"] = 2026;
+  doc["spending"] = "0";
+  // Made-up lots: an old low-basis lot, one at cost, one under water
+  // bought last year (short-term at the start of 2026).
+  doc["brokerage"] = {{"price_return", "0"},
+                      {"planned_sales", {{"2026", "30000"}}},
+                      {"lots",
+                       {{{"acquired", 2010}, {"balance", "50000"}, {"basis", "10000"}},
+                        {{"acquired", 2024}, {"balance", "30000"}, {"basis", "30000"}},
+                        {{"acquired", 2025}, {"balance", "20000"}, {"basis", "25000"}}}}};
+  // Average cost (the default): 30,000 of 100,000 at basis 65,000.
+  auto r = run(doc);
+  CHECK(r.years[0].brokerage_sale == Money::dollars(30000));
+  CHECK(r.years[0].realized_gain == Money::dollars(30000 - 19500));
+  CHECK(r.years[0].realized_short_term_gain == Money{});
+  CHECK(r.years[0].brokerage_basis_end == Money::dollars(65000 - 19500));
+
+  // Fifo: the 2010 lot first.
+  doc["brokerage"]["lot_method"] = "fifo";
+  r = run(doc);
+  CHECK(r.years[0].realized_gain == Money::dollars(30000 - 6000));
+  CHECK(r.years[0].realized_short_term_gain == Money{});
+  CHECK(r.years[0].brokerage_basis_end == Money::dollars(59000));
+
+  // Hifo: the 2025 lot (cost 1.25 for its value), all of it, a short-term
+  // loss; then 10,000 of the 2024 lot at cost.
+  doc["brokerage"]["lot_method"] = "hifo";
+  r = run(doc);
+  const PlanYear& y = r.years[0];
+  CHECK(y.realized_short_term_gain == Money::dollars(-5000));
+  CHECK(y.realized_gain == Money{});
+  CHECK(y.household.income.short_term_capital_gains == Money::dollars(-5000));
+  CHECK(y.household.income.long_term_capital_gains == Money{});
+  CHECK(y.brokerage_end == Money::dollars(70000));
+  CHECK(y.brokerage_basis_end == Money::dollars(30000));
+
+  // The lots' totals are the balance and basis; others given must agree.
+  doc["brokerage"]["balance"] = "100000";
+  CHECK_NOTHROW(plan_from_json(doc));
+  doc["brokerage"]["balance"] = "90000";
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("is not the lots' total of 100000.00"));
+  doc["brokerage"].erase("balance");
+  doc["brokerage"]["lots"][0]["acquired"] = 2026;
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("the year before start_year"));
+  doc["brokerage"]["lots"][0]["acquired"] = 2010;
+  doc["brokerage"]["lot_method"] = "lifo";
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("expected average, fifo or hifo"));
+  doc["brokerage"]["lot_method"] = "hifo";
+  doc["brokerage"]["harvest_losses"] = "1.5";
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("harvest_losses"));
+}
+
+TEST_CASE("plan: tax-loss harvesting at year-end", "[plan][brokerage][lots]") {
+  auto doc = single_doc();
+  doc["spending"] = "0";
+  doc["brokerage"] = {{"price_return", "-0.20"},
+                      {"lot_method", "fifo"},
+                      {"harvest_losses", "0.05"},
+                      {"lots", {{{"acquired", 2020}, {"balance", "100000"}, {"basis", "100000"}}}}};
+  auto r = run(doc);
+  const PlanYear& y0 = r.years[0];
+  // Down 20%: a 20,000 long-term loss, harvested; the basis is the value.
+  CHECK(y0.harvested_loss == Money::dollars(-20000));
+  CHECK(y0.harvested_loss_short_term == Money{});
+  CHECK(y0.household.income.long_term_capital_gains == Money::dollars(-20000));
+  CHECK(y0.federal.capital_gain_or_loss == Money::dollars(-3000));
+  CHECK(y0.brokerage_end == Money::dollars(80000));
+  CHECK(y0.brokerage_basis_end == Money::dollars(80000));
+  CHECK(has_note(y0, "brokerage: harvested a loss of 20000.00 at year-end, reinvested in a similar fund (not "
+                     "substantially identical: no wash sale, IRC 1091)"));
+  // 2027: the replacement, bought at the end of 2026, is down again and
+  // held only a year: a short-term loss.
+  const PlanYear& y1 = r.years[1];
+  CHECK(y1.harvested_loss == Money::dollars(-16000));
+  CHECK(y1.harvested_loss_short_term == Money::dollars(-16000));
+  CHECK(has_note(y1, "brokerage: harvested a loss of 16000.00 (short-term 16000.00) at year-end"));
+
+  // Average cost: the whole account, long-term.
+  doc["brokerage"]["lot_method"] = "average";
+  r = run(doc);
+  CHECK(r.years[1].harvested_loss == Money::dollars(-16000));
+  CHECK(r.years[1].harvested_loss_short_term == Money{});
+
+  // Under the threshold: no harvest.
+  doc["brokerage"]["price_return"] = "-0.03";
+  r = run(doc);
+  CHECK(r.years[0].harvested_loss == Money{});
+  CHECK(r.years[0].brokerage_basis_end == Money::dollars(100000));
+}
+
+TEST_CASE("plan: tax-gain harvesting fills the 0% bracket", "[plan][brokerage][lots]") {
+  auto doc = single_doc();
+  doc["end_year"] = 2026;
+  doc["spending"] = "0";
+  doc["brokerage"] = {{"price_return", "0"},
+                      {"harvest_gains", true},
+                      {"lots", {{{"acquired", 2015}, {"balance", "200000"}, {"basis", "50000"}}}}};
+  // Without harvesting, for comparison.
+  auto plain = doc;
+  plain["brokerage"].erase("harvest_gains");
+  const auto r0 = run(plain);
+  REQUIRE(r0.years[0].federal.taxable_income < Money::dollars(49450));
+
+  const auto r = run(doc);
+  const PlanYear& y = r.years[0];
+  REQUIRE(y.harvested_gain > Money{});
+  // Up to the top of the 0% bracket (single, 2026), to the dollar: taxable
+  // income rises by at most $1.85 for each $1 of gain (Social Security).
+  CHECK(y.federal.taxable_income <= Money::dollars(49450));
+  CHECK(y.federal.taxable_income > Money::dollars(49450 - 2));
+  CHECK(y.household.income.long_term_capital_gains == y.harvested_gain);
+  CHECK(y.brokerage_end == Money::dollars(200000));
+  CHECK(y.brokerage_basis_end == Money::dollars(50000) + y.harvested_gain);
+  CHECK(has_note(y, "brokerage: harvested " + y.harvested_gain.to_string() +
+                        " of long-term gain at year-end in the 0% bracket, bought back at once (basis raised)"));
+
+  // A lot bought in the year is short-term at its end: not harvested for
+  // gains (the 2015 lot here has none).
+  doc["brokerage"]["lot_method"] = "fifo";
+  doc["brokerage"]["price_return"] = "0.10";
+  doc["brokerage"]["lots"][0] = {{"acquired", 2015}, {"balance", "1000"}, {"basis", "1100"}};
+  doc["cash_balance"] = "200000";
+  doc["life_events"] = {{{"year", 2026}, {"kind", "cash_to_brokerage"}, {"amount", "100000"}}};
+  const auto short_lot = run(doc);
+  CHECK(short_lot.years[0].brokerage_end == Money::dollars(111100));
+  CHECK(short_lot.years[0].harvested_gain == Money{});
+}
+
+TEST_CASE("plan: brokerage bucket lots and harvesting", "[plan][brokerage][lots]") {
+  auto doc = single_doc();
+  doc["end_year"] = 2026;
+  doc["spending"] = "0";
+  doc["brokerage_buckets"] = {
+      {{"name", "Index fund"},
+       {"price_return", "-0.10"},
+       {"lot_method", "hifo"},
+       {"harvest_losses", "0"},
+       {"lots",
+        {{{"acquired", 2012}, {"balance", "60000"}, {"basis", "20000"}},
+         {{"acquired", 2022}, {"balance", "40000"}, {"basis", "50000"}}}}},
+      {{"name", "Treasury MMF"}, {"balance", "10000"}, {"tax_treatment", "treasury"}, {"interest_rate", "0.04"}}};
+  auto r = run(doc);
+  const auto& b = r.years[0].brokerage_buckets[0];
+  // The 2022 lot ends at 36,000 against 50,000: harvested; the 2012 lot
+  // (54,000 against 20,000) is not.
+  CHECK(b.harvested_loss == Money::dollars(-14000));
+  CHECK(b.end == Money::dollars(90000));
+  CHECK(b.basis_end == Money::dollars(56000));
+  CHECK(r.years[0].harvested_loss == Money::dollars(-14000));
+  CHECK(has_note(r.years[0], "Index fund: harvested a loss of 14000.00 at year-end"));
+  // Only a taxable equity bucket has lots.
+  doc["brokerage_buckets"][1]["lot_method"] = "fifo";
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("only for taxable_equity buckets"));
+}
+
+TEST_CASE("plan: no harvesting in the year of a death; lots step up", "[plan][brokerage][lots][survivor]") {
+  auto doc = couple_doc();
+  doc["end_year"] = 2027;
+  doc["spending"] = "0";
+  doc["brokerage"] = {{"price_return", "-0.10"},
+                      {"lot_method", "fifo"},
+                      {"harvest_losses", "0"},
+                      {"step_up_at_death", "full"},
+                      {"lots",
+                       {{{"acquired", 2015}, {"balance", "50000"}, {"basis", "20000"}},
+                        {{"acquired", 2021}, {"balance", "50000"}, {"basis", "70000"}}}}};
+  const auto r = run(doc);
+  // 2026, the year of Ash's death: no harvest; each lot steps up to its
+  // value.
+  CHECK(r.years[0].harvested_loss == Money{});
+  CHECK(r.years[0].brokerage_basis_end == Money::dollars(90000));
+  CHECK(has_note(r.years[0], "brokerage basis stepped up (full) to 90000.00 at year-end value"));
+  // 2027: down again, harvested, long-term (inherited).
+  CHECK(r.years[1].harvested_loss == Money::dollars(-9000));
+  CHECK(r.years[1].harvested_loss_short_term == Money{});
+}
