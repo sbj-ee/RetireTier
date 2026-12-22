@@ -793,6 +793,12 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   stress_method_->setToolTip(tr("Every run of consecutive years from market history, bootstrap draws from history, "
                                 "or parametric Monte Carlo trials (lognormal annual returns)"));
   stress_controls->addWidget(stress_method_);
+  stress_historical_inflation_ = new QCheckBox(tr("Historical inflation"), stress_page_);
+  stress_historical_inflation_->setToolTip(
+      tr("Each run keeps history's nominal returns and that year's inflation: spending, the COLA and brackets follow "
+         "it, and fixed amounts (pensions without a COLA, the Social Security tax thresholds, cost basis) do not. "
+         "Off: returns are made real and put on the plan's inflation."));
+  stress_controls->addWidget(stress_historical_inflation_);
   stress_controls->addSpacing(12);
   stress_controls->addWidget(new QLabel(tr("Mean"), stress_page_));
   stress_mean_ = new QDoubleSpinBox(stress_page_);
@@ -888,6 +894,7 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
     apply_stress();
   });
   connect(stress_toggle_, &QCheckBox::toggled, this, [this] { apply_stress(); });
+  connect(stress_historical_inflation_, &QCheckBox::toggled, this, [this] { apply_stress(); });
   apply_stress();
 
   setCentralWidget(central);
@@ -1635,6 +1642,7 @@ void MainWindow::apply_stress() {
   const bool bootstrap = idx == 1;
   const bool parametric = idx == 2;
   stress_stocks_->setEnabled(!parametric);
+  stress_historical_inflation_->setEnabled(!parametric);
   stress_mean_->setEnabled(parametric);
   stress_stddev_->setEnabled(parametric);
   stress_runs_->setEnabled(bootstrap || parametric);
@@ -1645,6 +1653,7 @@ void MainWindow::apply_stress() {
     o.spec.stock_share = Decimal::from_units(stress_stocks_->value(), 2);
     o.spec.method = parametric ? StressSpec::Method::Parametric
                                : (bootstrap ? StressSpec::Method::Bootstrap : StressSpec::Method::Historical);
+    o.spec.historical_inflation = !parametric && stress_historical_inflation_->isChecked();
     o.spec.runs = stress_runs_->value();
     o.spec.seed = static_cast<std::uint64_t>(stress_seed_->value());
     o.spec.mean_return = Decimal::from_units(static_cast<std::int64_t>(std::llround(stress_mean_->value() * 10.0)), 3);
@@ -1671,6 +1680,7 @@ void MainWindow::fill_stress() {
         Decimal::from_units(static_cast<std::int64_t>(std::llround(stress_stddev_->value() * 10.0)), 3);
     if (spec.method != wanted ||
         (wanted != StressSpec::Method::Parametric && spec.stock_share != Decimal::from_units(stress_stocks_->value(), 2)) ||
+        (wanted != StressSpec::Method::Parametric && spec.historical_inflation != stress_historical_inflation_->isChecked()) ||
         ((wanted == StressSpec::Method::Bootstrap || wanted == StressSpec::Method::Parametric) &&
          (spec.runs != stress_runs_->value() || spec.seed != static_cast<std::uint64_t>(stress_seed_->value()))) ||
         (wanted == StressSpec::Method::Parametric && (spec.mean_return != mean_dec || spec.stddev_return != sd_dec))) {
@@ -1719,11 +1729,19 @@ void MainWindow::fill_stress() {
                      .arg(s->history_first)
                      .arg(s->history_last)
                      .arg(spec.seed);
-    text += tr(" %1 stocks, the rest 10-year Treasuries; cash earns T-bill returns. Returns are made real, then put "
-               "on %2 inflation (%3). Ending values are after tax, in %4 dollars.")
-                .arg(percent(spec.stock_share), percent(spec.inflation),
-                     s->plan_inflation ? tr("the plan's") : tr("the plan sets none, so 2.5% is assumed"))
-                .arg(start);
+    if (spec.historical_inflation) {
+      text += tr(" %1 stocks, the rest 10-year Treasuries; cash earns T-bill returns. Returns and inflation are each "
+                 "year's own: spending, the COLA and brackets follow that year's inflation. Ending values are after "
+                 "tax, in %2 dollars.")
+                  .arg(percent(spec.stock_share))
+                  .arg(start);
+    } else {
+      text += tr(" %1 stocks, the rest 10-year Treasuries; cash earns T-bill returns. Returns are made real, then put "
+                 "on %2 inflation (%3). Ending values are after tax, in %4 dollars.")
+                  .arg(percent(spec.stock_share), percent(spec.inflation),
+                       s->plan_inflation ? tr("the plan's") : tr("the plan sets none, so 2.5% is assumed"))
+                  .arg(start);
+    }
   }
   QStringList shorts;
   for (std::size_t i = 0; i < s->summary.size(); ++i) {

@@ -585,8 +585,18 @@ struct Plan {
   // tax credit are paid like spending, but are not part of `spending`.
   std::optional<Decimal> health_premium_growth;
   // For results in start-year dollars (real_dollars.hpp): the annual
-  // inflation to take out. Unset: rules_growth.cpi_u.
+  // inflation to take out. Unset: rules_growth.cpi_u. It is also the
+  // inflation the plan's growth rates assume, for inflation_by_year.
   std::optional<Decimal> inflation;
+  // Inflation that differs from it, by year (start_year to end_year): the
+  // inflation during the year. Growing into the next year, spending and
+  // the other amounts that grow, the assumed COLA and the projection of
+  // rules (rules_growth) are shifted: each rate g becomes
+  // (1 + g) x (1 + that inflation) / (1 + inflation) - 1. Published rules
+  // and COLAs stay as published; returns, recurring income and mortgage
+  // payments are not changed. Start-year dollars take out the year's own
+  // inflation.
+  std::map<int, Decimal> inflation_by_year;
 };
 
 struct PlanPersonYear {

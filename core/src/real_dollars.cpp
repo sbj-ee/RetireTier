@@ -13,16 +13,28 @@ Deflator::Deflator(const Decimal& inflation, int start_year, int end_year)
     : Deflator(inflation, start_year, end_year, start_year) {}
 
 Deflator::Deflator(const Decimal& inflation, int start_year, int end_year, int base_year)
-    : inflation_(inflation), base_year_(base_year) {
+    : Deflator(inflation, start_year, end_year, base_year, {}) {}
+
+Deflator::Deflator(const Decimal& inflation, int start_year, int end_year, int base_year,
+                   const std::map<int, Decimal>& by_year)
+    : inflation_(inflation), by_year_(by_year), base_year_(base_year) {
   if (end_year < start_year) throw std::invalid_argument("Deflator: end_year before start_year");
   build(start_year, end_year);
 }
 
 void Deflator::build(int first_year, int last_year) {
-  const Decimal& inflation = inflation_;
-  const detail::i128 den = inflation.denominator();
-  const detail::i128 one_plus = den + inflation.units();
-  if (one_plus <= 0) throw std::invalid_argument("inflation must be above -1");
+  // The inflation during a year: (1 + it) as one_plus / den.
+  const auto rate = [&](int year) -> const Decimal& {
+    const auto it = by_year_.find(year);
+    return it == by_year_.end() ? inflation_ : it->second;
+  };
+  const auto den_of = [&](int year) { return static_cast<detail::i128>(rate(year).denominator()); };
+  const auto one_plus_of = [&](int year) {
+    const detail::i128 v = den_of(year) + rate(year).units();
+    if (v <= 0) throw std::invalid_argument("inflation must be above -1");
+    return v;
+  };
+  (void)one_plus_of(base_year_);
   // Exponents used: k = year - base_year for flows, one more for end-of-year
   // balances. When base_year is the start year, k runs from 0 as before.
   const int lo = std::min(0, first_year - base_year_);
@@ -30,9 +42,16 @@ void Deflator::build(int first_year, int last_year) {
   first_k_ = lo;
   factors_.assign(static_cast<std::size_t>(hi - lo + 1), kScale);
   const auto at = [&](int k) -> detail::i128& { return factors_[static_cast<std::size_t>(k - lo)]; };
-  for (int k = 1; k <= hi; ++k) at(k) = detail::round_div(at(k - 1) * den, one_plus);
+  // Step k takes out the inflation during year base_year + k - 1.
+  for (int k = 1; k <= hi; ++k) {
+    const int y = base_year_ + k - 1;
+    at(k) = detail::round_div(at(k - 1) * den_of(y), one_plus_of(y));
+  }
   // Negative k: multiply by (1 + inflation) each step back.
-  for (int k = -1; k >= lo; --k) at(k) = detail::round_div(at(k + 1) * one_plus, den);
+  for (int k = -1; k >= lo; --k) {
+    const int y = base_year_ + k;
+    at(k) = detail::round_div(at(k + 1) * one_plus_of(y), den_of(y));
+  }
 }
 
 Money Deflator::apply(Money m, int k) const {
@@ -51,7 +70,7 @@ PlanResult to_start_year_dollars(const Plan& plan, const PlanResult& result, con
 }
 
 PlanResult to_base_year_dollars(const Plan& plan, const PlanResult& result, const Decimal& inflation, int base_year) {
-  const Deflator d(inflation, plan.start_year, plan.end_year, base_year);
+  const Deflator d(inflation, plan.start_year, plan.end_year, base_year, plan.inflation_by_year);
   PlanResult r = result;
   r.total_federal = r.total_state = r.total_irmaa = r.total_payroll = r.total_early_withdrawal_penalty = r.total = r.total_unfunded = Money{};
   r.total_health_premiums = r.total_premium_tax_credit = Money{};

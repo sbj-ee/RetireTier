@@ -50,7 +50,8 @@ and bracket indexing (`rules_growth`). Raw nominal returns from the 1970s
 (double-digit inflation) next to 2.5% spending growth would overstate how
 well those years went. Making returns real and putting them on one assumed
 inflation keeps the comparison fair. Set `--inflation` to match the plan's
-own assumptions. Year-to-year swings in inflation itself are not modeled.
+own assumptions. To keep each year's own inflation instead, use
+`--inflation historical` (below).
 
 A negative cash return (a year when T-bills lost to inflation) shrinks the
 cash account and is not taxable interest.
@@ -142,10 +143,44 @@ smaller estate. In the worst runs they cut it, to $91,125 or less in one
 year in a tenth of them, and the worst run ends with $562,054 instead of
 $162,879.
 
+## Historical inflation
+
+`--inflation historical` (or **Historical inflation** in the desktop app's
+Stress test tab) keeps each history year as it was: its nominal returns
+(the stock and bond mix, and T-bills for cash) and its CPI inflation, given
+to the plan as `inflation_by_year` ([plan-format.md](plan-format.md#inflation-by-year)).
+Spending, the COLA and the projected brackets follow each year's inflation,
+against the plan's own assumed inflation (`inflation`, or else
+`rules_growth.cpi_u`). What the law or the plan fixes in dollars doesn't:
+the Social Security tax thresholds, the NIIT threshold, cost basis (so
+gains include inflation), interest taxed in full though inflation ate part
+of it, pensions without a COLA, mortgage payments. Ending values in
+start-year dollars take out the run's own inflation, year by year. It does
+not apply to parametric Monte Carlo, which has no inflation history.
+
+~~~sh
+./build/cli/retiretier-cli stress rules data/returns/us-annual.json docs/example-stress.json \
+  --stocks 0.6 --inflation historical
+~~~
+
+~~~
+  plan                     funded     10th   median     90th  median tax  worst run                beats base
+  no conversions           100.0%   736440  2284374  4508567     1508121  1966-1995    148425
+  fill 12% bracket         100.0%   727042  2785524  6132636      766783  1966-1995     96944         91.3%
+  fill 22%, IRMAA tier 0    95.7%   462086  2636121  6316976      547159  1966-1995         0         62.3%
+  fill 22% bracket          94.2%   326420  2482172  5992589      539827  1966-1995         0         58.0%
+~~~
+
+Against 2.5% every year, the 10th percentile of "no conversions" falls from
+$939,044 to $736,440 and its median lifetime tax rises from $1.29 million to
+$1.51 million: the inflationary runs of the 1960s and 1970s tax nominal
+gains and interest, and push more Social Security into income through
+thresholds that never grow. Converting looks better: filling the 22%
+bracket now ends with a higher median than no conversions, and ends ahead of
+it in 58% of runs instead of 54%.
+
 ## Not modeled
 
-- Changes in inflation from year to year: spending, the COLA and the brackets
-  grow at their fixed assumptions in every run.
 - A separate asset mix for each account.
 - Fees, and returns outside the US.
 

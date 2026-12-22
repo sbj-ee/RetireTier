@@ -1091,7 +1091,9 @@ table.heat td.short { background: var(--muted-mark); color: var(--text-primary);
       const how = s.method === "historical"
         ? s.runs + " runs: every " + len + "-year window of returns in " + s.history_first_year + "–" + s.history_last_year + "."
         : s.runs + " runs of " + len + " years, each year drawn at random from " + s.history_first_year + "–" + s.history_last_year + " (seed " + s.seed + ").";
-      subtitle = how + " " + pct(Number(s.stock_share)) + " stocks (S&P 500), the rest 10-year Treasuries, rebalanced yearly. Returns are net of each year's inflation, then put on " + pct(Number(s.inflation)) + " assumed inflation.";
+      subtitle = how + " " + pct(Number(s.stock_share)) + " stocks (S&P 500), the rest 10-year Treasuries, rebalanced yearly. " + (s.historical_inflation
+        ? "Returns and inflation are each year's own: spending, the COLA and brackets follow that year's inflation."
+        : "Returns are net of each year's inflation, then put on " + pct(Number(s.inflation)) + " assumed inflation.");
     }
     el("p", { class: "sub" }, sh, subtitle);
     const selPlan = s.plans[selected] || s.plans[0];

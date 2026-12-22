@@ -154,7 +154,7 @@ std::vector<MagiIrmaaYear> build_magi_irmaa_data(const Plan& plan, const PlanRes
 
   std::optional<Deflator> deflator;
   if (real_inflation) {
-    deflator.emplace(*real_inflation, plan.start_year, plan.end_year);
+    deflator.emplace(*real_inflation, plan.start_year, plan.end_year, plan.start_year, plan.inflation_by_year);
   }
 
   std::map<int, Money> nominal_magi_by_year;

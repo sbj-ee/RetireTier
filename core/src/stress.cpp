@@ -133,8 +133,11 @@ void validate_stress_plans(const std::vector<NamedPlan>& plans) {
   }
 }
 
+// With `yearly_real` (each run's balances in start-year dollars, at its
+// own inflation), the real bands are its percentiles; otherwise the
+// nominal ones deflated at `inflation`.
 void compute_bands(StressResult& result, const std::vector<Money>& yearly_balances, std::size_t num_years,
-                   int start_year, const Decimal& inflation) {
+                   int start_year, const Decimal& inflation, const std::vector<Money>& yearly_real) {
   const std::size_t runs = result.sequences.size();
   if (runs == 0 || num_years == 0) return;
   const Deflator deflator(inflation, start_year, start_year + static_cast<int>(num_years) - 1);
@@ -155,20 +158,30 @@ void compute_bands(StressResult& result, const std::vector<Money>& yearly_balanc
       b.p50 = percentile_sorted(col, 50);
       b.p75 = percentile_sorted(col, 75);
       b.p90 = percentile_sorted(col, 90);
-      b.p10_real = deflator.end_of_year(b.p10, yr);
-      b.p25_real = deflator.end_of_year(b.p25, yr);
-      b.p50_real = deflator.end_of_year(b.p50, yr);
-      b.p75_real = deflator.end_of_year(b.p75, yr);
-      b.p90_real = deflator.end_of_year(b.p90, yr);
+      if (yearly_real.empty()) {
+        b.p10_real = deflator.end_of_year(b.p10, yr);
+        b.p25_real = deflator.end_of_year(b.p25, yr);
+        b.p50_real = deflator.end_of_year(b.p50, yr);
+        b.p75_real = deflator.end_of_year(b.p75, yr);
+        b.p90_real = deflator.end_of_year(b.p90, yr);
+      } else {
+        for (std::size_t r = 0; r < runs; ++r) col[r] = yearly_real[(p * runs + r) * num_years + yi];
+        std::sort(col.begin(), col.end());
+        b.p10_real = percentile_sorted(col, 10);
+        b.p25_real = percentile_sorted(col, 25);
+        b.p50_real = percentile_sorted(col, 50);
+        b.p75_real = percentile_sorted(col, 75);
+        b.p90_real = percentile_sorted(col, 90);
+      }
       bands[yi] = b;
     }
   }
 }
 
-template <typename MakeReturns>
+template <typename MakeReturns, typename MakeInflation>
 StressResult execute_stress_runs(const std::vector<NamedPlan>& plans, std::vector<ReturnSequence> sequences,
                                  const StressSpec& spec, const std::filesystem::path& rules_dir,
-                                 MakeReturns&& make_returns) {
+                                 MakeReturns&& make_returns, MakeInflation&& make_inflation) {
   const Plan& base = plans.front().plan;
   const std::size_t num_years = static_cast<std::size_t>(base.end_year - base.start_year + 1);
   const std::size_t runs = sequences.size();
@@ -189,6 +202,7 @@ StressResult execute_stress_runs(const std::vector<NamedPlan>& plans, std::vecto
   }
 
   std::vector<Money> yearly_balances(plans.size() * runs * num_years);
+  std::vector<Money> yearly_real(spec.historical_inflation ? plans.size() * runs * num_years : 0);
   RulesCache rules(rules_dir);  // shared: every run reads the same years
   const std::size_t tasks = plans.size() * runs;
   std::atomic<std::size_t> next{0};
@@ -205,13 +219,25 @@ StressResult execute_stress_runs(const std::vector<NamedPlan>& plans, std::vecto
       try {
         Plan plan = plans[p].plan;
         plan.returns_by_year = make_returns(r, plan);
+        if (spec.historical_inflation) plan.inflation_by_year = make_inflation(r, plan);
         const PlanResult pr = run_plan(plan, rules);
         StressRun run;
         run.ending_after_tax = *pr.ending_after_tax;
         run.ending_after_tax_real = run.ending_after_tax;
+        std::optional<Deflator> own;
+        if (spec.historical_inflation) {
+          own.emplace(Decimal{}, plan.start_year, plan.end_year, plan.start_year, plan.inflation_by_year);
+        }
         for (std::size_t i = 0; i < pr.years.size(); ++i) {
-          run.ending_after_tax_real = divide(run.ending_after_tax_real, one_plus_inflation);
-          yearly_balances[(p * runs + r) * num_years + i] = total_balance_end(pr.years[i]);
+          const Money balance = total_balance_end(pr.years[i]);
+          yearly_balances[(p * runs + r) * num_years + i] = balance;
+          if (own) {
+            const auto it = plan.inflation_by_year.find(pr.years[i].year);
+            run.ending_after_tax_real = divide(run.ending_after_tax_real, from_nano(kNano + to_nano(it->second)));
+            yearly_real[(p * runs + r) * num_years + i] = own->end_of_year(balance, pr.years[i].year);
+          } else {
+            run.ending_after_tax_real = divide(run.ending_after_tax_real, one_plus_inflation);
+          }
         }
         run.total_tax = pr.total;
         run.total_unfunded = pr.total_unfunded;
@@ -247,7 +273,7 @@ StressResult execute_stress_runs(const std::vector<NamedPlan>& plans, std::vecto
   for (auto& t : pool) t.join();
   if (error) std::rethrow_exception(error);
 
-  compute_bands(result, yearly_balances, num_years, base.start_year, spec.inflation);
+  compute_bands(result, yearly_balances, num_years, base.start_year, spec.inflation, yearly_real);
   return result;
 }
 
@@ -324,7 +350,9 @@ std::map<int, YearReturns> sequence_returns(const ReturnHistory& history, const 
   if (spec.stock_share < Decimal{} || Decimal::parse("1") < spec.stock_share) {
     throw std::invalid_argument("stress: stock share must be between 0 and 1");
   }
-  if (!(Decimal::parse("-1") < spec.inflation)) throw std::invalid_argument("stress: inflation must be above -1");
+  if (!spec.historical_inflation && !(Decimal::parse("-1") < spec.inflation)) {
+    throw std::invalid_argument("stress: inflation must be above -1");
+  }
   const int first = history.years.front().year;
   const i128 s = to_nano(spec.stock_share);
   const Decimal yield = brokerage_dividend_yield(plan);
@@ -336,17 +364,37 @@ std::map<int, YearReturns> sequence_returns(const ReturnHistory& history, const 
       throw std::invalid_argument("stress: " + std::to_string(sequence.years[i]) + " is not in the return history");
     }
     const HistoricalYear& h = history.years[static_cast<std::size_t>(idx)];
-    const i128 mix = detail::round_div(s * real_nano(h.stocks, h.inflation) +
-                                           (kNano - s) * real_nano(h.bonds, h.inflation),
-                                       kNano);
     YearReturns r;
-    const i128 investment = nominal_nano(mix, spec.inflation);
+    i128 investment = 0;
+    if (spec.historical_inflation) {
+      investment = detail::round_div(s * to_nano(h.stocks) + (kNano - s) * to_nano(h.bonds), kNano);
+      r.cash = h.bills;
+    } else {
+      const i128 mix = detail::round_div(s * real_nano(h.stocks, h.inflation) +
+                                             (kNano - s) * real_nano(h.bonds, h.inflation),
+                                         kNano);
+      investment = nominal_nano(mix, spec.inflation);
+      r.cash = from_nano(nominal_nano(real_nano(h.bills, h.inflation), spec.inflation));
+    }
     r.investment = from_nano(investment);
-    r.cash = from_nano(nominal_nano(real_nano(h.bills, h.inflation), spec.inflation));
     if (has_brok) {
       r.brokerage_price = from_nano(investment - to_nano(yield));
     }
     out.emplace(plan.start_year + static_cast<int>(i), r);
+  }
+  return out;
+}
+
+std::map<int, Decimal> sequence_inflation(const ReturnHistory& history, const ReturnSequence& sequence,
+                                          const Plan& plan) {
+  const int first = history.years.front().year;
+  std::map<int, Decimal> out;
+  for (std::size_t i = 0; i < sequence.years.size(); ++i) {
+    const int idx = sequence.years[i] - first;
+    if (idx < 0 || idx >= static_cast<int>(history.years.size())) {
+      throw std::invalid_argument("stress: " + std::to_string(sequence.years[i]) + " is not in the return history");
+    }
+    out.emplace(plan.start_year + static_cast<int>(i), history.years[static_cast<std::size_t>(idx)].inflation);
   }
   return out;
 }
@@ -423,8 +471,11 @@ StressResult run_parametric_monte_carlo(const std::vector<NamedPlan>& plans, con
   for (std::size_t r = 0; r < paths.size(); ++r) {
     sequences.push_back({"#" + std::to_string(r + 1), {}});
   }
-  return execute_stress_runs(plans, std::move(sequences), spec, rules_dir,
-                             [&](std::size_t r, const Plan& plan) { return parametric_returns(paths[r], plan); });
+  if (spec.historical_inflation) throw std::invalid_argument("monte carlo: historical inflation needs the return history");
+  return execute_stress_runs(
+      plans, std::move(sequences), spec, rules_dir,
+      [&](std::size_t r, const Plan& plan) { return parametric_returns(paths[r], plan); },
+      [](std::size_t, const Plan&) { return std::map<int, Decimal>{}; });
 }
 
 StressResult run_stress(const std::vector<NamedPlan>& plans, const ReturnHistory& history, const StressSpec& spec,
@@ -439,9 +490,10 @@ StressResult run_stress(const std::vector<NamedPlan>& plans, const ReturnHistory
   // capture a copy of sequences or index from result? Simpler: keep a local
   // copy of sequences before moving, or pass const ref.
   const auto seq_copy = sequences;
-  return execute_stress_runs(plans, std::move(sequences), spec, rules_dir, [&](std::size_t r, const Plan& plan) {
-    return sequence_returns(history, spec, seq_copy[r], plan);
-  });
+  return execute_stress_runs(
+      plans, std::move(sequences), spec, rules_dir,
+      [&](std::size_t r, const Plan& plan) { return sequence_returns(history, spec, seq_copy[r], plan); },
+      [&](std::size_t r, const Plan& plan) { return sequence_inflation(history, seq_copy[r], plan); });
 }
 
 Money percentile(std::vector<Money> values, int p) {

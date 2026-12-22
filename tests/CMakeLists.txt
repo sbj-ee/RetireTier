@@ -154,6 +154,11 @@ if(RETIRETIER_BUILD_CLI)
     --stocks 0.6 --inflation 0.025)
   set_tests_properties(cli:stress-guardrails PROPERTIES PASS_REGULAR_EXPRESSION
     "as planned +100.0% +918737 +2821620 +6230415.*guardrails +100.0% +712867 +1335896 +1913645.*guardrails: guardrails cut spending in 94.2% of runs and raised it in 100.0%; in 2026 dollars, lifetime spending 5078779 \\(median; 3750000 as planned\\), the lowest year 112500 \\(median; 10th 91125\\)")
+  add_test(NAME cli:stress-historical-inflation COMMAND retiretier-cli stress ${PROJECT_SOURCE_DIR}/rules
+    ${PROJECT_SOURCE_DIR}/data/returns/us-annual.json ${PROJECT_SOURCE_DIR}/docs/example-stress.json
+    --stocks 0.6 --inflation historical)
+  set_tests_properties(cli:stress-historical-inflation PROPERTIES PASS_REGULAR_EXPRESSION
+    "returns and inflation as they were each year.*no conversions +100.0% +736440 +2284374 +4508567 +1508121  1966-1995 +148425")
   add_test(NAME cli:stress-bootstrap COMMAND retiretier-cli stress ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/data/returns/us-annual.json ${PROJECT_SOURCE_DIR}/docs/example-brokerage.json
     --stocks 0.6 --inflation 0.025 --bootstrap 20 --seed 3)

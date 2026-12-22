@@ -152,3 +152,15 @@ TEST_CASE("real dollars: to_base_year_dollars", "[real][base-year][plan]") {
   CHECK(b2030.years[0].spending > nominal.years[0].spending);  // inflated back to 2030
   CHECK(*b2024.ending_after_tax == d2024.end_of_year(*nominal.ending_after_tax, plan.end_year));
 }
+
+TEST_CASE("real dollars: inflation by year", "[real][inflation]") {
+  // 10% during 2026, 2.5% otherwise.
+  const Deflator d(Decimal::parse("0.025"), 2026, 2028, 2026, {{2026, Decimal::parse("0.10")}});
+  CHECK(d.flow(Money::dollars(100000), 2026) == Money::dollars(100000));
+  CHECK(d.flow(Money::dollars(100000), 2027) == Money::parse("90909.09"));
+  CHECK(d.end_of_year(Money::dollars(100000), 2026) == Money::parse("90909.09"));
+  CHECK(d.end_of_year(Money::dollars(100000), 2027) == Money::parse("88691.80"));  // / 1.1275
+  // Back from a later base year: 2027 dollars of a 2026 amount.
+  const Deflator back(Decimal::parse("0.025"), 2026, 2028, 2027, {{2026, Decimal::parse("0.10")}});
+  CHECK(back.flow(Money::dollars(100000), 2026) == Money::dollars(110000));
+}

@@ -377,3 +377,50 @@ TEST_CASE("stress: spending guardrails, the lowest spending and the runs with cu
   CHECK(summary[1].median_spending_real == percentile(lifetime, 50));
   CHECK(summary[1].planned_spending_real == r.plans[1].planned_spending_real);
 }
+
+TEST_CASE("stress: historical inflation", "[stress][inflation]") {
+  const auto h = return_history_from_json(history_doc());
+  auto spec = spec_of("0.6", "0.025");
+  spec.historical_inflation = true;
+  const Plan plan = plan_from_json(plan_doc());
+  const ReturnSequence seq{"2001-2002", {2001, 2002}};
+  // Nominal returns as they were: 60% x -20% + 40% x 6% = -9.6%; cash 1%.
+  const auto returns = sequence_returns(h, spec, seq, plan);
+  CHECK(returns.at(2026).investment == dec("-0.096"));
+  CHECK(returns.at(2026).cash == dec("0.01"));
+  CHECK(returns.at(2027).investment == dec("0.142"));  // 0.6 x 25% + 0.4 x -2%
+  const auto inflation = sequence_inflation(h, seq, plan);
+  CHECK(inflation.at(2026) == dec("0.03"));
+  CHECK(inflation.at(2027) == dec("0.01"));
+
+  // Each run is the plan on those returns with that inflation; the ending
+  // value in start-year dollars takes out each year's own.
+  const auto r = run_stress({{"base", plan}}, h, spec, test::rules_dir());
+  REQUIRE(r.sequences.size() == 3);
+  for (std::size_t i = 0; i < r.sequences.size(); ++i) {
+    Plan p = plan;
+    p.returns_by_year = sequence_returns(h, spec, r.sequences[i], p);
+    p.inflation_by_year = sequence_inflation(h, r.sequences[i], p);
+    const auto one = run_plan(p, test::rules_dir());
+    const auto& run = r.plans[0].runs[i];
+    CHECK(run.ending_after_tax == *one.ending_after_tax);
+    CHECK(run.total_tax == one.total);
+  }
+  // 2001-2002: divided by 1.03, then by 1.01.
+  {
+    Plan p = plan;
+    p.returns_by_year = sequence_returns(h, spec, r.sequences[1], p);
+    p.inflation_by_year = sequence_inflation(h, r.sequences[1], p);
+    const auto one = run_plan(p, test::rules_dir());
+    CHECK(r.sequences[1].label == "2001-2002");
+    CHECK(r.plans[0].runs[1].ending_after_tax_real == divide(divide(*one.ending_after_tax, dec("1.03")), dec("1.01")));
+    // The plan assumes no inflation (no spending_growth, no cpi_u), so 2027's
+    // spending grows by 2026's 3%.
+    CHECK(one.years[1].spending == Money::parse("41200"));
+  }
+  // Parametric runs have no history to take inflation from.
+  auto mc = spec;
+  mc.method = StressSpec::Method::Parametric;
+  mc.runs = 2;
+  CHECK_THROWS_WITH(run_stress({{"base", plan}}, h, mc, test::rules_dir()), ContainsSubstring("historical inflation"));
+}
