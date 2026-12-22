@@ -204,18 +204,20 @@ Money survivor_benefit(Rules rules, const Date& survivor_birth, YearMonth surviv
     const YearMonth stop = std::min({claimed ? *d.entitlement : d.death, d.death, at_70});
     original = with_credits(rules, d.birth, d.pia, std::max(0, months_between(fra, stop)));
   }
-  Money benefit = original;
-  const YearMonth sfra = month_reaching(survivor_birth, survivor_full_retirement_age(rules, survivor_birth));
-  if (survivor_entitlement < sfra) {
-    const auto& s = rules.table("ss.age_reduction").at("survivor");
-    const Fraction max = fraction(s.at("maximum"));
-    const YearMonth from = month_reaching(survivor_birth, AgeYM{s.at("from_age").get<int>(), 0});
-    const int span = months_between(from, sfra);
-    const int early = months_between(survivor_entitlement, sfra);
-    benefit = original - times_to_dime(original, max.num * early, max.den * span, true);
-  }
+  Money benefit = reduced_survivor_benefit(rules, survivor_birth, survivor_entitlement, original);
   if (limit && benefit > *limit) benefit = *limit;
   return benefit;
+}
+
+Money reduced_survivor_benefit(Rules rules, const Date& survivor_birth, YearMonth survivor_entitlement, Money amount) {
+  const YearMonth sfra = month_reaching(survivor_birth, survivor_full_retirement_age(rules, survivor_birth));
+  if (!(survivor_entitlement < sfra)) return amount;
+  const auto& s = rules.table("ss.age_reduction").at("survivor");
+  const Fraction max = fraction(s.at("maximum"));
+  const YearMonth from = month_reaching(survivor_birth, AgeYM{s.at("from_age").get<int>(), 0});
+  const int span = months_between(from, sfra);
+  const int early = std::min(months_between(survivor_entitlement, sfra), span);
+  return amount - times_to_dime(amount, max.num * early, max.den * span, true);
 }
 
 Money apply_cola(Money pia, const Decimal& cola) {

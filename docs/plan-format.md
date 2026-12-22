@@ -747,8 +747,9 @@ be written with those limits in mind. Each linked section has the details.
   (for example general sales taxes, investment interest, and other
   Wisconsin credits).
 - **Death**: the deceased's own planned withdrawals after death are not
-  modeled; with `social_security_annual`, the survivor benefit reduction
-  for claiming before full retirement age is not modeled.
+  modeled. With `social_security_annual`, a deceased who hadn't claimed
+  leaves no survivor benefit, and one who claimed early leaves the reduced
+  amount, without the 82.5% floor (use `social_security_pia` for both).
 - **Uncertainty**: a plan run uses one set of returns and one inflation
   rate. Use the stress test ([stress-test.md](stress-test.md)) for market
   history.
@@ -769,10 +770,10 @@ be written with those limits in mind. Each linked section has the details.
 ## A death
 
 - The year of death: the joint return is still filed; the deceased's RMD and QCD are taken; their IRMAA runs through the month of death.
-- From the next year: the survivor files as `survivor_filing_status` (Wisconsin has no qualifying surviving spouse status, so the state return is single), holds both accounts as their own (spousal rollover: RMDs follow the survivor's age), and receives the larger of the two Social Security benefits. With `social_security_pia`, the survivor benefit is worked out from the deceased's record and the survivor's age, from the month of death (see [social-security.md](social-security.md)); with `social_security_annual`, it is the larger annual amount from the next year.
+- From the next year: the survivor files as `survivor_filing_status` (Wisconsin has no qualifying surviving spouse status, so the state return is single), holds both accounts as their own (spousal rollover: RMDs follow the survivor's age), and receives the larger of the two Social Security benefits. With `social_security_pia`, the survivor benefit is worked out from the deceased's record and the survivor's age, from the month of death (see [social-security.md](social-security.md)); with `social_security_annual`, it is the deceased's annual benefit (if they had claimed) from January of the next year, or from the month the survivor reaches 60, or `survivor_benefit_age` if later; it is reduced for each month that start is before the survivor's survivor full retirement age, by up to 28.5% at 60 (20 CFR 404.410(b)(2), `ss.age_reduction`), and the larger of it and the survivor's own benefit is paid, for the months from the start in its first year. The notes give the start and the reduction.
 - IRMAA for the next two years still comes from the joint returns, unless those years are listed in `ssa44_override_years`. SSA can redetermine it after a death (a life-changing event, Form SSA-44); list the years to model that.
 - Capital loss carryovers: the brokerage account is joint, so the survivor keeps half of what is left after the year of death (federal and Wisconsin). A decedent's loss is deductible only on the final return, and a joint-return carryover only by the spouse who had the loss (IRS Pub. 550, "Decedent's capital loss" and "Joint and separate returns"; Wisconsin Schedule WD instructions).
-- Not modeled: the deceased's own planned withdrawals after death; with `social_security_annual`, the survivor benefit reduction for claiming before full retirement age.
+- Not modeled: the deceased's own planned withdrawals after death; with `social_security_annual`, the survivor benefit of a deceased who hadn't claimed, and the 82.5% floor for one who claimed early (use `social_security_pia`).
 
 ## Real estate and big one-off life events
 

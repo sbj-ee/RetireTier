@@ -66,8 +66,10 @@ AMT (plan-format.md, Alternative minimum tax), rarely relevant to retirees:
 
 A death (plan-format.md, A death):
 - [ ] The deceased's planned withdrawals after death
-- [ ] With `social_security_annual`, the survivor benefit reduction for
-      claiming before full retirement age
+- [x] With `social_security_annual`, the survivor benefit reduction for
+      claiming before full retirement age, and `survivor_benefit_age`
+- [ ] With `social_security_annual`, the survivor benefit of a deceased who
+      hadn't claimed (use `social_security_pia`)
 
 Estate (plan-format.md, Federal estate tax):
 - [x] The estate tax itself

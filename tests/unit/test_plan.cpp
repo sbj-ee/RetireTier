@@ -809,8 +809,14 @@ TEST_CASE("plan: Social Security PIA input checks", "[plan][ss]") {
   CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("social_security_claim_age is required"));
 
   doc = couple_doc();
+  doc["people"][1]["social_security_claim_age"] = "65";
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("social_security_claim_age needs social_security_pia"));
+  // survivor_benefit_age works with social_security_annual too, from 60.
+  doc = couple_doc();
   doc["people"][1]["survivor_benefit_age"] = "65";
-  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("need social_security_pia"));
+  CHECK_NOTHROW(plan_from_json(doc));
+  doc["people"][1]["survivor_benefit_age"] = "59";
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("survivor_benefit_age: at least 60"));
 
   doc = pia_doc();
   doc["people"][1].erase("social_security_pia");
@@ -3829,4 +3835,67 @@ TEST_CASE("plan: no harvesting in the year of a death; lots step up", "[plan][br
   // 2027: down again, harvested, long-term (inherited).
   CHECK(r.years[1].harvested_loss == Money::dollars(-9000));
   CHECK(r.years[1].harvested_loss_short_term == Money{});
+}
+
+TEST_CASE("plan: survivor benefit reduced before survivor full retirement age (annual amounts)",
+          "[plan][survivor][social_security]") {
+  // Made-up couple: Ash dies in 2026 with 30,000 a year; Kit, younger, has
+  // no benefit of their own yet.
+  auto doc = couple_doc();
+  doc["end_year"] = 2034;
+  doc["people"][1]["birth_date"] = "1966-07-15";
+  doc["people"][1].erase("social_security_annual");
+  doc["people"][1].erase("social_security_start_year");
+  // Ash's benefit with COLAs in a year, from the same plan without the death.
+  auto alive = doc;
+  alive["people"][0].erase("death_date");
+  const auto unreduced = run(alive);
+  const auto full_in = [&](int year) { return unreduced.years[static_cast<std::size_t>(year - 2026)].people[0].social_security; };
+  // The reduction for starting `early` months before survivor full
+  // retirement age: 28.5% x early / 84 (60 to 67), rounded up to 10 cents.
+  const auto reduced = [](Money full, int early) {
+    const std::int64_t num = full.cents() * 285 * early;
+    const std::int64_t den = 1000 * 84;
+    const std::int64_t cut = (num + den * 10 - 1) / (den * 10) * 10;
+    return full - Money::from_cents(cut);
+  };
+
+  // Kit is 60 from July 2026, so starts in January 2027, 78 months before
+  // 67 (July 2033): reduced for all of them, the same share each year.
+  auto r = run(doc);
+  CHECK(r.years[1].people[1].social_security == reduced(full_in(2027), 78));
+  CHECK(r.years[2].people[1].social_security == reduced(full_in(2028), 78));
+  CHECK(has_note(r.years[1], "Kit takes the larger survivor benefit from 2027-01, " +
+                                 reduced(full_in(2027), 78).to_string() + " a year (" + full_in(2027).to_string() +
+                                 " reduced for 78 months before survivor full retirement age 67)"));
+
+  // Waiting to 67: nothing until July 2033, then the full benefit.
+  doc["people"][1]["survivor_benefit_age"] = "67";
+  r = run(doc);
+  CHECK(r.years[1].people[1].social_security == Money{});
+  CHECK(r.years[6].people[1].social_security == Money{});  // 2032
+  const Money half = full_in(2033) - Money::from_cents(full_in(2033).cents() / 2);
+  CHECK(r.years[7].people[1].social_security == half);  // July to December
+  CHECK(r.years[8].people[1].social_security == full_in(2034));
+  CHECK(has_note(r.years[7], "Kit takes the larger survivor benefit from 2033-07, " + full_in(2033).to_string() + " a year"));
+
+  // Under 60 at the death: from the month they reach 60, at the most reduction.
+  doc["people"][1].erase("survivor_benefit_age");
+  doc["people"][1]["birth_date"] = "1970-03-15";
+  doc["end_year"] = 2031;
+  r = run(doc);
+  CHECK(r.years[3].people[1].social_security == Money{});  // 2029
+  const Money at_60 = reduced(full_in(2030), 84);
+  CHECK(r.years[4].people[1].social_security == Money::from_cents((at_60.cents() * 10 * 2 + 12) / 24));  // March on
+  CHECK(r.years[5].people[1].social_security == reduced(full_in(2031), 84));
+
+  // A larger own benefit: kept, and said so.
+  doc["people"][1]["birth_date"] = "1966-07-15";
+  doc["people"][1]["social_security_annual"] = "29000";
+  doc["people"][1]["social_security_start_year"] = 2026;
+  r = run(doc);
+  CHECK(has_note(r.years[1], "Kit: own benefit is larger than the survivor benefit (2027-01)"));
+  auto own_only = doc;
+  own_only["people"][0].erase("death_date");
+  CHECK(r.years[1].people[1].social_security == run(own_only).years[1].people[1].social_security);
 }
