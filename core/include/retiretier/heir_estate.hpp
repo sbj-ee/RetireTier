@@ -27,9 +27,12 @@ struct HeirEstateSummary {
   Money gross_ending;        // traditional + Roth + brokerage + cash
   Decimal heir_marginal_rate;
   bool heir_rate_is_default = false;  // the plan doesn't set heir_marginal_rate
-  // Traditional balance x heir_marginal_rate, rounded to the cent: the
-  // income tax heirs pay taking the inherited traditional balance out
-  // within the 10 years, valued as one liquidation at that rate.
+  // The estate tax due to the traditional balances (IRC 691(c)): heirs
+  // deduct it, as an itemized deduction, from the income they take out.
+  Money ird_deduction;
+  // (Traditional balance - ird_deduction) x heir_marginal_rate, rounded to
+  // the cent: the income tax heirs pay taking the inherited traditional
+  // balance out within the 10 years, valued as one liquidation at that rate.
   Money traditional_heir_tax;
   Money traditional_after_tax;  // traditional - traditional_heir_tax
   // Roth and cash: no heir income tax. Brokerage: no tax on the gain built

@@ -961,7 +961,9 @@ table.heat td.short { background: var(--muted-mark); color: var(--text-primary);
       }
       const rate = pct(Number(h.heir_marginal_rate)) + (h.heir_rate_is_default ? " (default)" : "");
       const lines = [
-        "Traditional " + dollars(h.traditional) + " − heir income tax " + dollars(h.traditional_heir_tax) + " at " + rate + " = " + dollars(h.traditional_after_tax),
+        "Traditional " + dollars(h.traditional) + " − heir income tax " + dollars(h.traditional_heir_tax) + " at " + rate +
+          (h.ird_deduction > 0 ? " (after deducting " + dollars(h.ird_deduction) + " of estate tax on it, IRC § 691(c))" : "") +
+          " = " + dollars(h.traditional_after_tax),
         "Roth " + dollars(h.roth) + ": tax-free to heirs",
         "Brokerage " + dollars(h.brokerage) + ": market value; step-up in basis (IRC § 1014) removes " + dollars(h.brokerage_gain_stepped_up) + " of unrealized gain",
         "Cash " + dollars(h.cash) + ": tax-free to heirs",

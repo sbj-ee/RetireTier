@@ -901,8 +901,7 @@ Not modeled: gift tax paid during life and its gross-up within three years of
 death (IRC 2035(b)); gifts of future interests, gifts to a spouse who isn't a
 US citizen, and the five-year election for 529 plans; bequests to the spouse
 other than everything (such as a credit shelter trust); generation-skipping
-transfer tax; the IRC 691(c) deduction heirs get for estate tax on inherited
-traditional money; and life insurance or other property the plan doesn't know
+transfer tax; and life insurance or other property the plan doesn't know
 of unless it's in `other_assets`. Income tax heirs pay on inherited traditional
 money is what `heir_marginal_rate` and `ending_traditional_tax_rate` are for.
 
@@ -925,9 +924,11 @@ What heirs keep depends on the kind of account, not only on the total:
 
 `heir_marginal_rate` is the heir's marginal income tax rate, a string from `"0"` to `"1"` (default `"0.24"`). The after-tax estate to heirs is
 
-    gross ending balances (traditional + Roth + brokerage + cash) - ending traditional x heir_marginal_rate
+    gross ending balances (traditional + Roth + brokerage + cash) - (ending traditional - IRC 691(c) deduction) x heir_marginal_rate
 
-The heir tax is the ending traditional balance times the rate, rounded to the nearest cent: the traditional balance valued as if taken out at that rate. Growth inside the 10 years, spreading withdrawals over them, and the heir's own brackets, deductions and state income tax are not modeled. Set the rate to the heir's expected marginal rate, including any effect of the inherited withdrawals themselves.
+The heir tax is the ending traditional balance, less the IRC 691(c) deduction (below), times the rate, rounded to the nearest cent: the traditional balance valued as if taken out at that rate.
+
+**The IRC 691(c) deduction.** A traditional balance is income in respect of a decedent: income tax the owner never paid, which the heirs pay as they take it out, on money the estate tax was also figured on. Heirs deduct the estate tax due to it (IRC 691(c)(1)(A)): the estate tax less the tax figured as if the traditional balances weren't in the estate, with the charitable share and the other deductions figured again on that smaller estate (IRC 691(c)(2)(C); Reg. 1.691(c)-1(a)(2)). Each year reports it as `estate_tax_on_ird`, the plan's last year as `ending_estate_tax_on_ird`, and the estate tax note gives it. The after-tax estate to heirs takes the whole of it off the traditional balance before the heir rate (`heir_estate.ird_deduction`), as the heirs take all of the balance out within the 10 years. It is an itemized deduction (not subject to the 2% floor, IRC 67(b)(7)), so this assumes the heirs itemize. It only applies when there is federal estate tax. Growth inside the 10 years, spreading withdrawals over them, and the heir's own brackets, deductions and state income tax are not modeled. Set the rate to the heir's expected marginal rate, including any effect of the inherited withdrawals themselves.
 
 A mortgage still owed at the end is reported beside this figure but not subtracted, because the home's value is not modeled as an asset. `estate.other_assets` is not included either.
 

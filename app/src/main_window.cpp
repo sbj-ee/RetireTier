@@ -2039,6 +2039,10 @@ void MainWindow::fill_summary(const Plan& plan, const PlanResult& r) {
                percent(heirs.heir_marginal_rate), heirs.heir_rate_is_default ? tr(" (default)") : QString(),
                dollars(heirs.roth), dollars(heirs.cash), dollars(heirs.brokerage),
                dollars(heirs.brokerage_gain_stepped_up));
+  if (heirs.ird_deduction > Money{}) {
+    heirs_note += tr(" The heir tax is after deducting %1 of estate tax on the traditional balance (IRC 691(c)).")
+                      .arg(dollars(heirs.ird_deduction));
+  }
   if (heirs.mortgage > Money{}) {
     heirs_note += tr(" Mortgage still owed at the end: %1 (not subtracted; the home's value is not modeled).")
                       .arg(dollars(heirs.mortgage));

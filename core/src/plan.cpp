@@ -1546,6 +1546,7 @@ PlanResult PlanRun::run() {
   if (!result.years.empty()) {
     result.ending_estate = result.years.back().estate;
     result.ending_estate_tax = result.years.back().estate_tax;
+    result.ending_estate_tax_on_ird = result.years.back().estate_tax_on_ird;
     result.ending_estate_charity = result.years.back().estate_charity;
   }
   if (plan.ending_traditional_tax_rate) {
@@ -1769,20 +1770,36 @@ void PlanRun::estate_tax(int year, const RuleSet& fed_set, const Rules& fed, Pla
 
   out.estate = sum(traditional) + sum(roth) + out.cash_end + out.brokerage_end + other_assets;
   out.estate_exclusion = exclusion + unused;
-  const Money debts = min(out.estate, estate_debts);
-  const Money net = out.estate - debts;
-  Money charity = min(net, estate_bequest);
-  if (plan.estate) charity += multiply(net - charity, plan.estate->charitable_share);
-  out.estate_charity = charity;
-  out.estate_deductions = debts + charity;
-  out.estate_taxable = net - charity;
   const Money gifts_made = taxable_gifts_made[holder];
   out.estate_adjusted_taxable_gifts = gifts_made;
-  const Money tentative = tax_from_schedule(out.estate_taxable + gifts_made, schedule);
   const Money on_gifts = tax_from_schedule(gifts_made, schedule);
   const Money credit = tax_from_schedule(out.estate_exclusion, schedule);
-  out.estate_tax = max(Money{}, tentative - max(on_gifts, credit));
+  struct Figured {
+    Money debts, charity, taxable, tax;
+  };
+  const auto figure = [&](Money estate) {
+    Figured f;
+    f.debts = min(estate, estate_debts);
+    const Money net = estate - f.debts;
+    f.charity = min(net, estate_bequest);
+    if (plan.estate) f.charity += multiply(net - f.charity, plan.estate->charitable_share);
+    f.taxable = net - f.charity;
+    f.tax = max(Money{}, tax_from_schedule(f.taxable + gifts_made, schedule) - max(on_gifts, credit));
+    return f;
+  };
+  const Figured whole = figure(out.estate);
+  const Money debts = whole.debts;
+  const Money charity = whole.charity;
+  out.estate_charity = charity;
+  out.estate_deductions = debts + charity;
+  out.estate_taxable = whole.taxable;
+  out.estate_tax = whole.tax;
   if (out.estate_tax <= Money{}) return;
+  // IRC 691(c)(2)(C): the estate tax less the tax figured without the
+  // traditional balances, with the deductions figured again on that estate
+  // (Reg. 1.691(c)-1(a)(2)).
+  const Money ird = max(Money{}, sum(traditional));
+  out.estate_tax_on_ird = out.estate_tax - figure(out.estate - ird).tax;
 
   if (!result.estate_over_exclusion_from) result.estate_over_exclusion_from = year;
   std::string pct = multiply(Money::dollars(100), fed.decimal("fed.estate.top_rate")).to_string();
@@ -1811,6 +1828,10 @@ void PlanRun::estate_tax(int year, const RuleSet& fed_set, const Rules& fed, Pla
   if (gifts_made > Money{}) note += ", plus adjusted taxable gifts of " + gifts_made.to_string();
   note += "; the unified credit covers " + out.estate_exclusion.to_string() + " (" + what_covers + "); top rate " +
           pct + "%";
+  if (out.estate_tax_on_ird > Money{}) {
+    note += "; " + out.estate_tax_on_ird.to_string() +
+            " of it is due to the traditional balances, which heirs deduct as they take them out (IRC 691(c))";
+  }
   if (gifts_made > out.estate_exclusion) {
     note += "; the taxable gifts are over the exclusion, so gift tax was due on them during life (not modeled)";
   }

@@ -748,6 +748,10 @@ struct PlanYear {
   Money estate_taxable;
   Money estate_adjusted_taxable_gifts;
   Money estate_tax;
+  // The part of estate_tax due to the traditional balances, income in
+  // respect of a decedent: estate_tax less the tax figured without them
+  // (IRC 691(c)(2)(C)). Heirs deduct it as they take the money out.
+  Money estate_tax_on_ird;
   Money taxable_gifts;  // this year's gifts over the annual exclusions, all donors
   std::vector<std::string> notes;
 };
@@ -767,6 +771,7 @@ struct PlanResult {
   std::optional<int> estate_over_exclusion_from;  // the first year with estate tax
   Money ending_estate;         // the last year's estate, estate_tax and estate_charity
   Money ending_estate_tax;
+  Money ending_estate_tax_on_ird;
   Money ending_estate_charity;
   Money ending_traditional;
   Money ending_roth;

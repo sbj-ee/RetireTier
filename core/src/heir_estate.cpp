@@ -32,7 +32,8 @@ HeirEstateSummary heir_estate(const Plan& plan, const PlanResult& result) {
   h.gross_ending = h.traditional + h.roth + h.brokerage + h.cash;
   h.heir_marginal_rate = heir_marginal_rate(plan);
   h.heir_rate_is_default = !plan.heir_marginal_rate.has_value();
-  h.traditional_heir_tax = multiply(max(h.traditional, Money{}), h.heir_marginal_rate);
+  h.ird_deduction = min(max(result.ending_estate_tax_on_ird, Money{}), max(h.traditional, Money{}));
+  h.traditional_heir_tax = multiply(max(h.traditional, Money{}) - h.ird_deduction, h.heir_marginal_rate);
   h.traditional_after_tax = h.traditional - h.traditional_heir_tax;
   h.estate_tax = share_of(result.ending_estate_tax, h.gross_ending, result.ending_estate);
   h.charity = share_of(result.ending_estate_charity, h.gross_ending, result.ending_estate);

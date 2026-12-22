@@ -5,6 +5,7 @@
 #include <string>
 
 #include "../test_support.hpp"
+#include "retiretier/heir_estate.hpp"
 #include "retiretier/plan.hpp"
 #include "retiretier/real_dollars.hpp"
 #include "retiretier/report.hpp"
@@ -3126,8 +3127,13 @@ TEST_CASE("plan: estate tax on a one-person estate", "[plan][estate]") {
   CHECK(r.ending_estate_tax == r.years[1].estate_tax);
   CHECK(has_note(y0, "estate tax: " + y0.estate_tax.to_string() + " if the estate passed at year-end: estate of " +
                          y0.estate.to_string() + ", taxable estate " + y0.estate.to_string() +
-                         "; the unified credit covers 15000000.00 (15000000.00 exclusion); top rate 40%; a planning "
-                         "estimate: see an estate attorney"));
+                         "; the unified credit covers 15000000.00 (15000000.00 exclusion); top rate 40%; " +
+                         y0.estate_tax_on_ird.to_string() +
+                         " of it is due to the traditional balances, which heirs deduct as they take them out (IRC "
+                         "691(c)); a planning estimate: see an estate attorney"));
+  // Without the traditional balance the estate is under the exclusion: all
+  // of the tax is due to it.
+  CHECK(y0.estate_tax_on_ird == y0.estate_tax);
 
   // Under it: no tax, no note, no flag; the figures are still reported.
   doc["people"][0]["traditional_balance"] = "400000";
@@ -3188,6 +3194,50 @@ TEST_CASE("plan: estate tax deductions for debts, expenses and charity", "[plan]
   CHECK(all.years[0].estate_taxable == Money{});
   CHECK(all.years[0].estate_tax == Money{});
   CHECK_FALSE(all.estate_over_exclusion_from);
+}
+
+TEST_CASE("plan: the estate tax due to the traditional balance (IRC 691(c))", "[plan][estate][heir]") {
+  const Decimal forty = Decimal::parse("0.40");
+  auto doc = single_doc();
+  doc["end_year"] = 2026;
+  doc["spending"] = "0";
+  doc["people"][0]["traditional_balance"] = "1000000";
+  // Made-up: other assets put the estate over the exclusion with or
+  // without the traditional balance, so all of it is taxed at 40%.
+  doc["estate"] = {{"other_assets", "16000000"}};
+  auto r = run(doc);
+  const PlanYear& y = r.years[0];
+  const Money trad = y.people[0].traditional_end;
+  REQUIRE(y.estate_tax > Money{});
+  CHECK(y.estate_tax_on_ird == multiply(trad, forty));
+  CHECK(r.ending_estate_tax_on_ird == y.estate_tax_on_ird);
+  // Heirs deduct it from what they take out (24% default rate).
+  HeirEstateSummary h = heir_estate(plan_from_json(doc), r);
+  CHECK(h.ird_deduction == y.estate_tax_on_ird);
+  CHECK(h.traditional_heir_tax == multiply(trad - h.ird_deduction, Decimal::parse("0.24")));
+  CHECK(h.net_after_tax_estate == h.gross_ending - h.traditional_heir_tax - h.estate_tax);
+
+  // A charitable share is figured again without the traditional balance
+  // (Reg. 1.691(c)-1(a)(2)): 90% of each dollar is taxed.
+  doc["estate"] = {{"other_assets", "18000000"}, {"charitable_share", "0.10"}};
+  r = run(doc);
+  const Money expected = multiply(multiply(r.years[0].people[0].traditional_end, Decimal::parse("0.9")), forty);
+  CHECK(r.years[0].estate_tax_on_ird >= expected - Money::from_cents(1));
+  CHECK(r.years[0].estate_tax_on_ird <= expected + Money::from_cents(1));
+
+  // Without the traditional balance the estate is under the exclusion: the
+  // part of it over the exclusion is all that's due to it.
+  doc["estate"] = {{"other_assets", "14500000"}};
+  r = run(doc);
+  REQUIRE(r.years[0].estate_tax > Money{});
+  CHECK(r.years[0].estate_tax_on_ird == r.years[0].estate_tax);
+  CHECK(r.years[0].estate_tax_on_ird < multiply(r.years[0].people[0].traditional_end, forty));
+
+  // No estate tax: nothing to deduct.
+  doc["estate"] = {{"other_assets", "1000000"}};
+  r = run(doc);
+  CHECK(r.years[0].estate_tax_on_ird == Money{});
+  CHECK(heir_estate(plan_from_json(doc), r).ird_deduction == Money{});
 }
 
 TEST_CASE("plan: lifetime taxable gifts use up the exclusion", "[plan][estate]") {
