@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <cstdint>
 #include <stdexcept>
 
 #include "../test_support.hpp"
@@ -168,4 +169,24 @@ TEST_CASE("payroll_tax: FICA OASDI, Medicare, and Additional Medicare", "[federa
 
   // Negative wages rejected.
   CHECK_THROWS_AS(retiretier::payroll_tax(r26, FilingStatus::Single, {Money::dollars(-1)}), std::invalid_argument);
+}
+
+TEST_CASE("estate and gift tax rate schedule (IRC 2001(c))", "[federal][estate]") {
+  const auto rs = retiretier::Rules::untraced(retiretier::test::federal_2027());
+  const auto sched = retiretier::schedule_from_rule(rs, "fed.estate.rate_schedule");
+  const auto tax = [&](std::int64_t d) { return retiretier::tax_from_schedule(Money::dollars(d), sched); };
+  // Each row's base amount, as the statute's table gives it.
+  CHECK(tax(10'000) == Money::dollars(1'800));
+  CHECK(tax(20'000) == Money::dollars(3'800));
+  CHECK(tax(40'000) == Money::dollars(8'200));
+  CHECK(tax(60'000) == Money::dollars(13'000));
+  CHECK(tax(80'000) == Money::dollars(18'200));
+  CHECK(tax(100'000) == Money::dollars(23'800));
+  CHECK(tax(150'000) == Money::dollars(38'800));
+  CHECK(tax(250'000) == Money::dollars(70'800));
+  CHECK(tax(500'000) == Money::dollars(155'800));
+  CHECK(tax(750'000) == Money::dollars(248'300));
+  CHECK(tax(1'000'000) == Money::dollars(345'800));
+  CHECK(tax(15'480'000) == Money::dollars(345'800 + 5'792'000));  // the credit on 2027's basic exclusion
+  CHECK(rs.money("fed.gift.annual_exclusion") == Money::dollars(20'000));
 }

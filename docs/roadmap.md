@@ -67,10 +67,18 @@ A death (plan-format.md, A death):
 - [ ] With `social_security_annual`, the survivor benefit reduction for
       claiming before full retirement age
 
-Estate (plan-format.md, Estate tax warning):
-- [ ] The estate tax itself
-- [ ] Lifetime taxable gifts, which use up the exclusion
-- [ ] Deductions from the estate (debts, expenses, gifts to charity)
+Estate (plan-format.md, Federal estate tax):
+- [x] The estate tax itself
+- [x] Lifetime taxable gifts, which use up the exclusion
+- [x] Deductions from the estate (debts, expenses, gifts to charity)
+- [ ] Gift tax paid during life, and its gross-up within 3 years of death
+      (IRC 2035(b))
+- [ ] Gifts of future interests, gifts to a spouse who isn't a US citizen,
+      and 529 five-year election
+- [ ] The IRC 691(c) deduction for heirs of estate tax on inherited
+      traditional money
+- [ ] Bequests to the spouse other than everything (a credit shelter trust)
+- [ ] State estate and inheritance taxes outside the modeled states
 
 Brokerage and Medicare (plan-format.md):
 - [ ] IRMAA appeals

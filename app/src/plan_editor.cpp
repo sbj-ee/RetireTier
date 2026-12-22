@@ -918,10 +918,11 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
   add(clc, parent, tr("Wisconsin long-term"), QStringLiteral("capital_loss_carryover/wi_long_term"), Kind::Money, true,
       tr("Positive Wisconsin long-term capital loss carryover in dollars carried into First year (Schedule WD)."));
 
-  // The estate tax warning: what the estate holds beyond the plan's accounts.
+  // The federal estate tax: what the estate holds beyond the plan's
+  // accounts, and its deductions.
   QFormLayout* estate = add_section(layout, parent, tr("Estate"));
   add(estate, parent, tr("Other assets"), QStringLiteral("estate/other_assets"), Kind::Money, true,
-      tr("For the estate tax warning only: a home, life insurance and other property, net of debts, in the "
+      tr("For the estate tax only: a home, life insurance and other property, net of debts, in the "
          "first year. The plan doesn't spend or tax it"));
   add(estate, parent, tr("Other assets growth %"), QStringLiteral("estate/growth"), Kind::Rate, true, tr("Empty: 0"));
   if (people_ == 1) {
@@ -929,6 +930,15 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
         Kind::Money, true,
         tr("From a spouse who died before the first year, as elected on their estate tax return (Form 706)"));
   }
+  add(estate, parent, tr("Debts and expenses"), QStringLiteral("estate/debts_and_expenses"), Kind::Money, true,
+      tr("Deducted from the estate (IRC 2053): funeral and administration expenses and debts not already netted "
+         "out of Other assets, in first-year dollars, grown with spending growth"));
+  add(estate, parent, tr("Charitable bequest"), QStringLiteral("estate/charitable_bequest"), Kind::Money, true,
+      tr("A fixed amount left to charity, deducted from the estate (IRC 2055), in first-year dollars, grown with "
+         "spending growth"));
+  add(estate, parent, tr("Charitable share %"), QStringLiteral("estate/charitable_share"), Kind::Rate, true,
+      tr("A share of what is left after debts, expenses and the fixed bequest, left to charity (IRC 2055). "
+         "Empty: 0"));
 
   // Named cash buckets (mutually exclusive with cash_balance/cash_return).
   auto* cb_box = new QGroupBox(tr("Cash buckets"), parent);
@@ -3005,20 +3015,38 @@ void PlanEditor::build_events_tab(QVBoxLayout* layout) {
   event_kind_->setObjectName(QStringLiteral("event_kind"));
   event_kind_->setToolTip(
       tr("Type of life event: Home purchase, Home sale (with optional IRC § 121 exclusion), Mortgage payoff, "
-         "One-off expense, One-off inflow, or Cash to brokerage transfer."));
+         "One-off expense, One-off inflow, Cash to brokerage transfer, or Gift (counts toward the estate tax "
+         "exclusion over the annual exclusion)."));
   event_kind_->addItem(tr("Home purchase"), QStringLiteral("home_purchase"));
   event_kind_->addItem(tr("Home sale"), QStringLiteral("home_sale"));
   event_kind_->addItem(tr("Mortgage payoff"), QStringLiteral("mortgage_payoff"));
   event_kind_->addItem(tr("One-off expense"), QStringLiteral("one_off_expense"));
   event_kind_->addItem(tr("One-off inflow"), QStringLiteral("one_off_inflow"));
   event_kind_->addItem(tr("Cash to brokerage"), QStringLiteral("cash_to_brokerage"));
+  event_kind_->addItem(tr("Gift"), QStringLiteral("gift"));
   ev_form->addRow(tr("Event type"), event_kind_);
 
   event_amount_ = new QLineEdit(ev_box);
   event_amount_->setObjectName(QStringLiteral("event_amount"));
   event_amount_->setPlaceholderText(tr("100000"));
-  event_amount_->setToolTip(tr("Dollar amount for a one-off expense, one-off inflow, or cash-to-brokerage transfer."));
+  event_amount_->setToolTip(
+      tr("Dollar amount for a one-off expense, one-off inflow, cash-to-brokerage transfer, or gift."));
   ev_form->addRow(tr("Amount"), event_amount_);
+
+  event_donees_ = new QLineEdit(ev_box);
+  event_donees_->setObjectName(QStringLiteral("event_donees"));
+  event_donees_->setPlaceholderText(tr("1"));
+  event_donees_->setToolTip(
+      tr("Gift: how many people (not a spouse) it is shared equally among. Each gets the year's annual exclusion "
+         "($19,000 in 2026) from each giver; the rest is a taxable gift (IRC 2503(b))."));
+  ev_form->addRow(tr("Gift recipients"), event_donees_);
+
+  event_donor_ = new QLineEdit(ev_box);
+  event_donor_->setObjectName(QStringLiteral("event_donor"));
+  event_donor_->setToolTip(
+      tr("Gift: the name of the person giving it. Empty: a couple splits it, half from each (IRC 2513, with both "
+         "consenting on Form 709); a one-person plan's person, or the survivor after a death."));
+  ev_form->addRow(tr("Gift from"), event_donor_);
 
   event_dest_ = new QComboBox(ev_box);
   event_dest_->setObjectName(QStringLiteral("event_destination"));
@@ -3159,6 +3187,10 @@ void PlanEditor::build_events_tab(QVBoxLayout* layout) {
     event_primary_res_->setChecked(ev.value("primary_residence", true));
     event_sec121_->setChecked(ev.value("section_121_eligible", true));
     event_linked_mort_id_->setText(str_field("mortgage_id"));
+    event_donees_->setText(ev.contains("donees") && ev["donees"].is_number_integer()
+                               ? QString::number(ev["donees"].get<int>())
+                               : QString());
+    event_donor_->setText(str_field("donor"));
     update_event_field_states();
   });
   connect(ev_add, &QPushButton::clicked, this, [this] {
@@ -3194,7 +3226,8 @@ void PlanEditor::update_event_field_states() {
   const bool is_payoff = k == QStringLiteral("mortgage_payoff");
   const bool uses_amount =
       is_payoff || k == QStringLiteral("one_off_expense") || k == QStringLiteral("one_off_inflow") ||
-      k == QStringLiteral("cash_to_brokerage");
+      k == QStringLiteral("cash_to_brokerage") || k == QStringLiteral("gift");
+  const bool is_gift = k == QStringLiteral("gift");
   const bool uses_dest = is_sale || k == QStringLiteral("one_off_inflow");
   if (event_amount_) event_amount_->setEnabled(uses_amount);
   if (event_dest_) event_dest_->setEnabled(uses_dest);
@@ -3211,6 +3244,8 @@ void PlanEditor::update_event_field_states() {
   if (event_primary_res_) event_primary_res_->setEnabled(is_sale);
   if (event_sec121_) event_sec121_->setEnabled(is_sale);
   if (event_linked_mort_id_) event_linked_mort_id_->setEnabled(is_sale || is_payoff);
+  if (event_donees_) event_donees_->setEnabled(is_gift);
+  if (event_donor_) event_donor_->setEnabled(is_gift);
 }
 
 std::optional<nlohmann::json> PlanEditor::build_event_json_from_form(QString* error) const {
@@ -3282,6 +3317,18 @@ std::optional<nlohmann::json> PlanEditor::build_event_json_from_form(QString* er
   if (event_linked_mort_id_ && event_linked_mort_id_->isEnabled() &&
       !event_linked_mort_id_->text().trimmed().isEmpty()) {
     entry["mortgage_id"] = event_linked_mort_id_->text().trimmed().toStdString();
+  }
+  if (event_donees_ && event_donees_->isEnabled() && !event_donees_->text().trimmed().isEmpty()) {
+    bool donees_ok = false;
+    const int donees = event_donees_->text().trimmed().toInt(&donees_ok);
+    if (!donees_ok || donees < 1) {
+      if (error) *error = tr("Gift recipients must be a whole number, at least 1.");
+      return std::nullopt;
+    }
+    entry["donees"] = donees;
+  }
+  if (event_donor_ && event_donor_->isEnabled() && !event_donor_->text().trimmed().isEmpty()) {
+    entry["donor"] = event_donor_->text().trimmed().toStdString();
   }
   return entry;
 }

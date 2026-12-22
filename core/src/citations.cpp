@@ -1360,13 +1360,27 @@ CalculationExplanation explain_summary_metric(const Plan& plan, const PlanResult
                               " of unrealized gain; cost basis " + format_usd(h.brokerage_basis)});
       ex.steps.push_back({"Ending cash", format_usd(h.cash), "Tax-free to heirs"});
       ex.steps.push_back({"Gross ending balances", format_usd(h.gross_ending), ""});
+      if (h.estate_tax > Money{}) {
+        ex.steps.push_back({"Federal estate tax, the accounts' share", format_usd(h.estate_tax),
+                            "Estate tax of " + format_usd(result.ending_estate_tax) + " on the whole estate of " +
+                                format_usd(result.ending_estate) +
+                                " (IRC 2001, 2010), in proportion to the accounts' part of it"});
+      }
+      if (h.charity > Money{}) {
+        ex.steps.push_back({"Charitable bequests, the accounts' share", format_usd(h.charity),
+                            "Bequests of " + format_usd(result.ending_estate_charity) +
+                                " (IRC 2055), in proportion to the accounts' part of the estate"});
+      }
       ex.steps.push_back({"After-tax estate to heirs", format_usd(h.net_after_tax_estate),
-                          "Gross ending balances minus heir tax on traditional"});
+                          "Gross ending balances minus heir tax on traditional, estate tax and charity"});
       if (h.mortgage > Money{}) {
         ex.steps.push_back({"Mortgage still owed at the end", format_usd(h.mortgage),
                             "For information only; not subtracted, because the home's value is not modeled"});
       }
-      ex.citations = catalog.for_rule_prefixes("us-federal", ref_rule_year, {"fed.inherited_"});
+      ex.citations = catalog.for_rule_prefixes(
+          "us-federal", ref_rule_year,
+          h.estate_tax > Money{} ? std::vector<std::string>{"fed.inherited_", "fed.estate."}
+                                 : std::vector<std::string>{"fed.inherited_"});
       break;
     }
 

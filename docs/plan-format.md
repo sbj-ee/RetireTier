@@ -45,7 +45,7 @@ coverage before Medicare and the premium tax credit).
 | `ending_traditional_tax_rate` | Tax rate assumed on traditional money left at the end, for the after-tax ending value. |
 | `ending_capital_gains_tax_rate` | Tax rate assumed on the brokerage account's unrealized gain at the end. Default 0: heirs get a step-up in basis. |
 | `heir_marginal_rate` | The heir's marginal income tax rate on inherited traditional money, for the after-tax estate to heirs (below). Default `"0.24"`. |
-| `estate` | What the estate holds beyond the plan's accounts, for the estate tax warning (below). |
+| `estate` | What the estate holds beyond the plan's accounts, its deductions and lifetime taxable gifts, for the federal estate tax (below). |
 | `mortgages` | Optional array of fixed-rate mortgages already owed on December 31 before `start_year` (below). Needs `spending`. |
 | `life_events` | Optional array of real estate and big one-off life events by year: home purchases, home sales, mortgage payoffs, one-off expenses and inflows, and cash moved to brokerage (below). Needs `spending`. |
 | `name`, `variants` | For `compare`: the base plan's name, and `[{"name": ..., "patch": {...}}]`. Each variant is the base with the patch applied as a JSON merge patch (RFC 7386): objects merge, `null` removes a field. |
@@ -758,6 +758,7 @@ Each life event has a `year`, a `kind`, and an optional `label`:
 | `one_off_expense` | `amount` | A large one-off payment, such as a remodel or a car. |
 | `one_off_inflow` | `amount`, `destination` | A large one-off receipt that isn't taxed, such as an inheritance or gift, to cash or brokerage. |
 | `cash_to_brokerage` | `amount` | Moves cash to brokerage, up to the cash on hand, adding the same amount to the brokerage balance and its basis. |
+| `gift` | `amount`, `donees` (default 1), optional `donor` | A gift to people other than a spouse, paid like a one-off expense. It is shared equally among `donees` people, and each gets the year's annual exclusion from each giver (IRC 2503(b); $19,000 in 2026, $20,000 in 2027, `fed.gift.annual_exclusion`). `donor` names the person giving it; without it a couple, both living, splits it half each (IRC 2513, which needs both to consent on Form 709), and otherwise the one person, or the survivor, gives it. What a giver gives over the exclusions is a taxable gift, which counts in the federal estate tax (below). The year's notes show it, and the year reports `taxable_gifts`. |
 
 Downsizing is a `home_sale` and a `home_purchase` in the same year.
 
@@ -772,16 +773,21 @@ modeled: mortgage interest as an itemized deduction (enter it in
 move, depreciation or rental use, partial exclusions under IRC 121(c), and
 the home's value as an asset (put it in `estate.other_assets`).
 
-## Estate tax warning
+## Federal estate tax
 
-RetireTier doesn't figure estate tax. It warns when a plan's estate is over
-the federal exclusion, so you know to plan for it with an estate attorney.
+Each year-end, RetireTier figures the federal estate tax as if the estate
+passed then. It's a planning estimate, to show whether and roughly how much
+tax to plan for with an estate attorney, not an estate tax return.
 
 ~~~json
 "estate": {
   "other_assets": "1200000",
   "growth": "0.03",
-  "unused_exclusion_from_spouse": "0"
+  "unused_exclusion_from_spouse": "0",
+  "prior_taxable_gifts": {"Pat": "250000"},
+  "debts_and_expenses": "40000",
+  "charitable_bequest": "50000",
+  "charitable_share": "0.10"
 }
 ~~~
 
@@ -789,35 +795,70 @@ the federal exclusion, so you know to plan for it with an estate attorney.
 |---|---|
 | `other_assets` | What the estate holds besides the plan's accounts, net of debts: a home, life insurance paid to the estate or counted in it, other property. The `start_year` amount. Default 0. |
 | `growth` | Yearly growth of `other_assets`. Default 0. |
-| `unused_exclusion_from_spouse` | A one-person plan: the unused exclusion of a spouse who died before `start_year`, as elected on that spouse's estate tax return (Form 706). Default 0. |
+| `unused_exclusion_from_spouse` | A one-person plan: the unused exclusion of a spouse who died before `start_year`, as elected on that spouse's estate tax return (Form 706). It counts up to the year's basic exclusion (IRC 2010(c)(4)(A)). Default 0. |
+| `prior_taxable_gifts` | Adjusted taxable gifts each person made before `start_year`: taxable gifts after 1976, as reported on Forms 709, by person name. Default none. |
+| `debts_and_expenses` | Deducted from the estate (IRC 2053): funeral and administration expenses, and debts not already netted out of `other_assets`. The `start_year` amount, grown with `spending_growth`. Default 0. |
+| `charitable_bequest` | A fixed amount left to charity, deducted (IRC 2055). The `start_year` amount, grown with `spending_growth`. Default 0. |
+| `charitable_share` | A share, from `"0"` to `"1"`, of what is left after debts, expenses and `charitable_bequest`, left to charity and deducted. Default 0. |
 
-Each year-end, the estate is the plan's balances (traditional at full
-value, Roth, brokerage, cash) plus `other_assets`. It's compared with what
-the federal exclusion covers (IRC 2010(c); $15,000,000 a person in 2026,
-$15,480,000 in 2027, `fed.estate.basic_exclusion`, projected after that):
+Each year-end:
 
-- One person: the year's basic exclusion, plus `unused_exclusion_from_spouse`.
-- A couple, both living: two exclusions. That assumes everything goes to the
-  survivor at the first death (no tax then, by the marital deduction) and the
-  first spouse's unused exclusion carries to the survivor, which needs an
-  estate tax return filed in time to elect it (IRC 2010(c)(4), (5)(A)).
-- After a death in the plan: the survivor's own exclusion plus the spouse's
-  unused one, the basic exclusion of the year of death (not grown after it).
+- **The estate** is the plan's balances (traditional at full value, Roth,
+  brokerage, cash) plus `other_assets`.
+- **Deductions**: `debts_and_expenses` (up to the estate), then charity:
+  `charitable_bequest` (up to what's left) plus `charitable_share` of the rest.
+  The **taxable estate** is the estate less the deductions.
+- **Adjusted taxable gifts** are the person's taxable gifts: `prior_taxable_gifts`
+  plus the `gift` events through this year.
+- **The applicable exclusion amount** is the year's basic exclusion
+  (IRC 2010(c); $15,000,000 in 2026, $15,480,000 in 2027,
+  `fed.estate.basic_exclusion`, projected after that) plus a spouse's unused one:
+  - One person: `unused_exclusion_from_spouse`.
+  - A couple, both living: the first to die (the one with a `death_date`, else
+    the first listed) is taken to leave everything to the survivor, so there's
+    no tax then (the marital deduction, IRC 2056), and the survivor adds the
+    first's unused exclusion: the basic exclusion less the first's adjusted
+    taxable gifts (IRC 2010(c)(4)). That needs an estate tax return filed in
+    time to elect it (2010(c)(5)(A)). The estate is the survivor's, with the
+    survivor's own gifts.
+  - After a death in the plan: the survivor's own basic exclusion plus the
+    spouse's unused one, fixed in the year of death (not grown after it).
+- **The tax** (IRC 2001(b)) is the tentative tax on the taxable estate plus
+  adjusted taxable gifts, less the gift tax payable on those gifts and the
+  unified credit. The tentative tax uses the rate schedule in IRC 2001(c)
+  (`fed.estate.rate_schedule`: 18% of the first $10,000, up to $345,800 plus
+  40% over $1,000,000). The credit is the tentative tax on the applicable
+  exclusion amount. The gift tax payable is the tentative tax on the gifts less
+  the credit, at the rates in effect at death (2001(g)). So the tax is the
+  tentative tax on the sum less the larger of the tentative tax on the gifts and
+  on the exclusion, and not below zero. When the gifts are over the exclusion,
+  gift tax was due on them during life; the note says so, and the plan doesn't
+  pay it.
 
-A year over it gets a note giving the estate, the exclusion and the 40%
-top rate (IRC 2001(c)), and the summaries say from which year. Every year
-reports `estate` and `estate_exclusion`. Not modeled: the tax itself,
-lifetime taxable gifts (they use up the exclusion), deductions from the
-estate (debts, expenses, gifts to charity), and life insurance or other
-property the plan doesn't know of unless it's in `other_assets`. Income tax
-heirs pay on inherited traditional money is what `ending_traditional_tax_rate`
-is for.
+A year with tax gets a note giving the tax and how it was figured, and the
+summaries say from which year and how much at the end. Every year reports
+`estate`, `estate_exclusion`, `estate_deductions`, `estate_charity`,
+`estate_taxable`, `estate_adjusted_taxable_gifts` and `estate_tax`, and the
+JSON's `ending` has `estate`, `estate_tax` and `estate_charity`. The
+after-tax estate to heirs (below) subtracts the accounts' share of the estate
+tax and charity.
 
-Wisconsin has no estate or inheritance tax to warn about. Its estate tax
+Not modeled: gift tax paid during life and its gross-up within three years of
+death (IRC 2035(b)); gifts of future interests, gifts to a spouse who isn't a
+US citizen, and the five-year election for 529 plans; bequests to the spouse
+other than everything (such as a credit shelter trust); generation-skipping
+transfer tax; the IRC 691(c) deduction heirs get for estate tax on inherited
+traditional money; and life insurance or other property the plan doesn't know
+of unless it's in `other_assets`. Income tax heirs pay on inherited traditional
+money is what `heir_marginal_rate` and `ending_traditional_tax_rate` are for.
+
+Wisconsin has no estate or inheritance tax. Its estate tax
 (s. 72.02) equals the federal credit for state death taxes, as federal law
 has it on the day of death (s. 72.01(11m)), and federal law hasn't allowed
-that credit for deaths after 2004. A state estate or inheritance tax where
-the estate owns property, or where heirs live, isn't modeled.
+that credit for deaths after 2004. Arizona, Florida, Tennessee and Texas
+have no estate or inheritance tax either (Tennessee's inheritance tax ended
+for deaths after 2015). A state estate or inheritance tax where the estate
+owns property, or where heirs live, isn't modeled.
 
 ## After-tax estate to heirs
 
@@ -834,7 +875,13 @@ What heirs keep depends on the kind of account, not only on the total:
 
 The heir tax is the ending traditional balance times the rate, rounded to the nearest cent: the traditional balance valued as if taken out at that rate. Growth inside the 10 years, spreading withdrawals over them, and the heir's own brackets, deductions and state income tax are not modeled. Set the rate to the heir's expected marginal rate, including any effect of the inherited withdrawals themselves.
 
-A mortgage still owed at the end is reported beside this figure but not subtracted, because the home's value is not modeled as an asset. `estate.other_assets` (for the estate tax warning) is not included either. Estate and inheritance taxes are not included.
+A mortgage still owed at the end is reported beside this figure but not subtracted, because the home's value is not modeled as an asset. `estate.other_assets` is not included either.
+
+The federal estate tax and charitable bequests at the end (see "Federal estate tax" above) are on the whole estate, `other_assets` included. The after-tax estate to heirs subtracts the accounts' share of them, in proportion to the accounts' part of the estate:
+
+    after-tax estate to heirs = gross ending balances - heir tax - estate tax x accounts / estate - charity x accounts / estate
+
+State inheritance taxes are not included.
 
 This is separate from the after-tax ending value (`ending_traditional_tax_rate`), which is unchanged.
 

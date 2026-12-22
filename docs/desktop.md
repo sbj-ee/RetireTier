@@ -47,8 +47,8 @@ The status bar shows the folder in use.
   `ending_traditional_tax_rate`, otherwise the balances' total), lifetime
   federal, state and IRMAA tax, whether spending was fully funded (and if not,
   by how much and from when), ending balances, and notes such as projected
-  rules, an unknown IRMAA, an estate over the federal estate tax exclusion
-  (from which year; the year's note gives the estate and the exclusion), or
+  rules, an unknown IRMAA, federal estate tax (from which year, and the
+  amount at the end; the year's note shows how it is figured), or
   Wisconsin's IRC 68 limitation (its applicable
   amounts are RetireTier's estimate until DOR publishes them; the year's
   note gives the amount, the reduction and what it took off Schedule 1).
@@ -136,10 +136,14 @@ first year. Clearing every row removes the object. A file written before
 them there, and has no insurance premium or carryover rows (they belong in
 `deductions`).
 
-The **Plan** tab's **Estate** section is for the estate tax warning only:
+The **Plan** tab's **Estate** section is for the federal estate tax:
 **Other assets** (a home, life insurance and other property the plan
-doesn't spend or tax, net of debts) and their growth, and in a one-person
-plan **Spouse's unused estate exclusion**. Clearing the last field of any
+doesn't spend or tax, net of debts) and their growth, in a one-person
+plan **Spouse's unused estate exclusion**, and the estate's deductions:
+**Debts and expenses**, **Charitable bequest** and **Charitable share %**.
+Taxable gifts made before the first year (`estate.prior_taxable_gifts`)
+are edited in the JSON. A **Gift** event on the **Real Estate & Events**
+tab takes the number of **Gift recipients** and who it is **Gift from**. Clearing the last field of any
 object (the brokerage account, `estate`, `wisconsin_credits`, a carryover)
 removes the object from the file.
 
@@ -170,7 +174,7 @@ amount.
   spending, cash, withdrawal order, ending tax rates, Roth conversion
   strategy and caps, withdrawal limits, deductions (federal Schedule A and
   Wisconsin credits), Wisconsin rent (school property tax and homestead credits), projected rules growth, capital
-  loss carryovers, the estate (for the estate tax warning), MAGI history (IRMAA two-year lookback), and Form SSA-44
+  loss carryovers, the estate (for the federal estate tax), MAGI history (IRMAA two-year lookback), and Form SSA-44
   override years.
 - **People**: each person's name, birth date, blindness flag, traditional
   and Roth balances, Social Security (PIA and claiming/survivor ages, or

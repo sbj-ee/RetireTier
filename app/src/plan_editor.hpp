@@ -308,6 +308,8 @@ class PlanEditor : public QWidget {
   QCheckBox* event_primary_res_ = nullptr;
   QCheckBox* event_sec121_ = nullptr;
   QLineEdit* event_linked_mort_id_ = nullptr;
+  QLineEdit* event_donees_ = nullptr;  // gift: people it is shared among
+  QLineEdit* event_donor_ = nullptr;   // gift: who gives it (empty: split, or the one person)
   QPushButton* event_update_ = nullptr;
   QPushButton* event_remove_ = nullptr;
 

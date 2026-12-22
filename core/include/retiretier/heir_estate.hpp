@@ -34,7 +34,12 @@ struct HeirEstateSummary {
   Money traditional_after_tax;  // traditional - traditional_heir_tax
   // Roth and cash: no heir income tax. Brokerage: no tax on the gain built
   // up before death (step-up in basis, IRC 1014(a)).
-  Money net_after_tax_estate;  // gross_ending - traditional_heir_tax
+  // The federal estate tax and charitable bequests at the end (the last
+  // year's, on the whole estate, other assets included), in proportion to
+  // the accounts' part of the estate: what comes out of these balances.
+  Money estate_tax;
+  Money charity;
+  Money net_after_tax_estate;  // gross_ending - traditional_heir_tax - estate_tax - charity
 };
 
 Decimal heir_marginal_rate(const Plan& plan);  // the plan's, or the default

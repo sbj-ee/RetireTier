@@ -859,7 +859,14 @@ void print_heir_estate(const retiretier::Plan& plan, const retiretier::PlanResul
   std::cout << "  after-tax estate to heirs: " << h.net_after_tax_estate.to_string() << " (gross ending "
             << h.gross_ending.to_string() << "; traditional " << h.traditional.to_string() << " less heir tax "
             << h.traditional_heir_tax.to_string() << " at " << rate;
+  if (h.estate_tax > retiretier::Money{}) std::cout << "; less estate tax " << h.estate_tax.to_string();
+  if (h.charity > retiretier::Money{}) std::cout << "; less charity " << h.charity.to_string();
   std::cout << ")\n";
+  if (h.estate_tax > retiretier::Money{} || h.charity > retiretier::Money{}) {
+    std::cout << "    estate tax " << r.ending_estate_tax.to_string() << " and charity "
+              << r.ending_estate_charity.to_string() << " on the whole estate of " << r.ending_estate.to_string()
+              << "; the accounts' share is subtracted\n";
+  }
   std::cout << "    Roth " << h.roth.to_string() << " and cash " << h.cash.to_string()
             << " pass tax-free; brokerage " << h.brokerage.to_string()
             << " at market value (step-up in basis removes " << h.brokerage_gain_stepped_up.to_string()
@@ -876,7 +883,7 @@ void print_heir_compare(const std::vector<retiretier::NamedPlan>& plans,
                         const std::vector<std::pair<std::string, retiretier::PlanResult>>& runs, std::size_t width) {
   std::cout << "  after-tax estate to heirs (SECURE 2.0 10-year rule):\n";
   std::cout << "  " << std::left << std::setw(static_cast<int>(width)) << "plan" << std::right
-            << "  heir rate  gross ending  vs base     heir tax  after-tax heirs  vs base\n";
+            << "  heir rate  gross ending  vs base     heir tax estate tax  after-tax heirs  vs base\n";
   const auto base = retiretier::heir_estate(plans[0].plan, runs[0].second);
   for (std::size_t k = 0; k < runs.size(); ++k) {
     const auto h = retiretier::heir_estate(plans[k].plan, runs[k].second);
@@ -887,6 +894,7 @@ void print_heir_compare(const std::vector<retiretier::NamedPlan>& plans,
     cell(h.gross_ending - base.gross_ending);
     std::cout << ' ';
     cell(h.traditional_heir_tax);
+    cell(h.estate_tax);
     std::cout << ' ';
     cell(h.net_after_tax_estate);
     cell(h.net_after_tax_estate - base.net_after_tax_estate);
@@ -1096,9 +1104,10 @@ void print_plan(const retiretier::Plan& plan, const retiretier::PlanResult& r,
     std::cout << "  note: some years use projected rules (" << plan.rules_growth.describe() << ")\n";
   }
   if (r.estate_over_exclusion_from) {
-    std::cout << "  WARNING: from " << *r.estate_over_exclusion_from
-              << " the estate is over the federal estate tax exclusion; estate tax is not modeled\n"
-                 "           (see the year notes, and an estate attorney)\n";
+    std::cout << "  estate tax: from " << *r.estate_over_exclusion_from
+              << " the estate would owe federal estate tax; " << r.ending_estate_tax.to_string()
+              << " at the end\n"
+                 "           (a planning estimate: see the year notes, and an estate attorney)\n";
   }
   for (const auto& y : r.years) {
     if (y.conversion_stopped_by == "irmaa") {

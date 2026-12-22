@@ -981,7 +981,7 @@ class AppTest : public QObject {
     w.open(path);
     QVERIFY(done.wait(20000));
     QVERIFY(w.result());
-    QVERIFY(w.summary_notes()->text().contains(QStringLiteral("over the federal estate tax exclusion")));
+    QVERIFY(w.summary_notes()->text().contains(QStringLiteral("would owe federal estate tax")));
     QVERIFY(w.result()->nominal[0].estate_over_exclusion_from.has_value());
   }
 
@@ -4134,6 +4134,51 @@ class AppTest : public QObject {
     QCOMPARE(editor.mortgage_count(), 0);
   }
 
+  void editor_edits_gifts_and_estate_deductions() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString plan_path = dir.filePath(QStringLiteral("plan.json"));
+    QVERIFY(QFile::copy(kSource + QStringLiteral("/docs/example-brokerage.json"), plan_path));
+    QFile::setPermissions(plan_path, QFile::ReadOwner | QFile::WriteOwner);
+
+    PlanEditor editor;
+    editor.load(plan_path);
+    // A gift from the event form: the recipients and giver fields are on
+    // only for a gift.
+    auto* kind = editor.findChild<QComboBox*>(QStringLiteral("event_kind"));
+    auto* donees = editor.findChild<QLineEdit*>(QStringLiteral("event_donees"));
+    auto* donor = editor.findChild<QLineEdit*>(QStringLiteral("event_donor"));
+    QVERIFY(kind && donees && donor);
+    kind->setCurrentIndex(kind->findData(QStringLiteral("one_off_expense")));
+    QVERIFY(!donees->isEnabled());
+    kind->setCurrentIndex(kind->findData(QStringLiteral("gift")));
+    QVERIFY(donees->isEnabled() && donor->isEnabled());
+    editor.findChild<QLineEdit*>(QStringLiteral("event_year"))->setText(QStringLiteral("2027"));
+    editor.findChild<QLineEdit*>(QStringLiteral("event_amount"))->setText(QStringLiteral("100000"));
+    donees->setText(QStringLiteral("3"));
+    donor->setText(QStringLiteral("Lee"));
+    editor.findChild<QPushButton*>(QStringLiteral("life_event_add"))->click();
+    QCOMPARE(editor.life_event_count(), 1);
+
+    QVERIFY(editor.edit(QStringLiteral("estate/debts_and_expenses"), QStringLiteral("25000")));
+    QVERIFY(editor.edit(QStringLiteral("estate/charitable_share"), QStringLiteral("10")));
+
+    const auto doc = read(plan_path);
+    const auto& ev = doc["life_events"][0];
+    QCOMPARE(QString::fromStdString(ev["kind"].get<std::string>()), QStringLiteral("gift"));
+    QCOMPARE(ev["donees"].get<int>(), 3);
+    QCOMPARE(QString::fromStdString(ev["donor"].get<std::string>()), QStringLiteral("Lee"));
+    QCOMPARE(QString::fromStdString(doc["estate"]["charitable_share"].get<std::string>()), QStringLiteral("0.10"));
+
+    const auto saved = plans_from_json(doc);
+    const Plan& plan = saved[0].plan;
+    QVERIFY(plan.life_events.at(0).kind == LifeEventKind::Gift);
+    QVERIFY(plan.estate->debts_and_expenses == Money::dollars(25000));
+    const auto res = run_plan(plan, kRules.toStdString());
+    // 100,000 among 3 from Lee, less 3 x 20,000 (2027): 40,000 taxable.
+    QVERIFY(res.years.at(1).taxable_gifts == Money::dollars(40000));
+  }
+
   void heir_estate_editor_summary_and_compare() {
     QTemporaryDir dir;
     const QString path = dir.filePath(QStringLiteral("heir-plan.json"));
@@ -4174,6 +4219,7 @@ class AppTest : public QObject {
       QCOMPARE(m.data(m.index(row, CompareModel::kHeirGrossColumn), kRawRole).toLongLong(), h.gross_ending.cents());
       QCOMPARE(m.data(m.index(row, CompareModel::kHeirTaxColumn), kRawRole).toLongLong(),
                h.traditional_heir_tax.cents());
+      QCOMPARE(m.data(m.index(row, CompareModel::kEstateTaxColumn), kRawRole).toLongLong(), h.estate_tax.cents());
       QCOMPARE(m.data(m.index(row, CompareModel::kHeirEstateColumn), kRawRole).toLongLong(),
                h.net_after_tax_estate.cents());
     }

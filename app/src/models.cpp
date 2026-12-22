@@ -216,7 +216,7 @@ QStringList CompareModel::headers() {
           QStringLiteral("IRMAA"),        QStringLiteral("Total tax"), QStringLiteral("Unfunded"),
           QStringLiteral("Traditional"),  QStringLiteral("Roth"),      QStringLiteral("Cash"),
           QStringLiteral("Brokerage"),    QStringLiteral("Ending value"), QStringLiteral("Gross ending"),
-          QStringLiteral("Heir tax"),     QStringLiteral("After-tax heirs")};
+          QStringLiteral("Heir tax"),     QStringLiteral("Estate tax"), QStringLiteral("After-tax heirs")};
 }
 
 void CompareModel::set_plans(const std::vector<NamedPlan>& plans, const std::vector<PlanResult>& results) {
@@ -232,7 +232,7 @@ void CompareModel::set_plans(const std::vector<NamedPlan>& plans, const std::vec
                         r.ending_after_tax.has_value()});
     const HeirEstateSummary h = heir_estate(plans[i].plan, r);
     rows_.back().values.insert(rows_.back().values.end(),
-                               {h.gross_ending, h.traditional_heir_tax, h.net_after_tax_estate});
+                               {h.gross_ending, h.traditional_heir_tax, h.estate_tax, h.net_after_tax_estate});
     if (!best_value_ || ev > *best_value_) best_value_ = ev;
   }
   if (rows_.size() < 2) best_value_.reset();
@@ -296,8 +296,11 @@ QVariant CompareModel::data(const QModelIndex& index, int role) const {
       if (index.column() == kHeirTaxColumn) {
         return QStringLiteral("Ending traditional balance times the heir's marginal tax rate (SECURE 2.0 10-year rule)");
       }
+      if (index.column() == kEstateTaxColumn) {
+        return QStringLiteral("The accounts' share of the federal estate tax at the end (IRC 2001, 2010), in proportion to their part of the estate");
+      }
       if (index.column() == kHeirEstateColumn) {
-        return QStringLiteral("Gross ending balances less the heirs' tax on traditional money; Roth, cash and brokerage (step-up in basis) pass at full value");
+        return QStringLiteral("Gross ending balances less the heirs' tax on traditional money, the estate tax and charitable bequests; Roth, cash and brokerage (step-up in basis) pass at full value");
       }
       return QString::fromStdString(m.to_string());
     default:

@@ -3099,49 +3099,178 @@ TEST_CASE("plan: WBS 8.17 I-bond federal interest deferral until redemption (pro
   CHECK_THROWS_AS(plan_from_json(bad_brok), std::invalid_argument);
 }
 
-TEST_CASE("plan: estate tax warning against the federal exclusion", "[plan][estate]") {
-  const auto traditional_end = [](const PlanYear& y) {
+TEST_CASE("plan: estate tax on a one-person estate", "[plan][estate]") {
+  const auto balances = [](const PlanYear& y) {
     Money t;
     for (const auto& p : y.people) t += p.traditional_end + p.roth_end;
     return t;
   };
+  const Decimal forty = Decimal::parse("0.40");
   // One person: the basic exclusion, published for 2026 and 2027.
   auto doc = single_doc();
   doc["people"][0]["traditional_balance"] = "16000000";
   auto r = run(doc);
   REQUIRE(r.years.size() == 2);
-  CHECK(r.years[0].estate_exclusion == Money::dollars(15'000'000));
+  const PlanYear& y0 = r.years[0];
+  CHECK(y0.estate_exclusion == Money::dollars(15'000'000));
   CHECK(r.years[1].estate_exclusion == Money::dollars(15'480'000));
-  CHECK(r.years[0].estate == traditional_end(r.years[0]));
-  REQUIRE(r.years[0].estate > r.years[0].estate_exclusion);
+  CHECK(y0.estate == balances(y0));
+  CHECK(y0.estate_deductions == Money{});
+  CHECK(y0.estate_taxable == y0.estate);
+  // Both amounts are in the 40% row: the tax is 40% of the excess.
+  CHECK(y0.estate_tax == multiply(y0.estate - Money::dollars(15'000'000), forty));
+  CHECK(r.years[1].estate_tax == multiply(r.years[1].estate - Money::dollars(15'480'000), forty));
   REQUIRE(r.estate_over_exclusion_from);
   CHECK(*r.estate_over_exclusion_from == 2026);
-  CHECK(has_note(r.years[0], "estate tax: estate of about " + r.years[0].estate.to_string() +
-                                 " is over the federal exclusion of 15000000.00 (15000000.00 exclusion); estate tax, "
-                                 "40% over it, is not modeled: see an estate attorney"));
+  CHECK(r.ending_estate == r.years[1].estate);
+  CHECK(r.ending_estate_tax == r.years[1].estate_tax);
+  CHECK(has_note(y0, "estate tax: " + y0.estate_tax.to_string() + " if the estate passed at year-end: estate of " +
+                         y0.estate.to_string() + ", taxable estate " + y0.estate.to_string() +
+                         "; the unified credit covers 15000000.00 (15000000.00 exclusion); top rate 40%; a planning "
+                         "estimate: see an estate attorney"));
 
-  // Under it: no note, no flag; the figures are still reported.
+  // Under it: no tax, no note, no flag; the figures are still reported.
   doc["people"][0]["traditional_balance"] = "400000";
   r = run(doc);
   CHECK_FALSE(r.estate_over_exclusion_from);
   CHECK_FALSE(has_note(r.years[0], "estate tax"));
-  CHECK(r.years[0].estate == traditional_end(r.years[0]));
+  CHECK(r.years[0].estate_tax == Money{});
+  CHECK(r.years[0].estate == balances(r.years[0]));
 
   // Other assets, grown each year, count too.
   doc["estate"] = {{"other_assets", "15000000"}, {"growth", "0.03"}};
   r = run(doc);
-  CHECK(r.years[0].estate == traditional_end(r.years[0]) + Money::dollars(15'000'000));
-  CHECK(r.years[1].estate == traditional_end(r.years[1]) + Money::dollars(15'450'000));
-  CHECK(has_note(r.years[0], "(other assets 15000000.00) is over"));
+  CHECK(r.years[0].estate == balances(r.years[0]) + Money::dollars(15'000'000));
+  CHECK(r.years[1].estate == balances(r.years[1]) + Money::dollars(15'450'000));
+  CHECK(r.years[0].estate_tax == multiply(r.years[0].estate - Money::dollars(15'000'000), forty));
+  CHECK(has_note(r.years[0], "(other assets 15000000.00), taxable estate"));
 
-  // A late spouse's unused exclusion adds to a one-person plan's.
+  // A late spouse's unused exclusion adds to a one-person plan's, up to
+  // the basic exclusion (IRC 2010(c)(4)(A)).
   doc["estate"]["unused_exclusion_from_spouse"] = "5000000";
   r = run(doc);
   CHECK(r.years[0].estate_exclusion == Money::dollars(20'000'000));
   CHECK_FALSE(r.estate_over_exclusion_from);
+  doc["estate"]["unused_exclusion_from_spouse"] = "16000000";
+  r = run(doc);
+  CHECK(r.years[0].estate_exclusion == Money::dollars(30'000'000));
 }
 
-TEST_CASE("plan: estate tax warning for a couple, before and after a death", "[plan][estate]") {
+TEST_CASE("plan: estate tax deductions for debts, expenses and charity", "[plan][estate]") {
+  auto doc = single_doc();
+  doc["people"][0]["traditional_balance"] = "400000";
+  doc["spending"] = "0";
+  doc["spending_growth"] = "0.02";
+  doc["estate"] = {{"other_assets", "18000000"},
+                   {"debts_and_expenses", "100000"},
+                   {"charitable_bequest", "200000"},
+                   {"charitable_share", "0.10"}};
+  const auto r = run(doc);
+  const PlanYear& y0 = r.years[0];
+  REQUIRE(y0.estate_tax > Money{});
+  const Money net = y0.estate - Money::dollars(100'000);
+  const Money charity = Money::dollars(200'000) + multiply(net - Money::dollars(200'000), Decimal::parse("0.10"));
+  CHECK(y0.estate_charity == charity);
+  CHECK(y0.estate_deductions == Money::dollars(100'000) + charity);
+  CHECK(y0.estate_taxable == y0.estate - y0.estate_deductions);
+  CHECK(y0.estate_tax == multiply(y0.estate_taxable - Money::dollars(15'000'000), Decimal::parse("0.40")));
+  CHECK(has_note(y0, ", less deductions of " + y0.estate_deductions.to_string() +
+                         " (debts and expenses 100000.00, charity " + charity.to_string() + "), taxable estate"));
+  // The amounts grow with spending_growth.
+  const PlanYear& y1 = r.years[1];
+  const Money net1 = y1.estate - Money::dollars(102'000);
+  CHECK(y1.estate_charity == Money::dollars(204'000) + multiply(net1 - Money::dollars(204'000), Decimal::parse("0.10")));
+  CHECK(r.ending_estate_charity == y1.estate_charity);
+
+  // All to charity: no tax.
+  doc["estate"]["charitable_share"] = "1";
+  const auto all = run(doc);
+  CHECK(all.years[0].estate_taxable == Money{});
+  CHECK(all.years[0].estate_tax == Money{});
+  CHECK_FALSE(all.estate_over_exclusion_from);
+}
+
+TEST_CASE("plan: lifetime taxable gifts use up the exclusion", "[plan][estate]") {
+  auto doc = single_doc();
+  doc["people"][0]["traditional_balance"] = "400000";
+  doc["estate"] = {{"other_assets", "13600000"}, {"prior_taxable_gifts", {{"Sam", "2000000"}}}};
+  auto r = run(doc);
+  const PlanYear& y0 = r.years[0];
+  // Without the gifts the estate is under 15,000,000; with them, the
+  // tentative tax on the estate plus the gifts is over the credit.
+  REQUIRE(y0.estate < Money::dollars(15'000'000));
+  CHECK(y0.estate_adjusted_taxable_gifts == Money::dollars(2'000'000));
+  CHECK(y0.estate_tax == multiply(y0.estate + Money::dollars(2'000'000) - Money::dollars(15'000'000),
+                                  Decimal::parse("0.40")));
+  CHECK(has_note(y0, ", plus adjusted taxable gifts of 2000000.00;"));
+
+  // Gifts over the exclusion: gift tax was due on the excess during life;
+  // the estate tax is then the tentative tax on the estate over the gifts.
+  doc["estate"]["prior_taxable_gifts"]["Sam"] = "16000000";
+  r = run(doc);
+  CHECK(r.years[0].estate_tax == multiply(r.years[0].estate, Decimal::parse("0.40")));
+  CHECK(has_note(r.years[0], "the taxable gifts are over the exclusion, so gift tax was due on them during life "
+                             "(not modeled)"));
+
+  doc["estate"]["prior_taxable_gifts"] = {{"Nobody", "1"}};
+  CHECK_THROWS_AS(plan_from_json(doc), std::invalid_argument);
+  doc["estate"]["prior_taxable_gifts"] = {{"Sam", "-1"}};
+  CHECK_THROWS_AS(plan_from_json(doc), std::invalid_argument);
+}
+
+TEST_CASE("plan: gifts over the annual exclusion are taxable gifts", "[plan][estate]") {
+  auto doc = couple_doc();
+  doc["end_year"] = 2027;
+  doc["people"][0].erase("death_date");
+  doc["spending"] = "0";
+  doc["cash_balance"] = "500000";
+  // Split between the two (IRC 2513): 50,000 each, less 2 x 19,000.
+  doc["life_events"] = {{{"year", 2026}, {"kind", "gift"}, {"label", "Kids"}, {"amount", "100000"}, {"donees", 2}}};
+  auto r = run(doc);
+  CHECK(r.years[0].taxable_gifts == Money::dollars(24'000));
+  CHECK(r.years[0].event_cash_out == Money::dollars(100'000));
+  CHECK(has_note(r.years[0], "gift (Kids): 100000.00 to 2 people, split between Ash and Kit (IRC 2513); annual "
+                             "exclusion 19000.00 a person; taxable gift: Ash 12000.00 (adjusted taxable gifts now "
+                             "12000.00), Kit 12000.00 (adjusted taxable gifts now 12000.00)"));
+  // Both living: the survivor (Kit) adds Ash's exclusion less Ash's gifts,
+  // and Kit's own gifts count in Kit's estate.
+  CHECK(r.years[0].estate_exclusion == Money::dollars(30'000'000 - 12'000));
+  CHECK(r.years[0].estate_adjusted_taxable_gifts == Money::dollars(12'000));
+  // 2027: the annual exclusion is 20,000.
+  CHECK(r.years[1].estate_exclusion == Money::dollars(2 * 15'480'000 - 12'000));
+
+  // From one giver, within the exclusion: no taxable gift.
+  doc["life_events"][0]["donor"] = "Kit";
+  doc["life_events"][0]["amount"] = "38000";
+  r = run(doc);
+  CHECK(r.years[0].taxable_gifts == Money{});
+  CHECK(has_note(r.years[0], "gift (Kids): 38000.00 to 2 people from Kit; annual exclusion 19000.00 a person; no "
+                             "taxable gift"));
+
+  // Over the estate's exclusion, with gifts: the tax counts them.
+  doc["people"][0]["traditional_balance"] = "31000000";
+  doc["life_events"][0]["amount"] = "1038000";  // Kit gives 1,000,000 over the exclusions
+  r = run(doc);
+  const PlanYear& y0 = r.years[0];
+  CHECK(y0.taxable_gifts == Money::dollars(1'000'000));
+  CHECK(y0.estate_exclusion == Money::dollars(30'000'000));  // Ash gave nothing
+  CHECK(y0.estate_tax == multiply(y0.estate + Money::dollars(1'000'000) - Money::dollars(30'000'000),
+                                  Decimal::parse("0.40")));
+  CHECK(has_note(y0, "(two 15000000.00 exclusions: the first spouse's unused part carries to the survivor only if "
+                     "elected on an estate tax return at the first death)"));
+
+  // Checked.
+  doc["life_events"][0]["donor"] = "Nobody";
+  CHECK_THROWS_AS(plan_from_json(doc), std::invalid_argument);
+  doc["life_events"][0]["donor"] = "Kit";
+  doc["life_events"][0]["donees"] = 0;
+  CHECK_THROWS_AS(plan_from_json(doc), std::invalid_argument);
+  doc["life_events"][0]["donees"] = 1;
+  doc["life_events"][0]["kind"] = "one_off_expense";
+  CHECK_THROWS_AS(plan_from_json(doc), std::invalid_argument);  // donor is only for a gift
+}
+
+TEST_CASE("plan: estate tax for a couple, before and after a death", "[plan][estate]") {
   auto doc = couple_doc();
   doc["end_year"] = 2027;
   doc["people"][0].erase("death_date");
@@ -3149,12 +3278,23 @@ TEST_CASE("plan: estate tax warning for a couple, before and after a death", "[p
   // Both living: two exclusions, the first spouse's carried to the survivor.
   auto r = run(doc);
   CHECK(r.years[0].estate_exclusion == Money::dollars(30'000'000));
+  CHECK(r.years[0].estate_tax == Money{});
   CHECK_FALSE(r.estate_over_exclusion_from);
   doc["people"][0]["traditional_balance"] = "31000000";
   r = run(doc);
   REQUIRE(r.estate_over_exclusion_from);
+  CHECK(r.years[0].estate_tax ==
+        multiply(r.years[0].estate - Money::dollars(30'000'000), Decimal::parse("0.40")));
   CHECK(has_note(r.years[0], "(two 15000000.00 exclusions: the first spouse's unused part carries to the survivor "
                              "only if elected on an estate tax return at the first death)"));
+  // The first to die gave taxable gifts: less of their exclusion carries.
+  doc["estate"] = {{"prior_taxable_gifts", {{"Ash", "4000000"}}}};
+  r = run(doc);
+  CHECK(r.years[0].estate_exclusion == Money::dollars(26'000'000));
+  CHECK(r.years[0].estate_adjusted_taxable_gifts == Money{});
+  CHECK(has_note(r.years[0], "(15000000.00 exclusion and the first spouse's unused 11000000.00 (after their taxable "
+                             "gifts), carried to the survivor"));
+  doc.erase("estate");
 
   // A death in 2026: the survivor's own plus the spouse's of the year of
   // death, which is not indexed after it.
@@ -3163,6 +3303,20 @@ TEST_CASE("plan: estate tax warning for a couple, before and after a death", "[p
   CHECK(r.years[0].estate_exclusion == Money::dollars(30'000'000));
   CHECK(r.years[1].estate_exclusion == Money::dollars(15'480'000 + 15'000'000));
   CHECK(has_note(r.years[1], "(15480000.00 exclusion and the spouse's unused 15000000.00)"));
+  // With the deceased's gifts, the amount fixed at the death is less.
+  doc["estate"] = {{"prior_taxable_gifts", {{"Ash", "4000000"}}}};
+  r = run(doc);
+  CHECK(r.years[1].estate_exclusion == Money::dollars(15'480'000 + 11'000'000));
+  // A gift by the deceased after the year of death is refused.
+  doc["spending"] = "0";
+  doc["life_events"] = {{{"year", 2027}, {"kind", "gift"}, {"amount", "50000"}, {"donor", "Ash"}}};
+  CHECK_THROWS_AS(plan_from_json(doc), std::invalid_argument);
+  // Unnamed, after the death: the survivor gives it.
+  doc["life_events"][0].erase("donor");
+  r = run(doc);
+  CHECK(has_note(r.years[1], "gift (gift): 50000.00 to 1 person from Kit; annual exclusion 20000.00 a person; "
+                             "taxable gift: Kit 30000.00"));
+  CHECK(r.years[1].estate_adjusted_taxable_gifts == Money::dollars(30'000));
 }
 
 TEST_CASE("plan: estate input is checked", "[plan][estate]") {
@@ -3176,6 +3330,10 @@ TEST_CASE("plan: estate input is checked", "[plan][estate]") {
   doc["estate"]["growth"] = "-0.5";
   CHECK_NOTHROW(run(doc));
   doc["estate"] = {{"home", "500000"}};
+  CHECK_THROWS_AS(plan_from_json(doc), std::invalid_argument);
+  doc["estate"] = {{"charitable_share", "1.5"}};
+  CHECK_THROWS_AS(plan_from_json(doc), std::invalid_argument);
+  doc["estate"] = {{"debts_and_expenses", "-1"}};
   CHECK_THROWS_AS(plan_from_json(doc), std::invalid_argument);
 }
 

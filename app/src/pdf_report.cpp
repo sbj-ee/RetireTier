@@ -458,9 +458,10 @@ QStringList plan_summary_notes(const PlanResult& r, bool real) {
   if (r.irmaa_unknown) notes << tr("IRMAA is unknown for years with no MAGI on record; add magi_history.");
   if (r.any_projected_rules) notes << tr("Some years use projected rules (see the year-by-year notes and rules_growth).");
   if (r.estate_over_exclusion_from) {
-    notes << tr("From %1 the estate is over the federal estate tax exclusion. Estate tax isn't modeled: see the "
+    notes << tr("From %1 the estate would owe federal estate tax: %2 at the end. A planning estimate: see the "
                 "year-by-year notes, and an estate attorney.")
-                 .arg(*r.estate_over_exclusion_from);
+                 .arg(*r.estate_over_exclusion_from)
+                 .arg(QString::fromStdString(r.ending_estate_tax.to_string()));
   }
   if (std::any_of(r.years.begin(), r.years.end(),
                   [](const PlanYear& y) { return y.state && y.state->itemized_limitation > Money{}; })) {

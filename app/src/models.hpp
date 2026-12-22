@@ -68,10 +68,12 @@ class CompareModel : public QAbstractTableModel {
   // The value column ("After tax" or "Balances").
   static constexpr int kValueColumn = 10;
   // Heir columns: gross ending balances, the heirs' tax on traditional
-  // money, and the after-tax estate to heirs (heir_estate.hpp).
+  // money, the accounts' share of the federal estate tax, and the after-tax
+  // estate to heirs (heir_estate.hpp).
   static constexpr int kHeirGrossColumn = 11;
   static constexpr int kHeirTaxColumn = 12;
-  static constexpr int kHeirEstateColumn = 13;
+  static constexpr int kEstateTaxColumn = 13;
+  static constexpr int kHeirEstateColumn = 14;
 
  private:
   struct Row {
