@@ -175,10 +175,20 @@ StressResult execute_stress_runs(const std::vector<NamedPlan>& plans, std::vecto
 
   StressResult result;
   result.sequences = std::move(sequences);
-  for (const auto& np : plans) result.plans.push_back({np.name, std::vector<StressRun>(runs), {}});
+  const Decimal one_plus_inflation = from_nano(kNano + to_nano(spec.inflation));
+  for (const auto& np : plans) {
+    result.plans.push_back({np.name, std::vector<StressRun>(runs), {}, np.plan.spending_guardrails.has_value(), {}});
+    Money planned = np.plan.spending.value_or(Money{});
+    Money& total = result.plans.back().planned_spending_real;
+    for (int y = np.plan.start_year; y <= np.plan.end_year; ++y) {
+      Money real = planned;
+      for (int k = np.plan.start_year; k < y; ++k) real = divide(real, one_plus_inflation);
+      total += real;
+      planned += multiply(planned, np.plan.spending_growth);
+    }
+  }
 
   std::vector<Money> yearly_balances(plans.size() * runs * num_years);
-  const Decimal one_plus_inflation = from_nano(kNano + to_nano(spec.inflation));
   RulesCache rules(rules_dir);  // shared: every run reads the same years
   const std::size_t tasks = plans.size() * runs;
   std::atomic<std::size_t> next{0};
@@ -205,6 +215,14 @@ StressResult execute_stress_runs(const std::vector<NamedPlan>& plans, std::vecto
         }
         run.total_tax = pr.total;
         run.total_unfunded = pr.total_unfunded;
+        run.spending_cuts = pr.spending_cuts;
+        run.spending_raises = pr.spending_raises;
+        for (std::size_t i = 0; i < pr.years.size(); ++i) {
+          Money real = pr.years[i].spending;
+          for (std::size_t k = 0; k < i; ++k) real = divide(real, one_plus_inflation);
+          if (i == 0 || real < run.lowest_spending_real) run.lowest_spending_real = real;
+          run.total_spending_real += real;
+        }
         for (const auto& y : pr.years) {
           if (y.unfunded > Money{}) {
             run.first_unfunded_year = y.year;
@@ -460,6 +478,21 @@ std::vector<StressPlanSummary> summarize_stress(const StressResult& result) {
       }
     }
     if (&pr != &result.plans[0]) s.beats_base = beats;
+    s.guardrails = pr.guardrails;
+    s.planned_spending_real = pr.planned_spending_real;
+    if (s.guardrails) {
+      std::vector<Money> lowest, lifetime;
+      for (const auto& run : pr.runs) {
+        lowest.push_back(run.lowest_spending_real);
+        lifetime.push_back(run.total_spending_real);
+        if (run.spending_cuts > 0) ++s.runs_with_cuts;
+        if (run.spending_raises > 0) ++s.runs_with_raises;
+      }
+      std::sort(lowest.begin(), lowest.end());
+      s.lowest_spending_p10 = percentile_sorted(lowest, 10);
+      s.lowest_spending_p50 = percentile_sorted(lowest, 50);
+      s.median_spending_real = percentile(std::move(lifetime), 50);
+    }
     std::sort(ending.begin(), ending.end());
     s.p10 = percentile_sorted(ending, 10);
     s.p25 = percentile_sorted(ending, 25);

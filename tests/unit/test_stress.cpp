@@ -338,3 +338,42 @@ TEST_CASE("stress: parametric Monte Carlo determinism, monotonicity, zero volati
   bad.mean_return = dec("-1.0");
   CHECK_THROWS_WITH(parametric_return_paths(bad, 2), ContainsSubstring("above -1"));
 }
+
+TEST_CASE("stress: spending guardrails, the lowest spending and the runs with cuts", "[stress][guardrails]") {
+  const auto h = return_history_from_json(history_doc());
+  const auto spec = spec_of("0.6", "0.025");
+  auto doc = plan_doc();
+  doc["spending_guardrails"] = {{"band", "0.01"}, {"adjustment", "0.10"}};
+  const std::vector<NamedPlan> plans{{"base", plan_from_json(plan_doc())}, {"guarded", plan_from_json(doc)}};
+  const auto r = run_stress(plans, h, spec, test::rules_dir());
+  CHECK_FALSE(r.plans[0].guardrails);
+  CHECK(r.plans[1].guardrails);
+  std::size_t with_cuts = 0;
+  std::vector<Money> lowest, lifetime;
+  for (std::size_t i = 0; i < r.sequences.size(); ++i) {
+    Plan plan = plans[1].plan;
+    plan.returns_by_year = sequence_returns(h, spec, r.sequences[i], plan);
+    const auto one = run_plan(plan, test::rules_dir());
+    const auto& run = r.plans[1].runs[i];
+    CHECK(run.spending_cuts == one.spending_cuts);
+    if (one.spending_cuts > 0) ++with_cuts;
+    // 2027's spending in 2026 dollars against 2026's.
+    const Money y1 = divide(one.years[1].spending, dec("1.025"));
+    CHECK(run.lowest_spending_real == min(one.years[0].spending, y1));
+    CHECK(run.total_spending_real == one.years[0].spending + y1);
+    CHECK(run.spending_raises == one.spending_raises);
+    lowest.push_back(run.lowest_spending_real);
+    lifetime.push_back(run.total_spending_real);
+  }
+  // 40,000 a year, not growing.
+  CHECK(r.plans[1].planned_spending_real == Money::parse("40000") + divide(Money::parse("40000"), dec("1.025")));
+  CHECK(with_cuts > 0);  // 2001's stock loss
+  const auto summary = summarize_stress(r);
+  CHECK_FALSE(summary[0].guardrails);
+  CHECK(summary[1].guardrails);
+  CHECK(summary[1].runs_with_cuts == with_cuts);
+  CHECK(summary[1].lowest_spending_p50 == percentile(lowest, 50));
+  CHECK(summary[1].lowest_spending_p10 == percentile(lowest, 10));
+  CHECK(summary[1].median_spending_real == percentile(lifetime, 50));
+  CHECK(summary[1].planned_spending_real == r.plans[1].planned_spending_real);
+}

@@ -3941,3 +3941,62 @@ TEST_CASE("plan: survivor benefit of a deceased who claimed early or hadn't clai
   CHECK(has_note(r.years[1], "(from Ash's full benefit of " + pia.to_string() + "; they hadn't claimed)"));
   CHECK(r.years[2].people[1].social_security > r.years[1].people[1].social_security);  // COLA
 }
+
+TEST_CASE("plan: spending guardrails", "[plan][guardrails]") {
+  // Made-up: 40,000 a year from 400,000, growing 3%.
+  auto doc = single_doc();
+  doc["end_year"] = 2028;
+  doc["spending"] = "40000";
+  doc["spending_growth"] = "0.03";
+  doc["spending_guardrails"] = {{"band", "0.20"}, {"adjustment", "0.10"}};
+  const auto with_return = [&](const nlohmann::json& d, const char* r2026) {
+    Plan p = plan_from_json(d);
+    p.returns_by_year[2026] = YearReturns{Decimal::parse(r2026), Decimal{}, Decimal{}};
+    return run_plan(p, test::rules_dir());
+  };
+
+  // On the plan's own returns nothing changes, even spending far too much:
+  // guardrails answer returns other than the plan's.
+  auto r = run(doc);
+  CHECK(r.years[1].spending == Money::parse("41200"));
+  CHECK(r.years[2].spending == Money::parse("42436"));
+  auto lavish = doc;
+  lavish["spending"] = "200000";
+  CHECK(run(lavish).spending_cuts == 0);
+  CHECK(with_return(doc, "0.04").spending_cuts == 0);
+
+  // A 40% loss: 41,200 over what is left is well over 12%; cut by 10%, and
+  // the cut amount grows from then on.
+  r = with_return(doc, "-0.40");
+  CHECK(r.years[0].spending == Money::parse("40000"));
+  CHECK(r.years[1].spending == Money::parse("37080"));
+  CHECK(has_note(r.years[1], "spending cut 10% to 37080.00 (withdrawal rate "));
+  CHECK(has_note(r.years[1], " on the plan's own returns)"));
+  CHECK(r.spending_cuts == 2);  // 2028 is still over the band, so cut again
+
+  // A 60% gain: under 8%, raised by 10%.
+  r = with_return(doc, "0.60");
+  CHECK(r.years[1].spending == Money::parse("45320"));
+  CHECK(has_note(r.years[1], "spending raised 10% to 45320.00"));
+
+  // No raise after a losing year: 40,000 stays, then the cut.
+  doc["spending_guardrails"]["no_raise_after_loss"] = true;
+  r = with_return(doc, "-0.40");
+  CHECK(r.years[1].spending == Money::parse("36000"));
+  CHECK(has_note(r.years[1], "spending not raised after a year with a -40% investment return; spending cut 10% to 36000.00"));
+
+  // Input checks.
+  doc["spending_guardrails"]["band"] = "0";
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("spending_guardrails.band: above 0 and below 1"));
+  doc["spending_guardrails"] = nlohmann::json::object();  // 20% and 10% by default
+  CHECK(plan_from_json(doc).spending_guardrails->band == Decimal::parse("0.2"));
+  CHECK(plan_from_json(doc).spending_guardrails->adjustment == Decimal::parse("0.1"));
+  doc["spending_guardrails"] = {{"band", "0.2"}, {"adjustment", "1"}};
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("spending_guardrails.adjustment: above 0 and below 1"));
+  doc["spending_guardrails"] = {{"band", "0.2"}, {"adjustment", "0.1"}, {"no_raise_after_loss", "yes"}};
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("no_raise_after_loss: true or false"));
+  doc["spending_guardrails"] = {{"band", "0.2"}, {"adjustment", "0.1"}};
+  doc.erase("spending");
+  doc.erase("spending_growth");
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("spending_guardrails need spending"));
+}

@@ -6,6 +6,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Spending guardrails.** A plan's `spending_guardrails` (`band`, default 20%; `adjustment`, default 10%; `no_raise_after_loss`) cut spending in a year whose withdrawal rate (spending over every account's total at the start of the year) runs more than the band above the rate the plan has that year on its own fixed returns, and raise it when it runs more than the band below; the new amount grows from then on. They act on returns other than the plan's, as in the stress test, whose report adds, for each plan with guardrails, the runs with a cut and with a raise, the median lifetime spending against the plan's and the lowest year's spending (also in the report's JSON and the desktop Stress test tab). The desktop plan editor has Guardrail band, Guardrail adjustment and No raise after a loss fields. New example: docs/example-guardrails.json.
+
 ### Changed
 
 - **Survivor benefits with `social_security_annual` when the deceased claimed early or hadn't claimed.** The deceased's annual amount is taken as claimed at the age they reach in `social_security_start_year`, and the full benefit (PIA) it implies is worked out. If they hadn't claimed by the year of death, the survivor now gets that full benefit with the delayed retirement credits earned up to the death (before, nothing). If they claimed before full retirement age, the survivor gets the full benefit, at most the larger of what the deceased was paid and 82.5% of it (20 CFR 404.338(c)), instead of only the reduced amount. Then the survivor's own early reduction applies as before. The notes say which. Plans where the deceased claimed at full retirement age or later give the same results.

@@ -531,6 +531,20 @@ struct Plan {
   // unfunded.
   std::optional<Money> spending;  // after-tax, in start_year dollars
   Decimal spending_growth;        // annual
+  // Guardrails on spending (needs spending): from the second year, once
+  // spending has grown, the withdrawal rate (spending over the accounts'
+  // total at the start of the year) is compared with the first year's. If
+  // it is more than `band` above it (as a share of it), spending is cut by
+  // `adjustment`; more than `band` below, raised by it. The new amount is
+  // what grows from then on. With no_raise_after_loss, spending does not
+  // grow in a year after one whose investment return was below zero.
+  // The defaults are Guyton and Klinger's.
+  struct SpendingGuardrails {
+    Decimal band = Decimal::parse("0.20");
+    Decimal adjustment = Decimal::parse("0.10");
+    bool no_raise_after_loss = false;
+  };
+  std::optional<SpendingGuardrails> spending_guardrails;
   Money cash_balance;             // cash / taxable account, December 31 before start_year
   Decimal cash_return;            // its interest is taxable interest each year
   std::optional<Brokerage> brokerage;  // needs spending
@@ -780,6 +794,8 @@ struct PlanResult {
   Money ending_brokerage;
   Money ending_brokerage_basis;
   Money ending_mortgage_balance;
+  int spending_cuts = 0;    // Plan::spending_guardrails: years spending was cut
+  int spending_raises = 0;  // and raised
   // cash + Roth + traditional x (1 - ending_traditional_tax_rate) +
   // brokerage - unrealized gain x ending_capital_gains_tax_rate, when the
   // traditional rate is given.

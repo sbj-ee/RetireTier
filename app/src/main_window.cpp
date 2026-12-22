@@ -1740,6 +1740,17 @@ void MainWindow::fill_stress() {
                   .arg(p.runs)
                   .arg(labels.join(QStringLiteral(", ")));
   }
+  for (const auto& p : s->summary) {
+    if (!p.guardrails) continue;
+    shorts << tr("%1's guardrails cut spending in %2 of %3 runs and raised it in %4. Lifetime spending was %5 at "
+                 "the median (%6 as planned); the lowest year's was %7 at the median and %8 at the 10th percentile.")
+                  .arg(QString::fromStdString(p.name))
+                  .arg(p.runs_with_cuts)
+                  .arg(p.runs)
+                  .arg(p.runs_with_raises)
+                  .arg(dollars(p.median_spending_real), dollars(p.planned_spending_real),
+                       dollars(p.lowest_spending_p50), dollars(p.lowest_spending_p10));
+  }
   if (shorts.isEmpty()) {
     text += s->summary.size() == 1 ? tr(" The plan never runs short of money.")
                                    : tr(" No plan runs short of money.");

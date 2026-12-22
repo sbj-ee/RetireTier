@@ -107,6 +107,6 @@ Social Security (social-security.md):
 
 Stress tests (stress-test.md):
 - [ ] Inflation that changes from year to year
-- [ ] Spending cuts in bad years (guardrails)
+- [x] Spending cuts in bad years (guardrails)
 - [ ] A separate asset mix for each account
 - [ ] Fees, and returns outside the US

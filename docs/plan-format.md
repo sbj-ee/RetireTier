@@ -34,6 +34,7 @@ coverage before Medicare and the premium tax credit).
 | `rules_growth` | `cpi_u`, `chained_cpi_u`, `part_b_premium`, `awi`, `part_d_premium`: growth used to project rules for years with no published file. Omitted = constant dollars. `part_d_premium` moves the Part D IRMAA add-ons, which follow the Part D base beneficiary premium (its growth is capped at 6% a year through 2029). |
 | `spending` | After-tax spending in `start_year` dollars. Turns on the cash-flow model (below); `"0"` pays taxes only. Without it, taxes are only reported. |
 | `spending_growth` | Annual growth of spending. |
+| `spending_guardrails` | `{"band": "0.20", "adjustment": "0.10", "no_raise_after_loss": true}` (each optional; these are the defaults but the last, which is `false`): cut spending by `adjustment` in a year whose withdrawal rate is more than `band` above the plan's own, raise it by `adjustment` when it is more than `band` below; needs `spending`. They act on returns other than the plan's, as in the stress test ([stress-test.md](stress-test.md#spending-guardrails)). |
 | `cash_balance`, `cash_return` | A cash / taxable account and its interest rate; the interest is taxable each year. |
 | `cash_buckets` | Optional array of named cash buckets with per-bucket `tax_treatment` and `withdrawal_priority` (below); mutually exclusive with `cash_balance`/`cash_return`, needs `spending`. |
 | `brokerage` | A taxable brokerage account (below); needs `spending`. |
