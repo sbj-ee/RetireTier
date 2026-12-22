@@ -806,10 +806,10 @@ class AppTest : public QObject {
     QCOMPARE(file()["deductions"]["medical_insurance_premiums"], nlohmann::json("2400"));
     // Rent needs to say whether heat is included.
     QVERIFY(!ed.edit(QStringLiteral("wisconsin_credits/rent"), QStringLiteral("9000")));
-    QVERIFY(ed.message()->text().contains(QStringLiteral("rent_includes_heat")));
+    QVERIFY(ed.message()->text().contains(QStringLiteral("Rent includes heat")));
     QVERIFY(!file().contains("wisconsin_credits") || !file()["wisconsin_credits"].contains("rent"));
     QVERIFY(ed.edit(QStringLiteral("wisconsin_credits/rent_includes_heat"), QStringLiteral("true")));
-    QVERIFY(ed.edit(QStringLiteral("wisconsin_credits/rent"), QStringLiteral("9000")));
+    QCOMPARE(file()["wisconsin_credits"]["rent"], nlohmann::json("9000"));  // kept until then
     QCOMPARE(file()["wisconsin_credits"]["rent_includes_heat"], nlohmann::json(true));
     // The plan still runs, with both.
     const auto r = run_plan_file(path, kRules);
@@ -1278,14 +1278,15 @@ class AppTest : public QObject {
     QVERIFY(read(path).contains("brokerage"));
     QCOMPARE(e->field_text(QStringLiteral("brokerage/balance")), QStringLiteral("600000"));
 
-    // Adding brokerage to a plan without spending is refused by validation.
+    // Adding brokerage to a plan without spending waits for the spending.
     const QString no_spend = dir.filePath(QStringLiteral("no-spend.json"));
     QVERIFY(QFile::copy(kSource + QStringLiteral("/docs/example-plan.json"), no_spend));
     QFile::setPermissions(no_spend, QFile::ReadOwner | QFile::WriteOwner);
     PlanEditor ed2;
     ed2.load(no_spend);
     QVERIFY(!ed2.edit(QStringLiteral("brokerage/balance"), QStringLiteral("100000")));
-    QVERIFY(ed2.message()->text().contains(QStringLiteral("spending")));
+    QVERIFY(ed2.message()->text().contains(QStringLiteral("Spending")));
+    QVERIFY(!read(no_spend).contains("brokerage"));
   }
 
   void editor_edits_plan_fields_and_magi_history() {
@@ -1936,10 +1937,10 @@ class AppTest : public QObject {
 
     // The second person: a Medicare start year and month instead.
     QVERIFY(!e->edit(QStringLiteral("people/1/medicare_start_month"), QStringLiteral("6")));
-    // A month without a start year is refused.
+    // A month waits for its start year, and both are saved then.
     QVERIFY(!file()["people"][1].contains("medicare_start_month"));
     QVERIFY(e->edit(QStringLiteral("people/1/medicare_start_year"), QStringLiteral("2029")));
-    QVERIFY(e->edit(QStringLiteral("people/1/medicare_start_month"), QStringLiteral("6")));
+    QCOMPARE(file()["people"][1]["medicare_start_month"], nlohmann::json(6));
     QVERIFY(e->edit(QStringLiteral("people/1/wages"), QStringLiteral("50000")));
     QVERIFY(done.wait(20000));
     QCOMPARE(w.result()->plans[0].plan.people[1].medicare_start_year.value_or(0), 2029);
@@ -4233,6 +4234,177 @@ class AppTest : public QObject {
     QVERIFY(saved[0].plan.brokerage->lot_method == retiretier::LotMethod::Hifo);
     QVERIFY(saved[0].plan.brokerage->harvest.gains);
     (void)run_plan(saved[0].plan, kRules.toStdString());
+  }
+
+  void editor_holds_a_choice_until_what_it_needs_is_filled_in() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("plan.json"));
+    const auto write = [&](const nlohmann::json& doc) {
+      QFile f(path);
+      QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+      f.write(QByteArray::fromStdString(doc.dump(2)));
+    };
+    // Made up.
+    const nlohmann::json base = {
+        {"start_year", 2026},
+        {"end_year", 2030},
+        {"filing_status", "mfj"},
+        {"people",
+         {{{"name", "Ash"}, {"birth_date", "1961-03-01"}, {"traditional_balance", "500000"}},
+          {{"name", "Blair"}, {"birth_date", "1962-05-01"}, {"roth_balance", "100000"}}}}};
+    write(base);
+    PlanEditor e;
+    e.load(path);
+    const auto label = [&](const char* key) {
+      auto* w = e.findChild<QWidget*>(QLatin1String(key));
+      return qobject_cast<QLabel*>(qobject_cast<QFormLayout*>(w->parentWidget()->layout())->labelForField(w))->text();
+    };
+    const QString strategy = QStringLiteral("conversions/strategy"), rate = QStringLiteral("conversions/fill_rate");
+
+    // Choosing to fill a bracket is kept, the bracket is marked, and nothing is written.
+    QVERIFY(!e.edit(strategy, QStringLiteral("fill_bracket")));
+    QCOMPARE(e.field_text(strategy), QStringLiteral("fill_bracket"));
+    QCOMPARE(e.missing_fields(), QStringList{rate});
+    QCOMPARE(label("conversions/fill_rate"), QStringLiteral("Fill up to bracket % (required)"));
+    QCOMPARE(e.findChild<QLineEdit*>(rate)->placeholderText(), QStringLiteral("required"));
+    QVERIFY(e.message()->text().contains(QStringLiteral("\"Strategy\" also needs: Fill up to bracket %.")));
+    QVERIFY(e.is_dirty());
+    QVERIFY(!e.commit_pending());
+    QCOMPARE(read(path), base);
+
+    // An unrelated change still saves, and the choice stays.
+    QVERIFY(e.edit(QStringLiteral("end_year"), QStringLiteral("2031")));
+    QCOMPARE(e.field_text(strategy), QStringLiteral("fill_bracket"));
+    QVERIFY(!read(path).contains("conversions"));
+
+    // The bracket completes it: both are saved, as one change.
+    QVERIFY(e.edit(rate, QStringLiteral("22")));
+    QCOMPARE(read(path)["conversions"], (nlohmann::json{{"strategy", "fill_bracket"}, {"fill_rate", "0.22"}}));
+    QVERIFY(e.missing_fields().isEmpty());
+    QVERIFY(!e.is_dirty());
+    QCOMPARE(label("conversions/fill_rate"), QStringLiteral("Fill up to bracket % *"));
+
+    // Emptying the bracket waits too; choosing none settles it.
+    QVERIFY(!e.edit(rate, QString()));
+    QCOMPARE(e.missing_fields(), QStringList{rate});
+    QVERIFY(e.edit(strategy, QStringLiteral("none")));
+    QCOMPARE(read(path)["conversions"], (nlohmann::json{{"strategy", "none"}}));
+    QCOMPARE(label("conversions/fill_rate"), QStringLiteral("Fill up to bracket %"));
+
+    // Going back to the saved choice, or reverting, drops what was held.
+    QVERIFY(!e.edit(strategy, QStringLiteral("fill_bracket")));
+    QVERIFY(!e.edit(strategy, QStringLiteral("none")));
+    QVERIFY(e.missing_fields().isEmpty());
+    QVERIFY(!e.is_dirty());
+    QVERIFY(!e.edit(strategy, QStringLiteral("fill_bracket")));
+    e.revert_pending();
+    QCOMPARE(e.field_text(strategy), QStringLiteral("none"));
+    QVERIFY(!e.is_dirty());
+
+    // Picked from the list on screen: the cursor goes to the bracket.
+    e.resize(700, 600);
+    e.show();
+    auto* combo = e.findChild<QComboBox*>(strategy);
+    combo->setCurrentIndex(combo->findText(QStringLiteral("fill_bracket")));
+    emit combo->activated(combo->currentIndex());
+    QCOMPARE(combo->currentText(), QStringLiteral("fill_bracket"));
+    QCOMPARE(e.focusWidget(), e.findChild<QWidget*>(rate));
+    e.revert_pending();
+
+    // PIA and claiming age need each other, for both people.
+    QVERIFY(!e.edit(QStringLiteral("people/0/social_security_pia"), QStringLiteral("2400")));
+    QCOMPARE(e.missing_fields().size(), 3);
+    QVERIFY(e.message()->text().contains(QStringLiteral("Blair")));
+    QVERIFY(e.message()->text().contains(QStringLiteral("People tab")));
+    QVERIFY(!e.edit(QStringLiteral("people/0/social_security_claim_age"), QStringLiteral("67")));
+    QVERIFY(!e.edit(QStringLiteral("people/1/social_security_pia"), QStringLiteral("1800")));
+    QCOMPARE(e.missing_fields(), QStringList{QStringLiteral("people/1/social_security_claim_age")});
+    QVERIFY(e.edit(QStringLiteral("people/1/social_security_claim_age"), QStringLiteral("65")));
+    QCOMPARE(read(path)["people"][0]["social_security_pia"], nlohmann::json("2400"));
+    QCOMPARE(read(path)["people"][1]["social_security_claim_age"], nlohmann::json("65"));
+
+    // A need on another tab.
+    QVERIFY(e.edit(QStringLiteral("spending"), QStringLiteral("40000")));
+    QVERIFY(e.edit(QStringLiteral("brokerage/balance"), QStringLiteral("50000")));
+    QVERIFY(!e.edit(QStringLiteral("people/0/death_date"), QStringLiteral("2028-06-01")));
+    QCOMPARE(e.missing_fields(), QStringList{QStringLiteral("brokerage/step_up_at_death")});
+    QVERIFY(e.edit(QStringLiteral("brokerage/step_up_at_death"), QStringLiteral("half")));
+    QCOMPARE(read(path)["people"][0]["death_date"], nlohmann::json("2028-06-01"));
+
+    // A held value that is wrong in itself is reported once its needs are met, and can be fixed.
+    QVERIFY(!e.edit(QStringLiteral("people/1/medicare_start_month"), QStringLiteral("13")));
+    QCOMPARE(e.missing_fields(), QStringList{QStringLiteral("people/1/medicare_start_year")});
+    e.edit(QStringLiteral("people/1/medicare_start_year"), QStringLiteral("2028"));
+    QVERIFY(!read(path)["people"][1].contains("medicare_start_month"));
+    QVERIFY(e.edit(QStringLiteral("people/1/medicare_start_month"), QStringLiteral("3")));
+    QCOMPARE(read(path)["people"][1]["medicare_start_month"], nlohmann::json(3));
+    QCOMPARE(read(path)["people"][1]["medicare_start_year"], nlohmann::json(2028));
+    QVERIFY(!e.is_dirty());
+
+    // Annual benefits are to be cleared for a PIA.
+    nlohmann::json single = base;
+    single["filing_status"] = "single";
+    single["people"].erase(1);
+    single["people"][0]["social_security_annual"] = "24000";
+    single["people"][0]["social_security_start_year"] = 2028;
+    write(single);
+    e.load(path);
+    QVERIFY(!e.edit(QStringLiteral("people/0/social_security_pia"), QStringLiteral("2400")));
+    QCOMPARE(label("people/0/social_security_annual"), QStringLiteral("Social Security a year (clear this)"));
+    QVERIFY(!e.edit(QStringLiteral("people/0/social_security_annual"), QString()));
+    QVERIFY(!e.edit(QStringLiteral("people/0/social_security_claim_age"), QStringLiteral("67")));
+    QVERIFY(e.edit(QStringLiteral("people/0/social_security_start_year"), QString()));
+    QCOMPARE(read(path)["people"][0]["social_security_pia"], nlohmann::json("2400"));
+    QVERIFY(!read(path)["people"][0].contains("social_security_annual"));
+
+    // In the staged dialog: OK is refused while something is missing, Cancel drops it.
+    const auto saved = read(path);
+    e.begin_staged_session();
+    QVERIFY(!e.edit(strategy, QStringLiteral("fill_bracket")));
+    QVERIFY(!e.apply_staged());
+    QVERIFY(e.message()->text().contains(QStringLiteral("Fill up to bracket %")));
+    e.edit(rate, QStringLiteral("12"));
+    QVERIFY(e.apply_staged());
+    QCOMPARE(read(path)["conversions"]["strategy"], nlohmann::json("fill_bracket"));
+    QVERIFY(!e.edit(rate, QString()));
+    e.discard_staged();
+    QCOMPARE(e.field_text(rate), QStringLiteral("12"));
+    QVERIFY(e.missing_fields().isEmpty());
+  }
+
+  void editor_holds_a_variant_choice_until_what_it_needs_is_filled_in() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("plan.json"));
+    QFile f(path);
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    // Made up.
+    f.write(R"({"start_year": 2026, "end_year": 2030, "filing_status": "single",
+      "people": [{"name": "Ash", "birth_date": "1961-03-01", "traditional_balance": "500000"}],
+      "variants": [{"name": "convert", "patch": {}}, {"name": "other", "patch": {}}]})");
+    f.close();
+    PlanEditor e;
+    e.load(path);
+    e.select_variant(0);
+    const QString strategy = QStringLiteral("conversions/strategy"), rate = QStringLiteral("conversions/fill_rate");
+    // As picking it from the list does.
+    auto* combo = e.findChild<QComboBox*>(QStringLiteral("variant_patch/") + strategy);
+    combo->setCurrentIndex(combo->findText(QStringLiteral("fill_bracket")));
+    emit combo->activated(combo->currentIndex());
+    QCOMPARE(combo->currentText(), QStringLiteral("fill_bracket"));
+    QCOMPARE(e.missing_variant_fields(), QStringList{rate});
+    QVERIFY(!e.commit_pending());
+    QVERIFY(e.edit_variant_field(0, rate, QStringLiteral("24")));
+    QCOMPARE(read(path)["variants"][0]["patch"]["conversions"],
+             (nlohmann::json{{"strategy", "fill_bracket"}, {"fill_rate", "0.24"}}));
+    QVERIFY(!e.is_dirty());
+
+    // Another variant starts clean.
+    e.select_variant(1);
+    QVERIFY(!e.edit_variant_field(1, strategy, QStringLiteral("fill_bracket")));
+    e.select_variant(0);
+    QVERIFY(e.missing_variant_fields().isEmpty());
+    QVERIFY(!e.is_dirty());
+    QVERIFY(!read(path)["variants"][1]["patch"].contains("conversions"));
   }
 
   void editor_edits_spending_guardrails() {

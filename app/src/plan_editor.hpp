@@ -3,12 +3,14 @@
 #include <QString>
 #include <QStringList>
 #include <QWidget>
+#include <map>
 #include <memory>
 #include <optional>
 #include <vector>
 
 #include <nlohmann/json.hpp>
 
+#include "plan_needs.hpp"
 #include "retiretier/crypto.hpp"
 #include "retiretier/json_text.hpp"
 
@@ -34,6 +36,10 @@ namespace retiretier::app {
 // the whole plan checks out; only the changed value's text is rewritten in
 // the file. The session then runs it again as for any save. Fields the form
 // does not show stay as they are.
+//
+// A choice that needs another field (filling a bracket needs the bracket) is
+// held, not refused: the form keeps it, marks what is still needed, and
+// saves them together once the plan checks out.
 class PlanEditor : public QWidget {
   Q_OBJECT
 
@@ -53,6 +59,12 @@ class PlanEditor : public QWidget {
   bool edit(const QString& key, const QString& text);
   QString field_text(const QString& key) const;
   bool has_field(const QString& key) const;
+
+  // Fields marked as still needed before the held edits can be saved.
+  QStringList missing_fields() const;
+  // The same for the selected variant's fields (patch keys).
+  QStringList missing_variant_fields() const;
+  bool has_held_edits() const { return !held_.empty() || !held_variant_.empty(); }
 
   // Uncommitted edits in text fields or the variant patch editor.
   bool is_dirty() const { return dirty_; }
@@ -176,6 +188,8 @@ class PlanEditor : public QWidget {
     // A planned sale row: the plan's nth year (1 is start_year), so the
     // path's last part and the label follow start_year.
     int plan_year = 0;
+    QLabel* label = nullptr;
+    QString label_text, placeholder;  // as built, before any "required" mark
   };
 
   struct VariantField {
@@ -183,6 +197,8 @@ class PlanEditor : public QWidget {
     Kind kind = Kind::Text;
     QStringList choices;
     QWidget* widget = nullptr;
+    QLabel* label = nullptr;
+    QString label_text, placeholder;
   };
 
   void build();
@@ -215,6 +231,22 @@ class PlanEditor : public QWidget {
   void fill_selected_variant();
 
   bool commit(Field& f);
+  std::optional<nlohmann::json> parse_field(const Field& f, const QString& typed, QString* error) const;
+  // Writes one field's value (nullopt: removes it) into the document.
+  void apply_edit(JsonText& next, const Field& f, const std::optional<nlohmann::json>& value) const;
+  void apply_variant_edit(JsonText& next, int index, const QString& patch_key,
+                          const std::optional<nlohmann::json>& value) const;
+  void apply_held(JsonText& next) const;
+  void apply_held_variant(JsonText& next) const;
+  // Adds the held edits to next and forgets them if the plan then checks out.
+  bool merge_held(JsonText& next);
+  void clear_held();
+  // Marks the fields the plan's choices need; missing ones stand out while
+  // edits are held.
+  void show_needs();
+  void show_held_message(const QString& problem = {});
+  void go_to(QWidget* field_widget);  // its tab, scrolled to, with the focus
+  QString place_of(const Field& f) const;  // "Claiming age (Ash)", with the tab when it is another one
   bool commit_doc(JsonText next, const QString& success_message);
   bool write_to(const QString& target, const std::string& text);
   void place_carryover(Field& f);  // its path and label for the file's start_year
@@ -239,6 +271,12 @@ class PlanEditor : public QWidget {
   std::vector<Field> fields_;
   std::vector<VariantField> variant_fields_;
   std::vector<std::string> undo_, redo_;
+  // Edits kept in the form until the fields they need are filled in: what
+  // was typed or chosen, by field. The variant's are the selected one's.
+  std::map<QString, QString> held_;
+  std::map<QString, QString> held_variant_;
+  int held_variant_index_ = -1;
+  std::vector<PlanNeed> missing_, missing_variant_;
   int people_ = 0;
   // The file keeps its deductible expenses in wisconsin_credits, as plans
   // written before `deductions` do: the Deductions fields edit them there.
