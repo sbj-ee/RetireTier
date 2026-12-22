@@ -96,7 +96,8 @@ The status bar shows the folder in use.
 
 - **Stress test**: tick the box to run every plan in the file on sequences
   of returns from US market history (`retiretier-cli stress`). Choose the
-  stock share (the rest in 10-year Treasuries) and the sequences: every
+  stock share (the rest in 10-year Treasuries), for the accounts the plan
+  doesn't give their own in Edit Plan (Stocks %), and the sequences: every
   historical window as long as the plan, or runs of years drawn at random
   (how many, and a seed, so the same draws come back). Inflation is the
   plan's (`inflation`, or else `rules_growth.cpi_u`; 2.5% when it has
@@ -197,7 +198,7 @@ amount.
   income, adjustments, interest (taxable, U.S. government, tax-exempt, and
   Wisconsin-exempt), dividends, and capital gains.
 - **Brokerage**: market value, cost basis, dividend yield, qualified
-  dividend share, price return, step-up at death, planned sales for the
+  dividend share, price return, share in stocks, step-up at death, planned sales for the
   plan's first 5 years, and a button to remove the brokerage account
   cleanly.
 - **Variants**: add, duplicate, rename, and remove scenario variants, edit

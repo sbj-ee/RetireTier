@@ -34,9 +34,10 @@ Each history year becomes one plan year's returns:
 
 - Each return is made **real**, net of that year's own inflation:
   (1 + return) / (1 + inflation) - 1.
-- The traditional and Roth accounts hold `--stocks` in stocks and the rest in
-  10-year Treasuries, rebalanced every year. Their real return is the weighted
-  mix.
+- The traditional, Roth and brokerage accounts hold `--stocks` in stocks and
+  the rest in 10-year Treasuries, rebalanced every year, unless the plan gives
+  an account [its own share](#a-stock-share-for-each-account). An account's
+  real return is the weighted mix.
 - That real return is put back on the **assumed inflation** (`--inflation`):
   (1 + real) x (1 + R) - 1. The cash account does the same with the T-bill
   return.
@@ -101,6 +102,49 @@ Filling the whole 22% bracket cuts lifetime tax by more than half, but its
 large tax bills in the first ten years come out of money that the poor real
 returns of 1966-1982 then shrink. It runs short of money in four sequences,
 those starting from 1965 to 1969.
+
+## A stock share for each account
+
+A plan can give an account its own share in stocks, from 0 to 1, with the
+rest in 10-year Treasuries: `traditional_stock_share` and `roth_stock_share`
+for each person, and `stock_share` for `brokerage` or a `taxable_equity`
+brokerage bucket (in the app, **Edit Plan**, the Stocks % fields). An account
+without one uses `--stocks`. Cash and the other buckets are as before. The
+shares matter only here: a plain plan run uses its fixed returns, and
+parametric Monte Carlo gives every account the same return.
+
+- Each account is rebalanced every year to its own share, but nothing moves
+  between accounts, so the overall mix drifts as accounts are spent, converted
+  and grow. The report gives stocks as a share of all the money (cash
+  included) at the start and at the end (the median of the runs with money
+  left).
+- After a death the survivor's accounts keep the survivor's shares, and what
+  they inherit follows them.
+- `--show`'s return column is the `--stocks` mix. `no_raise_after_loss` looks
+  at that return too.
+
+~~~sh
+./build/cli/retiretier-cli stress rules data/returns/us-annual.json docs/example-asset-mix.json \
+  --stocks 0.6 --inflation 0.025
+~~~
+
+~~~
+  bonds in traditional: stocks are Sam's traditional 47%, Sam's Roth 100%, ...; other accounts 60%. Of all the money, 58.4% is in stocks at the start and 87.9% at the end (median)
+  ...
+  plan                      funded     10th   median     90th  median tax  worst run                beats base
+  same mix                  100.0%  1440304  3023975  5415397      586037  1965-1994    870646
+  same mix, convert         100.0%  1378474  3010551  6423183      314126  1965-1994    820835         69.6%
+  bonds in traditional      100.0%  1709484  4427066  6797918      400465  1965-1994   1102769         95.7%
+  bonds in trad., convert   100.0%  1950381  5694731  8973381      263014  1965-1994   1206851        100.0%
+~~~
+
+Read the drift before the medians. Both mixes start near 58% stocks, and
+bonds in the traditional accounts end $1.4 million ahead at the median, but
+that is mostly more stock, not less tax: spending comes out of the bonds
+first, and by the end 88% of the money is in stocks. Holding 80% stocks in
+every account (`--stocks 0.8`) gives "same mix" about the same median
+($4,452,715). To judge where to hold bonds, compare plans whose overall mix
+stays similar.
 
 ## Spending guardrails
 
@@ -181,7 +225,8 @@ it in 58% of runs instead of 54%.
 
 ## Not modeled
 
-- A separate asset mix for each account.
+- Rebalancing across accounts to keep one overall mix, and stock shares that
+  change with age.
 - Fees, and returns outside the US.
 
 ## Parametric Monte Carlo

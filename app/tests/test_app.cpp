@@ -544,6 +544,39 @@ class AppTest : public QObject {
     QVERIFY(c.rows().empty());
   }
 
+  void stress_with_stock_shares_by_account() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("plan.json"));
+    write(path, read(kSource + QStringLiteral("/docs/example-brokerage.json")));
+    PlanEditor ed;
+    ed.load(path);
+    QVERIFY(ed.edit(QStringLiteral("people/0/traditional_stock_share"), QStringLiteral("20")));
+    QVERIFY(ed.edit(QStringLiteral("people/0/roth_stock_share"), QStringLiteral("100")));
+    QVERIFY(ed.edit(QStringLiteral("brokerage/stock_share"), QStringLiteral("70")));
+    QVERIFY(!ed.edit(QStringLiteral("brokerage/stock_share"), QStringLiteral("120")));
+    ed.load(path);  // the refused edit goes
+    const auto doc = read(path);
+    QCOMPARE(Decimal::parse(doc["people"][0]["traditional_stock_share"].get<std::string>()), Decimal::parse("0.2"));
+    QCOMPARE(Decimal::parse(doc["people"][0]["roth_stock_share"].get<std::string>()), Decimal::parse("1"));
+    QCOMPARE(Decimal::parse(doc["brokerage"]["stock_share"].get<std::string>()), Decimal::parse("0.7"));
+
+    MainWindow w(kRules);
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    w.open(path);
+    QVERIFY(done.wait(20000));
+    w.stress_toggle()->setChecked(true);
+    QVERIFY(done.wait(120000));
+    QVERIFY(w.result()->stress);
+    const QString text = w.stress_summary()->text();
+    QVERIFY2(text.contains(QStringLiteral("traditional 20%")), qPrintable(text));
+    QVERIFY2(text.contains(QStringLiteral("brokerage 70%")), qPrintable(text));
+    QVERIFY2(text.contains(QStringLiteral("Of all its money")), qPrintable(text));
+    const auto direct = summarize_stress(run_stress(plans_from_json(read(path)),
+                                                    load_return_history(w.returns_file().toStdString()),
+                                                    w.result()->stress->spec, kRules.toStdString()));
+    QCOMPARE(w.result()->stress->summary.at(0).p50.cents(), direct.at(0).p50.cents());
+  }
+
   void stress_with_historical_inflation() {
     QTemporaryDir dir;
     const QString path = dir.filePath(QStringLiteral("plan.json"));

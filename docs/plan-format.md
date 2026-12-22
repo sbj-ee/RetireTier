@@ -76,6 +76,7 @@ Each person:
 | `traditional_contribution`, `roth_contribution`, `employer_match` | Optional pre-retirement workplace plan contributions (constant string or by-year map). `traditional_contribution` lowers taxable wages and cash flow and adds to `traditional_balance` at year end; `roth_contribution` stays in taxable wages, lowers cash flow, and adds to `roth_balance` at year end; `employer_match` adds to `traditional_balance` at year end with no tax or cash-flow effect. Employee contributions cannot exceed `wages`. |
 | `pension_lump_sum` | Optional tax-free direct rollover of a lump-sum pension into this person's traditional IRA: `{"year": 2027, "amount": "250000"}`, with optional `"crediting_rate": "0.04"` (annual pre-rollover growth rate, default `"0"`, non-negative) and `"as_of_year": 2026` (valuation year, default `start_year`, must be `<= year` and within 100 years of `year`), or `null` to clear in a variant. When `crediting_rate > 0`, `amount` compounds annually for `year - as_of_year` years before rolling over directly into this person's traditional balance at the end of `year` with zero ordinary income, AGI, MAGI, IRMAA, or NIIT impact, raising subsequent year-end balances and future RMDs. `year` must fall within `start_year`..`end_year` and not after `death_date`. |
 | `traditional_return`, `roth_return` | Optional per-account annual expected return overrides for this person's traditional and Roth balances (e.g. `"0.05"` and `"0.08"`, or `null` to inherit). When omitted, both accounts use the plan's `investment_return`. During stress tests (`returns_by_year`), the historical sequence return overrides per-account rates for that year. |
+| `traditional_stock_share`, `roth_stock_share` | Optional, `"0"` to `"1"`: the account's share in stocks in a stress test on market history, the rest in 10-year Treasuries ([stress-test.md](stress-test.md#a-stock-share-for-each-account)). Omitted or `null`: the stress test's `--stocks`. A plan run doesn't use it. |
 
 The brokerage account (held jointly in a joint plan):
 
@@ -85,6 +86,7 @@ The brokerage account (held jointly in a joint plan):
 | `dividend_yield` | Dividends as a share of the start-of-year value, paid out in cash (not reinvested). |
 | `qualified_share` | Share of dividends that are qualified (default `"1"`). |
 | `price_return` | Annual growth of what is left after sales, dividends aside. |
+| `stock_share` | Optional, `"0"` to `"1"`: the account's share in stocks in a stress test on market history (default: the test's `--stocks`). Its price return is then that mix's return less `dividend_yield`. A plan run doesn't use it. |
 | `planned_sales` | `{"2026": "1000000"}`: the least to sell that year, at the start of the year (all of the account if it holds less), such as a concentrated position sold at once or spread over years. Spending can sell more; what it doesn't need goes to the cash account. `withdrawal_limits` don't hold it back. Compare a one-year sale with a spread one as variants: a large gain in one year can bring AMT (below), the 20% rate and the net investment income tax. |
 | `step_up_at_death` | Required with a `death_date`: `half` (the decedent's half steps up to value, joint tenancy in a common-law state, IRC 2040(b)), `full` (community property, including Wisconsin marital property, IRC 1014(b)(6)), or `none`. The step-up uses the account's value at the end of the year of death. |
 | `lot_method` | `average` (default), `fifo` or `hifo`: which lots a sale takes (below). |
@@ -193,6 +195,7 @@ Each entry in `brokerage_buckets` (drawn during the brokerage phase according to
 | `dividend_yield` / `interest_rate` | Annual cash payout rate as a share of start-of-year balance (give one or the other, not both; default `"0"`, non-negative). |
 | `qualified_share` | For `taxable_equity` only: share of dividends that are qualified (default `"1"`). |
 | `price_return` | Annual growth of remaining holdings after sales, payout aside (default `"0"`, above `"-1"`). |
+| `stock_share` | For `taxable_equity` only: as on `brokerage`. |
 | `withdrawal_priority` | Integer (default `0`): lower values are drawn first; ties break by array order. |
 | `step_up_at_death` | Required with a `death_date` when `balance > 0`: `half`, `full`, or `none`. |
 | `lot_method`, `lots`, `harvest_losses`, `harvest_gains` | For `taxable_equity` only, as on `brokerage` (above). Life-event deposits go into the first `taxable_equity` bucket. |
@@ -721,7 +724,8 @@ be written with those limits in mind. Each linked section has the details.
   (`ordinary`, `treasury`, `municipal`, and `taxable_equity` for brokerage)
   and `withdrawal_priority` ([Multiple cash and brokerage buckets](#multiple-cash-and-brokerage-buckets)).
 - **Returns**: `investment_return`, or each person's `traditional_return`
-  and `roth_return`. Stress tests replace them with market history.
+  and `roth_return`. Stress tests replace them with market history,
+  at one stock and bond mix or each account's own `stock_share`.
 - **Income**: Social Security from an annual amount, or from a PIA and
   claiming age with spouse and survivor benefits; recurring income by kind,
   constant or by year; per-person `wages` with workplace

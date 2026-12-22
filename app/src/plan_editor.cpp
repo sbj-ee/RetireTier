@@ -1307,6 +1307,12 @@ void PlanEditor::build_people_tab(QVBoxLayout* layout) {
         tr("On December 31 before the first year"));
     add(p, parent, tr("Roth balance"), at + QStringLiteral("roth_balance"), Kind::Money, true,
         tr("Starting Roth IRA / Roth 401(k) balance in dollars on December 31 before First year. Qualified withdrawals are tax-free and do not affect IRMAA or ACA MAGI."));
+    add(p, parent, tr("Traditional: stocks %"), at + QStringLiteral("traditional_stock_share"), Kind::Rate, true,
+        tr("Stress test: the traditional account's share in stocks, the rest in 10-year Treasuries (empty: the stress "
+           "test's own mix). A plan run uses the fixed returns instead."));
+    add(p, parent, tr("Roth: stocks %"), at + QStringLiteral("roth_stock_share"), Kind::Rate, true,
+        tr("Stress test: the Roth account's share in stocks, the rest in 10-year Treasuries (empty: the stress test's "
+           "own mix). A plan run uses the fixed returns instead."));
     add(p, parent, tr("Social Security PIA (monthly)"), at + QStringLiteral("social_security_pia"), Kind::Money, true,
         tr("With a claiming age; or use the annual benefit and start year instead"));
     add(p, parent, tr("Claiming age"), at + QStringLiteral("social_security_claim_age"), Kind::Text, true,
@@ -1449,6 +1455,9 @@ void PlanEditor::build_brokerage_tab(QVBoxLayout* layout) {
       tr("Share of dividends that are qualified (empty: 100%)"));
   add(br, parent, tr("Price return %"), QStringLiteral("brokerage/price_return"), Kind::Rate, true,
       tr("Annual growth of holdings, dividends aside"));
+  add(br, parent, tr("Stocks %"), QStringLiteral("brokerage/stock_share"), Kind::Rate, true,
+      tr("Stress test: the account's share in stocks, the rest in 10-year Treasuries (empty: the stress test's own "
+         "mix). The dividend yield stays as given; the price return makes up the rest of the mix's return."));
   add(br, parent, tr("Step-up at death"), QStringLiteral("brokerage/step_up_at_death"), Kind::Choice, true,
       tr("Required in a joint plan with a death date: half (joint tenancy), full (community/Wisconsin marital "
          "property), or none"),

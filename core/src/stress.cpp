@@ -98,18 +98,41 @@ struct StandardNormal {
   }
 };
 
-Decimal brokerage_dividend_yield(const Plan& plan) {
-  if (plan.brokerage) return plan.brokerage->dividend_yield;
-  for (const auto& b : plan.brokerage_buckets) {
-    if (b.tax_treatment == BucketTaxTreatment::TaxableEquity) return b.dividend_yield;
-  }
-  return Decimal{};
-}
-
 Money total_balance_end(const PlanYear& y) {
   Money total = y.cash_end + y.brokerage_end;
   for (const auto& p : y.people) total += p.traditional_end + p.roth_end;
   return total;
+}
+
+// Stocks as a share of the money in `y` (to 0.1%), or before the first year
+// without it; nullopt when there is none.
+std::optional<Decimal> stocks_of_total(const Plan& plan, const Decimal& others, const PlanYear* y) {
+  Money total = y ? y->cash_end : plan.cash_balance;
+  if (!y) {
+    for (const auto& b : plan.cash_buckets) total += b.balance;
+  }
+  i128 stocks = 0;  // cents x nano
+  const auto add = [&](Money balance, const std::optional<Decimal>& own) {
+    total += balance;
+    stocks += static_cast<i128>(balance.cents()) * to_nano(own.value_or(others));
+  };
+  for (std::size_t i = 0; i < plan.people.size(); ++i) {
+    const auto& p = plan.people[i];
+    add(y ? y->people[i].traditional_end : p.traditional_balance, p.traditional_stock_share);
+    add(y ? y->people[i].roth_end : p.roth_balance, p.roth_stock_share);
+  }
+  for (std::size_t i = 0; i < plan.brokerage_buckets.size(); ++i) {
+    const auto& b = plan.brokerage_buckets[i];
+    const bool mixed = b.tax_treatment == BucketTaxTreatment::TaxableEquity;
+    add(y ? y->brokerage_buckets[i].end : b.balance, mixed ? b.stock_share : Decimal{});
+  }
+  if (plan.brokerage_buckets.empty()) {
+    add(y ? y->brokerage_end : (plan.brokerage ? plan.brokerage->balance : Money{}),
+        plan.brokerage ? plan.brokerage->stock_share : std::nullopt);
+  }
+  if (!(total > Money{})) return std::nullopt;
+  return Decimal::from_units(
+      detail::to_i64(detail::round_div(stocks, static_cast<i128>(total.cents()) * (kNano / 1000))), 3);
 }
 
 Money percentile_sorted(const std::vector<Money>& sorted, int p) {
@@ -190,7 +213,11 @@ StressResult execute_stress_runs(const std::vector<NamedPlan>& plans, std::vecto
   result.sequences = std::move(sequences);
   const Decimal one_plus_inflation = from_nano(kNano + to_nano(spec.inflation));
   for (const auto& np : plans) {
-    result.plans.push_back({np.name, std::vector<StressRun>(runs), {}, np.plan.spending_guardrails.has_value(), {}});
+    result.plans.push_back({np.name, std::vector<StressRun>(runs), {}, np.plan.spending_guardrails.has_value(), {},
+                            own_stock_shares(np.plan), {}, {}});
+    if (!result.plans.back().own_stock_shares.empty() && spec.method != StressSpec::Method::Parametric) {
+      result.plans.back().stocks_at_start = stocks_of_total(np.plan, spec.stock_share, nullptr);
+    }
     Money planned = np.plan.spending.value_or(Money{});
     Money& total = result.plans.back().planned_spending_real;
     for (int y = np.plan.start_year; y <= np.plan.end_year; ++y) {
@@ -239,6 +266,7 @@ StressResult execute_stress_runs(const std::vector<NamedPlan>& plans, std::vecto
             run.ending_after_tax_real = divide(run.ending_after_tax_real, one_plus_inflation);
           }
         }
+        if (result.plans[p].stocks_at_start) run.stocks_at_end = stocks_of_total(plan, spec.stock_share, &pr.years.back());
         run.total_tax = pr.total;
         run.total_unfunded = pr.total_unfunded;
         run.spending_cuts = pr.spending_cuts;
@@ -273,6 +301,16 @@ StressResult execute_stress_runs(const std::vector<NamedPlan>& plans, std::vecto
   for (auto& t : pool) t.join();
   if (error) std::rethrow_exception(error);
 
+  for (auto& pr : result.plans) {
+    std::vector<Decimal> ends;
+    for (const auto& run : pr.runs) {
+      if (run.stocks_at_end) ends.push_back(*run.stocks_at_end);
+    }
+    if (ends.empty()) continue;
+    const auto mid = ends.begin() + static_cast<std::ptrdiff_t>((ends.size() - 1) / 2);  // nearest rank
+    std::nth_element(ends.begin(), mid, ends.end());
+    pr.stocks_at_end = *mid;
+  }
   compute_bands(result, yearly_balances, num_years, base.start_year, spec.inflation, yearly_real);
   return result;
 }
@@ -354,9 +392,6 @@ std::map<int, YearReturns> sequence_returns(const ReturnHistory& history, const 
     throw std::invalid_argument("stress: inflation must be above -1");
   }
   const int first = history.years.front().year;
-  const i128 s = to_nano(spec.stock_share);
-  const Decimal yield = brokerage_dividend_yield(plan);
-  const bool has_brok = plan.brokerage.has_value() || !plan.brokerage_buckets.empty();
   std::map<int, YearReturns> out;
   for (std::size_t i = 0; i < sequence.years.size(); ++i) {
     const int idx = sequence.years[i] - first;
@@ -364,24 +399,51 @@ std::map<int, YearReturns> sequence_returns(const ReturnHistory& history, const 
       throw std::invalid_argument("stress: " + std::to_string(sequence.years[i]) + " is not in the return history");
     }
     const HistoricalYear& h = history.years[static_cast<std::size_t>(idx)];
+    // Stocks and bonds as this test counts them, then an account's mix of the two.
+    const bool nominal = spec.historical_inflation;
+    const i128 stocks = nominal ? to_nano(h.stocks) : real_nano(h.stocks, h.inflation);
+    const i128 bonds = nominal ? to_nano(h.bonds) : real_nano(h.bonds, h.inflation);
+    const auto mix = [&](const std::optional<Decimal>& own) {
+      const i128 s = to_nano(own.value_or(spec.stock_share));
+      const i128 m = detail::round_div(s * stocks + (kNano - s) * bonds, kNano);
+      return nominal ? m : nominal_nano(m, spec.inflation);
+    };
     YearReturns r;
-    i128 investment = 0;
-    if (spec.historical_inflation) {
-      investment = detail::round_div(s * to_nano(h.stocks) + (kNano - s) * to_nano(h.bonds), kNano);
-      r.cash = h.bills;
-    } else {
-      const i128 mix = detail::round_div(s * real_nano(h.stocks, h.inflation) +
-                                             (kNano - s) * real_nano(h.bonds, h.inflation),
-                                         kNano);
-      investment = nominal_nano(mix, spec.inflation);
-      r.cash = from_nano(nominal_nano(real_nano(h.bills, h.inflation), spec.inflation));
+    r.investment = from_nano(mix(std::nullopt));
+    r.cash = nominal ? h.bills : from_nano(nominal_nano(real_nano(h.bills, h.inflation), spec.inflation));
+    for (const auto& p : plan.people) {
+      r.traditional.push_back(from_nano(mix(p.traditional_stock_share)));
+      r.roth.push_back(from_nano(mix(p.roth_stock_share)));
     }
-    r.investment = from_nano(investment);
-    if (has_brok) {
-      r.brokerage_price = from_nano(investment - to_nano(yield));
+    if (plan.brokerage) {
+      r.brokerage_price = from_nano(mix(plan.brokerage->stock_share) - to_nano(plan.brokerage->dividend_yield));
+    }
+    for (const auto& b : plan.brokerage_buckets) {
+      r.brokerage_buckets.push_back(b.tax_treatment == BucketTaxTreatment::TaxableEquity
+                                        ? from_nano(mix(b.stock_share) - to_nano(b.dividend_yield))
+                                        : b.price_return);
     }
     out.emplace(plan.start_year + static_cast<int>(i), r);
   }
+  return out;
+}
+
+std::string own_stock_shares(const Plan& plan) {
+  std::string out;
+  const auto add = [&](const std::string& account, const std::optional<Decimal>& share) {
+    if (!share) return;
+    // To 0.1%.
+    const i128 tenths = detail::round_div(to_nano(*share), kNano / 1000);
+    const auto whole = static_cast<long long>(tenths / 10), rest = static_cast<long long>(tenths % 10);
+    out += (out.empty() ? "" : ", ") + account + " " + std::to_string(whole) +
+           (rest ? "." + std::to_string(rest) : std::string()) + "%";
+  };
+  for (const auto& p : plan.people) {
+    add(p.name + "'s traditional", p.traditional_stock_share);
+    add(p.name + "'s Roth", p.roth_stock_share);
+  }
+  if (plan.brokerage) add("brokerage", plan.brokerage->stock_share);
+  for (const auto& b : plan.brokerage_buckets) add(b.name, b.stock_share);
   return out;
 }
 
@@ -442,18 +504,19 @@ std::vector<std::vector<Decimal>> parametric_return_paths(const StressSpec& spec
 }
 
 std::map<int, YearReturns> parametric_returns(const std::vector<Decimal>& path, const Plan& plan) {
-  const Decimal yield = brokerage_dividend_yield(plan);
-  const bool has_brok = plan.brokerage.has_value() || !plan.brokerage_buckets.empty();
-  const i128 yield_nano = to_nano(yield);
   std::map<int, YearReturns> out;
   for (std::size_t i = 0; i < path.size(); ++i) {
     YearReturns r;
     const i128 inv_nano = to_nano(path[i]);
     r.investment = path[i];
     r.cash = plan.cash_return;
-    if (has_brok) {
-      const i128 bp = std::max<i128>(inv_nano - yield_nano, kMinReturnNano);
-      r.brokerage_price = from_nano(bp);
+    const auto price = [&](const Decimal& yield) {
+      return from_nano(std::max<i128>(inv_nano - to_nano(yield), kMinReturnNano));
+    };
+    if (plan.brokerage) r.brokerage_price = price(plan.brokerage->dividend_yield);
+    for (const auto& b : plan.brokerage_buckets) {
+      r.brokerage_buckets.push_back(b.tax_treatment == BucketTaxTreatment::TaxableEquity ? price(b.dividend_yield)
+                                                                                         : b.price_return);
     }
     out.emplace(plan.start_year + static_cast<int>(i), r);
   }
