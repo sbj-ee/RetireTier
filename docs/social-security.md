@@ -18,7 +18,7 @@ retiretier-cli report rules docs/example-claiming.json -o report.html --claiming
 |---|---|
 | `social_security_pia` | The PIA a month, in dollars of the plan's `start_year`, as on the person's Social Security statement (a multiple of 10 cents). Replaces `social_security_annual` and `social_security_start_year`. In a joint plan both people need one, or neither. |
 | `social_security_claim_age` | `"62"` to `"70"`, or with months: `"66y6m"`. Required with a PIA. |
-| `survivor_benefit_age` | Joint plans: the age at which to take a survivor benefit after the spouse's death, at least 60. By default it starts at the earliest month: the month of death, or 60. |
+| `survivor_benefit_age` | Joint plans: the age at which to take a survivor benefit after the spouse's death, at least 60. By default it starts at the earliest month: the month of death, or 60. Also with `social_security_annual` (plan-format.md, A death). |
 
 Someone already receiving benefits gives the claiming age they started at.
 

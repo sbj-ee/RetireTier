@@ -10,6 +10,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 - **The IRC 691(c) deduction for heirs.** When an estate owes federal estate tax, the part of it due to the traditional balances (the tax less the tax figured without them, IRC 691(c)(2)(C)) is reported each year (`estate_tax_on_ird`) and in the estate tax note, and the after-tax estate to heirs deducts it from the traditional balance before applying the heir's rate (`heir_estate.ird_deduction`). The CLI, the HTML report, Explain and the desktop Summary show it.
 
+### Changed
+
+- **Survivor benefits with `social_security_annual` are reduced before survivor full retirement age.** A survivor who starts the deceased's benefit early now gets it reduced for each month before their survivor full retirement age, up to 28.5% at 60 (20 CFR 404.410(b)(2)), as plans with `social_security_pia` already did. It can't start before 60, and `survivor_benefit_age` now works with annual amounts too, to wait for a larger benefit. Plans where a survivor under full retirement age took a survivor benefit give lower figures than before.
+
 ## [0.23.0] - 2026-12-21
 
 ### Added

@@ -82,6 +82,12 @@ struct DeceasedRecord {
 Money survivor_benefit(Rules rules, const Date& survivor_birth, YearMonth survivor_entitlement,
                        const DeceasedRecord& deceased);
 
+// A survivor benefit of `amount` (before the reduction) for a survivor
+// entitled from `survivor_entitlement`: reduced for each month before their
+// survivor full retirement age, up to the maximum at 60 (404.410(b)(2)),
+// the reduction rounded up to the next 10 cents.
+Money reduced_survivor_benefit(Rules rules, const Date& survivor_birth, YearMonth survivor_entitlement, Money amount);
+
 // The earliest month a survivor can start survivor benefits: the month of
 // death, or the month they reach 60.
 YearMonth earliest_survivor_month(Rules rules, const Date& survivor_birth, YearMonth death);
