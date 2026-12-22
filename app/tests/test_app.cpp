@@ -21,6 +21,8 @@
 #include <QScrollArea>
 #include <QStatusBar>
 #include <QTabBar>
+#include <QGroupBox>
+#include <QFormLayout>
 #include <QMenu>
 #include <QMenuBar>
 #include <QFile>
@@ -4649,6 +4651,203 @@ class AppTest : public QObject {
     auto* lived2 = ed2.findChild<QComboBox*>(QStringLiteral("lived_with_spouse"));
     QVERIFY(lived2 != nullptr);
     QVERIFY(!lived2->isEnabled());
+  }
+
+
+  void edit_plan_dialog_internal_contrast() {
+    auto dist = [](const QColor& a, const QColor& b) {
+      return std::abs(a.red() - b.red()) + std::abs(a.green() - b.green()) + std::abs(a.blue() - b.blue());
+    };
+    // Brightest (dark theme) or darkest (light theme) pixel inside a label-like widget, i.e. its text.
+    auto text_pixel = [](const QImage& img, bool dark) {
+      QColor best = img.pixelColor(0, 0);
+      for (int y = 0; y < img.height(); ++y) {
+        for (int x = 0; x < img.width(); ++x) {
+          const QColor c = img.pixelColor(x, y);
+          if (dark ? c.lightness() > best.lightness() : c.lightness() < best.lightness()) best = c;
+        }
+      }
+      return best;
+    };
+    for (const bool dark : {true, false}) {
+      MainWindow w(kRules);
+      w.show();
+      QSignalSpy done(&w.session(), &PlanSession::finished);
+      w.open(kSource + QStringLiteral("/docs/example-compare.json"));
+      QVERIFY(done.wait(20000));
+      w.open_edit_plan_dialog();
+      for (int i = 0; i < 5; ++i) QApplication::processEvents();
+      apply_app_theme(dark ? ThemeMode::Dark : ThemeMode::Light);
+      auto* dlg = w.edit_plan_dialog();
+      QVERIFY(dlg != nullptr && dlg->isVisible());
+      for (int i = 0; i < 5; ++i) QApplication::processEvents();
+      const QString tag = dark ? QStringLiteral("dark") : QStringLiteral("light");
+      const QImage full = dlg->grab().toImage().convertToFormat(QImage::Format_ARGB32);
+      full.save(QDir::temp().filePath(QStringLiteral("rt-polish-internal-%1.png").arg(tag)));
+      const QColor dialog_surface = full.pixelColor(6, 6);
+
+      auto local = [](QWidget* child) {
+        QImage img = child->grab().toImage().convertToFormat(QImage::Format_ARGB32);
+        return img;
+      };
+      auto bg_of_parent = [&](QWidget* child) {
+        const QPoint p = child->mapTo(dlg, QPoint(0, 0));
+        const QPoint sample(std::max(2, p.x() - 3), p.y() + child->height() / 2);
+        // Scrolled out of the visible dialog area: report black so the caller
+        // compares against the widget's own fill instead.
+        if (!full.rect().contains(sample)) return QColor(Qt::black);
+        return full.pixelColor(sample);
+      };
+
+      // Tab bar: selected vs unselected tabs are visibly different, and unselected text is readable.
+      auto* tabs = dlg->findChild<QTabWidget*>();
+      QVERIFY(tabs != nullptr);
+      QTabBar* bar = tabs->tabBar();
+      const QImage bar_img = local(bar);
+      const QRect sel = bar->tabRect(tabs->currentIndex());
+      const QRect unsel = bar->tabRect(tabs->currentIndex() == 0 ? 1 : 0);
+      const QColor sel_bg = bar_img.pixelColor(sel.left() + 4, sel.center().y());
+      const QColor unsel_bg = bar_img.pixelColor(unsel.left() + 4, unsel.center().y());
+      const QColor sel_accent = bar_img.pixelColor(sel.center().x(), sel.top() + 1);
+      QVERIFY2(dist(sel_bg, unsel_bg) >= 20,
+               qPrintable(QStringLiteral("%1: selected tab %2 vs unselected %3").arg(tag, sel_bg.name(), unsel_bg.name())));
+      QVERIFY2(sel_accent.blue() > sel_accent.red() + 60,
+               qPrintable(QStringLiteral("%1: selected tab accent %2").arg(tag, sel_accent.name())));
+      const QColor unsel_text = text_pixel(bar_img.copy(unsel), dark);
+      QVERIFY2(std::abs(unsel_text.lightness() - unsel_bg.lightness()) >= 70,
+               qPrintable(QStringLiteral("%1: unselected tab text %2 on %3")
+                              .arg(tag, unsel_text.name(), unsel_bg.name())));
+
+      // Tab pane border.
+      const QPoint pane_p = tabs->mapTo(dlg, QPoint(0, 0));
+      // The pane frame is drawn inside the tab widget; scan inward from its left side.
+      const int pane_y = pane_p.y() + tabs->height() / 2;
+      QColor pane_inside = full.pixelColor(pane_p.x() + 14, pane_y);
+      QColor pane_edge = pane_inside;
+      for (int x = pane_p.x(); x < pane_p.x() + 14; ++x) {
+        const QColor c = full.pixelColor(x, pane_y);
+        if (dist(c, pane_inside) > dist(pane_edge, pane_inside)) pane_edge = c;
+      }
+      QVERIFY2(dist(pane_edge, pane_inside) >= 60,
+               qPrintable(QStringLiteral("%1: pane edge %2 vs inside %3").arg(tag, pane_edge.name(), pane_inside.name())));
+
+      // Section (QGroupBox) border and title.
+      QGroupBox* group = nullptr;
+      for (auto* g : dlg->findChildren<QGroupBox*>()) {
+        if (g->isVisible() && g->title() == QStringLiteral("Plan")) group = g;
+      }
+      QVERIFY(group != nullptr);
+      const QImage group_img = local(group);
+      const QColor group_bg = group_img.pixelColor(group->width() / 2, group->height() - 4);
+      QColor group_edge = group_bg;
+      for (int x = 0; x < 4; ++x) {
+        const QColor c = group_img.pixelColor(x, group->height() / 2);
+        if (dist(c, group_bg) > dist(group_edge, group_bg)) group_edge = c;
+      }
+      QVERIFY2(dist(group_edge, group_bg) >= 60,
+               qPrintable(QStringLiteral("%1: group border %2 vs fill %3").arg(tag, group_edge.name(), group_bg.name())));
+      const QColor group_title = text_pixel(group_img.copy(0, 0, group->width() / 3, 16), dark);
+      QVERIFY2(std::abs(group_title.lightness() - group_bg.lightness()) >= 120,
+               qPrintable(QStringLiteral("%1: section title %2 on %3").arg(tag, group_title.name(), group_bg.name())));
+
+      // Field labels and input borders.
+      auto* name = dlg->findChild<QLineEdit*>(QStringLiteral("name"));
+      QVERIFY(name != nullptr);
+      auto* form = qobject_cast<QFormLayout*>(name->parentWidget()->layout());
+      QVERIFY(form != nullptr);
+      auto* name_label = qobject_cast<QLabel*>(form->labelForField(name));
+      QVERIFY(name_label != nullptr);
+      const QImage label_img = local(name_label);
+      const QColor label_bg = label_img.pixelColor(label_img.width() - 1, label_img.height() / 2);
+      const QColor label_text = text_pixel(label_img, dark);
+      QVERIFY2(std::abs(label_text.lightness() - label_bg.lightness()) >= 120,
+               qPrintable(QStringLiteral("%1: field label %2 on %3").arg(tag, label_text.name(), label_bg.name())));
+
+      QList<QWidget*> inputs{name, dlg->findChild<QComboBox*>(QStringLiteral("filing_status"))};
+      // Lists and multi-line editors live on other tabs: show each tab in turn.
+      const int saved_tab = tabs->currentIndex();
+      for (int t = 0; t < tabs->count(); ++t) {
+        tabs->setCurrentIndex(t);
+        for (int i = 0; i < 3; ++i) QApplication::processEvents();
+        for (auto* lw : tabs->widget(t)->findChildren<QListWidget*>()) inputs << lw;
+        for (auto* pt : tabs->widget(t)->findChildren<QPlainTextEdit*>()) inputs << pt;
+      }
+      QVERIFY(inputs[1] != nullptr);
+      for (QWidget* in : inputs) {
+        if (!in) continue;
+        const QImage img = local(in);
+        const QColor fill = img.pixelColor(img.width() / 2, 3);
+        QColor edge = fill;
+        for (int y = 0; y < 3; ++y) {
+          const QColor c = img.pixelColor(img.width() / 2, y);
+          if (dist(c, fill) > dist(edge, fill)) edge = c;
+        }
+        QColor around = bg_of_parent(in);
+        // Widgets grabbed from a tab that is not showing are not in the dialog
+        // snapshot; compare their border with their own fill instead.
+        if (around == QColor(Qt::black) && fill != QColor(Qt::black)) around = fill;
+        QVERIFY2(dist(edge, around) >= 60,
+                 qPrintable(QStringLiteral("%1: %2 border %3 vs surroundings %4")
+                                .arg(tag, QString::fromLatin1(in->metaObject()->className()), edge.name(), around.name())));
+        qInfo().noquote() << tag << in->metaObject()->className() << in->objectName() << "border" << edge.name()
+                          << "fill" << fill.name() << "around" << around.name();
+      }
+
+      tabs->setCurrentIndex(saved_tab);
+      for (int i = 0; i < 3; ++i) QApplication::processEvents();
+
+      // Check boxes, if any are visible: indicator border stands out.
+      for (auto* cb : dlg->findChildren<QCheckBox*>()) {
+        if (!cb->isVisible()) continue;
+        const QImage img = local(cb);
+        const QColor around = bg_of_parent(cb);
+        int best = 0;
+        for (int y = 0; y < img.height(); ++y) {
+          for (int x = 0; x < std::min(img.width(), img.height() + 4); ++x) {
+            best = std::max(best, dist(img.pixelColor(x, y), around));
+          }
+        }
+        QVERIFY2(best >= 60, qPrintable(QStringLiteral("%1: checkbox indicator contrast %2").arg(tag).arg(best)));
+        break;
+      }
+
+      // Buttons: crisp border on Cancel/Apply, primary OK filled with the accent color and white text.
+      auto* ok = dlg->ok_button();
+      auto* cancel = dlg->cancel_button();
+      auto* apply = dlg->apply_button();
+      QVERIFY(ok && cancel && apply);
+      QVERIFY(ok->isDefault());
+      const QImage ok_img = local(ok);
+      const QColor ok_fill = ok_img.pixelColor(ok->width() / 2, 3);
+      QVERIFY2(ok_fill.blue() > ok_fill.red() + 60,
+               qPrintable(QStringLiteral("%1: OK fill %2 is not the primary accent").arg(tag, ok_fill.name())));
+      const QColor ok_text = text_pixel(ok_img, true);
+      QVERIFY2(ok_text.lightness() >= 200,
+               qPrintable(QStringLiteral("%1: OK text %2").arg(tag, ok_text.name())));
+      for (QPushButton* b : {cancel, apply}) {
+        const QImage img = local(b);
+        const QColor fill = img.pixelColor(img.width() / 2, 3);
+        QColor edge = fill;
+        for (int y = 0; y < 3; ++y) {
+          const QColor c = img.pixelColor(img.width() / 2, y);
+          if (dist(c, fill) > dist(edge, fill)) edge = c;
+        }
+        QVERIFY2(dist(edge, dialog_surface) >= 60,
+                 qPrintable(QStringLiteral("%1: %2 border %3 vs dialog %4")
+                                .arg(tag, b->text(), edge.name(), dialog_surface.name())));
+        const QColor txt = text_pixel(img, dark);
+        QVERIFY2(std::abs(txt.lightness() - fill.lightness()) >= 100,
+                 qPrintable(QStringLiteral("%1: %2 text %3 on %4").arg(tag, b->text(), txt.name(), fill.name())));
+        qInfo().noquote() << tag << b->text() << "border" << edge.name() << "fill" << fill.name() << "text" << txt.name();
+      }
+      qInfo().noquote() << tag << "dialog" << dialog_surface.name() << "tabs sel" << sel_bg.name() << "unsel"
+                        << unsel_bg.name() << "accent" << sel_accent.name() << "unsel text" << unsel_text.name()
+                        << "pane edge" << pane_edge.name() << "group edge" << group_edge.name() << "group title"
+                        << group_title.name() << "label" << label_text.name() << "on" << label_bg.name() << "OK"
+                        << ok_fill.name() << "OK text" << ok_text.name();
+      dlg->reject();
+    }
+    apply_app_theme(ThemeMode::Light);
   }
 
   void edit_plan_dialog_complete_tooltip_coverage() {
