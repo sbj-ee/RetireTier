@@ -6,6 +6,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-22
+
 ### Added
 
 - **A stock share for each account in the stress test.** `traditional_stock_share` and `roth_stock_share` on a person, and `stock_share` on `brokerage` or a taxable equity bucket, give the account its own mix of stocks and 10-year Treasuries on market history; accounts without one use the test's `--stocks`, as before. The CLI, the report and the desktop Stress test tab list the shares, and stocks as a share of all the money at the start and at the end (median), since the overall mix drifts as accounts are spent. Edit Plan has a Stocks % field for each account. New example: docs/example-asset-mix.json.
