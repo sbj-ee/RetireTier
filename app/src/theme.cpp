@@ -322,6 +322,16 @@ QHeaderView::section {
   padding: 6px 10px;
   font-weight: 600;
 }
+/* Modal dialogs sit on an elevated surface with a crisp border so their
+   edges stand out against the darker main window behind them. */
+QDialog {
+  background-color: #252d3b;
+  border: 2px solid #7c8ca8;
+}
+QMessageBox {
+  background-color: #252d3b;
+  border: 2px solid #7c8ca8;
+}
 QLabel#error {
   background: #35181c;
   color: #fecdd3;
@@ -513,6 +523,16 @@ QHeaderView::section {
   border-right: 1px solid #e5eaf1;
   padding: 6px 10px;
   font-weight: 600;
+}
+/* Modal dialogs: a clean white elevated surface with a visible border
+   against the light main window behind them. */
+QDialog {
+  background-color: #ffffff;
+  border: 1px solid #8a97ab;
+}
+QMessageBox {
+  background-color: #ffffff;
+  border: 1px solid #8a97ab;
 }
 QLabel#error {
   background: #fef2f2;

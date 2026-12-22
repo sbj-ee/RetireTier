@@ -17,6 +17,7 @@
 #include <QProgressBar>
 #include <QPushButton>
 #include <QSettings>
+#include <QSizePolicy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTextBrowser>
@@ -269,12 +270,18 @@ UpdateDialog::UpdateDialog(const PrivacyPolicy& policy,
   heading_label_ = new QLabel(this);
   heading_label_->setObjectName(QStringLiteral("updateHeading"));
   heading_label_->setWordWrap(true);
+  // Keep the text at the top of the label so a taller dialog never leaves a
+  // gap between the heading and the line below it.
+  heading_label_->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+  heading_label_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
   layout->addWidget(heading_label_);
 
   subheading_label_ = new QLabel(this);
   subheading_label_->setObjectName(QStringLiteral("updateSubheading"));
   subheading_label_->setWordWrap(true);
   subheading_label_->setOpenExternalLinks(true);
+  subheading_label_->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+  subheading_label_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
   subheading_label_->hide();
   layout->addWidget(subheading_label_);
 
@@ -295,6 +302,8 @@ UpdateDialog::UpdateDialog(const PrivacyPolicy& policy,
   status_label_->setObjectName(QStringLiteral("updateStatus"));
   status_label_->setWordWrap(true);
   status_label_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+  status_label_->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+  status_label_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
   layout->addWidget(status_label_);
 
   progress_bar_ = new QProgressBar(this);
@@ -345,6 +354,9 @@ UpdateDialog::UpdateDialog(const PrivacyPolicy& policy,
   buttons->addWidget(restart_button_);
   buttons->addWidget(close_button_);
   layout->addLayout(buttons);
+  // Spare vertical space collects below the buttons, never between the
+  // heading, the body text, and the buttons.
+  layout->addStretch(0);
 
   connect(privacy_button_, &QPushButton::clicked, this, [this]() {
     emit open_privacy_preferences_requested();
@@ -443,6 +455,27 @@ void UpdateDialog::set_stage(UpdateStage stage) {
     stage_ = stage;
     emit stage_changed(stage);
   }
+  // Every stage change shows or hides widgets; refit once the caller has
+  // finished updating them so compact states (up to date, checking, error,
+  // offline) shrink to their content instead of keeping the tall
+  // release-notes size.
+  QTimer::singleShot(0, this, [this]() { fit_to_content(); });
+}
+
+void UpdateDialog::fit_to_content() {
+  if (!layout()) return;
+  layout()->activate();
+  if (notes_view_ && !notes_view_->isHidden()) {
+    // Update available: keep room for the release notes.
+    setMinimumHeight(0);
+    if (height() < 440) resize(std::max(width(), 600), 440);
+    return;
+  }
+  // Hidden widgets (release notes, progress bar, install note) can leave the
+  // cached size hint too tall, so use the layout's minimum height, which
+  // counts only the widgets that are shown.
+  const int h = std::max(minimumSizeHint().height(), layout()->minimumSize().height());
+  if (h > 0) resize(width(), h);
 }
 
 void UpdateDialog::show_offline_state() {

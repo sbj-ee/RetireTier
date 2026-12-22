@@ -14,6 +14,7 @@
 
 class QCheckBox;
 class QComboBox;
+class QLabel;
 class QFormLayout;
 class QGroupBox;
 class QLabel;
@@ -220,6 +221,8 @@ class PlanEditor : public QWidget {
   void place_planned_sale(Field& f);  // the same, for a planned sale row
   void show_message(const QString& text, bool error);
   void update_dirty();
+  // Enables "Lived with spouse" only while the matching filing status is mfs.
+  void update_lived_with_spouse_controls();
 
   std::optional<nlohmann::json> parse_typed_value(const QString& label, Kind kind, bool optional,
                                                   const QString& typed, QString* error) const;
@@ -257,6 +260,7 @@ class PlanEditor : public QWidget {
   QLineEdit* magi_amount_ = nullptr;
   QComboBox* magi_filing_ = nullptr;
   QComboBox* magi_lived_ = nullptr;
+  QLabel* lived_label_ = nullptr;
   QPushButton* magi_remove_ = nullptr;
 
   // Form SSA-44 override years (on the Plan tab).

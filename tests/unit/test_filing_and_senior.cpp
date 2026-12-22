@@ -9,6 +9,7 @@
 #include "retiretier/federal_tax.hpp"
 #include "retiretier/filing.hpp"
 #include "retiretier/irmaa.hpp"
+#include "retiretier/plan.hpp"
 #include "retiretier/projection.hpp"
 #include "retiretier/senior_deduction.hpp"
 #include "retiretier/social_security_tax.hpp"
@@ -52,6 +53,51 @@ TEST_CASE("one threshold column serves Social Security and IRMAA", "[filing]") {
   CHECK(threshold_column(kMfsTogether) == "mfs_lived_with_spouse");
   CHECK_THROWS_AS(threshold_column(Filing{FilingStatus::MarriedJoint, true}), std::invalid_argument);
   CHECK_THROWS_AS(threshold_column(Filing{FilingStatus::Single, true}), std::invalid_argument);
+}
+
+TEST_CASE("lived_with_spouse on a non-mfs filing explains it is mfs only", "[filing]") {
+  const std::string expected =
+      "lived_with_spouse is only valid for mfs (Married Filing Separately) and should be omitted/unset for mfj and "
+      "other filing statuses";
+  for (const auto status : {FilingStatus::MarriedJoint, FilingStatus::Single, FilingStatus::HeadOfHousehold,
+                            FilingStatus::QualifyingSurvivingSpouse}) {
+    CHECK_THROWS_WITH(threshold_column(Filing{status, true}), ContainsSubstring(expected));
+  }
+  CHECK_THROWS_WITH(threshold_column(Filing{FilingStatus::MarriedJoint, true}), ContainsSubstring("(status is mfj)"));
+}
+
+TEST_CASE("lived_with_spouse on a non-mfs plan or magi_history entry explains it is mfs only", "[filing][plan]") {
+  const std::string expected =
+      "lived_with_spouse is only valid for mfs (Married Filing Separately) and should be omitted/unset for mfj and "
+      "other filing statuses";
+  const auto base = [] {
+    return nlohmann::json::parse(R"({
+      "start_year": 2026, "end_year": 2027, "filing_status": "mfj",
+      "people": [{"name": "Sam", "birth_date": "1951-06-01", "traditional_balance": "400000"},
+                 {"name": "Jo", "birth_date": "1952-06-01", "traditional_balance": "300000"}],
+      "magi_history": {"2024": {"magi": "50000", "filing_status": "mfj"},
+                       "2025": {"magi": "50000", "filing_status": "mfj"}},
+      "investment_return": "0.04"
+    })");
+  };
+
+  // Plan level: mfj with lived_with_spouse set.
+  auto plan_doc = base();
+  plan_doc["lived_with_spouse"] = true;
+  CHECK_THROWS_WITH(run_plan(retiretier::plan_from_json(plan_doc), retiretier::test::rules_dir()), ContainsSubstring(expected));
+
+  // magi_history entry: a prior year filed mfj with lived_with_spouse set.
+  auto magi_doc = base();
+  magi_doc["magi_history"]["2024"]["lived_with_spouse"] = true;
+  CHECK_THROWS_WITH(run_plan(retiretier::plan_from_json(magi_doc), retiretier::test::rules_dir()), ContainsSubstring(expected));
+
+  // mfs with the flag is valid.
+  auto mfs_doc = base();
+  mfs_doc["filing_status"] = "mfs";
+  mfs_doc["people"].erase(1);
+  mfs_doc["lived_with_spouse"] = true;
+  mfs_doc["magi_history"]["2024"] = {{"magi", "50000"}, {"filing_status", "mfs"}, {"lived_with_spouse", true}};
+  CHECK_NOTHROW(run_plan(retiretier::plan_from_json(mfs_doc), retiretier::test::rules_dir()));
 }
 
 TEST_CASE("an age is attained the day before the birthday", "[filing]") {

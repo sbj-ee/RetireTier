@@ -611,6 +611,7 @@ void PlanEditor::build() {
   magi_amount_ = nullptr;
   magi_filing_ = nullptr;
   magi_lived_ = nullptr;
+  lived_label_ = nullptr;
   magi_remove_ = nullptr;
   ssa44_list_ = nullptr;
   ssa44_year_ = nullptr;
@@ -748,9 +749,19 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
       tr("Federal tax filing status: single, mfj (married filing jointly), mfs (married filing separately), hoh (head of household), or qss (qualifying surviving spouse). Determines tax brackets, standard deduction, IRMAA tiers, and ACA thresholds."),
       {QStringLiteral("single"), QStringLiteral("mfj"), QStringLiteral("mfs"), QStringLiteral("hoh"),
        QStringLiteral("qss")});
-  add(plan, parent, tr("Lived with spouse"), QStringLiteral("lived_with_spouse"), Kind::Flag, true,
-      tr("For married filing separately (mfs): affects Social Security taxation and IRMAA"),
+  add(plan, parent, tr("Lived with spouse (MFS only)"), QStringLiteral("lived_with_spouse"), Kind::Flag, true,
+      tr("Lived with spouse only applies to Married Filing Separately (mfs): it records whether you lived with your "
+         "spouse at any time during the year, which affects Social Security taxation and IRMAA. It is enabled only "
+         "when Filing status is mfs. Leave it (not set) for mfj and other filing statuses; switching Filing status "
+         "away from mfs clears it automatically."),
       {QString(), QStringLiteral("true"), QStringLiteral("false")});
+  if (auto* lived = qobject_cast<QComboBox*>(fields_.back().widget)) {
+    lived->setAttribute(Qt::WA_AlwaysShowToolTips, true);
+    if (auto* form_label = qobject_cast<QLabel*>(plan->labelForField(lived))) {
+      lived_label_ = form_label;
+      form_label->setToolTip(lived->toolTip());
+    }
+  }
   add(plan, parent, tr("Survivor filing status"), QStringLiteral("survivor_filing_status"), Kind::Choice, true,
       tr("After a death in a joint plan: single (default) or qss"),
       {QString(), QStringLiteral("single"), QStringLiteral("qss")});
@@ -1086,14 +1097,31 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
     magi_filing_->addItem(c);
   }
   magi_lived_ = new QComboBox(magi_box);
-  magi_lived_->setToolTip(tr("For married filing separately (mfs) in that prior year: whether you lived with your spouse at any time during the year (affects IRMAA tiers)."));
+  magi_lived_->setObjectName(QStringLiteral("magi_lived_with_spouse"));
+  magi_filing_->setObjectName(QStringLiteral("magi_filing_status"));
+  magi_lived_->setAttribute(Qt::WA_AlwaysShowToolTips, true);
+  magi_lived_->setToolTip(tr("Lived with spouse only applies to Married Filing Separately (mfs): for that prior year, whether you lived "
+         "with your spouse at any time during the year (affects IRMAA tiers). It is enabled only when that year's "
+         "Filing status is mfs. Leave it (not set) for mfj and other filing statuses; choosing another filing "
+         "status clears it automatically."));
   magi_lived_->addItem(tr("(not set)"));
   magi_lived_->addItem(QStringLiteral("true"));
   magi_lived_->addItem(QStringLiteral("false"));
   magi_form->addRow(tr("Year"), magi_year_);
   magi_form->addRow(tr("MAGI"), magi_amount_);
   magi_form->addRow(tr("Filing status"), magi_filing_);
-  magi_form->addRow(tr("Lived with spouse"), magi_lived_);
+  magi_form->addRow(tr("Lived with spouse (MFS only)"), magi_lived_);
+  if (auto* magi_lived_label = qobject_cast<QLabel*>(magi_form->labelForField(magi_lived_))) {
+    magi_lived_label->setToolTip(magi_lived_->toolTip());
+  }
+  connect(magi_filing_, &QComboBox::currentIndexChanged, this, [this](int) {
+    if (!magi_lived_ || !magi_filing_) return;
+    const bool mfs = magi_filing_->currentText() == QLatin1String("mfs");
+    // Leaving mfs clears the flag so it is never saved on another status.
+    if (!mfs && !filling_) magi_lived_->setCurrentIndex(0);
+    magi_lived_->setEnabled(mfs);
+  });
+  update_lived_with_spouse_controls();
   magi_v->addLayout(magi_form);
   auto* magi_btns = new QHBoxLayout();
   auto* magi_save = new QPushButton(tr("Add / Update year"), magi_box);
@@ -1121,11 +1149,13 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
     const QString fs = QString::fromStdString(m->value("filing_status", std::string("mfj")));
     const int fi = magi_filing_->findText(fs);
     if (fi >= 0) magi_filing_->setCurrentIndex(fi);
-    if (m->contains("lived_with_spouse") && (*m)["lived_with_spouse"].is_boolean()) {
+    if (fs == QLatin1String("mfs") && m->contains("lived_with_spouse") &&
+        (*m)["lived_with_spouse"].is_boolean()) {
       magi_lived_->setCurrentIndex((*m)["lived_with_spouse"].get<bool>() ? 1 : 2);
     } else {
       magi_lived_->setCurrentIndex(0);
     }
+    magi_lived_->setEnabled(fs == QLatin1String("mfs"));
   });
   connect(magi_save, &QPushButton::clicked, this, [this] {
     bool ok = false;
@@ -1135,8 +1165,10 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
       return;
     }
     std::optional<bool> lived;
-    if (magi_lived_->currentIndex() == 1) lived = true;
-    if (magi_lived_->currentIndex() == 2) lived = false;
+    if (magi_filing_->currentText() == QLatin1String("mfs")) {
+      if (magi_lived_->currentIndex() == 1) lived = true;
+      if (magi_lived_->currentIndex() == 2) lived = false;
+    }
     set_magi_history(y, magi_amount_->text(), magi_filing_->currentText(), lived);
   });
   connect(magi_remove_, &QPushButton::clicked, this, [this] {
@@ -1707,6 +1739,25 @@ void PlanEditor::place_planned_sale(Field& f) {
   }
 }
 
+void PlanEditor::update_lived_with_spouse_controls() {
+  // Plan tab: enable Lived with spouse only while Filing status is mfs.
+  QComboBox* status = nullptr;
+  QComboBox* lived = nullptr;
+  for (const Field& f : fields_) {
+    if (f.key == QLatin1String("filing_status")) status = qobject_cast<QComboBox*>(f.widget);
+    if (f.key == QLatin1String("lived_with_spouse")) lived = qobject_cast<QComboBox*>(f.widget);
+  }
+  if (status && lived) {
+    const bool mfs = status->currentText() == QLatin1String("mfs");
+    lived->setEnabled(mfs);
+    if (lived_label_) lived_label_->setEnabled(mfs);
+  }
+  // MAGI history row editor: same rule for the selected prior year's status.
+  if (magi_filing_ && magi_lived_) {
+    magi_lived_->setEnabled(magi_filing_->currentText() == QLatin1String("mfs"));
+  }
+}
+
 void PlanEditor::fill() {
   filling_ = true;
   for (auto& f : fields_) {
@@ -1742,6 +1793,7 @@ void PlanEditor::fill() {
   fill_ssa44();
   fill_variants();
   filling_ = false;
+  update_lived_with_spouse_controls();
   update_dirty();
 }
 
@@ -2069,6 +2121,13 @@ bool PlanEditor::commit(Field& f) {
 
   JsonText next = *text_;
   try {
+    // lived_with_spouse is meaningful only for mfs: changing the plan's
+    // filing status away from mfs clears it in the same edit, so the plan
+    // never trips the core validation error.
+    if (f.key == QLatin1String("filing_status") && value && value->is_string() &&
+        value->get<std::string>() != "mfs") {
+      next.remove({std::string("lived_with_spouse")});
+    }
     // Wisconsin's carryover starts as a copy of the federal one, so the
     // years the form showed greyed stay as they were.
     if (f.wisconsin && !next.find(kWisconsinCarryover)) {

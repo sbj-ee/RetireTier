@@ -38,6 +38,10 @@
 #include "format.hpp"
 #include "minisign_test_helper.hpp"
 #include "update_dialog.hpp"
+#include "theme.hpp"
+#include "retiretier/version.hpp"
+#include <QDir>
+#include <QImage>
 #include "main_window.hpp"
 #include <QListWidget>
 #include <QTableWidget>
@@ -4433,6 +4437,218 @@ class AppTest : public QObject {
     QVERIFY(done.wait(20000));
     QCOMPARE(w.editor()->field_text(QStringLiteral("spending")), QStringLiteral("91000"));
     QCOMPARE(QString::fromStdString(read(path)["spending"].get<std::string>()), QStringLiteral("91000"));
+  }
+
+
+  void modal_dialogs_have_elevated_surface_and_border() {
+    struct CountingTransport final : UpdateTransport {
+      void get(const QUrl&, int, std::function<void(UpdateFetchResult)> done) override {
+        done({false, {}, QStringLiteral("offline test")});
+      }
+      void cancel() override {}
+    };
+    for (const bool dark : {true, false}) {
+      MainWindow w(kRules);
+      w.show();
+      QSignalSpy done(&w.session(), &PlanSession::finished);
+      w.open(kSource + QStringLiteral("/docs/example-compare.json"));
+      QVERIFY(done.wait(20000));
+      w.set_update_transport_for_test(std::make_shared<CountingTransport>());
+
+      auto upd = w.create_update_dialog();
+      w.open_edit_plan_dialog();
+      for (int i = 0; i < 5; ++i) QApplication::processEvents();
+      auto* edit = w.edit_plan_dialog();
+      QVERIFY(edit != nullptr);
+      // The main window applies the saved theme when it opens; choose the theme after that.
+      apply_app_theme(dark ? ThemeMode::Dark : ThemeMode::Light);
+      const QColor canvas_now = QApplication::palette().color(QPalette::Window);
+      const QColor canvas = canvas_now;
+
+      QList<QDialog*> dialogs{upd.get(), edit};
+      for (QDialog* dlg : dialogs) {
+        dlg->show();
+        for (int i = 0; i < 5; ++i) QApplication::processEvents();
+        const QImage img = dlg->grab().toImage().convertToFormat(QImage::Format_ARGB32);
+        QVERIFY(!img.isNull());
+        const QString tag = QStringLiteral("%1 %2").arg(QString::fromLatin1(dlg->metaObject()->className()),
+                                                        dark ? QStringLiteral("dark") : QStringLiteral("light"));
+        img.save(QDir::temp().filePath(QStringLiteral("rt-polish-%1-%2.png")
+                                           .arg(QString::fromLatin1(dlg->metaObject()->className()),
+                                                dark ? QStringLiteral("dark") : QStringLiteral("light"))));
+        // Border: the outermost pixels on each edge differ clearly from the surface just inside.
+        // Sample inside the top-left corner margin: clear of text and buttons in every state.
+        const QColor surface = img.pixelColor(6, 6);
+        const QList<QColor> edges{img.pixelColor(0, img.height() / 2), img.pixelColor(img.width() - 1, img.height() / 2),
+                                  img.pixelColor(img.width() / 2, 0), img.pixelColor(img.width() / 2, img.height() - 1)};
+        for (const QColor& edge : edges) {
+          const int diff = std::abs(edge.red() - surface.red()) + std::abs(edge.green() - surface.green()) +
+                           std::abs(edge.blue() - surface.blue());
+          QVERIFY2(diff >= 60, qPrintable(QStringLiteral("%1: edge %2 vs surface %3 (diff %4)")
+                                             .arg(tag, edge.name(), surface.name())
+                                             .arg(diff)));
+        }
+        if (dark) {
+          // Elevated surface: clearly lighter than the dark main window canvas.
+          QVERIFY2(surface.lightness() >= canvas.lightness() + 15,
+                   qPrintable(QStringLiteral("%1: surface %2 not clearly lighter than canvas %3")
+                                  .arg(tag, surface.name(), canvas.name())));
+        } else {
+          QVERIFY2(surface.lightness() >= canvas.lightness(),
+                   qPrintable(QStringLiteral("%1: surface %2 darker than canvas %3")
+                                  .arg(tag, surface.name(), canvas.name())));
+        }
+        // Text stays high contrast against the dialog surface.
+        const QColor text = dlg->palette().color(QPalette::WindowText);
+        QVERIFY2(std::abs(text.lightness() - surface.lightness()) >= 120,
+                 qPrintable(QStringLiteral("%1: text %2 vs surface %3").arg(tag, text.name(), surface.name())));
+        qInfo().noquote() << tag << "surface" << surface.name() << "edge" << edges[0].name() << "canvas"
+                          << canvas.name() << "text" << text.name() << "size" << img.size();
+      }
+      edit->reject();
+    }
+    apply_app_theme(ThemeMode::Light);
+  }
+
+  void update_dialog_up_to_date_is_compact() {
+    struct SameVersionTransport final : UpdateTransport {
+      void get(const QUrl&, int, std::function<void(UpdateFetchResult)> done) override {
+        const QString json = QStringLiteral(
+            "{\"tag_name\": \"v%1\", \"name\": \"RetireTier %1\", \"body\": \"Synthetic notes.\","
+            " \"html_url\": \"https://github.com/sbj-ee/RetireTier/releases/tag/v%1\","
+            " \"draft\": false, \"prerelease\": false, \"assets\": []}")
+                                 .arg(QString::fromLatin1(kVersion));
+        done({true, json.toUtf8(), {}});
+      }
+      void cancel() override {}
+    };
+    MainWindow w(kRules);
+    retiretier::PrivacyPolicy policy = w.privacy_policy();
+    policy.network.allow_update_checks = true;
+    w.set_privacy_policy(policy);
+    w.set_update_transport_for_test(std::make_shared<SameVersionTransport>());
+    auto dlg = w.create_update_dialog();
+    dlg->show();
+    dlg->start_check();
+    QTRY_COMPARE(dlg->stage(), UpdateStage::UpToDate);
+    for (int i = 0; i < 5; ++i) QApplication::processEvents();
+    QTest::qWait(20);
+
+    auto* heading = dlg->findChild<QLabel*>(QStringLiteral("updateHeading"));
+    auto* status = dlg->findChild<QLabel*>(QStringLiteral("updateStatus"));
+    QVERIFY(heading && status);
+    QVERIFY(heading->text().contains(QStringLiteral("RetireTier is up to date")));
+    QVERIFY(status->text().contains(QStringLiteral("you are up to date")));
+    const int heading_bottom = heading->geometry().bottom();
+    const int status_top = status->geometry().top();
+    const int gap = status_top - heading_bottom - 1;
+    qInfo() << "up-to-date gap" << gap << "dialog size" << dlg->size() << "heading" << heading->geometry()
+            << "status" << status->geometry();
+    dlg->grab().save(QDir::temp().filePath(QStringLiteral("rt-polish-uptodate.png")));
+    QVERIFY2(gap <= 12, qPrintable(QStringLiteral("gap between heading and body is %1 px").arg(gap)));
+    // The body sits right below the heading, and the buttons right below the body.
+    QVERIFY(status->geometry().top() > heading->geometry().top());
+    // Compact: the dialog is no longer held at the tall release-notes height.
+    QVERIFY2(dlg->height() < 300, qPrintable(QStringLiteral("dialog height %1").arg(dlg->height())));
+  }
+
+  void lived_with_spouse_is_mfs_only_in_editor() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("plan.json"));
+    auto doc = read(kSource + QStringLiteral("/docs/example-plan.json"));
+    // A one-person mfs plan with the flag set, so switching to single/hoh/qss is valid.
+    doc["filing_status"] = "mfs";
+    doc["lived_with_spouse"] = true;
+    auto people = doc["people"];
+    doc["people"] = nlohmann::json::array({people[0]});
+    doc["magi_history"] = {{"2024", {{"magi", "50000"}, {"filing_status", "mfs"}, {"lived_with_spouse", true}}},
+                           {"2025", {{"magi", "52000"}, {"filing_status", "single"}}}};
+    write(path, doc);
+
+    PlanEditor ed;
+    ed.load(path);
+    auto* status = ed.findChild<QComboBox*>(QStringLiteral("filing_status"));
+    auto* lived = ed.findChild<QComboBox*>(QStringLiteral("lived_with_spouse"));
+    auto* magi_status = ed.findChild<QComboBox*>(QStringLiteral("magi_filing_status"));
+    auto* magi_lived = ed.findChild<QComboBox*>(QStringLiteral("magi_lived_with_spouse"));
+    QVERIFY(status && lived && magi_status && magi_lived);
+
+    // Plan tab: mfs -> enabled.
+    QCOMPARE(status->currentText(), QStringLiteral("mfs"));
+    QVERIFY(lived->isEnabled());
+    QCOMPARE(lived->currentText(), QStringLiteral("true"));
+    QVERIFY(lived->toolTip().contains(QStringLiteral("only applies to Married Filing Separately (mfs)")));
+    QVERIFY(lived->toolTip().contains(QStringLiteral("(not set)")));
+    QVERIFY(lived->toolTip().contains(QStringLiteral("mfj")));
+
+    // Switching away from mfs clears and disables it.
+    QVERIFY(ed.edit(QStringLiteral("filing_status"), QStringLiteral("single")));
+    QCOMPARE(status->currentText(), QStringLiteral("single"));
+    QVERIFY(!lived->isEnabled());
+    QCOMPARE(lived->currentIndex(), 0);
+    QVERIFY(!read(path).contains("lived_with_spouse"));
+
+    // Back to mfs: enabled again, still (not set).
+    QVERIFY(ed.edit(QStringLiteral("filing_status"), QStringLiteral("mfs")));
+    QVERIFY(lived->isEnabled());
+    QCOMPARE(lived->currentIndex(), 0);
+    QVERIFY(ed.edit(QStringLiteral("lived_with_spouse"), QStringLiteral("false")));
+    QCOMPARE(read(path)["lived_with_spouse"], nlohmann::json(false));
+    QVERIFY(ed.edit(QStringLiteral("filing_status"), QStringLiteral("hoh")));
+    QVERIFY(!lived->isEnabled());
+    QVERIFY(!read(path).contains("lived_with_spouse"));
+
+    // MAGI history row editor.
+    QListWidget* magi_list = nullptr;
+    for (auto* lw : ed.findChildren<QListWidget*>()) {
+      if (lw->count() == 2 && lw->item(0)->text().startsWith(QStringLiteral("2024:"))) magi_list = lw;
+    }
+    QVERIFY(magi_list != nullptr);
+    // Default row editor state is mfj -> disabled.
+    QCOMPARE(magi_status->currentText(), QStringLiteral("mfj"));
+    QVERIFY(!magi_lived->isEnabled());
+    QVERIFY(magi_lived->toolTip().contains(QStringLiteral("only applies to Married Filing Separately (mfs)")));
+    QVERIFY(magi_lived->toolTip().contains(QStringLiteral("(not set)")));
+
+    magi_list->setCurrentRow(0);  // 2024: mfs, lived true
+    QCOMPARE(magi_status->currentText(), QStringLiteral("mfs"));
+    QVERIFY(magi_lived->isEnabled());
+    QCOMPARE(magi_lived->currentText(), QStringLiteral("true"));
+
+    // Choose mfj for that year: cleared and disabled; saving omits the flag.
+    magi_status->setCurrentIndex(magi_status->findText(QStringLiteral("mfj")));
+    QVERIFY(!magi_lived->isEnabled());
+    QCOMPARE(magi_lived->currentIndex(), 0);
+    QPushButton* save = nullptr;
+    for (auto* b : ed.findChildren<QPushButton*>()) {
+      if (b->text() == QStringLiteral("Add / Update year")) save = b;
+    }
+    QVERIFY(save != nullptr);
+    save->click();
+    QVERIFY(!read(path)["magi_history"]["2024"].contains("lived_with_spouse"));
+    QCOMPARE(read(path)["magi_history"]["2024"]["filing_status"], nlohmann::json("mfj"));
+
+    // Choose mfs again: enabled.
+    magi_status->setCurrentIndex(magi_status->findText(QStringLiteral("mfs")));
+    QVERIFY(magi_lived->isEnabled());
+    magi_lived->setCurrentIndex(2);  // false
+    save->click();
+    QCOMPARE(read(path)["magi_history"]["2024"]["lived_with_spouse"], nlohmann::json(false));
+
+    // Selecting the single 2025 row disables it.
+    magi_list->setCurrentRow(1);
+    QCOMPARE(magi_status->currentText(), QStringLiteral("single"));
+    QVERIFY(!magi_lived->isEnabled());
+    QCOMPARE(magi_lived->currentIndex(), 0);
+
+    // An mfj plan on load: disabled from the start.
+    const QString mfj_path = dir.filePath(QStringLiteral("mfj.json"));
+    QVERIFY(QFile::copy(kSource + QStringLiteral("/docs/example-plan.json"), mfj_path));
+    PlanEditor ed2;
+    ed2.load(mfj_path);
+    auto* lived2 = ed2.findChild<QComboBox*>(QStringLiteral("lived_with_spouse"));
+    QVERIFY(lived2 != nullptr);
+    QVERIFY(!lived2->isEnabled());
   }
 
   void edit_plan_dialog_complete_tooltip_coverage() {

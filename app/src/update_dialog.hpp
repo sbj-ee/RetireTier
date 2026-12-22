@@ -143,6 +143,7 @@ class UpdateDialog : public QDialog {
 
  private:
   void set_stage(UpdateStage stage);
+  void fit_to_content();
   void show_offline_state();
   void show_offer_state();
   void finish_with_error(const QString& message, bool allow_retry_install = false);
