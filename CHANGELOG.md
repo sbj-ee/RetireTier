@@ -6,6 +6,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-22
+
 ### Added
 
 - **Spending guardrails.** A plan's `spending_guardrails` (`band`, default 20%; `adjustment`, default 10%; `no_raise_after_loss`) cut spending in a year whose withdrawal rate (spending over every account's total at the start of the year) runs more than the band above the rate the plan has that year on its own fixed returns, and raise it when it runs more than the band below; the new amount grows from then on. They act on returns other than the plan's, as in the stress test, whose report adds, for each plan with guardrails, the runs with a cut and with a raise, the median lifetime spending against the plan's and the lowest year's spending (also in the report's JSON and the desktop Stress test tab). The desktop plan editor has Guardrail band, Guardrail adjustment and No raise after a loss fields. New example: docs/example-guardrails.json.
