@@ -6,6 +6,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.25.1] - 2026-12-22
+
 ### Added
 
 - **Release notes from the changelog.** Each GitHub release now opens with its version's section of this file, followed by GitHub's list of pull requests. The release workflow checks that the section exists, is dated and isn't empty before it builds anything (`tools/release_notes.py`).
