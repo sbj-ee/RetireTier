@@ -6,6 +6,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-22
+
 ### Added
 
 - **The IRC 691(c) deduction for heirs.** When an estate owes federal estate tax, the part of it due to the traditional balances (the tax less the tax figured without them, IRC 691(c)(2)(C)) is reported each year (`estate_tax_on_ird`) and in the estate tax note, and the after-tax estate to heirs deducts it from the traditional balance before applying the heir's rate (`heir_estate.ird_deduction`). The CLI, the HTML report, Explain and the desktop Summary show it.
