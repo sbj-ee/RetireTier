@@ -91,6 +91,9 @@ if(RETIRETIER_BUILD_CLI)
       ${PROJECT_SOURCE_DIR}/tests/golden/plan/brokerage-2026-2028.json
       ${PROJECT_SOURCE_DIR}/tests/golden/plan/brokerage-losses-2026-2028.json
       ${PROJECT_SOURCE_DIR}/tests/golden/stress/brokerage-2026-2028.json)
+    # Every changelog section can become its release's notes.
+    add_test(NAME tools:release-notes COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/release_notes_test.py)
   endif()
   # household: the 2026 Wisconsin golden "both 67+, convert 60,000" scenario, from a file.
   add_test(NAME cli:household COMMAND retiretier-cli household ${PROJECT_SOURCE_DIR}/rules

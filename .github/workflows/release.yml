@@ -2,7 +2,8 @@
 #   - Builds + tests Linux (.deb) on Ubuntu 22.04 and macOS arm64 (.dmg) on macOS 15
 #   - Writes combined SHA256SUMS and signs it with minisign (SHA256SUMS.minisig)
 #   - Verifies the signature against the public key compiled into core/src/update_signing_key.cpp
-#   - Creates the GitHub Release (or skips publishing in workflow_dispatch dry_run mode)
+#   - Creates the GitHub Release, with the version's CHANGELOG.md section as its notes
+#     (or skips publishing in workflow_dispatch dry_run mode)
 # See docs/releasing.md for signing key setup and verification instructions.
 name: Release
 
@@ -87,6 +88,17 @@ jobs:
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # Fail before the builds, not after them. Tags older than the script
+      # get GitHub's generated notes only.
+      - name: Check the release notes (CHANGELOG.md)
+        run: |
+          set -euo pipefail
+          if [ -f tools/release_notes.py ]; then
+            python3 tools/release_notes.py "${{ steps.ver.outputs.version }}"
+          else
+            echo "::notice::This tag has no tools/release_notes.py: generated notes only."
+          fi
 
       - name: Export version
         run: echo "version=${{ steps.ver.outputs.version }}" >> "$GITHUB_OUTPUT"
@@ -270,6 +282,13 @@ jobs:
             exit 0
           fi
 
+          # The changelog section, then GitHub's list of pull requests.
+          notes=()
+          if [ -f tools/release_notes.py ]; then
+            python3 tools/release_notes.py "$version" > "$RUNNER_TEMP/notes.md"
+            notes=(--notes-file "$RUNNER_TEMP/notes.md")
+          fi
+
           gh release create "$TAG" \
             "out/retiretier-${version}-Linux-amd64.deb" \
             "out/retiretier-${version}-Darwin-arm64.dmg" \
@@ -277,5 +296,6 @@ jobs:
             out/SHA256SUMS.minisig \
             --repo "$GITHUB_REPOSITORY" \
             --title "RetireTier ${version}" \
+            "${notes[@]}" \
             --generate-notes \
             --verify-tag

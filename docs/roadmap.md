@@ -38,8 +38,8 @@ Social Security earnings test.
 
 ## Engineering
 
-- [ ] Release notes from the changelog section, and a tag for every version
-      the changelog lists as released
+- [x] Release notes from the changelog section
+- [ ] A tag for every version the changelog lists as released
 
 ## Not modeled
 

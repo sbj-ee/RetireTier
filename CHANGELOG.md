@@ -6,6 +6,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Release notes from the changelog.** Each GitHub release now opens with its version's section of this file, followed by GitHub's list of pull requests. The release workflow checks that the section exists, is dated and isn't empty before it builds anything (`tools/release_notes.py`).
+
 ### Changed
 
 - **Edit Plan shows what a choice needs.** Choosing something that depends on another field (filling a tax bracket needs the bracket) used to be refused and set back. The form now keeps the choice, marks each field still needed as required (or to be cleared), moves to it, and saves them together once they are filled in. This also makes it possible to enter fields that need each other, such as a Social Security PIA and claiming age, which the form refused in either order. Variants work the same way.
