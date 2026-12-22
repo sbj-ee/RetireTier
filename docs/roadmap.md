@@ -68,8 +68,8 @@ A death (plan-format.md, A death):
 - [ ] The deceased's planned withdrawals after death
 - [x] With `social_security_annual`, the survivor benefit reduction for
       claiming before full retirement age, and `survivor_benefit_age`
-- [ ] With `social_security_annual`, the survivor benefit of a deceased who
-      hadn't claimed (use `social_security_pia`)
+- [x] With `social_security_annual`, the survivor benefit of a deceased who
+      hadn't claimed, and the 82.5% limit for one who claimed early
 
 Estate (plan-format.md, Federal estate tax):
 - [x] The estate tax itself

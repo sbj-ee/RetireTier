@@ -2202,16 +2202,21 @@ Money YearPass::withheld_in(std::size_t i, YearMonth m, Money benefit) const {
 // evenly over the months worked. Only the person's own benefits are
 // charged. December's benefit, paid in January, is withheld from the next
 // year's payments.
-// A survivor's benefit with social_security_annual: the deceased's annual
-// benefit (if they had claimed), from the year after the death, or later
-// when the survivor reaches 60 or survivor_benefit_age; reduced for each
-// month before the survivor's survivor full retirement age. Returns what it
-// adds to the survivor's own benefit `own`: the larger of the two is paid,
-// for the months from the start in its first year.
+// A survivor's benefit with social_security_annual: from the deceased's
+// annual benefit, taken as claimed at the age they reach in their
+// social_security_start_year (ss_benefits.hpp, survivor_benefit_from_benefit):
+// what they were paid if they claimed at full retirement age or later; their
+// full benefit (PIA) if they claimed earlier, at most the larger of what
+// they were paid and 82.5% of it; their full benefit with the credits earned
+// to their death if they hadn't claimed. From the year after the death, or
+// later when the survivor reaches 60 or survivor_benefit_age; reduced for
+// each month before the survivor's survivor full retirement age. Returns
+// what it adds to the survivor's own benefit `own`: the larger of the two
+// is paid, for the months from the start in its first year.
 Money YearPass::annual_survivor_top_up(std::size_t i, Money own) {
   const PlanPerson& person = plan.people[i];
   const PlanPerson& d = plan.people[*deceased];
-  if (!d.social_security_start_year || *d.social_security_start_year > death_year) return Money{};
+  if (!d.social_security_start_year || !(ss[*deceased] > Money{})) return Money{};
   const YearMonth death{d.death_date->year, d.death_date->month};
   YearMonth start = std::max(YearMonth{death_year + 1, 1}, earliest_survivor_month(fed, person.birth, death));
   if (person.survivor_benefit_age) {
@@ -2219,7 +2224,12 @@ Money YearPass::annual_survivor_top_up(std::size_t i, Money own) {
   }
   if (year < start.year) return Money{};
   const Money full = ss[*deceased];
-  const Money survivor = reduced_survivor_benefit(fed, person.birth, start, full);
+  const int claim_years = *d.social_security_start_year - d.birth.year;
+  const YearMonth claimed_at = month_reaching(d.birth, AgeYM{std::clamp(claim_years, 0, 70), 0});
+  const bool claimed = *d.social_security_start_year <= death_year;
+  const SurvivorFromBenefit sb =
+      survivor_benefit_from_benefit(fed, person.birth, start, d.birth, full, claimed_at, claimed, death);
+  const Money survivor = sb.paid;
   const YearMonth sfra = month_reaching(person.birth, survivor_full_retirement_age(fed, person.birth));
   if (year == start.year) {
     if (!(survivor > own)) {
@@ -2229,11 +2239,26 @@ Money YearPass::annual_survivor_top_up(std::size_t i, Money own) {
     } else {
       std::string note = person.name + " takes the larger survivor benefit from " + start.to_string() + ", " +
                          survivor.to_string() + " a year";
-      if (survivor < full) {
+      std::vector<std::string> why;
+      if (!claimed) {
+        why.push_back("from " + d.name + "'s full benefit of " + sb.pia.to_string() +
+                      (sb.original > sb.pia ? " with credits to the death, " + sb.original.to_string() : "") +
+                      "; they hadn't claimed");
+      } else if (sb.original != full) {
+        why.push_back("from " + d.name + "'s full benefit of " + sb.original.to_string() + "; they claimed early");
+      }
+      if (start < sfra) {
         const int early = months_between(start, sfra);
-        note += " (" + full.to_string() + " reduced for " + std::to_string(early) +
-                (early == 1 ? " month" : " months") + " before survivor full retirement age " +
-                survivor_full_retirement_age(fed, person.birth).to_string() + ")";
+        why.push_back("reduced for " + std::to_string(early) + (early == 1 ? " month" : " months") +
+                      " before survivor full retirement age " +
+                      survivor_full_retirement_age(fed, person.birth).to_string());
+      }
+      if (sb.limited) why.push_back("limited to the larger of " + d.name + "'s benefit and 82.5% of their full benefit");
+      if (!why.empty()) {
+        note += " (";
+        if (claimed && sb.original == full && start < sfra) note += full.to_string() + " ";
+        for (std::size_t k = 0; k < why.size(); ++k) note += (k ? "; " : "") + why[k];
+        note += ")";
       }
       out.notes.push_back(std::move(note));
     }

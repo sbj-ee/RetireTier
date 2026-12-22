@@ -6,6 +6,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **Survivor benefits with `social_security_annual` when the deceased claimed early or hadn't claimed.** The deceased's annual amount is taken as claimed at the age they reach in `social_security_start_year`, and the full benefit (PIA) it implies is worked out. If they hadn't claimed by the year of death, the survivor now gets that full benefit with the delayed retirement credits earned up to the death (before, nothing). If they claimed before full retirement age, the survivor gets the full benefit, at most the larger of what the deceased was paid and 82.5% of it (20 CFR 404.338(c)), instead of only the reduced amount. Then the survivor's own early reduction applies as before. The notes say which. Plans where the deceased claimed at full retirement age or later give the same results.
+
 ## [0.24.0] - 2026-12-22
 
 ### Added

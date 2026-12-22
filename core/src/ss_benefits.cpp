@@ -220,6 +220,49 @@ Money reduced_survivor_benefit(Rules rules, const Date& survivor_birth, YearMont
   return amount - times_to_dime(amount, max.num * early, max.den * span, true);
 }
 
+SurvivorFromBenefit survivor_benefit_from_benefit(Rules rules, const Date& survivor_birth,
+                                                  YearMonth survivor_entitlement, const Date& deceased_birth,
+                                                  Money benefit, YearMonth entitlement, bool claimed,
+                                                  YearMonth death) {
+  if (benefit < Money{}) throw std::invalid_argument("Social Security amounts are not negative");
+  const YearMonth fra = month_reaching(deceased_birth, full_retirement_age(rules, deceased_birth));
+  const YearMonth at_70 = month_at_70(rules, deceased_birth);
+  YearMonth first = month_reaching(deceased_birth, whole_age(rules, "ss.earliest_age.retirement"));
+  if (deceased_birth.day != 2) first = add_months(first, 1);
+  entitlement = std::clamp(entitlement, std::min(first, fra), at_70);
+  SurvivorFromBenefit out;
+  // The PIA: the benefit over the share of the PIA it pays at that age, to the nearest cent.
+  i128 num = 1;
+  i128 den = 1;
+  if (entitlement < fra) {
+    const Fraction f = months_reduction(rules.table("ss.age_reduction").at("retirement"), months_between(entitlement, fra));
+    num = f.den;
+    den = f.den - f.num;
+  } else {
+    const Fraction r = drc_rate(rules, deceased_birth);
+    num = r.den;
+    den = r.den + r.num * months_between(fra, entitlement);
+  }
+  out.pia = Money::from_cents(detail::to_i64(detail::round_div(static_cast<i128>(benefit.cents()) * num, den)));
+  if (claimed && !(entitlement < fra)) {
+    out.original = benefit;
+  } else if (claimed) {
+    out.original = out.pia;
+  } else {
+    out.original = with_credits(rules, deceased_birth, out.pia, std::max(0, months_between(fra, std::min(death, at_70))));
+  }
+  out.paid = reduced_survivor_benefit(rules, survivor_birth, survivor_entitlement, out.original);
+  if (claimed && entitlement < fra) {
+    const Decimal share = rules.decimal("ss.survivor_limit_share");
+    const Money limit = std::max(benefit, times_to_dime(out.pia, share.units(), share.denominator(), false));
+    if (out.paid > limit) {
+      out.paid = limit;
+      out.limited = true;
+    }
+  }
+  return out;
+}
+
 Money apply_cola(Money pia, const Decimal& cola) {
   const i128 den = cola.denominator();
   if (den + cola.units() < 0) throw std::invalid_argument("COLA below -100%");
