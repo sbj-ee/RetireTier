@@ -527,7 +527,7 @@
       "publisher": "Office of the Law Revision Counsel (via Cornell LII)",
       "url": "https://www.law.cornell.edu/uscode/text/26/2010",
       "effective_tax_year": 2026,
-      "locator": "2010(c)(3)(A): the basic exclusion amount is $15,000,000 (P.L. 119-21 sec. 70106); (c)(3)(B): for decedents dying after 2026, increased by the section 1(f)(3) cost-of-living adjustment with calendar year 2025 for 2016, rounded to the nearest multiple of $10,000; (c)(4): the deceased spousal unused exclusion amount is the lesser of the basic exclusion amount and what the last deceased spouse left unused; (c)(5)(A): only if the executor elects it on a timely estate tax return",
+      "locator": "2010(c)(3)(A): the basic exclusion amount is $15,000,000 (P.L. 119-21 sec. 70106); (c)(3)(B): for decedents dying after 2026, increased by the section 1(f)(3) cost-of-living adjustment with calendar year 2025 for 2016, rounded to the nearest multiple of $10,000; (c)(4): the deceased spousal unused exclusion amount is the lesser of the basic exclusion amount and the last deceased spouse's applicable exclusion amount less the amount the tentative tax on their estate was figured on (taxable estate plus adjusted taxable gifts); (c)(5)(A): only if the executor elects it on a timely estate tax return",
       "retrieved": "2026-12-16",
       "content_sha256": "f5d7c56d5804094b17cbea2954fa105d9e68b697cebdca12fc1549cfc0fa581a"
     },
@@ -539,7 +539,7 @@
       "publisher": "Office of the Law Revision Counsel (via Cornell LII)",
       "url": "https://www.law.cornell.edu/uscode/text/26/2001",
       "effective_tax_year": 2026,
-      "locator": "2001(c): over $1,000,000, $345,800 plus 40 percent of the excess",
+      "locator": "2001(b): the tax is the tentative tax on the taxable estate plus adjusted taxable gifts (post-1976 taxable gifts not in the gross estate), less the gift tax payable on those gifts; 2001(c): the rate schedule, 18% of the first $10,000 up to $345,800 plus 40 percent of the excess over $1,000,000; 2001(g): gift tax payable figured at the rates in effect at death",
       "retrieved": "2026-12-16",
       "content_sha256": "36d3004b0a9b29f2a0380c6120a66bc5096385c486de83d4ed349951c2d16a94"
     },
@@ -742,6 +742,61 @@
       "effective_tax_year": 2026,
       "retrieved": "2026-12-21",
       "locator": "1014(a)(1): the basis of property acquired from a decedent is its fair market value at the date of death"
+    },
+    "usc-26-2503": {
+      "ref_id": "usc-26-2503",
+      "source_type": "irc_section",
+      "title": "26 U.S.C. 2503: taxable gifts",
+      "document_id": "IRC 2503",
+      "publisher": "Office of the Law Revision Counsel (via Cornell LII)",
+      "url": "https://www.law.cornell.edu/uscode/text/26/2503",
+      "effective_tax_year": 2026,
+      "locator": "2503(a): taxable gifts are the year's gifts less the deductions; (b)(1): the first $10,000 of gifts to any person in a year (other than future interests) is excluded; (b)(2): indexed from calendar year 1997, rounded to the next lowest multiple of $1,000",
+      "retrieved": "2026-12-21"
+    },
+    "usc-26-2513": {
+      "ref_id": "usc-26-2513",
+      "source_type": "irc_section",
+      "title": "26 U.S.C. 2513: gift by husband or wife to third party",
+      "document_id": "IRC 2513",
+      "publisher": "Office of the Law Revision Counsel (via Cornell LII)",
+      "url": "https://www.law.cornell.edu/uscode/text/26/2513",
+      "effective_tax_year": 2026,
+      "locator": "2513(a)(1): a gift by one spouse to someone else is considered made one-half by each, if both are US citizens or residents; (a)(2): only if both spouses consent",
+      "retrieved": "2026-12-21"
+    },
+    "usc-26-2053": {
+      "ref_id": "usc-26-2053",
+      "source_type": "irc_section",
+      "title": "26 U.S.C. 2053: expenses, indebtedness, and taxes",
+      "document_id": "IRC 2053",
+      "publisher": "Office of the Law Revision Counsel (via Cornell LII)",
+      "url": "https://www.law.cornell.edu/uscode/text/26/2053",
+      "effective_tax_year": 2026,
+      "locator": "2053(a): the taxable estate is the gross estate less funeral expenses, administration expenses, claims against the estate, and unpaid mortgages on property included undiminished in the gross estate",
+      "retrieved": "2026-12-21"
+    },
+    "usc-26-2055": {
+      "ref_id": "usc-26-2055",
+      "source_type": "irc_section",
+      "title": "26 U.S.C. 2055: transfers for public, charitable, and religious uses",
+      "document_id": "IRC 2055",
+      "publisher": "Office of the Law Revision Counsel (via Cornell LII)",
+      "url": "https://www.law.cornell.edu/uscode/text/26/2055",
+      "effective_tax_year": 2026,
+      "locator": "2055(a): the taxable estate is the gross estate less all bequests, legacies, devises or transfers to governments for public purposes and to charitable, religious, scientific, literary or educational organizations",
+      "retrieved": "2026-12-21"
+    },
+    "usc-26-2056": {
+      "ref_id": "usc-26-2056",
+      "source_type": "irc_section",
+      "title": "26 U.S.C. 2056: bequests, etc., to surviving spouse",
+      "document_id": "IRC 2056",
+      "publisher": "Office of the Law Revision Counsel (via Cornell LII)",
+      "url": "https://www.law.cornell.edu/uscode/text/26/2056",
+      "effective_tax_year": 2026,
+      "locator": "2056(a): the taxable estate is reduced by the value of any interest in property passing from the decedent to the surviving spouse, as far as it is in the gross estate (terminable interests limited by (b))",
+      "retrieved": "2026-12-21"
     }
   },
   "rules": [
@@ -3008,7 +3063,7 @@
         "usc-26-2010"
       ],
       "locator": "Rev. Proc. 2025-32 sec. 2.14: $15,000,000 for calendar year 2026 (IRC 2010(c)(3)(A) as P.L. 119-21 sec. 70106 amended it)",
-      "note": "Per person, for decedents dying in the year. A surviving spouse may add the deceased spouse's unused part (IRC 2010(c)(4)) if the executor elected it on a timely estate tax return. RetireTier compares plan balances with it to warn; it does not figure estate tax. Projection grows the latest published amount; the statute indexes the $15,000,000 from 2025, so projected amounts are approximate."
+      "note": "Per person, for decedents dying in the year. A surviving spouse may add the deceased spouse's unused part (IRC 2010(c)(4)) if the executor elected it on a timely estate tax return. RetireTier figures the estate tax with it (the unified credit is the tentative tax on the applicable exclusion amount, IRC 2010(a)-(c)). Projection grows the latest published amount; the statute indexes the $15,000,000 from 2025, so projected amounts are approximate."
     },
     {
       "rule_id": "fed.estate.top_rate",
@@ -3021,7 +3076,87 @@
         "usc-26-2001"
       ],
       "locator": "IRC 2001(c): 40 percent of the excess over $1,000,000 (in practice, of the taxable estate over the exclusion)",
-      "note": "Quoted in the estate tax warning; not used to figure a tax."
+      "note": "Quoted in the estate tax notes; the tax itself uses fed.estate.rate_schedule, whose top row it is."
+    },
+    {
+      "rule_id": "fed.estate.rate_schedule",
+      "value": [
+        {
+          "over": "0",
+          "rate": "0.18"
+        },
+        {
+          "over": "10000",
+          "rate": "0.20"
+        },
+        {
+          "over": "20000",
+          "rate": "0.22"
+        },
+        {
+          "over": "40000",
+          "rate": "0.24"
+        },
+        {
+          "over": "60000",
+          "rate": "0.26"
+        },
+        {
+          "over": "80000",
+          "rate": "0.28"
+        },
+        {
+          "over": "100000",
+          "rate": "0.30"
+        },
+        {
+          "over": "150000",
+          "rate": "0.32"
+        },
+        {
+          "over": "250000",
+          "rate": "0.34"
+        },
+        {
+          "over": "500000",
+          "rate": "0.37"
+        },
+        {
+          "over": "750000",
+          "rate": "0.39"
+        },
+        {
+          "over": "1000000",
+          "rate": "0.40"
+        }
+      ],
+      "unit": "table",
+      "effective_year": 2026,
+      "kind": "statutory",
+      "indexing": "none",
+      "refs": [
+        "usc-26-2001"
+      ],
+      "locator": "IRC 2001(c): 18% of the first $10,000, up to $345,800 plus 40% of the excess over $1,000,000",
+      "note": "The unified rate schedule for estate and gift tax. The estate tax is the tentative tax on the taxable estate plus adjusted taxable gifts, less the gift tax payable on those gifts (at the rates in effect at death, 2001(g)) and the unified credit, the tentative tax on the applicable exclusion amount (IRC 2001(b), 2010). Not indexed."
+    },
+    {
+      "rule_id": "fed.gift.annual_exclusion",
+      "value": "19000",
+      "unit": "usd",
+      "effective_year": 2026,
+      "kind": "published",
+      "indexing": {
+        "index": "chained_cpi_u",
+        "round": "down",
+        "to": "1000"
+      },
+      "refs": [
+        "irs-rp-2025-32",
+        "usc-26-2503"
+      ],
+      "locator": "Section 4.42(1): for calendar year 2026, the first $19,000 of gifts to any person (other than gifts of future interests in property) are not included in the total amount of taxable gifts",
+      "note": "Per donor, per donee, per calendar year (IRC 2503(b)(1)); gifts of future interests don't qualify. Indexed from $10,000 in 1997, rounded down to a multiple of $1,000 (2503(b)(2)). With gift splitting (IRC 2513) each spouse is treated as giving half."
     },
     {
       "rule_id": "ss.max_taxable_earnings",

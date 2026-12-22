@@ -348,6 +348,7 @@ std::string life_event_kind_key(LifeEventKind k) {
     case LifeEventKind::OneOffExpense: return "one_off_expense";
     case LifeEventKind::OneOffInflow: return "one_off_inflow";
     case LifeEventKind::CashToBrokerage: return "cash_to_brokerage";
+    case LifeEventKind::Gift: return "gift";
   }
   throw std::invalid_argument("unknown LifeEventKind");
 }
@@ -359,9 +360,10 @@ LifeEventKind parse_life_event_kind(const std::string& s) {
   if (s == "one_off_expense") return LifeEventKind::OneOffExpense;
   if (s == "one_off_inflow") return LifeEventKind::OneOffInflow;
   if (s == "cash_to_brokerage") return LifeEventKind::CashToBrokerage;
+  if (s == "gift") return LifeEventKind::Gift;
   throw std::invalid_argument("life_events[].kind: \"" + s +
                               "\" (expected home_purchase, home_sale, mortgage_payoff, one_off_expense, "
-                              "one_off_inflow or cash_to_brokerage)");
+                              "one_off_inflow, cash_to_brokerage or gift)");
 }
 
 std::string proceeds_destination_key(ProceedsDestination d) {
@@ -760,6 +762,17 @@ void validate_plan(const Plan& p) {
       throw std::invalid_argument(
           "estate.unused_exclusion_from_spouse: only for a one-person plan (a couple's is figured at the death)");
     }
+    require_non_negative("estate.debts_and_expenses", p.estate->debts_and_expenses);
+    require_non_negative("estate.charitable_bequest", p.estate->charitable_bequest);
+    if (p.estate->charitable_share < Decimal{} || Decimal::parse("1") < p.estate->charitable_share) {
+      throw std::invalid_argument("estate.charitable_share must be from 0 to 1");
+    }
+    for (const auto& [who, amount] : p.estate->prior_taxable_gifts) {
+      bool known = false;
+      for (const auto& person : p.people) known = known || person.name == who;
+      if (!known) throw std::invalid_argument("estate.prior_taxable_gifts: \"" + who + "\" is not one of the people");
+      require_non_negative("estate.prior_taxable_gifts." + who, amount);
+    }
   }
   if (p.brokerage) {
     const Brokerage& b = *p.brokerage;
@@ -826,6 +839,21 @@ void validate_plan(const Plan& p) {
     require_non_negative(w + "adjusted_basis", ev.adjusted_basis);
     require_non_negative(w + "selling_costs", ev.selling_costs);
     if (ev.mortgage) validate_mortgage_terms(w + "mortgage.", *ev.mortgage);
+    if (ev.kind == LifeEventKind::Gift) {
+      if (ev.donees < 1) throw std::invalid_argument(w + "donees must be at least 1");
+      if (!ev.donor.empty()) {
+        const PlanPerson* giver = nullptr;
+        for (const auto& person : p.people) {
+          if (person.name == ev.donor) giver = &person;
+        }
+        if (!giver) throw std::invalid_argument(w + "donor: \"" + ev.donor + "\" is not one of the people");
+        if (giver->death_date && ev.year > giver->death_date->year) {
+          throw std::invalid_argument(w + "donor: " + ev.donor + " has died by " + std::to_string(ev.year));
+        }
+      }
+    } else if (ev.donees != 1 || !ev.donor.empty()) {
+      throw std::invalid_argument(w + "donees and donor are only for a gift");
+    }
   }
   for (const auto& [y, yr] : p.returns_by_year) {
     const Decimal minus_one = Decimal::parse("-1");
@@ -915,7 +943,8 @@ class PlanRun {
   void run_year(int year);
   bool grow_amounts(const RuleSet& fed_set, const Rules& fed);
   PlanYear settle_ssa44_year(YearSetup& setup, const Rules& fed);
-  void estate_warning(int year, const RuleSet& fed_set, const Rules& fed, PlanYear& out);
+  void gifts(int year, const RuleSet& fed_set, const Rules& fed, PlanYear& out);
+  void estate_tax(int year, const RuleSet& fed_set, const Rules& fed, PlanYear& out);
   void add_to_totals(PlanYear out);
 
   const Plan& plan;
@@ -952,10 +981,14 @@ class PlanRun {
   Money spending;
   ExpenseAmounts expense_amounts;
   Decimal expense_growth;
-  // Estate tax warning: other assets, grown each year; the spouse's unused
-  // exclusion, fixed at the death.
+  // Estate tax: other assets, debts and expenses, and the fixed charitable
+  // bequest, grown each year; the spouse's unused exclusion, fixed at the
+  // death; each person's adjusted taxable gifts so far.
   Money other_assets;
+  Money estate_debts;
+  Money estate_bequest;
   Money spouse_unused;
+  std::vector<Money> taxable_gifts_made;
   Money rent_amount;  // Wisconsin rent
   Decimal rent_growth;
   // Marketplace premiums (monthly) at each person's start-year rating age,
@@ -1185,6 +1218,17 @@ PlanRun::PlanRun(const Plan& the_plan, RulesCache& the_rules, Trace* the_trace)
   }
   other_assets = plan.estate ? plan.estate->other_assets : Money{};
   spouse_unused = plan.estate ? plan.estate->unused_exclusion_from_spouse : Money{};
+  estate_debts = plan.estate ? plan.estate->debts_and_expenses : Money{};
+  estate_bequest = plan.estate ? plan.estate->charitable_bequest : Money{};
+  taxable_gifts_made.assign(n, Money{});
+  if (plan.estate) {
+    for (std::size_t i = 0; i < n; ++i) {
+      if (auto it = plan.estate->prior_taxable_gifts.find(plan.people[i].name);
+          it != plan.estate->prior_taxable_gifts.end()) {
+        taxable_gifts_made[i] = it->second;
+      }
+    }
+  }
   rent_amount = plan.wisconsin_credits ? plan.wisconsin_credits->rent.start : Money{};
   rent_growth =
       plan.wisconsin_credits && plan.wisconsin_credits->growth ? *plan.wisconsin_credits->growth : plan.spending_growth;
@@ -1205,6 +1249,11 @@ PlanResult PlanRun::run() {
   result.ending_brokerage = end.brokerage;
   result.ending_brokerage_basis = end.basis;
   result.ending_mortgage_balance = result.years.empty() ? Money{} : result.years.back().mortgage_balance_end;
+  if (!result.years.empty()) {
+    result.ending_estate = result.years.back().estate;
+    result.ending_estate_tax = result.years.back().estate_tax;
+    result.ending_estate_charity = result.years.back().estate_charity;
+  }
   if (plan.ending_traditional_tax_rate) {
     const Money unrealized = max(end.brokerage - end.basis, Money{});
     result.ending_after_tax = result.ending_cash + result.ending_roth + result.ending_traditional -
@@ -1232,7 +1281,8 @@ void PlanRun::run_year(int year) {
   if (year > plan.start_year) setup.cola_published = grow_amounts(fed_set, fed);
   setup.ssa44 = plan.ssa44_override_years.count(year) > 0;
   PlanYear out = setup.ssa44 ? settle_ssa44_year(setup, fed) : YearPass(*this, setup).figure();
-  estate_warning(year, fed_set, fed, out);
+  gifts(year, fed_set, fed, out);
+  estate_tax(year, fed_set, fed, out);
   add_to_totals(std::move(out));
 }
 
@@ -1336,39 +1386,142 @@ PlanYear PlanRun::settle_ssa44_year(YearSetup& setup, const Rules& fed) {
   }
 }
 
-// Estate tax warning (IRC 2010(c), 2001(c)): year-end balances, the
-// traditional ones at full value, plus other assets, against what the
-// exclusion covers. Everything is taken to go to the spouse at a first
-// death (no tax: the marital deduction), with the unused exclusion
-// elected for the survivor; the spouse's is the basic exclusion of the
-// year of death (2010(c)(4)(A)).
-void PlanRun::estate_warning(int year, const RuleSet& fed_set, const Rules& fed, PlanYear& out) {
+// The year's gifts (life_events of kind gift): what each giver gives over
+// the annual exclusions, one for each person it is shared among (IRC
+// 2503(b)), is a taxable gift. A couple can split a gift (IRC 2513): half
+// from each, each with their own exclusions. Taxable gifts add to the
+// giver's adjusted taxable gifts, which the estate tax counts (2001(b)).
+// Gift tax due during life, once they pass the exclusion, isn't paid.
+void PlanRun::gifts(int year, const RuleSet& fed_set, const Rules& fed, PlanYear& out) {
+  for (const auto& ev : plan.life_events) {
+    if (ev.kind != LifeEventKind::Gift || ev.year != year) continue;
+    if (!fed_set.has("fed.gift.annual_exclusion")) {
+      throw std::invalid_argument("life_events: a gift in " + std::to_string(year) +
+                                  ", whose rules have no gift annual exclusion (fed.gift.annual_exclusion)");
+    }
+    const Money per_person = fed.money("fed.gift.annual_exclusion");
+    const Money exclusions = per_person * ev.donees;
+    // Who gives what: a named giver; else a couple, both living, splits it;
+    // else the one person, or the survivor.
+    std::vector<std::pair<std::size_t, Money>> parts;
+    const bool both_living = n == 2 && !(deceased && year > death_year);
+    if (!ev.donor.empty()) {
+      for (std::size_t i = 0; i < n; ++i) {
+        if (plan.people[i].name == ev.donor) parts.emplace_back(i, ev.amount);
+      }
+    } else if (both_living) {
+      const Money half = Money::from_cents(ev.amount.cents() / 2);
+      parts = {{0, half}, {1, ev.amount - half}};
+    } else {
+      parts.emplace_back(deceased ? 1 - *deceased : 0, ev.amount);
+    }
+    const std::string tag = ev.label.empty() ? std::string("gift") : ev.label;
+    std::string note = "gift (" + tag + "): " + ev.amount.to_string() + " to " + std::to_string(ev.donees) +
+                       (ev.donees == 1 ? " person" : " people");
+    if (parts.size() == 2) {
+      note += ", split between " + plan.people[0].name + " and " + plan.people[1].name + " (IRC 2513)";
+    } else {
+      note += " from " + plan.people[parts[0].first].name;
+    }
+    note += "; annual exclusion " + per_person.to_string() + " a person";
+    std::string taxable_part;
+    for (const auto& [i, given] : parts) {
+      const Money taxable = max(Money{}, given - exclusions);
+      taxable_gifts_made[i] += taxable;
+      out.taxable_gifts += taxable;
+      if (taxable > Money{}) {
+        taxable_part += (taxable_part.empty() ? "" : ", ") + plan.people[i].name + " " + taxable.to_string() +
+                        " (adjusted taxable gifts now " + taxable_gifts_made[i].to_string() + ")";
+      }
+    }
+    note += taxable_part.empty() ? std::string("; no taxable gift") : "; taxable gift: " + taxable_part;
+    out.notes.push_back(std::move(note));
+  }
+}
+
+// The federal estate tax if the estate passed at year-end (IRC 2001(b)):
+// the tentative tax (2001(c)) on the taxable estate plus adjusted taxable
+// gifts, less the gift tax payable on those gifts and the unified credit
+// (2010), both figured at the year's rates (2001(g)). The gift tax payable
+// is the tentative tax on the gifts less the credit (not below 0), so the
+// tax is the tentative tax on the sum less the larger of the tentative tax
+// on the gifts and on the applicable exclusion amount.
+//
+// The estate is the year-end balances (traditional at full value) plus
+// other assets. A couple, both living: the first to die (the one with a
+// death_date, else the first listed) leaves everything to the survivor, so
+// no tax then (the marital deduction, IRC 2056), and the survivor adds the
+// first's unused exclusion: the basic exclusion less the first's adjusted
+// taxable gifts (2010(c)(4)), if elected on a timely estate tax return.
+// After a death in the plan that amount is fixed in the year of death.
+void PlanRun::estate_tax(int year, const RuleSet& fed_set, const Rules& fed, PlanYear& out) {
   const std::vector<Money>& traditional = carried.traditional;
   const std::vector<Money>& roth = carried.roth;
-  if (year > plan.start_year && plan.estate) other_assets = grow(other_assets, plan.estate->growth);
-  if (fed_set.has("fed.estate.basic_exclusion")) {
-    const Money exclusion = fed.money("fed.estate.basic_exclusion");
-    if (n == 2 && deceased && year == death_year) spouse_unused = exclusion;
-    const bool couple = n == 2 && !(deceased && year >= death_year);
-    out.estate = sum(traditional) + sum(roth) + out.cash_end + out.brokerage_end + other_assets;
-    out.estate_exclusion = couple ? exclusion + exclusion : exclusion + spouse_unused;
-    if (out.estate > out.estate_exclusion) {
-      if (!result.estate_over_exclusion_from) result.estate_over_exclusion_from = year;
-      std::string pct = multiply(Money::dollars(100), fed.decimal("fed.estate.top_rate")).to_string();
-      if (pct.size() > 3 && pct.compare(pct.size() - 3, 3, ".00") == 0) pct.resize(pct.size() - 3);
-      std::string what_covers = exclusion.to_string() + " exclusion";
-      if (couple) {
-        what_covers = "two " + exclusion.to_string() + " exclusions: the first spouse's unused part carries to the "
-                  "survivor only if elected on an estate tax return at the first death";
-      } else if (spouse_unused > Money{}) {
-        what_covers += " and the spouse's unused " + spouse_unused.to_string();
-      }
-      out.notes.push_back("estate tax: estate of about " + out.estate.to_string() +
-                          (other_assets > Money{} ? " (other assets " + other_assets.to_string() + ")" : "") +
-                          " is over the federal exclusion of " + out.estate_exclusion.to_string() + " (" + what_covers +
-                          "); estate tax, " + pct + "% over it, is not modeled: see an estate attorney");
-    }
+  if (year > plan.start_year && plan.estate) {
+    other_assets = grow(other_assets, plan.estate->growth);
+    estate_debts = grow(estate_debts, plan.spending_growth);
+    estate_bequest = grow(estate_bequest, plan.spending_growth);
   }
+  if (!fed_set.has("fed.estate.basic_exclusion") || !fed_set.has("fed.estate.rate_schedule")) return;
+  const Money exclusion = fed.money("fed.estate.basic_exclusion");
+  const Schedule schedule = schedule_from_rule(fed, "fed.estate.rate_schedule");
+  const bool couple = n == 2 && !(deceased && year >= death_year);
+  const std::size_t first = deceased ? *deceased : 0;  // a couple's first to die
+  const std::size_t holder = n == 2 ? 1 - first : 0;  // whose estate it is
+  if (n == 2 && deceased && year == death_year) {
+    spouse_unused = max(Money{}, exclusion - taxable_gifts_made[first]);
+  }
+  const Money unused = couple ? max(Money{}, exclusion - taxable_gifts_made[first]) : min(spouse_unused, exclusion);
+
+  out.estate = sum(traditional) + sum(roth) + out.cash_end + out.brokerage_end + other_assets;
+  out.estate_exclusion = exclusion + unused;
+  const Money debts = min(out.estate, estate_debts);
+  const Money net = out.estate - debts;
+  Money charity = min(net, estate_bequest);
+  if (plan.estate) charity += multiply(net - charity, plan.estate->charitable_share);
+  out.estate_charity = charity;
+  out.estate_deductions = debts + charity;
+  out.estate_taxable = net - charity;
+  const Money gifts_made = taxable_gifts_made[holder];
+  out.estate_adjusted_taxable_gifts = gifts_made;
+  const Money tentative = tax_from_schedule(out.estate_taxable + gifts_made, schedule);
+  const Money on_gifts = tax_from_schedule(gifts_made, schedule);
+  const Money credit = tax_from_schedule(out.estate_exclusion, schedule);
+  out.estate_tax = max(Money{}, tentative - max(on_gifts, credit));
+  if (out.estate_tax <= Money{}) return;
+
+  if (!result.estate_over_exclusion_from) result.estate_over_exclusion_from = year;
+  std::string pct = multiply(Money::dollars(100), fed.decimal("fed.estate.top_rate")).to_string();
+  if (pct.size() > 3 && pct.compare(pct.size() - 3, 3, ".00") == 0) pct.resize(pct.size() - 3);
+  std::string what_covers = exclusion.to_string() + " exclusion";
+  if (couple && unused == exclusion) {
+    what_covers = "two " + exclusion.to_string() + " exclusions: the first spouse's unused part carries to the "
+                  "survivor only if elected on an estate tax return at the first death";
+  } else if (couple) {
+    what_covers += " and the first spouse's unused " + unused.to_string() +
+                   " (after their taxable gifts), carried to the survivor only if elected on an estate tax return "
+                   "at the first death";
+  } else if (unused > Money{}) {
+    what_covers += " and the spouse's unused " + unused.to_string();
+  }
+  std::string note = "estate tax: " + out.estate_tax.to_string() + " if the estate passed at year-end: estate of " +
+                     out.estate.to_string() +
+                     (other_assets > Money{} ? " (other assets " + other_assets.to_string() + ")" : "");
+  if (out.estate_deductions > Money{}) {
+    note += ", less deductions of " + out.estate_deductions.to_string() + " (";
+    if (debts > Money{}) note += "debts and expenses " + debts.to_string() + (charity > Money{} ? ", " : "");
+    if (charity > Money{}) note += "charity " + charity.to_string();
+    note += ")";
+  }
+  note += ", taxable estate " + out.estate_taxable.to_string();
+  if (gifts_made > Money{}) note += ", plus adjusted taxable gifts of " + gifts_made.to_string();
+  note += "; the unified credit covers " + out.estate_exclusion.to_string() + " (" + what_covers + "); top rate " +
+          pct + "%";
+  if (gifts_made > out.estate_exclusion) {
+    note += "; the taxable gifts are over the exclusion, so gift tax was due on them during life (not modeled)";
+  }
+  note += "; a planning estimate: see an estate attorney";
+  out.notes.push_back(std::move(note));
 }
 
 void PlanRun::add_to_totals(PlanYear out) {
@@ -2049,6 +2202,8 @@ void YearPass::life_events() {
       }
       out.event_cash_out += paid;
       out.notes.push_back("mortgage payoff (" + tag + "): " + paid.to_string());
+    } else if (ev.kind == LifeEventKind::Gift) {
+      out.event_cash_out += ev.amount;  // PlanRun::estate_tax notes it, with its taxable part
     } else if (ev.kind == LifeEventKind::OneOffExpense) {
       out.event_cash_out += ev.amount;
       out.notes.push_back("one-off expense (" + tag + "): " + ev.amount.to_string());
@@ -3482,12 +3637,25 @@ Plan plan_from_json(const json& doc) {
   }
   if (present("estate")) {
     const auto& e = doc.at("estate");
-    check_keys(e, {"other_assets", "growth", "unused_exclusion_from_spouse"}, "estate");
+    check_keys(e,
+               {"other_assets", "growth", "unused_exclusion_from_spouse", "prior_taxable_gifts", "debts_and_expenses",
+                "charitable_bequest", "charitable_share"},
+               "estate");
     const std::string w = "estate.";
     EstatePlan est;
     est.other_assets = money_field(e, "other_assets", w);
     est.growth = rate_field(e, "growth", w);
     est.unused_exclusion_from_spouse = money_field(e, "unused_exclusion_from_spouse", w);
+    est.debts_and_expenses = money_field(e, "debts_and_expenses", w);
+    est.charitable_bequest = money_field(e, "charitable_bequest", w);
+    est.charitable_share = rate_field(e, "charitable_share", w);
+    if (e.contains("prior_taxable_gifts")) {
+      const auto& g = e.at("prior_taxable_gifts");
+      if (!g.is_object()) throw std::invalid_argument(w + "prior_taxable_gifts: expected an object of person: amount");
+      for (const auto& [who, amount] : g.items()) {
+        est.prior_taxable_gifts[who] = money_field(g, who, w + "prior_taxable_gifts.");
+      }
+    }
     p.estate = est;
   }
   if (doc.contains("brokerage")) {
@@ -3640,7 +3808,7 @@ Plan plan_from_json(const json& doc) {
       check_keys(j,
                  {"year", "label", "kind", "amount", "destination", "purchase_price", "down_payment", "closing_costs",
                   "mortgage", "sale_price", "adjusted_basis", "selling_costs", "primary_residence",
-                  "section_121_eligible", "mortgage_id"},
+                  "section_121_eligible", "mortgage_id", "donees", "donor"},
                  w);
       if (!j.contains("year") || !j.at("year").is_number_integer()) {
         throw std::invalid_argument(w + ".year: required integer");
@@ -3683,6 +3851,14 @@ Plan plan_from_json(const json& doc) {
       if (j.contains("mortgage_id")) {
         if (!j.at("mortgage_id").is_string()) throw std::invalid_argument(wp + "mortgage_id: expected a string");
         ev.mortgage_id = j.at("mortgage_id").get<std::string>();
+      }
+      if (j.contains("donees")) {
+        if (!j.at("donees").is_number_integer()) throw std::invalid_argument(wp + "donees: expected a whole number");
+        ev.donees = j.at("donees").get<int>();
+      }
+      if (j.contains("donor")) {
+        if (!j.at("donor").is_string()) throw std::invalid_argument(wp + "donor: expected a person's name");
+        ev.donor = j.at("donor").get<std::string>();
       }
       p.life_events.push_back(std::move(ev));
     }

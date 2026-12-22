@@ -374,6 +374,8 @@ enum class LifeEventKind {
   OneOffExpense,    // large one-off cash outflow (remodel, vehicle, lump-sum gift, etc.)
   OneOffInflow,     // large one-off non-taxable cash/brokerage inflow (inheritance, gift, windfall)
   CashToBrokerage,  // deploy/transfer cash into taxable brokerage (increases balance and cost basis equally)
+  Gift,             // a gift to people other than a spouse: paid like a one-off expense; over the annual
+                    // exclusion it is a taxable gift (IRC 2503), which uses up the estate tax exclusion
 };
 
 std::string life_event_kind_key(LifeEventKind k);
@@ -416,12 +418,18 @@ struct LifeEvent {
   bool section_121_eligible = true;
   // HomeSale / MortgagePayoff linked mortgage id:
   std::string mortgage_id;
+  // Gift fields: the number of people it is shared equally among (each
+  // gets the annual exclusion), and who gives it: a person's name, or
+  // empty for a couple splitting it (IRC 2513: half from each) or the one
+  // person of a one-person plan.
+  int donees = 1;
+  std::string donor;
 };
 
-// The estate tax warning (not a tax calculation): each year-end, the
-// plan's balances plus other_assets against the federal basic exclusion
-// (IRC 2010(c)). Wisconsin's estate tax is the federal credit for state
-// death taxes (s. 72.02), which federal law no longer allows: none.
+// The federal estate tax, figured each year-end as if the estate passed
+// then (IRC 2001, 2010). Wisconsin's estate tax is the federal credit for
+// state death taxes (s. 72.02), which federal law no longer allows: none;
+// Tennessee, Florida, Texas and Arizona have none either.
 struct EstatePlan {
   // What the estate holds beyond the plan's accounts (a home, life
   // insurance, other property), net of debts: the start_year amount.
@@ -431,6 +439,17 @@ struct EstatePlan {
   // start_year, as elected on that spouse's estate tax return (IRC
   // 2010(c)(4), (5)(A)). Not grown.
   Money unused_exclusion_from_spouse;
+  // Adjusted taxable gifts made before start_year (taxable gifts after
+  // 1976, as on Forms 709), by person name.
+  std::map<std::string, Money> prior_taxable_gifts;
+  // Deductions from the estate, in start_year dollars, grown with
+  // spending_growth: funeral and administration expenses and debts not
+  // already netted out of other_assets (IRC 2053), and a fixed bequest to
+  // charity (IRC 2055).
+  Money debts_and_expenses;
+  Money charitable_bequest;
+  // A share (0 to 1) of what is left after those, left to charity.
+  Decimal charitable_share;
 };
 
 struct Plan {
@@ -649,12 +668,6 @@ struct PlanYear {
   std::vector<CashBucketYear> cash_buckets;
   std::vector<BrokerageBucketYear> brokerage_buckets;
   bool ssa44_override = false;  // IRMAA this year used this year's own MAGI (Form SSA-44)
-  // The estate tax warning (zero when the year's rules have no exclusion):
-  // year-end balances (traditional at full value) plus other_assets, and
-  // what the federal exclusion covers: one basic exclusion; two for a
-  // couple (the first spouse's unused part carried to the survivor); after
-  // a death in the plan, the survivor's plus the spouse's from the year of
-  // death; a one-person plan's plus unused_exclusion_from_spouse.
   // Real estate & major one-off life events in this year.
   Money event_cash_in;            // net cash inflows (home sales to cash, one-off inflows to cash)
   Money event_cash_out;           // cash outflows (home purchase cash, mortgage payoffs, one-off expenses, cash->brokerage)
@@ -665,8 +678,26 @@ struct PlanYear {
   Money mortgage_interest;        // interest share of mortgage_payment
   Money mortgage_principal;       // principal share of mortgage_payment
   Money mortgage_balance_end;     // remaining mortgage principal at year-end
-    Money estate;
+  // The federal estate tax if the estate passed at year-end (zero when the
+  // year's rules have no estate tax). estate: year-end balances
+  // (traditional at full value) plus other_assets. estate_exclusion: the
+  // applicable exclusion amount the unified credit covers: one basic
+  // exclusion, plus a spouse's unused one (a couple, both living: the
+  // first to die leaves everything to the survivor, so the first's
+  // exclusion less their adjusted taxable gifts carries over; after a death
+  // in the plan, the one fixed in the year of death; a one-person plan:
+  // unused_exclusion_from_spouse). estate_deductions: debts and expenses
+  // plus estate_charity. estate_taxable: estate less estate_deductions.
+  // estate_adjusted_taxable_gifts: the taxable gifts of the person whose
+  // estate it is, before start_year and in the plan through this year.
+  Money estate;
   Money estate_exclusion;
+  Money estate_deductions;
+  Money estate_charity;
+  Money estate_taxable;
+  Money estate_adjusted_taxable_gifts;
+  Money estate_tax;
+  Money taxable_gifts;  // this year's gifts over the annual exclusions, all donors
   std::vector<std::string> notes;
 };
 
@@ -682,7 +713,10 @@ struct PlanResult {
   Money total_premium_tax_credit;
   bool irmaa_unknown = false;
   bool any_projected_rules = false;
-  std::optional<int> estate_over_exclusion_from;  // the first year whose estate is over it
+  std::optional<int> estate_over_exclusion_from;  // the first year with estate tax
+  Money ending_estate;         // the last year's estate, estate_tax and estate_charity
+  Money ending_estate_tax;
+  Money ending_estate_charity;
   Money ending_traditional;
   Money ending_roth;
   Money ending_cash;

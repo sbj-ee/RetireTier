@@ -95,10 +95,12 @@ PlanResult to_base_year_dollars(const Plan& plan, const PlanResult& result, cons
                      &y.brokerage_start, &y.dividends, &y.brokerage_interest, &y.brokerage_sale, &y.planned_sale, &y.realized_gain,
                      &y.health_premiums, &y.roth_for_limit, &y.event_cash_in, &y.event_cash_out,
                      &y.event_brokerage_deposit, &y.home_sale_gain_excluded, &y.home_sale_gain_taxable,
-                     &y.mortgage_payment, &y.mortgage_interest, &y.mortgage_principal}) {
+                     &y.mortgage_payment, &y.mortgage_interest, &y.mortgage_principal, &y.taxable_gifts}) {
       f(*m);
     }
     for (Money* m : {&y.cash_end, &y.brokerage_end, &y.brokerage_basis_end, &y.mortgage_balance_end, &y.estate, &y.estate_exclusion,
+                     &y.estate_deductions, &y.estate_charity, &y.estate_taxable, &y.estate_adjusted_taxable_gifts,
+                     &y.estate_tax,
                      &y.capital_loss_carryover_next.short_term,
                      &y.capital_loss_carryover_next.long_term, &y.capital_loss_carryover_next.wi_short_term,
                      &y.capital_loss_carryover_next.wi_long_term}) {
@@ -135,7 +137,8 @@ PlanResult to_base_year_dollars(const Plan& plan, const PlanResult& result, cons
   }
   const int last = plan.end_year;
   for (Money* m : {&r.ending_traditional, &r.ending_roth, &r.ending_cash, &r.ending_brokerage,
-                   &r.ending_brokerage_basis, &r.ending_mortgage_balance}) {
+                   &r.ending_brokerage_basis, &r.ending_mortgage_balance, &r.ending_estate,
+                   &r.ending_estate_tax, &r.ending_estate_charity}) {
     *m = d.end_of_year(*m, last);
   }
   if (r.ending_after_tax) r.ending_after_tax = d.end_of_year(*r.ending_after_tax, last);

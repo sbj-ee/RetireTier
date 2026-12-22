@@ -200,3 +200,24 @@ TEST_CASE("heir estate: cited rules and explanation", "[heir][citations][rules]"
   CHECK(ten_year);
   CHECK(ex.steps.size() >= 8);
 }
+
+TEST_CASE("heir estate: the accounts' share of estate tax and charity comes out", "[heir][estate]") {
+  Plan plan = plan_from_json(base_doc());
+  plan.heir_marginal_rate = Decimal::parse("0");
+  PlanResult r = endings(Money::dollars(3'000'000), Money::dollars(1'000'000), Money{}, Money{}, Money{});
+  // The estate also holds 1,000,000 of other assets: the accounts are 4/5.
+  r.ending_estate = Money::dollars(5'000'000);
+  r.ending_estate_tax = Money::dollars(400'000);
+  r.ending_estate_charity = Money::parse("100000.01");
+  const HeirEstateSummary h = heir_estate(plan, r);
+  CHECK(h.estate_tax == Money::dollars(320'000));
+  CHECK(h.charity == Money::parse("80000.01"));  // 80,000.008 rounds to the cent
+  CHECK(h.net_after_tax_estate == Money::dollars(4'000'000) - h.estate_tax - h.charity);
+
+  // No other assets: all of it.
+  r.ending_estate = Money::dollars(4'000'000);
+  CHECK(heir_estate(plan, r).estate_tax == Money::dollars(400'000));
+  // No estate figured (no rules): nothing.
+  r.ending_estate = Money{};
+  CHECK(heir_estate(plan, r).estate_tax == Money{});
+}
