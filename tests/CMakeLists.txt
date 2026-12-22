@@ -94,6 +94,11 @@ if(RETIRETIER_BUILD_CLI)
     # Every changelog section can become its release's notes.
     add_test(NAME tools:release-notes COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/release_notes_test.py)
+    # The workflows' scripts run on Linux runners, and the test needs jq.
+    find_program(JQ_EXECUTABLE jq)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND JQ_EXECUTABLE)
+      add_test(NAME tools:ci-scripts COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/ci_scripts_test.py)
+    endif()
   endif()
   # household: the 2026 Wisconsin golden "both 67+, convert 60,000" scenario, from a file.
   add_test(NAME cli:household COMMAND retiretier-cli household ${PROJECT_SOURCE_DIR}/rules
