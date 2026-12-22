@@ -1727,9 +1727,18 @@ class AppTest : public QObject {
         return false;
       }
     };
-    QTest::qWait(80);
+    // Let the theme switches' and export's paints drain first: on a loaded
+    // machine they can come later than any fixed wait. A chart that repaints
+    // on its own never goes quiet, so the check below still catches it.
     PaintCounter counter;
     chart->installEventFilter(&counter);
+    QElapsedTimer settle;
+    settle.start();
+    do {
+      counter.paints = 0;
+      QTest::qWait(100);
+    } while (counter.paints > 0 && settle.elapsed() < 3000);
+    counter.paints = 0;
     QTest::qWait(300);
     QCOMPARE(counter.paints, 0);
     chart->removeEventFilter(&counter);
