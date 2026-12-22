@@ -105,6 +105,10 @@ bash tools/packaging/build-macos-dmg.sh build "$(pwd)" 0.13.0 build/retiretier-0
    and publishes the GitHub Release, whose notes are the CHANGELOG section
    followed by GitHub's list of merged pull requests. A missing, undated or
    empty section stops the run before anything is built.
+   When GitHub has no macOS runner for the `.dmg` job (it gives up after about
+   15 minutes), `.github/workflows/release-retry.yml` runs that job again, up
+   to 8 times, and the release then publishes. Any other failure is left for
+   you. If it runs out of tries: `gh run rerun <run id> --failed`.
 5. You can also trigger `.github/workflows/release.yml` manually via
    **workflow_dispatch** with `dry_run: true` to test packaging without
    signing or publishing.

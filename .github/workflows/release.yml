@@ -108,7 +108,7 @@ jobs:
     name: Build Linux .deb (${{ needs.gate.outputs.tag }})
     needs: gate
     runs-on: ubuntu-22.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
         with:
@@ -117,9 +117,14 @@ jobs:
 
       - name: Install Qt 6 & packaging tools
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ninja-build g++-12 dpkg-dev \
-            qt6-base-dev qt6-qpa-plugins libgl1-mesa-dev libsodium-dev pkg-config python3-jsonschema
+          packages=(ninja-build g++-12 dpkg-dev qt6-base-dev qt6-qpa-plugins libgl1-mesa-dev
+            libsodium-dev pkg-config python3-jsonschema)
+          if [ -f tools/ci/apt-install.sh ]; then
+            bash tools/ci/apt-install.sh "${packages[@]}"
+          else  # a tag older than the script
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends "${packages[@]}"
+          fi
           echo "CXX=g++-12" >> "$GITHUB_ENV"
 
       - name: Validate rules schema
