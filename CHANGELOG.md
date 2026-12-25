@@ -13,6 +13,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - **What you'll need (desktop app).** A checklist of what to have at hand for a plan and the document that shows each item, to read or print. Open it from New plan or **Help > What You'll Need for a Plan…**.
 - **User guide and glossary (desktop app).** **Help > User Guide** (F1) and **Help > Glossary** open help that is built into the app and works offline, with a search box.
 - **Snapshots (desktop app).** **File > Snapshots…** keeps a dated copy of the open plan, with a note if you like. Restore one (the plan as it was is kept as a snapshot first), open one as a new plan, or move one to the trash. An encrypted plan's snapshots are encrypted too. They follow the plan when My Plans renames, archives or deletes it.
+- **Already widowed.** A plan for one person can have the record of a spouse who died before it starts (`late_spouse`: birth and death dates, PIA, and claiming age), and pays a survivor benefit from `survivor_benefit_age`. Take it before or after your own benefit. In Edit Plan it is on the People tab, under More options.
 
 ### Changed
 
@@ -24,6 +25,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ### Fixed
 
 - **The earnings test counts a survivor benefit taken before one's own.** Wages before full retirement age withheld nothing from it, so plans with `social_security_pia` where a survivor worked while receiving one showed too much Social Security. Months withheld now raise the survivor benefit at 62 and at survivor full retirement age.
+- A plan's notes no longer say one's own Social Security starts when a larger survivor benefit is still what is paid.
 
 ## [0.27.0] - 2026-12-25
 

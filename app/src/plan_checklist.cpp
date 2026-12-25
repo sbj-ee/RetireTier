@@ -28,6 +28,8 @@ std::vector<ChecklistSection> plan_checklist() {
            {tr("Social Security benefit, and the year it starts"),
             tr("Your Social Security Statement, at ssa.gov/myaccount. It gives monthly amounts: multiply by 12. If you "
                "already get benefits, Form SSA-1099")},
+           {tr("If you're widowed: your late spouse's birth and death dates and Social Security PIA"),
+            tr("Ask Social Security for the PIA. Enter these in Edit Plan, on the People tab under More options")},
            {tr("Spending a year, not counting income tax"), tr("A year of bank and credit card statements")},
            {tr("Cash savings"), tr("Bank statements")},
        }},

@@ -104,6 +104,7 @@ Social Security (social-security.md):
 - [ ] Withdrawing an application, or suspending benefits
 - [x] Taking a survivor benefit first and switching later (or the reverse),
       with the earnings test on a survivor benefit
+- [x] A survivor already widowed when the plan starts
 - [ ] The PIA from an earnings record
 
 Stress tests (stress-test.md):

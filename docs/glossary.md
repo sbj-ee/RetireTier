@@ -75,7 +75,8 @@ in 1960 or later. Claiming earlier lowers it, and waiting raises it until 70.
 **COLA (cost-of-living adjustment).** The yearly rise in benefits with prices.
 
 **Survivor benefit.** What a widow or widower can get on the record of the
-spouse who died.
+spouse who died. You can take it first and your own benefit later, or the other
+way round.
 
 ## Health insurance
 

@@ -820,6 +820,13 @@ TEST_CASE("plan: a survivor switches between the survivor benefit and their own"
   doc["people"][1]["survivor_benefit_age"] = "67";
   CHECK(lee(run(doc), 2037).social_security_monthly == lee(first, 2037).social_security_monthly);
 
+  // An own benefit that never passes the survivor benefit.
+  auto small = switching_doc();
+  small["people"][1]["social_security_pia"] = "500";
+  const PlanResult never = run(small);
+  CHECK(has_note(never.years[10], "Lee: own benefit is not larger than the survivor benefit (2036-03)"));
+  CHECK_FALSE(has_note(never.years[10], "Lee: Social Security at 70"));
+
   // Own first at 62, the survivor benefit unreduced at 67.
   doc["people"][1]["social_security_pia"] = "1500";
   doc["people"][1]["social_security_claim_age"] = "62";
@@ -861,6 +868,81 @@ TEST_CASE("plan: the earnings test counts a survivor benefit taken before one's 
   doc = switching_doc();
   doc["recurring_income"] = {{"wages", "40000"}};
   CHECK(has_note(run(doc).years[0], "recurring_income wages are not counted by the Social Security earnings test"));
+}
+
+TEST_CASE("plan: a survivor benefit from a spouse who died before the plan", "[plan][ss][survivor]") {
+  // The same death inside a joint plan and before a plan for one person pays
+  // the same benefits, month by month.
+  for (const char* claimed : {"", "62", "66"}) {
+    for (const char* wages : {"0", "60000"}) {
+      CAPTURE(claimed, wages);
+      auto joint = switching_doc();
+      joint["people"][0]["birth_date"] = "1958-02-10";
+      joint["people"][0]["death_date"] = "2026-03-10";
+      joint["people"][0]["social_security_claim_age"] = *claimed ? claimed : "70";
+      joint["people"][1]["survivor_benefit_age"] = "61";
+      joint["people"][1]["wages"] = wages;
+      joint["people"][1]["retirement_date"] = "2029-12-31";
+      auto alone = joint;
+      const auto pat = joint["people"][0];
+      alone["people"].erase(0);
+      alone["start_year"] = 2027;
+      alone["filing_status"] = "single";
+      // As of 2027: 2,400.00 and 2,800.00 with 2027's COLA.
+      const PlanResult both = run(joint);
+      RulesCache cache(test::rules_dir());
+      const Decimal cola = Rules::untraced(cache.get("us-federal", 2027, ProjectionAssumptions{})).decimal("ss.cola");
+      alone["people"][0]["social_security_pia"] = apply_cola(Money::dollars(2800), cola).to_string();
+      alone["people"][0]["late_spouse"] = {{"birth_date", pat["birth_date"]},
+                                          {"death_date", pat["death_date"]},
+                                          {"social_security_pia", apply_cola(Money::dollars(2400), cola).to_string()}};
+      if (*claimed) alone["people"][0]["late_spouse"]["social_security_claim_age"] = claimed;
+      const PlanResult one = run(alone);
+      for (std::size_t k = 0; k < one.years.size(); ++k) {
+        CAPTURE(one.years[k].year);
+        CHECK(one.years[k].people[0].social_security_monthly == both.years[k + 1].people[1].social_security_monthly);
+        CHECK(one.years[k].people[0].social_security == both.years[k + 1].people[1].social_security);
+      }
+      CHECK(has_note(one.years[0], "Lee: survivor benefit from 2027-03"));
+      CHECK(has_note(one.years[9], "Lee: Social Security at 70 from 2036-03"));
+    }
+  }
+}
+
+TEST_CASE("plan: late spouse input checks", "[plan][ss][survivor]") {
+  auto doc = switching_doc();
+  doc["people"].erase(0);
+  doc["filing_status"] = "single";
+  auto& lee = doc["people"][0];
+  lee["survivor_benefit_age"] = "61";
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("only in a joint plan, or with late_spouse"));
+  const nlohmann::json good = {{"birth_date", "1958-02-10"}, {"death_date", "2024-08-10"}, {"social_security_pia", "2400"}};
+  lee["late_spouse"] = good;
+  CHECK_NOTHROW(plan_from_json(doc));
+  for (const char* key : {"birth_date", "death_date", "social_security_pia"}) {
+    lee["late_spouse"] = good;
+    lee["late_spouse"].erase(key);
+    CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring(std::string("late_spouse.") + key + ": required"));
+  }
+  const auto refuses = [&](const char* key, const char* value, const char* message) {
+    lee["late_spouse"] = good;
+    lee["late_spouse"][key] = value;
+    CHECK_THROWS_WITH(run(doc), ContainsSubstring(message));
+  };
+  refuses("death_date", "2026-01-01", "late_spouse.death_date: before start_year");
+  refuses("death_date", "1950-01-01", "before birth_date");
+  refuses("social_security_pia", "2400.05", "a multiple of 10 cents");
+  refuses("social_security_pia", "-10", "must not be negative");
+  refuses("social_security_claim_age", "68", "after the death");
+  refuses("social_security_claim_age", "61", "late_spouse.social_security_claim_age");
+  refuses("name", "Pat", "late_spouse");
+  lee["late_spouse"] = good;
+  lee.erase("social_security_pia");
+  lee.erase("social_security_claim_age");
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("own social_security_pia"));
+  doc = switching_doc();
+  doc["people"][1]["late_spouse"] = good;
+  CHECK_THROWS_WITH(plan_from_json(doc), ContainsSubstring("only in a plan for one person"));
 }
 
 TEST_CASE("plan: Social Security PIA input checks", "[plan][ss]") {

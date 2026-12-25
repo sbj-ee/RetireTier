@@ -70,6 +70,20 @@ void person_needs(Needs& needs, const json& plan, const json& people, std::size_
   } else if (has(p, "social_security_claim_age")) {
     need("social_security_pia", "social_security_claim_age", false);
   }
+  if (const json* late = at(p, "late_spouse"); late && late->is_object() && !late->empty()) {
+    const std::string cause = "late_spouse/" + late->begin().key();
+    for (const char* key : {"birth_date", "death_date", "social_security_pia"}) {
+      needs.add(me + QStringLiteral("late_spouse/") + QLatin1String(key), me + QString::fromStdString(cause),
+                has(*late, key));
+    }
+    need("social_security_pia", cause.c_str(), pia);
+    need("social_security_claim_age", cause.c_str(), has(p, "social_security_claim_age"));
+  } else if (people.size() == 1 && has(p, "survivor_benefit_age")) {
+    for (const char* key : {"birth_date", "death_date", "social_security_pia"}) {
+      needs.add(me + QStringLiteral("late_spouse/") + QLatin1String(key), me + QStringLiteral("survivor_benefit_age"),
+                false);
+    }
+  }
   if (nonzero(p, "social_security_annual") && !pia) {
     need("social_security_start_year", "social_security_annual", has(p, "social_security_start_year"));
   }
@@ -194,7 +208,8 @@ bool in_plan_needs(const QString& key) {
   }
   if (!key.startsWith(QStringLiteral("people/"))) return false;
   const QString field = key.section(QLatin1Char('/'), 2);
-  return person.contains(field) || field.startsWith(QStringLiteral("sepp/"));
+  return person.contains(field) || field.startsWith(QStringLiteral("sepp/")) ||
+         field.startsWith(QStringLiteral("late_spouse/")) || field == QLatin1String("survivor_benefit_age");
 }
 
 }  // namespace retiretier::app

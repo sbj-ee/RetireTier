@@ -18,7 +18,8 @@ retiretier-cli report rules docs/example-claiming.json -o report.html --claiming
 |---|---|
 | `social_security_pia` | The PIA a month, in dollars of the plan's `start_year`, as on the person's Social Security statement (a multiple of 10 cents). Replaces `social_security_annual` and `social_security_start_year`. In a joint plan both people need one, or neither. |
 | `social_security_claim_age` | `"62"` to `"70"`, or with months: `"66y6m"`. Required with a PIA. |
-| `survivor_benefit_age` | Joint plans: the age at which to take a survivor benefit after the spouse's death, at least 60. By default it starts at the earliest month: the month of death, or 60. Also with `social_security_annual`, which takes the deceased's claiming age to be their age in `social_security_start_year` (plan-format.md, A death). |
+| `late_spouse` | A plan for one person already widowed: the spouse's `birth_date`, `death_date` (before `start_year`), `social_security_pia`, and `social_security_claim_age` if they had claimed. See [Already widowed](#already-widowed). |
+| `survivor_benefit_age` | Joint plans, or with `late_spouse`: the age at which to take a survivor benefit after the spouse's death, at least 60. By default it starts at the earliest month: the month of death, or 60. Also with `social_security_annual`, which takes the deceased's claiming age to be their age in `social_security_start_year` (plan-format.md, A death). |
 
 Someone already receiving benefits gives the claiming age they started at.
 
@@ -74,6 +75,39 @@ rules files (`ss.*` in rules/us-federal), with its source.
 - **Payment timing.** The benefit for a month is paid in the next month, so a
   calendar year receives December of the year before through November, and
   that is what is taxed.
+
+## Already widowed
+
+Someone whose spouse died before the plan starts plans as one person, with
+the spouse's record:
+
+```json
+"people": [{
+  "name": "Lee", "birth_date": "1964-03-15",
+  "social_security_pia": "2000", "social_security_claim_age": "70",
+  "survivor_benefit_age": "62",
+  "late_spouse": {
+    "birth_date": "1958-02-10", "death_date": "2024-08-10",
+    "social_security_pia": "2400", "social_security_claim_age": "65"
+  }
+}]
+```
+
+- The late spouse's PIA is in dollars of `start_year`, with the raises since
+  the death. Social Security can tell a survivor the amount.
+- Leave out their claiming age if they hadn't started benefits.
+- Give your own PIA and claiming age too: `"0"` if you have no record of your
+  own.
+- If you already receive the survivor benefit, `survivor_benefit_age` is the
+  age you started it.
+- For a death in the plan's first year or later, plan for two people with a
+  `death_date`.
+
+The survivor benefit, switching and the earnings test then work as after a
+death in the plan. The plan doesn't check whether you qualify: a survivor
+generally needs to have been married at least nine months and, if they
+remarried, to have done so at 60 or later. Benefits withheld before the plan
+starts aren't known to it, so they don't raise the benefit later.
 
 ## Working while receiving benefits: the earnings test
 
@@ -158,6 +192,8 @@ chooses the horizons there; the report switches between them.
   their record (404.434(b)(1)): each person's wages withhold only their own
   benefits; grace years after the first (404.435(b)(2)); and plans using
   `social_security_annual`, which has no claiming age.
+- Survivor benefits for someone who has remarried and plans with their new
+  spouse.
 - Divorced spouses and disability benefits. (The windfall elimination
   provision and the government pension offset no longer apply: the Social
   Security Fairness Act repealed them for benefits payable after December

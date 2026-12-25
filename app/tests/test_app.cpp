@@ -900,6 +900,40 @@ class AppTest : public QObject {
     QVERIFY(!hidden("lived_with_spouse"));
   }
 
+  void a_late_spouse_is_entered_for_one_person_and_asks_for_the_rest() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("p.json"));
+    auto doc = read(kSource + QStringLiteral("/docs/example-compare.json"));
+    write(path, doc);
+    PlanEditor e;
+    e.load(path);
+    QVERIFY(!e.findChild<QWidget*>(QStringLiteral("people/0/late_spouse/birth_date")));  // a couple
+    write(path, nlohmann::json::parse(R"({"start_year": 2027, "end_year": 2030, "filing_status": "single",
+      "investment_return": "0.05",
+      "people": [{"name": "Lee", "birth_date": "1964-03-15", "traditional_balance": "100000"}]})"));
+    PlanEditor one;
+    one.load(path);
+    const QString late = QStringLiteral("people/0/late_spouse/");
+    const auto widget = [&](const QString& key) { return one.findChild<QWidget*>(key); };
+    QVERIFY(widget(late + QStringLiteral("birth_date"))->isHidden());
+    // One of them asks for the others, and nothing is saved until they're in.
+    const QString before = QString::fromStdString(read(path).dump());
+    one.edit(late + QStringLiteral("birth_date"), QStringLiteral("2/10/1958"));
+    QVERIFY(!widget(late + QStringLiteral("death_date"))->isHidden());
+    QVERIFY(!widget(late + QStringLiteral("social_security_pia"))->isHidden());
+    QCOMPARE(QString::fromStdString(read(path).dump()), before);
+    one.edit(late + QStringLiteral("death_date"), QStringLiteral("8/10/2024"));
+    one.edit(late + QStringLiteral("social_security_pia"), QStringLiteral("$2,400"));
+    one.edit(QStringLiteral("people/0/social_security_pia"), QStringLiteral("1500"));
+    QCOMPARE(QString::fromStdString(read(path).dump()), before);
+    QVERIFY(one.edit(QStringLiteral("people/0/social_security_claim_age"), QStringLiteral("70")));
+    const auto saved = read(path)["people"][0];
+    QCOMPARE(saved["late_spouse"]["death_date"].get<std::string>(), std::string("2024-08-10"));
+    QVERIFY(one.edit(QStringLiteral("people/0/survivor_benefit_age"), QStringLiteral("63")));
+    const auto r = retiretier::run_plan(retiretier::plan_from_json(read(path)), (kSource + QStringLiteral("/rules")).toStdString());
+    QVERIFY(r.years[0].people[0].social_security > retiretier::Money{});
+  }
+
   void example_opens_as_an_editable_copy_and_best_link_switches() {
     QStandardPaths::setTestModeEnabled(true);
     const auto restore = qScopeGuard([] { QStandardPaths::setTestModeEnabled(false); });
