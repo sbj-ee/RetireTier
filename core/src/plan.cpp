@@ -1230,7 +1230,9 @@ struct Carried {
   // reaches the next year's payments), months withheld before full
   // retirement age (404.412), and whether the grace year has come (404.435).
   std::vector<std::map<YearMonth, std::optional<Money>>> withheld;  // nullopt: the whole month
-  std::vector<int> withheld_months;
+  std::vector<int> withheld_months;  // of the person's own benefit
+  // The same for a survivor benefit, whose reduction is adjusted at 62 too.
+  std::vector<int> survivor_withheld, survivor_withheld_before_62;
   std::vector<bool> grace_year_seen;
   bool earnings_test_noted = false;  // recurring wages with benefits before full retirement age
   std::vector<ActiveMortgage> active_mortgages;  // real estate: mortgages still owed
@@ -1375,6 +1377,9 @@ class YearPass {
   Money monthly_benefit(std::size_t i, YearMonth m) const;
   Money withheld_in(std::size_t i, YearMonth m, Money benefit) const;
   void earnings_test(std::size_t i, Money wages, int work_months);
+  YearMonth first_benefit_month(std::size_t i) const;
+  int survivor_months_restored(std::size_t i, YearMonth m) const;
+  Money survivor_monthly(std::size_t i, YearMonth m) const;
   Money annual_survivor_top_up(std::size_t i, Money own);
   void each_person();
   void life_events();
@@ -1451,6 +1456,8 @@ class YearPass {
   std::vector<CharitableCarryover>& wi_gift_carry;
   std::vector<std::map<YearMonth, std::optional<Money>>>& withheld;
   std::vector<int>& withheld_months;
+  std::vector<int>& survivor_withheld;
+  std::vector<int>& survivor_withheld_before_62;
   std::vector<bool>& grace_year_seen;
   bool& earnings_test_noted;
   std::vector<ActiveMortgage>& active_mortgages;
@@ -1513,6 +1520,8 @@ PlanRun::PlanRun(const Plan& the_plan, RulesCache& the_rules, Trace* the_trace)
   for (std::size_t i = 0; i < n; ++i) pia[i] = plan.people[i].social_security_pia.value_or(Money{});
   carried.withheld.resize(n);
   carried.withheld_months.assign(n, 0);
+  carried.survivor_withheld.assign(n, 0);
+  carried.survivor_withheld_before_62.assign(n, 0);
   carried.grace_year_seen.assign(n, false);
   auto& traditional = carried.traditional;
   auto& roth = carried.roth;
@@ -2060,6 +2069,8 @@ YearPass::YearPass(PlanRun& run, const YearSetup& setup)
       wi_gift_carry(run.carried.wi_gift_carry),
       withheld(run.carried.withheld),
       withheld_months(run.carried.withheld_months),
+      survivor_withheld(run.carried.survivor_withheld),
+      survivor_withheld_before_62(run.carried.survivor_withheld_before_62),
       grace_year_seen(run.carried.grace_year_seen),
       earnings_test_noted(run.carried.earnings_test_noted),
       active_mortgages(run.carried.active_mortgages),
@@ -2313,13 +2324,37 @@ Money YearPass::monthly_benefit(std::size_t i, YearMonth m) const {
   const std::size_t j = 1 - i;
   if (deceased && j == *deceased && !(m < death_month)) {
     if (m < survivor_start[i]) return own;
-    const PlanPerson& d = plan.people[j];
-    const DeceasedRecord rec{d.birth, pia[j], entitlement[j] < death_month ? std::optional(entitlement[j]) : std::nullopt,
-                             death_month};
-    return std::max(own, round_down_to_dollar(survivor_benefit(fed, person.birth, survivor_start[i], rec)));
+    return std::max(own, survivor_monthly(i, m));
   }
   return own + round_down_to_dollar(
                    spouse_benefit_excess(fed, person.birth, pia[i], reduced_from, pia[j], entitlement[j], m));
+}
+
+// A survivor's benefit on the deceased's record for `m`, from survivor_start.
+Money YearPass::survivor_monthly(std::size_t i, YearMonth m) const {
+  const std::size_t j = 1 - i;
+  const PlanPerson& d = plan.people[j];
+  const DeceasedRecord rec{d.birth, pia[j], entitlement[j] < death_month ? std::optional(entitlement[j]) : std::nullopt,
+                           death_month};
+  const YearMonth reduced_from = add_months(survivor_start[i], survivor_months_restored(i, m));
+  return round_down_to_dollar(survivor_benefit(fed, plan.people[i].birth, reduced_from, rec));
+}
+
+// Months withheld under the earnings test that no longer reduce a survivor
+// benefit in `m`: adjusted at 62 and again at survivor full retirement age
+// (404.412(b)).
+int YearPass::survivor_months_restored(std::size_t i, YearMonth m) const {
+  const Date& birth = plan.people[i].birth;
+  if (!(m < month_reaching(birth, survivor_full_retirement_age(fed, birth)))) return survivor_withheld[i];
+  if (!(m < month_reaching(birth, AgeYM{62, 0}))) return survivor_withheld_before_62[i];
+  return 0;
+}
+
+// The first month person i is entitled to any benefit: their own, or a
+// survivor benefit taken before it.
+YearMonth YearPass::first_benefit_month(std::size_t i) const {
+  if (deceased && i != *deceased) return std::min(entitlement[i], survivor_start[i]);
+  return entitlement[i];
 }
 
 // The month benefits are reduced from for `m`: from full retirement age,
@@ -2350,8 +2385,9 @@ Money YearPass::withheld_in(std::size_t i, YearMonth m, Money benefit) const {
 // In the grace year, the first with a month the person is entitled and
 // earns no more than 1/12 of the exempt amount (a non-service month), such
 // months are paid whatever the year's wages (404.435). Wages are spread
-// evenly over the months worked. Only the person's own benefits are
-// charged. December's benefit, paid in January, is withheld from the next
+// evenly over the months worked. Only the benefits paid to the person are
+// charged: their own, a spouse's, and a survivor benefit, all of them until
+// full retirement age for retirement benefits (404.415(a), 404.435(a)(3)). December's benefit, paid in January, is withheld from the next
 // year's payments.
 // A survivor's benefit with social_security_annual: from the deceased's
 // annual benefit, taken as claimed at the age they reach in their
@@ -2425,7 +2461,8 @@ void YearPass::earnings_test(std::size_t i, Money wages, int work_months) {
   const YearMonth fra = month_reaching(person.birth, full_retirement_age(fed, person.birth));
   const YearMonth jan{year, 1};
   const YearMonth dec{year, 12};
-  if (!(jan < fra) || dec < entitlement[i]) return;
+  const YearMonth entitled = first_benefit_month(i);
+  if (!(jan < fra) || dec < entitled) return;
   const bool fra_year = fra.year == year;
   const Money exempt =
       fed.money(fra_year ? "ss.earnings_test.fra_year_annual" : "ss.earnings_test.under_fra_annual");
@@ -2442,7 +2479,8 @@ void YearPass::earnings_test(std::size_t i, Money wages, int work_months) {
   const auto service_month = [&](YearMonth m) {
     return wages_through(m.month) - wages_through(m.month - 1) > monthly_exempt;
   };
-  const YearMonth first = entitlement[i] < jan ? jan : entitlement[i];
+  const YearMonth first = std::max(entitled, jan);
+  const YearMonth survivor_fra = month_reaching(person.birth, survivor_full_retirement_age(fed, person.birth));
   bool grace = false;
   if (!grace_year_seen[i]) {
     for (YearMonth m = first; m <= dec; m = add_months(m, 1)) {
@@ -2465,7 +2503,12 @@ void YearPass::earnings_test(std::size_t i, Money wages, int work_months) {
     if (b <= Money{}) continue;
     const Money take = min(b, left);
     withheld[i][m] = take == b ? std::nullopt : std::optional(take);
-    ++withheld_months[i];
+    // Only months of early entitlement to a benefit reduce it.
+    if (!(m < entitlement[i])) ++withheld_months[i];
+    if (deceased && i != *deceased && !(m < survivor_start[i]) && m < survivor_fra) {
+      ++survivor_withheld[i];
+      if (m < month_reaching(person.birth, AgeYM{62, 0})) ++survivor_withheld_before_62[i];
+    }
     left -= take;
     charged += take;
     ++months;
@@ -2621,7 +2664,16 @@ void YearPass::each_person() {
             out.notes.push_back(person.name + ": own benefit is larger than the survivor benefit (" + m.to_string() + ")");
           }
         }
-        if (m == fra && withheld_months[i] > 0 && entitlement[i] < m) {
+        const bool on_survivor = deceased && i != *deceased && !(m < survivor_start[i]) && !(m < death_month) &&
+                                 survivor_monthly(i, m) == b;
+        if (on_survivor && survivor_start[i] < m) {
+          const int restored = survivor_months_restored(i, m);
+          if (restored > survivor_months_restored(i, add_months(m, -1))) {
+            note("survivor benefit recalculated without the " + std::to_string(restored) +
+                 (restored == 1 ? " month" : " months") + " the earnings test withheld");
+          }
+        }
+        if (m == fra && withheld_months[i] > 0 && entitlement[i] < m && !on_survivor) {
           note("benefit recalculated at full retirement age without the " + std::to_string(withheld_months[i]) +
                (withheld_months[i] == 1 ? " month" : " months") + " the earnings test withheld");
         }
@@ -2822,7 +2874,7 @@ void YearPass::note_earnings_test() {
     for (std::size_t i = 0; i < n; ++i) {
       const PlanPerson& person = plan.people[i];
       if (!out.people[i].alive || out.people[i].social_security == Money{}) continue;
-      if (entitlement[i] < month_reaching(person.birth, full_retirement_age(fed, person.birth)) &&
+      if (first_benefit_month(i) < month_reaching(person.birth, full_retirement_age(fed, person.birth)) &&
           YearMonth{year, 1} < month_reaching(person.birth, full_retirement_age(fed, person.birth))) {
         out.notes.push_back("recurring_income wages are not counted by the Social Security earnings test, which uses "
                             "each person's own wages");

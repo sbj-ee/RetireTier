@@ -1477,7 +1477,8 @@ void PlanEditor::build_people_tab(QVBoxLayout* layout) {
         tr("62 to 70, or e.g. 66y6m"));
     add(p, parent, tr("Survivor benefit age"), at + QStringLiteral("survivor_benefit_age"), Kind::Text, true,
         tr("Joint plan: age to start survivor benefits (at least 60, or e.g. 66y6m); before survivor full "
-           "retirement age the benefit is reduced. Empty: as early as possible"));
+           "retirement age the benefit is reduced. Empty: as early as possible. Can be before or after the claiming "
+           "age: each month pays the larger benefit that has started"));
     add(p, parent, tr("Social Security a year"), at + QStringLiteral("social_security_annual"), Kind::Money, true,
         tr("In first-year dollars, instead of a PIA"));
     add(p, parent, tr("Social Security from year"), at + QStringLiteral("social_security_start_year"), Kind::Year, true,

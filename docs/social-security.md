@@ -59,6 +59,14 @@ rules files (`ss.*` in rules/us-federal), with its source.
   reduced benefit and 82.5% of their PIA. Taken before the survivor's full
   retirement age, it is reduced by up to 28.5%, in proportion to the months
   from 60. The survivor receives the larger of this and their own benefit.
+- **Switching between them.** Survivor benefits are outside deemed filing, so
+  a survivor can take one benefit first and the other later, and starting one
+  early doesn't reduce the other. The two ages say which comes first:
+  `"survivor_benefit_age": "60"` with `"social_security_claim_age": "70"`
+  takes the survivor benefit while their own earns credits;
+  `"social_security_claim_age": "62"` with `"survivor_benefit_age": "67"`
+  does the reverse. Each month pays the larger of those that have started.
+  Give each order its own variant to compare them.
 - **Cost-of-living adjustments** apply to the PIA each year from the plan's
   second year (the published `ss.cola` where there is one, else `ss_cola`),
   rounded down to the dime (415(i)). The benefit a month is then rounded down
@@ -93,6 +101,12 @@ year: before pre-tax 401(k) deferrals, and prorated to `retirement_date`.
 - **Recalculated at full retirement age** (404.412): months withheld no longer
   count as months of early entitlement, so from full retirement age the
   benefit is as if it had started that many months later.
+
+A survivor's wages withhold a survivor benefit the same way, also when it
+starts before their own benefit (404.415(a)). The test ends at full retirement
+age for retirement benefits, not the survivor table's. Months withheld stop
+reducing a survivor benefit at 62 and again at survivor full retirement age
+(404.412(b)); a month withheld in part counts as withheld.
 
 The notes say how much is withheld each year, from which month, and when the
 benefit is recalculated. Benefits withheld are not received, so they are not
@@ -152,9 +166,5 @@ chooses the horizons there; the report switches between them.
   for one's own or a spouse's benefit files for both (deemed filing), as the
   rules above assume.
 - Withdrawing an application, or suspending benefits to earn credits.
-- Taking a survivor benefit first and switching to one's own later (or the
-  reverse): survivor benefits are outside deemed filing, so this is allowed,
-  but a plan pays the larger of the two each month from
-  `survivor_benefit_age`.
 - The PIA itself: it comes from the person's earnings record and is not
   recomputed from wages in the plan.

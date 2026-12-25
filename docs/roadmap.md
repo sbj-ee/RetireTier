@@ -102,7 +102,8 @@ Social Security (social-security.md):
 - [ ] Divorced spouses and disability benefits
 - [ ] Restricted applications (deemed filing is assumed)
 - [ ] Withdrawing an application, or suspending benefits
-- [ ] Taking a survivor benefit first and switching later (or the reverse)
+- [x] Taking a survivor benefit first and switching later (or the reverse),
+      with the earnings test on a survivor benefit
 - [ ] The PIA from an earnings record
 
 Stress tests (stress-test.md):

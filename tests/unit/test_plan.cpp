@@ -792,6 +792,77 @@ TEST_CASE("plan: Social Security from a PIA, with notes", "[plan][ss]") {
   CHECK(has_note(run(doc).years.at(9), "Lee: survivor benefit from 2035-09"));
 }
 
+namespace {
+// Made up: Pat dies in August 2026 before claiming; Lee, 60 since March 2026,
+// can take a survivor benefit on Pat's 2,400 PIA at once.
+nlohmann::json switching_doc() {
+  return nlohmann::json::parse(R"({
+    "start_year": 2026, "end_year": 2038, "filing_status": "mfj", "spending": "50000", "cash_balance": "300000",
+    "people": [
+      {"name": "Pat", "birth_date": "1960-02-10", "traditional_balance": "500000", "death_date": "2026-08-10",
+       "social_security_pia": "2400", "social_security_claim_age": "70"},
+      {"name": "Lee", "birth_date": "1966-03-15", "traditional_balance": "400000",
+       "social_security_pia": "2800", "social_security_claim_age": "70"}],
+    "investment_return": "0.04", "ss_cola": "0"
+  })");
+}
+}  // namespace
+
+TEST_CASE("plan: a survivor switches between the survivor benefit and their own", "[plan][ss][survivor]") {
+  const auto lee = [](const PlanResult& r, int year) { return r.years.at(static_cast<std::size_t>(year - 2026)).people[1]; };
+  // Survivor benefit first, own at 70 with every credit.
+  const PlanResult first = run(switching_doc());
+  CHECK(has_note(first.years[0], "Lee: survivor benefit from 2026-08"));
+  CHECK(has_note(first.years[10], "Lee: Social Security at 70 from 2036-03"));
+  CHECK(lee(first, 2037).social_security_monthly > lee(first, 2035).social_security_monthly);
+  // The survivor benefit taken early leaves their own unreduced.
+  auto doc = switching_doc();
+  doc["people"][1]["survivor_benefit_age"] = "67";
+  CHECK(lee(run(doc), 2037).social_security_monthly == lee(first, 2037).social_security_monthly);
+
+  // Own first at 62, the survivor benefit unreduced at 67.
+  doc["people"][1]["social_security_pia"] = "1500";
+  doc["people"][1]["social_security_claim_age"] = "62";
+  const PlanResult own = run(doc);
+  CHECK(has_note(own.years[2], "Lee: Social Security at 62 from 2028-04"));
+  CHECK(has_note(own.years[7], "Lee: survivor benefit from 2033-03"));
+  doc["people"][1]["social_security_claim_age"] = "70";
+  CHECK(lee(run(doc), 2034).social_security_monthly == lee(own, 2034).social_security_monthly);
+}
+
+TEST_CASE("plan: the earnings test counts a survivor benefit taken before one's own",
+          "[plan][ss][survivor][earnings_test]") {
+  const auto lee = [](const PlanResult& r, int year) { return r.years.at(static_cast<std::size_t>(year - 2026)).people[1]; };
+  const PlanResult idle = run(switching_doc());
+  auto doc = switching_doc();
+  doc["people"][1]["wages"] = "60000";
+  doc["people"][1]["retirement_date"] = "2029-12-31";
+  const PlanResult r = run(doc);
+  // 79 months before survivor full retirement age, of 84: 2,400 less 26.8%.
+  CHECK(has_note(idle.years[0], "Lee: survivor benefit from 2026-08, 1756.00 a month"));
+  // 2027: (60,000 - 25,560) / 2 = 17,220.
+  CHECK(has_note(r.years[1], "Lee: the earnings test withholds 17220.00 of Social Security (10 months from 2027-01)"));
+  CHECK(lee(r, 2027).social_security < lee(idle, 2027).social_security);
+  // Withheld months stop reducing it at 62, and again at survivor full
+  // retirement age; their own benefit was never early, so it's unchanged.
+  CHECK(lee(r, 2027).social_security_monthly == lee(idle, 2027).social_security_monthly);
+  // 2,486.40 (with 2027's COLA) less 28.5% * 62/84.
+  CHECK(has_note(r.years[2], "Lee: survivor benefit recalculated without the 17 months the earnings test withheld "
+                             "from 2028-03, 1963.00 a month"));
+  CHECK(has_note(r.years[7], "Lee: survivor benefit recalculated without the"));
+  CHECK(lee(r, 2028).social_security_monthly > lee(idle, 2028).social_security_monthly);
+  CHECK(lee(r, 2034).social_security_monthly > lee(r, 2030).social_security_monthly);
+  CHECK(lee(r, 2037).social_security_monthly == lee(idle, 2037).social_security_monthly);
+  for (int year = 2030; year <= 2038; ++year) {
+    CHECK_FALSE(has_note(r.years.at(static_cast<std::size_t>(year - 2026)), "the earnings test withholds"));
+  }
+
+  // Wages that belong to no one say so for a survivor benefit too.
+  doc = switching_doc();
+  doc["recurring_income"] = {{"wages", "40000"}};
+  CHECK(has_note(run(doc).years[0], "recurring_income wages are not counted by the Social Security earnings test"));
+}
+
 TEST_CASE("plan: Social Security PIA input checks", "[plan][ss]") {
   auto doc = pia_doc();
   doc["people"][0]["social_security_pia"] = "3000.05";

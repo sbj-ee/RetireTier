@@ -21,6 +21,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - **Year by year keeps the year in view (desktop app)** when the table scrolls sideways, and leaves out columns with nothing in any year. A line above the table names them, with a link to show them.
 - **Strategy search and Stress test start with a Run button (desktop app)** and a short explanation. Once run, they run again on each save until you turn that off.
 
+### Fixed
+
+- **The earnings test counts a survivor benefit taken before one's own.** Wages before full retirement age withheld nothing from it, so plans with `social_security_pia` where a survivor worked while receiving one showed too much Social Security. Months withheld now raise the survivor benefit at 62 and at survivor full retirement age.
+
 ## [0.27.0] - 2026-12-25
 
 ### Added
