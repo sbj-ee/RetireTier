@@ -14,13 +14,13 @@ claiming, RMDs and QCDs, year by year, with side-by-side scenarios.
   rules file with its official source cited (see [rules/](rules/README.md)).
 - **Explainable.** Every number can be traced to the rules and sources used.
 
-> **Status:** 0.27.0, early development: the calculation library and its
+> **Status:** 0.28.0, early development: the calculation library and its
 > tests, a command-line tool, and a desktop app (Qt 6).
 >
 > **Not tax, legal or investment advice.** RetireTier produces planning
 > estimates only.
 
-## What 0.27.0 contains
+## What 0.28.0 contains
 
 - retiretier-core: a Qt-free C++20 library.
   - Integer-cent money and exact decimal rates (no floating point).
@@ -47,7 +47,7 @@ claiming, RMDs and QCDs, year by year, with side-by-side scenarios.
   - An HTML report (`retiretier-cli report`): one self-contained page with the summary, strategies compared, the stress test and the plan year by year, as charts and tables. It loads nothing from the network. See [docs/report.md](docs/report.md).
   - Rules for any future year: published values carried or indexed forward by scenario growth assumptions with statutory rounding, every projected value flagged and explained (see [rules/](rules/README.md#future-years-indexing)).
   - A per-calculation trace of every rule a result used.
-- A desktop app (Qt 6): makes a new plan from a short form, keeps your plans in one folder and lists them in My Plans, opens a plan file, edits its plan, people, income, brokerage, and scenario variants in a tabbed panel, shows the summary, annotated charts (balances & tax, MAGI vs. IRMAA brackets, and scenario comparison with milestone callouts and PNG export), every year, the strategies compared, a strategy search and a stress test on market history, nominal or in start-year dollars, exports a PDF report sized for printing, and runs the plan again each time the file is saved. See [docs/desktop.md](docs/desktop.md). The status bar shows the active rule years (for example `Rules: US 2026–2027 · WI 2026`, marked `(newer year pending)` or `(stale)` when there are warnings) and a stale-rule banner appears in the status bar. A **References** tab lists the loaded rule packs and every official citation in the rules folder, with search and jurisdiction/topic filters. Clicking a calculated cell in **Year by year**, or an **Explain…** button beside a Summary figure, opens the calculation breakdown and its official citations, with a jump to that citation in **References**.
+- A desktop app (Qt 6): makes a new plan from a short form, keeps your plans in one folder and lists them in My Plans, keeps dated snapshots and notes, has a checklist of what a plan needs, opens a plan file, edits its plan, people, income, brokerage, and scenario variants in a tabbed panel (any variant can become the base plan), shows the summary, annotated charts (balances & tax, MAGI vs. IRMAA brackets, and scenario comparison with milestone callouts and PNG export), every year, the strategies compared, a strategy search and a stress test on market history, nominal or in start-year dollars, exports a PDF report sized for printing, and runs the plan again each time the file is saved. See [docs/desktop.md](docs/desktop.md). The status bar shows the active rule years (for example `Rules: US 2026–2027 · WI 2026`, marked `(newer year pending)` or `(stale)` when there are warnings) and a stale-rule banner appears in the status bar. A **References** tab lists the loaded rule packs and every official citation in the rules folder, with search and jurisdiction/topic filters. Clicking a calculated cell in **Year by year**, or an **Explain…** button beside a Summary figure, opens the calculation breakdown and its official citations, with a jump to that citation in **References**.
 - Rules: 2027 federal / IRMAA / Social Security / RMD, 2025 rate schedules, and Wisconsin 2026 (2027 is pending and falls back to 2026, flagged stale).
 - Tests: unit tests, a constructed staggered-Medicare couple, and real-world published cases in [tests/golden/real_world](tests/golden/real_world/README.md).
 
