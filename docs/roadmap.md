@@ -1,6 +1,6 @@
 # Roadmap
 
-What is left to do, as of 2026-12-21 (v0.20.0). Each "not modeled" item comes
+What is left to do, as of 2026-12-25 (v0.26.0). Each "not modeled" item comes
 from the doc named with it, which says more. Tick an item off here when its
 change merges, and remove the matching line from that doc.
 
@@ -17,7 +17,7 @@ Social Security earnings test.
 
 - [ ] Wisconsin 2027 figures (`rules/us-wi/2027.json` is pending; 2026's are
       used, flagged stale)
-- [ ] DOR's IRC 68 applicable amounts (2026 Schedule I instructions), in place
+- [x] DOR's IRC 68 applicable amounts (2026 Schedule I instructions), in place
       of RetireTier's computed ones (`wi.itemized_limitation.applicable_amount.*`)
 - [ ] The 2026 Form 6251: which lines take the IRC 68 adjustment and keep line
       12f (changes the CLI's labels, not the tax)

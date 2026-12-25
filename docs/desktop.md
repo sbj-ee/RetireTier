@@ -49,8 +49,7 @@ The status bar shows the folder in use.
   by how much and from when), ending balances, and notes such as projected
   rules, an unknown IRMAA, federal estate tax (from which year, and the
   amount at the end; the year's note shows how it is figured), or
-  Wisconsin's IRC 68 limitation (its applicable
-  amounts are RetireTier's estimate until DOR publishes them; the year's
+  Wisconsin's IRC 68 limitation (the year's
   note gives the amount, the reduction and what it took off Schedule 1).
   When the file has two or more plans, a framed line under the units names
   the plan with the highest ending value (after tax when the plan sets

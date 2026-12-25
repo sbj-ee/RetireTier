@@ -619,24 +619,20 @@ before P.L. 115-97 (Wisconsin Tax Bulletin 234), which the 2022 IRC
 suspends only for 2018 through 2025. Over the applicable amount of federal
 AGI, the deductions it limits (state and local taxes, mortgage interest and
 gifts; not medical expenses) are reduced by the lesser of 3% of AGI over it
-or 80% of them. As DOR's worksheet for it did in 2016, Schedule 1's
+or 80% of them. As in DOR's 2026 Schedule I instructions (Worksheets B and C), Schedule 1's
 mortgage interest and gifts are multiplied by the share of the limited
 deductions left (to 4 places); medical expenses are not reduced. The taxes
 are the property tax and Wisconsin's tax before credits, with no SALT limit
-(the 2022 IRC's ran through 2025). The 2026 applicable amounts are
-RetireTier's own (DOR had not published its Schedule I instructions on
-2026-12-16): $408,900 married filing jointly, $374,800 head of household,
-$340,750 single, $204,450 married filing separately, from the statute's
-$300,000, $275,000 and $250,000 grown by CPI-U from 2012 to 2016 and
-chained CPI-U from 2016 to 2025, rounded down to $50. They are marked
-projected, with their method, and may differ from DOR's by a $50 step or a
-little more; later years grow by the chained CPI-U assumption. A year it
+(the 2022 IRC's ran through 2025). The 2026 applicable amounts,
+from the same instructions, are $408,750 married filing jointly, $374,650
+head of household, $340,600 single and $204,375 married filing separately;
+later years grow by the chained CPI-U assumption. A year it
 applies to has a note with the applicable amount, the reduction, the share
 kept and what it took off Schedule 1.
 
-A household that owes federal AMT doesn't apply the limitation (DOR's 2016
-Form 1 instructions: "If you owe federal alternative minimum tax ... you do
-not have to limit your federal itemized deductions"). The plan figures the
+A household that owes federal AMT doesn't apply the limitation (DOR's 2026
+Schedule I instructions: it "does not apply if you are reporting alternative
+minimum tax on line 2 of federal Schedule 2"). The plan figures the
 returns with it first; if the federal return then owes AMT, it figures
 Wisconsin again without it, and the federal return again with that lower
 Wisconsin tax. The waiver is kept if AMT is still owed. If it isn't (the
