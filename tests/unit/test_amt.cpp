@@ -24,7 +24,7 @@ const RuleSet& wi2026() {
   return rs;
 }
 
-// A joint Wisconsin household over the IRC 68 applicable amount ($408,900)
+// A joint Wisconsin household over the IRC 68 applicable amount ($408,750)
 // that sells a large position. Under 67, so Wisconsin's retirement
 // subtraction does not bar the credits the limitation applies to.
 HouseholdYear wisconsin_seller(int pensions) {

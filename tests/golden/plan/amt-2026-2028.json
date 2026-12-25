@@ -7,7 +7,7 @@
     "Under 65 all three years: no senior deduction, no Medicare, no IRMAA, and no Wisconsin 67+ retirement subtraction to bar the credits.",
     "Each year's sale is the smallest whole-dollar amount that funds spending and tax; a sale's basis is its share of the account's average basis.",
     "2028 uses the 2027 federal rules in constant dollars. Wisconsin uses its 2026 rules each year (its 2027 file is pending).",
-    "Wisconsin's IRC 68 applicable amounts are RetireTier's estimate (rules wi.itemized_limitation.applicable_amount.*, kind projected); with AMT owed they are not used."
+    "Wisconsin's IRC 68 applicable amounts are DOR's (2026 Schedule I instructions); with AMT owed they are not used."
   ],
   "plan": {
     "start_year": 2026,

@@ -3,8 +3,8 @@
   "kind": "constructed",
   "summary": "A single Wisconsin retiree with $420,000 of interest giving more than half of it to charity in 2026, for 2026-2028: Wisconsin's own 50%-of-AGI gift limit and carryovers (the year's gifts first, then carryovers oldest first, one expiring unused), its own mortgage interest, and its IRC 68 limitation over the 2026 applicable amount, against federal Schedule A with the 60% limit and 0.5% floor.",
   "assumptions": [
-    "Constructed test, not a published case. Expected values come from tests/golden/reference/reference.py, independent of the engine, reading only rule values from the rules files: IRC 170(b)(1)(A), (d)(1)(A) and 68 as amended to December 31, 2022 (Wis. Stat. 71.01(6)(n); Wisconsin Tax Bulletin 234), the 2016 Form 1 instructions' Worksheet for Limited Itemized Deductions, 2026 Schedule I line 1c, Schedule A (2026) and P.L. 119-21's 60% limit and 0.5% floor.",
-    "Wisconsin's 2026 IRC 68 applicable amount for single filers ($340,750) is RetireTier's computation from IRC 68(b) and 1(f)(3), not a DOR figure; Constant dollars (no rules_growth): Wisconsin 2027 and 2028 equal 2026's, that amount included; 2028 federal rules equal 2027's.",
+    "Constructed test, not a published case. Expected values come from tests/golden/reference/reference.py, independent of the engine, reading only rule values from the rules files: IRC 170(b)(1)(A), (d)(1)(A) and 68 as amended to December 31, 2022 (Wis. Stat. 71.01(6)(n); Wisconsin Tax Bulletin 234), the 2026 Schedule I instructions' Worksheets B and C, 2026 Schedule I line 1c, Schedule A (2026) and P.L. 119-21's 60% limit and 0.5% floor.",
+    "Wisconsin's 2026 IRC 68 applicable amount for single filers ($340,600) is DOR's (2026 Schedule I instructions). Constant dollars (no rules_growth): Wisconsin 2027 and 2028 equal 2026's, that amount included; 2028 federal rules equal 2027's.",
     "Gifts stay under 60% of AGI, so there is no federal carryover; Wisconsin's limit is 50% of federal AGI with no floor, and its carryover is its own (deductions.wi_charitable_carryover: $7,000 from 2021, which 2026 is the last year for, and $3,000 from 2024).",
     "Federal mortgage interest $30,000 a year; Wisconsin allows $24,000 (deductions.wi_mortgage_interest, as when part of the debt is over the 2022 IRC's limits). No property tax, so no school property tax credit.",
     "The taxes in Wisconsin's limited deductions are its tax before credits (Form 1 line 12): no property tax, no SALT limit under the 2022 IRC from 2026."
@@ -76,7 +76,7 @@
           "2024": "3000.00",
           "2026": "20000.00"
         },
-        "wi_itemized_limitation": "2377.50",
+        "wi_itemized_limitation": "2382.00",
         "wi_itemized_limitation_share": "0.9907",
         "wi_itemized_total": "231823.80",
         "wi_itemized_deduction_credit": "11591.19",
@@ -100,7 +100,7 @@
         "wi_gifts_carryover_next": {
           "2026": "18000.00"
         },
-        "wi_itemized_limitation": "2377.50",
+        "wi_itemized_limitation": "2382.00",
         "wi_itemized_limitation_share": "0.9907",
         "wi_itemized_total": "231823.80",
         "wi_itemized_deduction_credit": "11591.19",
@@ -122,7 +122,7 @@
         "wi_gifts_carryover_used": "18000.00",
         "wi_gifts_carryover_expired": "0.00",
         "wi_gifts_carryover_next": {},
-        "wi_itemized_limitation": "2377.50",
+        "wi_itemized_limitation": "2382.00",
         "wi_itemized_limitation_share": "0.9773",
         "wi_itemized_total": "80138.60",
         "wi_itemized_deduction_credit": "4006.93",

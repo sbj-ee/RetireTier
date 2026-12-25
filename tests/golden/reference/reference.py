@@ -445,7 +445,7 @@ def wisconsin_gifts(w, h, fed):
 
 def wisconsin_return(w, h, fed, insurance, owes_federal_amt=False):
     """2026 Form 1 for a full-year resident. h as for federal_return. Owing
-    federal AMT waives the IRC 68 limitation (2016 Form 1 instructions)."""
+    federal AMT waives the IRC 68 limitation (2026 Schedule I instructions)."""
     st = "mfj" if h["filing"] == "mfj" else "single"
     g = wisconsin_gifts(w, h, fed)
 
@@ -529,7 +529,7 @@ def wisconsin_return(w, h, fed, insurance, owes_federal_amt=False):
             # the applicable amount, interest and gifts keep the share of
             # the limited deductions (taxes, interest, gifts) left after
             # the lesser of 3% of AGI over it or 80% of them, to 4 places
-            # (2016 Form 1 instructions' worksheet).
+            # (2026 Schedule I instructions' Worksheets B and C).
             threshold = w.d("wi.itemized_limitation.applicable_amount." + st)
             o["limitation"], o["share"] = F(0), None
             if fed["agi"] > threshold and not owes_federal_amt:
