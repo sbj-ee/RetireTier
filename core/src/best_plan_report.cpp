@@ -315,9 +315,8 @@ std::string accountant_summary_html(const Plan& plan, const BestPlanResult& r, c
     if (r.improves && k < r.as_written.horizons.size()) cells.push_back(dollar_text(r.as_written.horizons[k].value));
     lives.push_back(cells);
   }
-  page.paragraph("If the plan ended sooner or later:");
-  page.table(r.improves ? std::vector<std::string>{"Left, after tax, at", "Suggested", "Current plan"}
-                        : std::vector<std::string>{"Left, after tax, at", "Current plan"}, lives);
+  page.table(r.improves ? std::vector<std::string>{"If the plan ended sooner or later: left, after tax, at", "Suggested", "Current plan"}
+                        : std::vector<std::string>{"If the plan ended sooner or later: left, after tax, at", "Current plan"}, lives);
   if (!options.market_check.empty()) {
     page.heading("In bad markets");
     page.list(options.market_check);

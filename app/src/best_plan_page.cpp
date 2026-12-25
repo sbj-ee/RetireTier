@@ -104,6 +104,9 @@ BestPlanPage::BestPlanPage(Hooks hooks, QWidget* parent) : QWidget(parent), hook
   summary_ = new QPushButton(tr("Summary for your accountant…"), this);
   summary_->setObjectName(QStringLiteral("best_plan_summary"));
   summary_->setToolTip(tr("What to do each year, what it assumes and what to ask, to print and go over together."));
+  for (auto* b : {stop_, save_, summary_}) b->setMinimumHeight(38);
+  save_->setMinimumWidth(150);
+  summary_->setMinimumWidth(230);
   for (auto* w : std::initializer_list<QWidget*>{run_, stop_, busy_, save_, summary_}) row->addWidget(w);
   row->addStretch(1);
   layout->addLayout(row);
