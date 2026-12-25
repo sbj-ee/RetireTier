@@ -1,6 +1,8 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
+#include <fstream>
+#include <map>
 #include <stdexcept>
 #include <string>
 
@@ -4063,4 +4065,65 @@ TEST_CASE("plan: guardrails with inflation by year", "[plan][guardrails][inflati
   p.inflation_by_year.clear();
   r = run_plan(p, test::rules_dir());
   CHECK(r.spending_raises > 0);
+}
+
+TEST_CASE("a variant's description is its note", "[plan][variants]") {
+  std::ifstream in(std::string(RETIRETIER_SOURCE_DIR) + "/docs/example-compare.json");
+  auto doc = nlohmann::json::parse(in);
+  doc["description"] = "the base";
+  doc["variants"][1]["description"] = "a note";
+  const auto plans = retiretier::plans_from_json(doc);
+  CHECK(plans[0].note == "the base");
+  CHECK(plans[1].note.empty());
+  CHECK(plans[2].note == "a note");
+  doc["variants"][1]["description"] = 3;
+  CHECK_THROWS_AS(retiretier::plans_from_json(doc), std::invalid_argument);
+}
+
+TEST_CASE("a variant can become the base plan without changing any plan", "[plan][variants]") {
+  using nlohmann::json;
+  // What each plan in a document says, by name.
+  const auto said = [](const json& doc) {
+    std::map<std::string, json> out;
+    json base = doc;
+    for (const char* key : {"name", "description", "variants"}) base.erase(key);
+    out[doc.value("name", std::string("base"))] = base;
+    for (const auto& v : doc["variants"]) {
+      json plan = base;
+      plan.merge_patch(v.value("patch", json::object()));
+      out[v["name"]] = plan;
+    }
+    return out;
+  };
+  for (const char* file : {"example-compare", "example-aca", "example-brokerage", "example-guardrails",
+                           "example-asset-mix", "example-stress"}) {
+    std::ifstream in(std::string(RETIRETIER_SOURCE_DIR) + "/docs/" + file + ".json");
+    const json doc = json::parse(in);
+    for (std::size_t i = 0; i < doc["variants"].size(); ++i) {
+      INFO(file << " variant " << i);
+      const json swapped = retiretier::with_variant_as_base(doc, i);
+      CHECK(swapped["name"] == doc["variants"][i]["name"]);
+      CHECK(swapped["variants"][i]["name"] == doc["name"]);
+      CHECK(said(swapped) == said(doc));
+      CHECK_NOTHROW(retiretier::plans_from_json(swapped));
+      // And back again.
+      CHECK(said(retiretier::with_variant_as_base(swapped, i)) == said(doc));
+    }
+    CHECK_THROWS_AS(retiretier::with_variant_as_base(doc, doc["variants"].size()), std::invalid_argument);
+  }
+
+  // Notes go with their plans; a removed object comes back whole.
+  const json doc = {{"name", "now"},
+                    {"description", "n"},
+                    {"a", {{"x", 1}, {"y", 2}}},
+                    {"variants", {{{"name", "without"}, {"description", "w"}, {"patch", {{"a", nullptr}}}},
+                                  {{"name", "part"}, {"patch", {{"a", {{"x", nullptr}}}}}}}}};
+  const json swapped = retiretier::with_variant_as_base(doc, 0);
+  CHECK(swapped["description"] == "w");
+  CHECK(swapped["variants"][0]["description"] == "n");
+  CHECK(said(swapped) == said(doc));
+  // null in the base can't be written as a patch.
+  json with_null = doc;
+  with_null["a"]["z"] = nullptr;
+  CHECK_THROWS_AS(retiretier::with_variant_as_base(with_null, 0), std::invalid_argument);
 }

@@ -4593,18 +4593,86 @@ std::vector<NamedPlan> plans_from_json(const json& doc) {
   std::vector<NamedPlan> out;
   json base = doc;
   base.erase("variants");
-  out.push_back({doc.value("name", std::string("base")), plan_from_json(base)});
+  // The base's own description has never been checked: ignore other types.
+  const auto note = doc.find("description");
+  out.push_back({doc.value("name", std::string("base")), plan_from_json(base),
+                 note != doc.end() && note->is_string() ? note->get<std::string>() : std::string()});
   if (!doc.contains("variants")) return out;
   for (const auto& v : doc.at("variants")) {
-    check_keys(v, {"name", "patch"}, "variants[]");
+    check_keys(v, {"name", "description", "patch"}, "variants[]");
     const std::string name = v.at("name").get<std::string>();
+    if (v.contains("description") && !v.at("description").is_string()) {
+      throw std::invalid_argument("variant \"" + name + "\": description: expected text");
+    }
     json variant = base;
     variant.merge_patch(v.value("patch", json::object()));
     try {
-      out.push_back({name, plan_from_json(variant)});
+      out.push_back({name, plan_from_json(variant), v.value("description", std::string())});
     } catch (const std::invalid_argument& e) {
       throw std::invalid_argument("variant \"" + name + "\": " + e.what());
     }
+  }
+  return out;
+}
+
+namespace {
+
+// The merge patch that turns `from` into `to` (both objects).
+json merge_patch_between(const json& from, const json& to) {
+  json patch = json::object();
+  for (const auto& [key, value] : from.items()) {
+    if (!to.contains(key)) patch[key] = nullptr;
+  }
+  for (const auto& [key, value] : to.items()) {
+    const auto old = from.find(key);
+    if (old != from.end() && *old == value) continue;
+    patch[key] = old != from.end() && old->is_object() && value.is_object() ? merge_patch_between(*old, value) : value;
+  }
+  return patch;
+}
+
+}  // namespace
+
+json with_variant_as_base(const json& doc, std::size_t index) {
+  if (!doc.contains("variants") || !doc.at("variants").is_array() || index >= doc.at("variants").size()) {
+    throw std::invalid_argument("there is no such variant");
+  }
+  const json& variants = doc.at("variants");
+  // What a plan says, without what only names it.
+  const auto bare = [](json plan) {
+    for (const char* key : {"name", "description", "variants"}) plan.erase(key);
+    return plan;
+  };
+  const json old_base = bare(doc);
+  const auto full = [&](const json& variant) {
+    json plan = old_base;
+    plan.merge_patch(variant.value("patch", json::object()));
+    return bare(std::move(plan));
+  };
+  const auto label = [](json& to, const json& from, const std::string& name) {
+    to["name"] = name;
+    if (from.contains("description")) to["description"] = from.at("description");
+  };
+
+  const json& chosen = variants.at(index);
+  const json new_base = full(chosen);
+  json out = new_base;
+  label(out, chosen, chosen.at("name").get<std::string>());
+  out["variants"] = json::array();
+  for (std::size_t i = 0; i < variants.size(); ++i) {
+    const json& from = i == index ? doc : variants.at(i);
+    const std::string name = i == index ? doc.value("name", std::string("base")) : from.at("name").get<std::string>();
+    const json wanted = i == index ? old_base : full(from);
+    json variant = json::object();
+    label(variant, from, name);
+    variant["patch"] = merge_patch_between(new_base, wanted);
+    // A merge patch can't set null: say so rather than change a plan.
+    json check = new_base;
+    check.merge_patch(variant["patch"]);
+    if (check != wanted) {
+      throw std::invalid_argument("\"" + name + "\" has a field set to null, which can't be written as a variant");
+    }
+    out["variants"].push_back(std::move(variant));
   }
   return out;
 }
