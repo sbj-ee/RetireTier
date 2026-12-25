@@ -6,6 +6,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **User guide and glossary (desktop app).** **Help > User Guide** (F1) and **Help > Glossary** open help that is built into the app and works offline, with a search box.
+
+### Changed
+
+- **Year by year keeps the year in view (desktop app)** when the table scrolls sideways, and leaves out columns with nothing in any year. A line above the table names them, with a link to show them.
+- **Strategy search and Stress test start with a Run button (desktop app)** and a short explanation. Once run, they run again on each save until you turn that off.
+
 ## [0.28.0] - 2026-12-25
 
 ### Added

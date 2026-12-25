@@ -35,6 +35,10 @@ class YearTableModel : public QAbstractTableModel {
   std::optional<MetricKey> metric_for_column(int column) const;
   int column_for_metric(MetricKey metric) const;
 
+  // Nothing to see in any year: $0 throughout, or no text. Never the total
+  // tax, nor IRMAA while a year's is unknown.
+  bool empty_column(int column) const;
+
   // Column of a header, or -1 (for tests and callers).
   int column(const QString& header) const;
 

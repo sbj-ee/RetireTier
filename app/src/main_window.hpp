@@ -44,6 +44,8 @@ class QToolButton;
 
 namespace retiretier::app {
 
+class HelpDialog;
+
 // Shows the plans in one file: a summary, the years and the strategies
 // compared. Reruns whenever the file is saved; an error in the file shows
 // above the last good results.
@@ -198,6 +200,7 @@ class MainWindow : public QMainWindow {
   void new_plan_dialog();
   void my_plans_dialog();
   void snapshots_dialog();
+  void show_help(const QString& page);
   void remember_opened(const QString& path);  // as the last plan, and in My Plans
   void save_as();
   void save_encrypted_dialog();
@@ -228,6 +231,7 @@ class MainWindow : public QMainWindow {
   void show_selection();
   void fill_summary(const Plan& plan, const PlanResult& r);
   void fill_summary_best();
+  void hide_empty_year_columns();
   void fill_charts(const Plan& plan, const PlanResult& r);
   void fill_scenario_compare();
   void rebuild_variant_toggles();
@@ -240,6 +244,7 @@ class MainWindow : public QMainWindow {
   bool fitted_once_ = false;
   PlanSession session_;
   PlanLibrary library_;
+  HelpDialog* help_ = nullptr;  // made when first asked for
   QAction* snapshots_action_ = nullptr;
   QLabel* summary_own_note_ = nullptr;  // the user's note about the plan on show
   std::shared_ptr<const SessionResult> result_;
@@ -275,6 +280,8 @@ class MainWindow : public QMainWindow {
   QPushButton* sankey_next_btn_ = nullptr;
   QLabel* sankey_note_ = nullptr;
   QCheckBox* search_toggle_ = nullptr;
+  QWidget *search_toggle_row_ = nullptr, *search_start_ = nullptr;  // shown while on / while off
+  QWidget *stress_toggle_row_ = nullptr, *stress_start_ = nullptr;
   QLabel* search_summary_ = nullptr;
   QTableView* search_view_ = nullptr;
   QSortFilterProxyModel* search_sorted_ = nullptr;
@@ -329,6 +336,8 @@ class MainWindow : public QMainWindow {
   QAction* theme_dark_action_ = nullptr;
   ReferencesView* references_view_ = nullptr;
   QTableView* years_view_ = nullptr;
+  QLabel* years_hidden_ = nullptr;  // which columns are not shown
+  bool show_empty_columns_ = false;
   QPointer<ExplainDialog> active_explain_dialog_;
   QString loaded_catalog_rules_dir_;
   CitationCatalog citation_catalog_;

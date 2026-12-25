@@ -10,6 +10,7 @@ add_library(retiretier-app-lib STATIC
   src/sankey_chart.cpp
   src/chart.cpp
   src/format.cpp
+  src/help_dialog.cpp
   src/labels.cpp
   src/models.cpp
   src/new_plan_dialog.cpp
@@ -39,6 +40,19 @@ retiretier_set_warnings(retiretier-app-lib)
 # The plan "Try an example" copies, so it works wherever the app is installed.
 qt_add_resources(retiretier-app-lib examples PREFIX /examples BASE ${PROJECT_SOURCE_DIR}/docs
   FILES ${PROJECT_SOURCE_DIR}/docs/example-compare.json)
+# Help, readable offline: the guide, the glossary and the docs they link to.
+qt_add_resources(retiretier-app-lib help PREFIX /docs BASE ${PROJECT_SOURCE_DIR}/docs FILES
+  ${PROJECT_SOURCE_DIR}/docs/guide.md
+  ${PROJECT_SOURCE_DIR}/docs/glossary.md
+  ${PROJECT_SOURCE_DIR}/docs/desktop.md
+  ${PROJECT_SOURCE_DIR}/docs/social-security.md
+  ${PROJECT_SOURCE_DIR}/docs/aca.md
+  ${PROJECT_SOURCE_DIR}/docs/strategy-search.md
+  ${PROJECT_SOURCE_DIR}/docs/stress-test.md
+  ${PROJECT_SOURCE_DIR}/docs/encryption.md
+  ${PROJECT_SOURCE_DIR}/docs/plan-format.md
+  ${PROJECT_SOURCE_DIR}/docs/report.md
+)
 
 if(APPLE AND RETIRETIER_MACOS_BUNDLE)
   configure_file(macos/Info.plist.in ${CMAKE_CURRENT_BINARY_DIR}/Info.plist @ONLY)
