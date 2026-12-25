@@ -32,6 +32,7 @@
 //     tables for one run ("1966-1995" or "#17"). See docs/stress-test.md.
 // "tax" uses the rate schedule for the rules file's own jurisdiction
 // (federal or Wisconsin). Negative taxable income is an error.
+#include <ctime>
 #include <algorithm>
 #include <cctype>
 #include <fstream>
@@ -46,6 +47,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "retiretier/best_plan_report.hpp"
 #include "retiretier/claiming.hpp"
 #include "retiretier/real_dollars.hpp"
 #include "retiretier/strategy_search.hpp"
@@ -300,6 +302,9 @@ int usage() {
                "  retiretier-cli claiming <rules-dir> <plan.json> [--ages A,B,...] [--horizons Y,Y,...]\n"
                "                        [--survivor-ages A,B,...]\n"
                "                        [--threads N] [--real]\n"
+               "  retiretier-cli best <rules-dir> <plan.json> [-o <summary.html>] [--returns <returns.json> --stocks 0.6] [--try-all N] [--threads N] [--nominal]\n"
+               "    Social Security ages, conversions and withdrawals searched together; -o writes a\n"
+               "    summary to go over with an accountant.\n"
                "  retiretier-cli search <rules-dir> <plan.json> [--fill-rates none,0.12,...] [--irmaa none,0,...]\n"
                "                      [--aca none,400] [--limit-withdrawals no,yes]\n"
                "                      [--orders brokerage_first,traditional_first]\n"
@@ -681,6 +686,45 @@ void print_claiming(const retiretier::Plan& plan, const retiretier::ClaimingSpec
   }
   std::cout << "\nSocial Security and tax are totals to the end of each year, in "
             << (spec.inflation ? std::to_string(plan.start_year) + " dollars" : std::string("nominal dollars")) << ".\n";
+}
+
+// The best plan found: what to do, what it is worth, and other ways.
+void print_best(const retiretier::Plan& plan, const retiretier::BestPlanSpec& spec, const retiretier::BestPlanResult& r,
+                retiretier::RulesCache& rules) {
+  using retiretier::dollar_text;
+  std::cout << "best plan " << plan.start_year << "-" << plan.end_year << ": " << r.tried << " combinations tried"
+            << (r.tried_all ? " (all)" : " (not all: the best found)") << ", "
+            << (spec.inflation ? std::to_string(plan.start_year) + " dollars" : std::string("nominal dollars")) << '\n';
+  for (const auto& caution : retiretier::best_plan_cautions(plan, r)) std::cout << "  note: " << caution << '\n';
+  const auto figures = [&](const retiretier::BestPlanRun& run) {
+    std::string s = dollar_text(run.measures.value) + " left after tax, " + dollar_text(run.measures.tax) + " lifetime tax";
+    if (run.measures.unfunded != retiretier::Money{}) s += ", " + dollar_text(run.measures.unfunded) + " of spending not covered";
+    return s;
+  };
+  std::cout << "\nthe plan as written: " << figures(r.as_written) << '\n';
+  if (!r.improves) {
+    std::cout << "nothing tried does better\n";
+  } else {
+    std::cout << "best:                " << figures(r.best) << '\n';
+    for (const auto& step : retiretier::choice_steps(plan, r.best.choice, rules)) std::cout << "  - " << step << '\n';
+    if (!r.parts.empty()) std::cout << "\nwhat each part is worth (less with that part as the plan has it)\n";
+    for (const auto& p : r.parts) {
+      std::cout << "  " << std::left << std::setw(22) << retiretier::part_name(p.what) << std::right << std::setw(12)
+                << dollar_text(p.worth);
+      if (p.unfunded != retiretier::Money{}) std::cout << "  and " << dollar_text(p.unfunded) << " of spending not covered";
+      std::cout << '\n';
+    }
+  }
+  std::cout << "\nif the plan ended sooner or later (after tax)\n  " << std::left << std::setw(22) << "end of" << std::right
+            << std::setw(14) << "as written" << std::setw(14) << "best" << '\n';
+  for (std::size_t k = 0; k < std::min(r.as_written.horizons.size(), r.best.horizons.size()); ++k) {
+    std::cout << "  " << std::left << std::setw(22) << r.best.horizons[k].year << std::right << std::setw(14)
+              << dollar_text(r.as_written.horizons[k].value) << std::setw(14) << dollar_text(r.best.horizons[k].value) << '\n';
+  }
+  for (const auto& a : r.alternatives) {
+    std::cout << "\nanother way: " << figures(a) << "; what differs:\n";
+    for (const auto& step : retiretier::different_steps(plan, a.choice, r.best.choice, rules)) std::cout << "  - " << step << '\n';
+  }
 }
 
 // The year-by-year table for one plan run.
@@ -1190,7 +1234,7 @@ int main(int argc, char** argv) {
       return 0;
     }
     PassphraseSource pass_source;
-    if (args[0] == "plan" || args[0] == "compare" || args[0] == "stress" || args[0] == "claiming" ||
+    if (args[0] == "plan" || args[0] == "compare" || args[0] == "stress" || args[0] == "claiming" || args[0] == "best" ||
         args[0] == "search" || args[0] == "report" || args[0] == "encrypt" || args[0] == "decrypt" ||
         args[0] == "passwd" || args[0] == "change-passphrase" || args[0] == "backup" ||
         args[0] == "decrypt-export" || args[0] == "keychain") {
@@ -1716,6 +1760,65 @@ int main(int argc, char** argv) {
       }
       const auto& rules_set = cache.get("us-federal", plan.start_year, plan.rules_growth);
       print_claiming(plan, spec, result, survivor, retiretier::Rules::untraced(rules_set));
+      return 0;
+    }
+    if (args[0] == "best" && args.size() >= 3) {
+      const auto plans = retiretier::plans_from_json(load_plan_doc(args[2], pass_source));
+      const retiretier::Plan& plan = plans[0].plan;
+      retiretier::BestPlanSpec spec;
+      std::optional<std::string> out_path, returns_path;
+      retiretier::StressSpec market;
+      bool have_stocks = false;
+      bool nominal = false;
+      for (std::size_t i = 3; i < args.size(); i += 2) {
+        if (args[i] == "--nominal") {
+          nominal = true;
+          --i;  // takes no value
+          continue;
+        }
+        if (i + 1 >= args.size()) return usage();
+        if (args[i] == "-o") {
+          out_path = args[i + 1];
+        } else if (args[i] == "--returns") {
+          returns_path = args[i + 1];
+        } else if (args[i] == "--stocks") {
+          market.stock_share = retiretier::Decimal::parse(args[i + 1]);
+          have_stocks = true;
+        } else if (args[i] == "--try-all") {
+          spec.try_all = std::stoul(args[i + 1]);
+        } else if (args[i] == "--threads") {
+          spec.threads = static_cast<unsigned>(std::stoul(args[i + 1]));
+        } else {
+          return usage();
+        }
+      }
+      const retiretier::Decimal inflation = retiretier::plan_inflation(plan);
+      if (!nominal && !inflation.is_zero()) spec.inflation = inflation;
+      retiretier::RulesCache cache(args[1]);
+      if (returns_path.has_value() != have_stocks) {
+        throw std::invalid_argument("--returns and --stocks go together: the market history and the share in stocks");
+      }
+      const auto result = retiretier::find_best_plan(plan, spec, cache);
+      print_best(plan, spec, result, cache);
+      std::vector<std::string> markets;
+      if (returns_path && result.improves) {
+        market.inflation = inflation.is_zero() ? retiretier::Decimal::parse("0.025") : inflation;
+        market.threads = spec.threads;
+        markets = retiretier::market_check(plan, result, retiretier::load_return_history(*returns_path), market, args[1]);
+        std::cout << "\nin bad markets\n";
+        for (const auto& m : markets) std::cout << "  - " << m << '\n';
+      }
+      if (plans.size() > 1) std::cout << "\nnote: searched the base plan; its variants were not used\n";
+      if (out_path) {
+        const std::time_t now = std::time(nullptr);
+        char date[32] = "";
+        std::strftime(date, sizeof date, "%Y-%m-%d", std::localtime(&now));
+        std::ofstream file(*out_path, std::ios::binary);
+        file << retiretier::accountant_summary_html(plan, result, {plans[0].name, date, spec.inflation, markets}, cache);
+        file.close();
+        if (!file) throw std::runtime_error("cannot write " + *out_path);
+        std::cout << "\nwrote " << *out_path << "; it holds names and amounts from the plan\n";
+      }
       return 0;
     }
     if (args[0] == "search" && args.size() >= 3) {

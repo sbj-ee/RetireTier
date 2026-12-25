@@ -67,6 +67,9 @@ if(RETIRETIER_BUILD_CLI)
   set_tests_properties(cli:tax-wisconsin-single PROPERTIES PASS_REGULAR_EXPRESSION "tax 528.85")
 
   # resolve: a published year loads as is; a later year is projected.
+  add_test(NAME cli:best COMMAND retiretier-cli best ${PROJECT_SOURCE_DIR}/rules
+    ${CMAKE_CURRENT_SOURCE_DIR}/data/best-plan.json)
+  set_tests_properties(cli:best PROPERTIES PASS_REGULAR_EXPRESSION "Lee claims Social Security at")
   add_test(NAME cli:resolve-published COMMAND retiretier-cli resolve ${PROJECT_SOURCE_DIR}/rules us-federal 2027)
   set_tests_properties(cli:resolve-published PROPERTIES PASS_REGULAR_EXPRESSION "us-federal 2027: published")
   add_test(NAME cli:resolve-projected COMMAND retiretier-cli resolve ${PROJECT_SOURCE_DIR}/rules us-federal 2029

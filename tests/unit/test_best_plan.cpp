@@ -3,6 +3,7 @@
 
 #include "../test_support.hpp"
 #include "retiretier/best_plan.hpp"
+#include "retiretier/best_plan_report.hpp"
 
 using namespace retiretier;
 using Catch::Matchers::ContainsSubstring;
@@ -24,6 +25,15 @@ nlohmann::json couple() {
     "investment_return": "0.05", "ss_cola": "0.025", "spending": "70000", "cash_balance": "150000",
     "ending_traditional_tax_rate": "0.22"
   })");
+}
+
+// Shorter, with only Lee's age to choose: quicker where that's enough.
+nlohmann::json one_to_claim() {
+  auto doc = couple();
+  doc["end_year"] = 2034;
+  doc["people"][0]["birth_date"] = "1958-04-15";
+  doc["people"][0]["social_security_claim_age"] = "65";
+  return doc;
 }
 
 BestPlanSpec small() {
@@ -129,9 +139,7 @@ TEST_CASE("best plan: what stays as it is", "[best_plan]") {
   }
   CHECK(find_best_plan(plan_from_json(doc), small(), cache).best.choice.claim_ages.empty());
 
-  doc = couple();
-  doc["people"][0]["birth_date"] = "1958-04-15";
-  doc["people"][0]["social_security_claim_age"] = "65";
+  doc = one_to_claim();
   const auto r = find_best_plan(plan_from_json(doc), small(), cache);
   CHECK(r.best.choice.claim_ages[0] == AgeYM{65, 0});
 
@@ -148,7 +156,8 @@ TEST_CASE("best plan: what stays as it is", "[best_plan]") {
 
 TEST_CASE("best plan: a survivor's two benefits", "[best_plan][survivor]") {
   RulesCache cache(test::rules_dir());
-  const auto doc = test::read_json(test::source_dir() / "docs/example-widowed.json");
+  auto doc = test::read_json(test::source_dir() / "docs/example-widowed.json");
+  doc["end_year"] = 2036;
   BestPlanSpec spec = small();
   const auto r = find_best_plan(plan_from_json(doc), spec, cache);
   REQUIRE(r.best.choice.survivor_age);
@@ -156,4 +165,70 @@ TEST_CASE("best plan: a survivor's two benefits", "[best_plan][survivor]") {
   auto patched = doc;
   patched.merge_patch(choice_patch(doc, r.best.choice));
   CHECK(run_plan(plan_from_json(patched), cache).ending_after_tax == r.best_result.ending_after_tax);
+}
+
+TEST_CASE("best plan: in words", "[best_plan][report]") {
+  RulesCache cache(test::rules_dir());
+  CHECK(dollar_text(Money::parse("1234567.50")) == "$1,234,568");
+  CHECK(dollar_text(Money::parse("-999.49")) == "-$999");
+  CHECK(dollar_text(Money::parse("-0.20")) == "$0");
+
+  auto doc = couple();
+  doc["people"][0]["name"] = "Pat <b>";
+  const Plan plan = plan_from_json(doc);
+  PlanChoice c;
+  c.strategy.fill_rate = Decimal::parse("0.12");
+  c.strategy.window = {"until RMDs", 2027, 2033};
+  c.strategy.max_irmaa_tier = 0;
+  c.strategy.limit_withdrawals = true;
+  c.claim_ages = {{70, 0}, {62, 1}};
+  const auto steps = choice_steps(plan, c, cache);
+  REQUIRE(steps.size() == 4);
+  CHECK(steps[0] == "Pat <b> claims Social Security at 70, from April 2032.");
+  CHECK(steps[1] == "Lee claims Social Security at 62 and 1 month, from October 2026.");
+  CHECK(steps[2] == "Each year from 2027 to 2033, convert traditional money to Roth up to the top of the 12% federal tax "
+                    "bracket, staying below the income where Medicare premiums go up (IRMAA).");
+  CHECK_THAT(steps[3], ContainsSubstring("using Roth money for the rest"));
+  PlanChoice other = c;
+  other.claim_ages[0] = {69, 0};
+  const auto differs = different_steps(plan, other, c, cache);
+  REQUIRE(differs.size() == 1);
+  CHECK_THAT(differs[0], ContainsSubstring("at 69"));
+
+  auto short_doc = one_to_claim();
+  short_doc["people"][0]["name"] = "Pat <b>";
+  const Plan brief = plan_from_json(short_doc);
+  const auto r = find_best_plan(brief, small(), cache);
+  // Lee is 70 when this plan ends.
+  const auto cautions = best_plan_cautions(brief, r);
+  REQUIRE(cautions.size() == 1);
+  CHECK_THAT(cautions[0], ContainsSubstring("ends when Lee is 70"));
+
+  AccountantSummaryOptions options;
+  options.date = "January 2, 2026";
+  options.market_check = {"Checked & fine."};
+  const std::string html = accountant_summary_html(brief, r, options, cache);
+  CHECK_THAT(html, ContainsSubstring("Pat &lt;b&gt;"));
+  CHECK_THAT(html, !ContainsSubstring("Pat <b>"));
+  CHECK_THAT(html, ContainsSubstring("Checked &amp; fine."));
+  CHECK_THAT(html, ContainsSubstring("Form 8606"));
+  CHECK_THAT(html, !ContainsSubstring("<script"));
+  // What to convert in the first year, as the plan has it.
+  Money first;
+  for (const auto& p : r.best_result.years.front().people) first += p.conversion;
+  CHECK_THAT(html, ContainsSubstring(dollar_text(first)));
+}
+
+TEST_CASE("best plan: in past markets", "[best_plan][stress]") {
+  RulesCache cache(test::rules_dir());
+  const Plan plan = plan_from_json(one_to_claim());
+  const auto r = find_best_plan(plan, small(), cache);
+  StressSpec spec;
+  spec.stock_share = Decimal::parse("0.6");
+  spec.inflation = Decimal::parse("0.025");
+  const auto history = load_return_history(test::source_dir() / "data/returns/us-annual.json");
+  const auto says = market_check(plan, r, history, spec, test::rules_dir());
+  REQUIRE(says.size() >= 4);
+  CHECK_THAT(says[0], ContainsSubstring("60% in stocks"));
+  CHECK_THAT(says[1], ContainsSubstring("covers all the spending in"));
 }

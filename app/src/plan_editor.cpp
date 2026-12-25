@@ -1,5 +1,6 @@
 #include "plan_editor.hpp"
 
+#include <QCryptographicHash>
 #include <QWidgetAction>
 #include <QSet>
 #include <QPixmap>
@@ -3162,6 +3163,33 @@ int PlanEditor::selected_variant() const { return variant_list_ ? variant_list_-
 void PlanEditor::select_variant(int index) {
   if (!variant_list_ || index < 0 || index >= variant_list_->count()) return;
   variant_list_->setCurrentRow(index);
+}
+
+QString PlanEditor::add_choice_variant(const QString& name, const PlanChoice& choice) {
+  if (!text_ || is_dirty()) return {};
+  QStringList used;
+  if (const auto it = text_->value().find("variants"); it != text_->value().end() && it->is_array()) {
+    for (const auto& v : *it) {
+      if (v.is_object() && v.contains("name") && v["name"].is_string()) {
+        used << QString::fromStdString(v["name"].get<std::string>());
+      }
+    }
+  }
+  QString free = name;
+  for (int n = 2; used.contains(free, Qt::CaseInsensitive); ++n) free = QStringLiteral("%1 %2").arg(name).arg(n);
+  try {
+    return add_variant(free, choice_patch(text_->value(), choice)) ? free : QString();
+  } catch (const std::exception& e) {
+    show_message(tr("Not saved: %1").arg(QString::fromUtf8(e.what())), true);
+    return {};
+  }
+}
+
+QByteArray PlanEditor::base_fingerprint() const {
+  if (!text_ || !text_->value().is_object()) return {};
+  json base = text_->value();
+  base.erase("variants");
+  return QCryptographicHash::hash(QByteArray::fromStdString(base.dump()), QCryptographicHash::Sha256);
 }
 
 bool PlanEditor::add_variant(const QString& name, const json& patch) {

@@ -45,7 +45,7 @@ struct BestPlanSpec {
   // With this many combinations or fewer, every one is tried. With more, the
   // search tries every strategy at a spread of claiming ages, then every
   // claiming age with the leading strategies, and so on until neither helps.
-  std::size_t try_all = 3000;
+  std::size_t try_all = 10000;
   unsigned threads = 0;  // 0: hardware concurrency
   std::optional<Decimal> inflation;  // figures in start-year dollars at this inflation
   // Read and written while running, from any thread.

@@ -138,6 +138,13 @@ The status bar shows the folder in use.
   The year stays in view when the table scrolls sideways, and columns with
   nothing in any year are left out; a line above the table names them, with a
   link to show them.
+- **Best plan** (or **Find my best plan** on the toolbar): searches Social
+  Security ages, conversions and withdrawals together for the base plan, and
+  says what the best found does and is worth. It runs only when asked; stop it
+  at any time. A result is marked out of date when the plan changes. Save it as
+  a variant, or open a summary for your accountant to print. With encrypted-only
+  exports set, the summary can be read but not printed. See
+  [best-plan.md](best-plan.md).
 - **Strategies compared**: the base plan and every variant, side by side:
   tax, unfunded spending, ending balances and ending value.
 - **Strategy search**: choose **Run strategy search** to run the base plan with every

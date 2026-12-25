@@ -12,6 +12,7 @@
 #include <nlohmann/json.hpp>
 
 #include "plan_needs.hpp"
+#include "retiretier/best_plan.hpp"
 #include "retiretier/crypto.hpp"
 #include "retiretier/json_text.hpp"
 
@@ -143,6 +144,11 @@ class PlanEditor : public QWidget {
   int selected_variant() const;
   void select_variant(int index);
   bool add_variant(const QString& name, const nlohmann::json& patch = nlohmann::json::object());
+  // The choice as a variant of the base plan, under `name` or the first free
+  // "name 2", "name 3"...: the name it got, or empty if it wasn't saved.
+  QString add_choice_variant(const QString& name, const PlanChoice& choice);
+  // Changes when the base plan does, and not when only its variants do.
+  QByteArray base_fingerprint() const;
   bool duplicate_variant(int index);
   bool remove_variant(int index);
   bool rename_variant(int index, const QString& name);
