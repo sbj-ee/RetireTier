@@ -264,6 +264,14 @@ amount.
   plan's results stay the same, and one Undo puts it back. A variant's
   **Notes**, like the plan's, show on the Summary when it is the plan on show.
 
+Each section shows its common fields. **More options** at its end opens the
+rest; hover it to see which they are. A rarer field shows by itself when the
+plan sets it, or when something you entered needs it.
+
+Amounts show as $900,000 and dates as 09/05/1961. Type `900000` or
+`1961-09-05` if you like; the file keeps those plain forms. The calendar in a
+date field picks a date.
+
 **Form SSA-44 override years** (on **Plan**) lists the plan years in which a
 life-changing event lets IRMAA use that year's own MAGI. Type a year and
 choose **Add year**; select a year and choose **Remove year**. Removing the

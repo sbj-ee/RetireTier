@@ -1,3 +1,4 @@
+#include <QDate>
 #include <QTableView>
 #include <QRegularExpression>
 #include <QHeaderView>
@@ -817,6 +818,86 @@ class AppTest : public QObject {
     QVERIFY(d.show_page(QStringLiteral("glossary.md")));
     for (const char* term : {"IRMAA", "MAGI", "QCD", "PIA", "RMD"}) QVERIFY2(d.find(QLatin1String(term)), term);
     QVERIFY(!d.find(QStringLiteral("zebra")));
+  }
+
+  void amounts_and_dates_read_as_people_write_them() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("p.json"));
+    write(path, read(kSource + QStringLiteral("/docs/example-compare.json")));
+    PlanEditor e;
+    e.load(path);
+    auto* spending = e.findChild<QLineEdit*>(QStringLiteral("spending"));
+    auto* birth = e.findChild<QLineEdit*>(QStringLiteral("people/0/birth_date"));
+    QVERIFY(spending && birth);
+    QCOMPARE(spending->text(), QStringLiteral("$100,000"));
+    QCOMPARE(e.field_text(QStringLiteral("spending")), QStringLiteral("100000"));
+    QVERIFY(!e.is_dirty());
+    const std::string born = read(path)["people"][0]["birth_date"];
+    QCOMPARE(e.field_text(QStringLiteral("people/0/birth_date")), QString::fromStdString(born));
+    QCOMPARE(birth->text(),
+             QDate::fromString(QString::fromStdString(born), Qt::ISODate).toString(QStringLiteral("MM/dd/yyyy")));
+
+    // Any way of typing the same amount changes nothing, and is tidied.
+    const auto file = [&] {
+      QFile f(path);
+      return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+    };
+    const QByteArray before = file();
+    for (const char* same : {"100000", "$100000", "100,000", " $100,000.00 "}) {
+      QVERIFY(!e.edit(QStringLiteral("spending"), QLatin1String(same)));
+      QCOMPARE(spending->text(), QStringLiteral("$100,000"));
+      QVERIFY(!e.is_dirty());
+    }
+    QCOMPARE(file(), before);
+    QVERIFY(e.edit(QStringLiteral("spending"), QStringLiteral("$1,234,567.5")));
+    QCOMPARE(read(path)["spending"].get<std::string>(), std::string("1234567.50"));
+    QCOMPARE(spending->text(), QStringLiteral("$1,234,567.50"));
+    // The file keeps dates as it always has.
+    QVERIFY(e.edit(QStringLiteral("people/0/birth_date"), QStringLiteral("9/5/1961")));
+    QCOMPARE(read(path)["people"][0]["birth_date"].get<std::string>(), std::string("1961-09-05"));
+    QCOMPARE(birth->text(), QStringLiteral("09/05/1961"));
+    QVERIFY(!e.edit(QStringLiteral("people/0/birth_date"), QStringLiteral("02/30/1961")));
+    QCOMPARE(read(path)["people"][0]["birth_date"].get<std::string>(), std::string("1961-09-05"));
+  }
+
+  void rare_fields_wait_behind_more_options_unless_in_use() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("p.json"));
+    auto doc = read(kSource + QStringLiteral("/docs/example-compare.json"));
+    doc["people"][0]["rmd_applicable_age"] = 75;
+    write(path, doc);
+    PlanEditor e;
+    e.load(path);
+    const auto hidden = [&](const char* key) { return e.findChild<QWidget*>(QLatin1String(key))->isHidden(); };
+    QVERIFY(!hidden("people/0/traditional_balance") && !hidden("spending"));
+    QVERIFY(!hidden("people/0/rmd_applicable_age"));  // the plan sets it
+    QVERIFY(hidden("people/1/rmd_applicable_age"));
+    QVERIFY(hidden("people/0/blind"));
+
+    // The button names what it hides, and opens its own section only.
+    auto* box = qobject_cast<QGroupBox*>(e.findChild<QWidget*>(QStringLiteral("people/0/blind"))->parentWidget());
+    QVERIFY(box);
+    auto* more = box->findChild<QPushButton*>(QStringLiteral("more_options"));
+    QVERIFY(more && more->text().startsWith(QStringLiteral("More options (")));
+    QVERIFY(more->toolTip().contains(QStringLiteral("Blind")));
+    more->click();
+    QVERIFY(!hidden("people/0/blind") && hidden("people/1/blind"));
+    more->click();
+    QVERIFY(hidden("people/0/blind"));
+
+    // Set from elsewhere, it shows; every field can still be edited.
+    QVERIFY(e.edit(QStringLiteral("people/1/qcd_annual"), QStringLiteral("5000")));
+    QVERIFY(!hidden("people/1/qcd_annual"));
+    // Something typed needs it: married filing separately asks about the spouse.
+    QVERIFY(hidden("lived_with_spouse"));
+    doc["people"].erase(1);
+    doc["filing_status"] = "single";
+    const QString alone = dir.filePath(QStringLiteral("alone.json"));
+    write(alone, doc);
+    e.load(alone);
+    QVERIFY(hidden("lived_with_spouse"));
+    QVERIFY(e.edit(QStringLiteral("filing_status"), QStringLiteral("mfs")));
+    QVERIFY(!hidden("lived_with_spouse"));
   }
 
   void example_opens_as_an_editable_copy_and_best_link_switches() {
@@ -2122,7 +2203,7 @@ class AppTest : public QObject {
     // Revert restores the saved value and clears dirty state.
     e->revert_pending();
     QVERIFY(!e->is_dirty());
-    QCOMPARE(spending_edit->text(), QStringLiteral("70000"));
+    QCOMPARE(spending_edit->text(), QStringLiteral("$70,000"));
     QVERIFY(!w.windowTitle().contains(QLatin1Char('*')));
 
     // Uncommitted edit committed via commit_pending (File > Save) saves and recalculates.
@@ -2644,7 +2725,7 @@ class AppTest : public QObject {
     QVERIFY(e->is_dirty());
     e->revert_pending();
     QVERIFY(!e->is_dirty());
-    QCOMPARE(wages->text(), QStringLiteral("90000"));
+    QCOMPARE(wages->text(), QStringLiteral("$90,000"));
     QCOMPARE(file(), saved);
 
     // The second person: a Medicare start year and month instead.

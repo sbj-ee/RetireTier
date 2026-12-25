@@ -4,6 +4,7 @@
 #include <QStringList>
 #include <QWidget>
 #include <map>
+#include <set>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -57,7 +58,7 @@ class PlanEditor : public QWidget {
   // scripting; key is the field's path, e.g. "spending", "people/0/roth_balance",
   // "recurring_income/pensions_annuities", "brokerage/balance".
   bool edit(const QString& key, const QString& text);
-  QString field_text(const QString& key) const;
+  QString field_text(const QString& key) const;  // as the file has it: 900000, not $900,000
   bool has_field(const QString& key) const;
 
   // Fields marked as still needed before the held edits can be saved.
@@ -194,6 +195,17 @@ class PlanEditor : public QWidget {
     int plan_year = 0;
     QLabel* label = nullptr;
     QString label_text, placeholder;  // as built, before any "required" mark
+    QWidget* row = nullptr;           // the widget, or what holds it and its "By year..." button
+    bool rare = false;                // behind "More options" unless it is in use
+    bool needed = false;              // marked: something in the plan needs it
+    bool seen = false;                // was in use since the form was built, so it stays
+  };
+
+  // A section with rare fields, and its "More options" button.
+  struct Section {
+    QWidget* box = nullptr;
+    QPushButton* more = nullptr;
+    QString title;
   };
 
   struct VariantField {
@@ -206,6 +218,9 @@ class PlanEditor : public QWidget {
   };
 
   void build();
+  void pick_date(QLineEdit* line, std::size_t index);
+  void build_more_options();   // after every field is made
+  void update_more_options();  // which rare fields show, and what the buttons say
   void build_plan_tab(QVBoxLayout* layout);
   void build_people_tab(QVBoxLayout* layout);
   void build_income_tab(QVBoxLayout* layout);
@@ -274,6 +289,8 @@ class PlanEditor : public QWidget {
   std::unique_ptr<JsonText> text_;
   std::vector<Field> fields_;
   std::vector<VariantField> variant_fields_;
+  std::vector<Section> sections_;
+  std::set<QString> open_sections_;  // by title: stays open when the form is built again
   std::vector<std::string> undo_, redo_;
   // Edits kept in the form until the fields they need are filled in: what
   // was typed or chosen, by field. The variant's are the selected one's.
