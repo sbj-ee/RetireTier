@@ -17,6 +17,7 @@
 
 #include "labels.hpp"
 #include "plan_editor.hpp"
+#include "plan_library.hpp"
 #include "retiretier/plan.hpp"
 
 namespace retiretier::app {
@@ -79,6 +80,9 @@ NewPlanDialog::NewPlanDialog(const QDate& today, bool must_encrypt, QWidget* par
   auto* household = new QGroupBox(tr("Household"), body);
   auto* form = new QFormLayout(household);
   form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+  name_ = line(QStringLiteral("new_name"), {}, tr("What to call this plan. My Plans lists it by this name."));
+  name_->setText(tr("My plan"));
+  form->addRow(tr("Plan name"), name_);
   status_ = new QComboBox(household);
   status_->setObjectName(QStringLiteral("new_status"));
   status_->setToolTip(tr("How you file your federal tax return."));
@@ -172,9 +176,9 @@ NewPlanDialog::NewPlanDialog(const QDate& today, bool must_encrypt, QWidget* par
   outer->addWidget(error_);
 
   auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
-  buttons->button(QDialogButtonBox::Ok)->setText(tr("Create plan…"));
+  buttons->button(QDialogButtonBox::Ok)->setText(tr("Create plan"));
   buttons->button(QDialogButtonBox::Ok)->setMinimumWidth(130);  // its bold text is wider than the hint
-  buttons->button(QDialogButtonBox::Ok)->setToolTip(tr("Choose where to save the plan, then see its results."));
+  buttons->button(QDialogButtonBox::Ok)->setToolTip(tr("Save the plan in your plans folder and see its results."));
   connect(buttons, &QDialogButtonBox::accepted, this, &NewPlanDialog::accept);
   connect(buttons, &QDialogButtonBox::rejected, this, &NewPlanDialog::reject);
   outer->addWidget(buttons);
@@ -185,6 +189,13 @@ NewPlanDialog::NewPlanDialog(const QDate& today, bool must_encrypt, QWidget* par
 }
 
 bool NewPlanDialog::joint() const { return status_->currentData().toString() == QLatin1String("mfj"); }
+
+QString NewPlanDialog::plan_name() const { return name_->text().trimmed(); }
+
+void NewPlanDialog::set_error(const QString& message) {
+  error_->setText(message);
+  error_->show();
+}
 
 bool NewPlanDialog::encrypt() const { return encrypt_->isChecked(); }
 
@@ -200,13 +211,14 @@ std::optional<nlohmann::json> NewPlanDialog::plan(QString* error) const {
     if (error) *error = message;
     return std::nullopt;
   };
+  if (const QString problem = PlanLibrary::name_problem(name_->text()); !problem.isEmpty()) return fail(problem);
   const auto first = typed_whole(first_year_->text());
   if (!first || *first < 2025 || *first > 2100) return fail(tr("First year: a year like 2027."));
   const auto age = typed_whole(last_age_->text());
   if (!age || *age < 50 || *age > 120) return fail(tr("Plan to age: an age from 50 to 120."));
 
   nlohmann::json doc;
-  doc["name"] = "my plan";
+  doc["name"] = plan_name().toStdString();
   doc["start_year"] = *first;
   doc["filing_status"] = status_->currentData().toString().toStdString();
   if (!state_->currentData().toString().isEmpty()) doc["state"] = state_->currentData().toString().toStdString();
@@ -286,8 +298,7 @@ std::optional<nlohmann::json> NewPlanDialog::plan(QString* error) const {
 void NewPlanDialog::accept() {
   QString error;
   if (!plan(&error)) {
-    error_->setText(error);
-    error_->show();
+    set_error(error);
     return;
   }
   QDialog::accept();

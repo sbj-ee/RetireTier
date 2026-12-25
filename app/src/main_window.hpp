@@ -12,6 +12,7 @@
 #include "models.hpp"
 #include "edit_plan_dialog.hpp"
 #include "plan_editor.hpp"
+#include "plan_library.hpp"
 #include "plan_session.hpp"
 #include "retiretier/keychain.hpp"
 #include "retiretier/privacy.hpp"
@@ -58,6 +59,12 @@ class MainWindow : public QMainWindow {
   // given. Refused without one while only encrypted files are allowed.
   bool create_plan(const QString& path, const nlohmann::json& plan, std::optional<SecureBuffer> passphrase = std::nullopt,
                    QString* error_out = nullptr);
+  PlanLibrary& library() { return library_; }
+  // After My Plans moved or renamed a file: its saved passphrase follows it,
+  // and if it is the plan on show, the window does too.
+  void plan_file_moved(const QString& from, const QString& to);
+  // Following a rename reloads the plan, which would lose unsaved edits.
+  bool open_plan_can_be_renamed() const;
   // Opens the user's own copy of the bundled example, made the first time.
   bool open_example(QString* error_out = nullptr);
   // Programmatic / test entry points for encrypted plan workflows.
@@ -186,6 +193,8 @@ class MainWindow : public QMainWindow {
  private:
   void choose_file();
   void new_plan_dialog();
+  void my_plans_dialog();
+  void remember_opened(const QString& path);  // as the last plan, and in My Plans
   void save_as();
   void save_encrypted_dialog();
   void change_passphrase_dialog();
@@ -226,6 +235,7 @@ class MainWindow : public QMainWindow {
 
   bool fitted_once_ = false;
   PlanSession session_;
+  PlanLibrary library_;
   std::shared_ptr<const SessionResult> result_;
   YearTableModel years_;
   CompareModel compare_;

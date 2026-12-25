@@ -21,9 +21,30 @@ retiretier [plan.json] [--rules DIR]
 ```
 
 With no plan, it opens the last one it showed, or a welcome page the first
-time. **New plan…** (Ctrl+N) asks for the basics, saves a plan file (encrypted
-if you choose) and shows its results; **Try an example** opens your own copy
+time. **New plan…** (Ctrl+N) asks for the basics, saves a plan in your plans
+folder (encrypted if you choose) and shows its results; **Try an example** opens your own copy
 of a made-up couple's plan. **File > Open plan…** (Ctrl+O) opens another; **File > Run again** (F5) runs the current one now.
+
+### My Plans
+
+**File > My Plans…** (Ctrl+M) lists your plans: the plan files in one folder,
+`Documents/RetireTier` until **Change folder…** picks another (plans already
+saved are not moved), and plans opened from other folders. Search by name,
+person or year, click a header to sort, and double-click a plan to open it.
+
+- **Rename** and **Duplicate** work on the file. A copy goes in the plans
+  folder. A name already in use is refused; nothing is replaced. Save the open
+  plan's edits before renaming it.
+- **Favorite** keeps a plan at the top.
+- **Archive** moves a plan to the folder's `Archive` subfolder; **Show
+  archived** lists those, and **Restore** brings one back.
+- **Delete** moves the file to the system's trash. A plan kept in another
+  folder is only taken off the list. The open plan can't be archived or
+  deleted.
+
+The files are the only store: copy or back up the folder as you like. The
+app's settings remember the folder and the paths of favorites and of plans
+opened elsewhere. An encrypted plan shows only its file name and date.
 
 ### The rules folder
 

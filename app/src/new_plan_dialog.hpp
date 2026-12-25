@@ -30,6 +30,8 @@ class NewPlanDialog : public QDialog {
   // message when something is missing or wrong.
   std::optional<nlohmann::json> plan(QString* error) const;
   bool encrypt() const;
+  QString plan_name() const;  // the file's name
+  void set_error(const QString& message);
   QLabel* error_label() const { return error_; }
 
  public slots:
@@ -44,6 +46,7 @@ class NewPlanDialog : public QDialog {
   bool joint() const;
   void update_controls();
 
+  QLineEdit* name_ = nullptr;
   QComboBox* status_ = nullptr;
   QComboBox* state_ = nullptr;
   QLineEdit* first_year_ = nullptr;
