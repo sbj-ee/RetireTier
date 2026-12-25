@@ -465,8 +465,8 @@ QStringList plan_summary_notes(const PlanResult& r, bool real) {
   }
   if (std::any_of(r.years.begin(), r.years.end(),
                   [](const PlanYear& y) { return y.state && y.state->itemized_limitation > Money{}; })) {
-    notes << tr("Wisconsin's IRC 68 limitation reduces the itemized deduction credit in some years; its applicable "
-                "amounts are RetireTier's estimate until DOR publishes them (see the year-by-year notes).");
+    notes << tr("Wisconsin's IRC 68 limitation reduces the itemized deduction credit in some years "
+                "(see the year-by-year notes).");
   }
   if (r.total_premium_tax_credit > Money{}) {
     notes << tr("Marketplace: premiums less the credit %1, premium tax credit %2.")

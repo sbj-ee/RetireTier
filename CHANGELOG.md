@@ -6,6 +6,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **Wisconsin's 2026 IRC 68 applicable amounts are now DOR's.** The 2026 Schedule I instructions give $408,750 married filing jointly, $374,650 head of household, $340,600 single and $204,375 married filing separately, in place of RetireTier's estimates ($408,900, $374,800, $340,750 and $204,450). The limitation takes up to $4.50 more off the deductions of a household over them. DOR's 2026 worksheets and its exception for a household owing federal AMT match what plans already did. Notes no longer call the amounts estimated.
+
 ## [0.26.0] - 2026-12-22
 
 ### Added

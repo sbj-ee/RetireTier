@@ -1232,14 +1232,14 @@ TEST_CASE("plan: Wisconsin's IRC 68 limitation is noted", "[plan][wisconsin][lim
   REQUIRE(r.years[0].state);
   const auto& w = *r.years[0].state;
   REQUIRE(w.itemized_limitation > Money{});
-  CHECK(w.itemized_limitation_threshold == Money::dollars(340750));
-  CHECK(has_note(r.years[0], "Wisconsin IRC 68 limitation: AGI over the 340750.00 applicable amount (estimated) takes " +
+  CHECK(w.itemized_limitation_threshold == Money::dollars(340600));
+  CHECK(has_note(r.years[0], "Wisconsin IRC 68 limitation: AGI over the 340600.00 applicable amount takes " +
                                  w.itemized_limitation.to_string() + " off the limited deductions; Schedule 1's "
                                  "interest and gifts keep " + w.itemized_limitation_share->to_string() + " (" +
                                  w.itemized_limited_away.to_string() + " less)"));
   // 2027 grows the amount by the chained CPI-U assumption.
   REQUIRE(r.years[1].state);
-  CHECK(r.years[1].state->itemized_limitation_threshold >= Money::dollars(340750));
+  CHECK(r.years[1].state->itemized_limitation_threshold >= Money::dollars(340600));
 
   // Under the applicable amount, no note.
   doc["recurring_income"]["pensions_annuities"] = "50000";
