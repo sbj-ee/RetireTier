@@ -25,6 +25,12 @@ time. **New plan…** (Ctrl+N) asks for the basics, saves a plan in your plans
 folder (encrypted if you choose) and shows its results; **Try an example** opens your own copy
 of a made-up couple's plan. **File > Open plan…** (Ctrl+O) opens another; **File > Run again** (F5) runs the current one now.
 
+### Help
+
+**Help > User Guide** (F1) and **Help > Glossary** open the [guide](guide.md),
+the [glossary](glossary.md) and the docs they link to. They are built into the
+app and work offline. **Find on this page** searches the page on show.
+
 ### What you'll need
 
 **What you'll need…** in New plan (also **Help > What You'll Need for a
@@ -129,18 +135,21 @@ The status bar shows the folder in use.
   tax; the premium tax credit, cash flow and brokerage columns when the plan
   has them; ending balances and the year's notes). Click a header to sort;
   hover a figure for its exact cents.
+  The year stays in view when the table scrolls sideways, and columns with
+  nothing in any year are left out; a line above the table names them, with a
+  link to show them.
 - **Strategies compared**: the base plan and every variant, side by side:
   tax, unfunded spending, ending balances and ending value.
-- **Strategy search**: tick the box to run the base plan with every
+- **Strategy search**: choose **Run strategy search** to run the base plan with every
   combination of conversion fill rate and window, IRMAA and premium-tax-credit
   caps, withdrawal limits and withdrawal order (`retiretier-cli search` with
   its defaults), ranked by the ending value, with where the plan as written
-  stands (in bold). It runs again on each save while ticked, and follows the
+  stands (in bold). It runs again on each save until you turn that off, and follows the
   **Dollars** choice. A search takes about a second for docs/example-aca.json;
   the status bar shows when it is running. See
   [strategy-search.md](strategy-search.md).
 
-- **Stress test**: tick the box to run every plan in the file on sequences
+- **Stress test**: choose **Run stress test** to run every plan in the file on sequences
   of returns from US market history (`retiretier-cli stress`). Choose the
   stock share (the rest in 10-year Treasuries), for the accounts the plan
   doesn't give their own in Edit Plan (Stocks %), and the sequences: every
@@ -152,8 +161,8 @@ The status bar shows the folder in use.
   to the 75th, a mark at the median; hover a plan for its figures. The table
   adds how often each plan was funded (hover it for the runs that fell
   short), the median lifetime tax, the worst run and how often each plan ends
-  above the base plan on the same returns. It runs again on each save while
-  ticked. The market history comes from `data/returns/us-annual.json`, found
+  above the base plan on the same returns. It runs again on each save until
+  you turn that off. The market history comes from `data/returns/us-annual.json`, found
   like the rules: `$RETIRETIER_RETURNS`, then `data/returns/us-annual.json`
   or `../share/retiretier/data/returns/us-annual.json` next to the program,
   then under the install prefix, then the source tree's. See [stress-test.md](stress-test.md).

@@ -1,3 +1,6 @@
+#include <QTableView>
+#include <QRegularExpression>
+#include <QHeaderView>
 #include <QToolButton>
 // Desktop app tests (Qt Test, offscreen): what the app shows must be what the
 // engine computes, and saving the plan file must run it again.
@@ -49,6 +52,7 @@
 #include "labels.hpp"
 #include "new_plan_dialog.hpp"
 #include "main_window.hpp"
+#include "help_dialog.hpp"
 #include "plan_checklist.hpp"
 #include "plan_library_dialog.hpp"
 #include "snapshots_dialog.hpp"
@@ -716,6 +720,105 @@ class AppTest : public QObject {
     for (const QString& what : all.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) QVERIFY2(shown.contains(what), qPrintable(what));
   }
 
+  void run_buttons_start_the_search_and_the_stress_test() {
+    MainWindow w(kRules);
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    w.open(kSource + QStringLiteral("/docs/example-compare.json"));
+    QVERIFY(done.wait(20000));
+    for (const char* name : {"search_run", "stress_run"}) {
+      auto* run = w.findChild<QPushButton*>(QLatin1String(name));
+      QVERIFY(run);
+      const bool search = QLatin1String(name) == QLatin1String("search_run");
+      QCheckBox* on = search ? w.search_toggle() : w.stress_toggle();
+      QVERIFY(!on->isChecked());
+      QVERIFY(!run->parentWidget()->isHidden());
+      QVERIFY(on->parentWidget()->isHidden());
+      run->click();
+      QVERIFY(on->isChecked());
+      QVERIFY(run->parentWidget()->isHidden());
+      QVERIFY(!on->parentWidget()->isHidden());
+      on->setChecked(false);
+      QVERIFY(!run->parentWidget()->isHidden());
+    }
+  }
+
+  void year_table_keeps_the_year_and_hides_empty_columns() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("p.json"));
+    write(path, read(kSource + QStringLiteral("/docs/example-compare.json")));
+    MainWindow w(kRules);
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    w.open(path);
+    QVERIFY(done.wait(20000));
+    QTableView* v = w.years_view();
+    auto* m = v->model();
+    auto* note = w.findChild<QLabel*>(QStringLiteral("years_hidden"));
+    QVERIFY(note);
+    const auto column = [&](const char* header) {
+      for (int c = 0; c < m->columnCount(); ++c) {
+        if (m->headerData(c, Qt::Horizontal).toString() == QLatin1String(header)) return c;
+      }
+      return -1;
+    };
+    // The rows are headed by their years, whatever the order.
+    QVERIFY(v->isColumnHidden(column("Year")) && !v->verticalHeader()->isHidden());
+    QCOMPARE(m->headerData(0, Qt::Vertical).toInt(), 2026);
+    auto* by_year = w.findChild<QToolButton*>(QStringLiteral("years_by_year"));
+    QVERIFY(by_year);
+    by_year->click();
+    QCOMPARE(m->headerData(0, Qt::Vertical).toInt(), 2035);
+    v->sortByColumn(column("AGI"), Qt::AscendingOrder);
+    for (int r = 0; r < m->rowCount(); ++r) {
+      QCOMPARE(m->headerData(r, Qt::Vertical).toString(), m->index(r, 0).data().toString());
+    }
+    by_year->click();
+    QCOMPARE(m->headerData(0, Qt::Vertical).toInt(), 2026);
+
+    // Hidden exactly when every year is $0 or blank.
+    int hidden = 0;
+    for (int c = 1; c < m->columnCount(); ++c) {
+      bool none = true;
+      for (int r = 0; r < m->rowCount(); ++r) {
+        const QVariant raw = m->index(r, c).data(kRawRole);
+        none = none && (raw.metaType().id() == QMetaType::LongLong ? raw.toLongLong() == 0 : raw.toString().isEmpty());
+      }
+      const QString header = m->headerData(c, Qt::Horizontal).toString();
+      QVERIFY2(v->isColumnHidden(c) == none, qPrintable(header));
+      if (none) {
+        ++hidden;
+        QVERIFY2(note->text().contains(header), qPrintable(header));
+      }
+    }
+    QVERIFY(hidden > 0);
+    emit note->linkActivated(QStringLiteral("#"));
+    for (int c = 1; c < m->columnCount(); ++c) QVERIFY(!v->isColumnHidden(c));
+    emit note->linkActivated(QStringLiteral("#"));
+    QVERIFY(v->isColumnHidden(column("QCDs")));
+    // Locked or closed, nothing is left to read.
+    YearTableModel empty;
+    QVERIFY(!empty.empty_column(0));
+  }
+
+  void help_is_built_in_and_its_links_work() {
+    HelpDialog d;
+    QVERIFY(!d.show_page(QStringLiteral("nothing.md")));
+    static const QRegularExpression link(QStringLiteral("\\]\\(([^)#]+)"));
+    for (const QString& page : {QStringLiteral("guide.md"), QStringLiteral("glossary.md")}) {
+      QVERIFY(d.show_page(page));
+      QVERIFY(d.text()->toPlainText().size() > 500);
+      QFile f(QStringLiteral(":/docs/") + page);
+      QVERIFY(f.open(QIODevice::ReadOnly));
+      const QString source = QString::fromUtf8(f.readAll());
+      for (auto it = link.globalMatch(source); it.hasNext();) {
+        const QString to = it.next().captured(1);
+        QVERIFY2(d.show_page(to), qPrintable(to));
+      }
+    }
+    QVERIFY(d.show_page(QStringLiteral("glossary.md")));
+    for (const char* term : {"IRMAA", "MAGI", "QCD", "PIA", "RMD"}) QVERIFY2(d.find(QLatin1String(term)), term);
+    QVERIFY(!d.find(QStringLiteral("zebra")));
+  }
+
   void example_opens_as_an_editable_copy_and_best_link_switches() {
     QStandardPaths::setTestModeEnabled(true);
     const auto restore = qScopeGuard([] { QStandardPaths::setTestModeEnabled(false); });
@@ -1065,7 +1168,7 @@ class AppTest : public QObject {
     QVERIFY(done.wait(20000));
     QVERIFY(!w.result()->search);
     QCOMPARE(m.rowCount(), 0);
-    QVERIFY(w.search_summary()->text().contains(QStringLiteral("Turn the search on")));
+    QVERIFY(w.search_summary()->text().contains(QStringLiteral("Finds a better way")));
   }
 
   void shares_of_runs() {
@@ -1189,7 +1292,7 @@ class AppTest : public QObject {
     QVERIFY(done.wait(20000));
     QVERIFY(!w.result()->stress);
     QCOMPARE(w.stress_model().rowCount(), 0);
-    QVERIFY(w.stress_summary()->text().contains(QStringLiteral("Turn the stress test on")));
+    QVERIFY(w.stress_summary()->text().contains(QStringLiteral("Shows how often your money lasts")));
     QVERIFY(!w.stress_runs()->isEnabled());
 
     w.stress_toggle()->setChecked(true);
@@ -1280,7 +1383,7 @@ class AppTest : public QObject {
     QVERIFY(done.wait(20000));
     QVERIFY(!w.result()->stress);
     QVERIFY(w.result()->stress_error.isEmpty());
-    QVERIFY(w.stress_summary()->text().contains(QStringLiteral("Turn the stress test on")));
+    QVERIFY(w.stress_summary()->text().contains(QStringLiteral("Shows how often your money lasts")));
   }
 
   void finds_the_returns() {

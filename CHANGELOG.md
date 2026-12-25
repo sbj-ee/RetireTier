@@ -11,7 +11,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - **Notes on plans and variants (desktop app).** Edit Plan has a Notes field for the plan (it was called Description) and for each variant, and the Summary shows the note of the plan on show. In the file, a variant's note is its `description`; earlier versions of RetireTier can't open a plan whose variants have one.
 - **Make a variant the base plan (desktop app).** On Edit Plan's Variants tab, **Make this the base plan** swaps a variant with the base. The base becomes a variant, and the other variants are rewritten so every plan's results stay the same.
 - **What you'll need (desktop app).** A checklist of what to have at hand for a plan and the document that shows each item, to read or print. Open it from New plan or **Help > What You'll Need for a Plan…**.
+- **User guide and glossary (desktop app).** **Help > User Guide** (F1) and **Help > Glossary** open help that is built into the app and works offline, with a search box.
 - **Snapshots (desktop app).** **File > Snapshots…** keeps a dated copy of the open plan, with a note if you like. Restore one (the plan as it was is kept as a snapshot first), open one as a new plan, or move one to the trash. An encrypted plan's snapshots are encrypted too. They follow the plan when My Plans renames, archives or deletes it.
+
+### Changed
+
+- **Year by year keeps the year in view (desktop app)** when the table scrolls sideways, and leaves out columns with nothing in any year. A line above the table names them, with a link to show them.
+- **Strategy search and Stress test start with a Run button (desktop app)** and a short explanation. Once run, they run again on each save until you turn that off.
 
 ## [0.27.0] - 2026-12-25
 

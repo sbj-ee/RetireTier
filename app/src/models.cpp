@@ -2,6 +2,7 @@
 
 #include "retiretier/heir_estate.hpp"
 
+#include <algorithm>
 #include <QBrush>
 #include <QColor>
 #include <QFont>
@@ -191,7 +192,21 @@ QVariant YearTableModel::data(const QModelIndex& index, int role) const {
   }
 }
 
+bool YearTableModel::empty_column(int column) const {
+  if (column < 0 || column >= columnCount() || years_.empty()) return false;
+  const Column& c = columns_[static_cast<std::size_t>(column)];
+  if (c.header == QLatin1String("Total tax")) return false;
+  const bool irmaa = c.header == QLatin1String("IRMAA");
+  return std::all_of(years_.begin(), years_.end(), [&](const PlanYear& y) {
+    return c.money ? c.money(y) == Money{} && !(irmaa && y.irmaa_unknown) : c.text(y).isEmpty();
+  });
+}
+
 QVariant YearTableModel::headerData(int section, Qt::Orientation orientation, int role) const {
+  // Each row is headed by its year, which stays put when the table scrolls.
+  if (orientation == Qt::Vertical && role == Qt::DisplayRole && section >= 0 && section < rowCount()) {
+    return years_[static_cast<std::size_t>(section)].year;
+  }
   if (orientation != Qt::Horizontal || section < 0 || section >= columnCount()) return {};
   const auto& c = columns_.at(static_cast<std::size_t>(section));
   if (role == Qt::DisplayRole) return c.header;

@@ -58,6 +58,7 @@
 #include "labels.hpp"
 #include "new_plan_dialog.hpp"
 #include "passphrase_dialog.hpp"
+#include "help_dialog.hpp"
 #include "plan_checklist.hpp"
 #include "plan_library_dialog.hpp"
 #include "snapshots_dialog.hpp"
@@ -216,6 +217,20 @@ QWidget* wrapping_checkbox_row(QCheckBox* box, QWidget* parent) {
   return row;
 }
 
+// What a tab shows before its first run: a button that turns `toggle` on.
+QWidget* run_button_row(const QString& text, const QString& name, QCheckBox* toggle, QWidget* parent) {
+  auto* page = new QWidget(parent);
+  auto* layout = new QVBoxLayout(page);
+  layout->setContentsMargins(0, 8, 0, 0);
+  auto* run = new QPushButton(text, page);
+  run->setObjectName(name);
+  run->setMinimumSize(190, 38);
+  layout->addWidget(run, 0, Qt::AlignLeft);
+  layout->addStretch(1);
+  QObject::connect(run, &QPushButton::clicked, toggle, [toggle] { toggle->setChecked(true); });
+  return page;
+}
+
 }  // namespace
 
 MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
@@ -326,6 +341,14 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   if (QAction* active = theme_action(theme_mode_)) active->setChecked(true);
 
   auto* help_menu = menuBar()->addMenu(tr("&Help"));
+  auto* guide_action = help_menu->addAction(tr("User &Guide"), this, [this] { show_help(QStringLiteral("guide.md")); });
+  guide_action->setObjectName(QStringLiteral("action_guide"));
+  guide_action->setShortcut(QKeySequence::HelpContents);
+  guide_action->setToolTip(tr("How to use RetireTier, step by step."));
+  auto* glossary_action =
+      help_menu->addAction(tr("G&lossary"), this, [this] { show_help(QStringLiteral("glossary.md")); });
+  glossary_action->setObjectName(QStringLiteral("action_glossary"));
+  glossary_action->setToolTip(tr("What words such as IRMAA, MAGI and QCD mean."));
   auto* checklist_action =
       help_menu->addAction(tr("&What You'll Need for a Plan…"), this, [this] { ChecklistDialog(this).exec(); });
   checklist_action->setObjectName(QStringLiteral("action_checklist"));
@@ -822,12 +845,46 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   // Year by year.
   years_sorted_ = new QSortFilterProxyModel(this);
   years_sorted_->setSourceModel(&years_);
-  years_view_ = make_table(tabs_, years_sorted_);
+  auto* years_page = new QWidget(tabs_);
+  auto* years_layout = new QVBoxLayout(years_page);
+  years_hidden_ = make_label(years_page);
+  years_hidden_->setObjectName(QStringLiteral("years_hidden"));
+  years_hidden_->setTextInteractionFlags(Qt::LinksAccessibleByMouse | Qt::LinksAccessibleByKeyboard);
+  years_hidden_->hide();
+  connect(years_hidden_, &QLabel::linkActivated, this, [this] {
+    show_empty_columns_ = !show_empty_columns_;
+    hide_empty_year_columns();
+  });
+  years_layout->addWidget(years_hidden_);
+  years_view_ = make_table(years_page, years_sorted_);
+  years_layout->addWidget(years_view_, 1);
+  // The year heads each row, so it stays in view when the table scrolls
+  // sideways. The table's corner is that column's header: a click sorts by
+  // year again, or the other way round.
+  years_view_->verticalHeader()->setVisible(true);
+  years_view_->verticalHeader()->setSectionResizeMode(QHeaderView::Fixed);
+  years_view_->verticalHeader()->setDefaultAlignment(Qt::AlignCenter);
+  years_view_->verticalHeader()->setFixedWidth(64);
+  if (auto* corner = years_view_->findChild<QAbstractButton*>()) {
+    auto* corner_layout = new QVBoxLayout(corner);
+    corner_layout->setContentsMargins(0, 0, 0, 0);
+    auto* by_year = new QToolButton(corner);
+    by_year->setObjectName(QStringLiteral("years_by_year"));
+    by_year->setText(tr("Year"));
+    by_year->setAutoRaise(true);
+    by_year->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    by_year->setToolTip(tr("Sort by year"));
+    corner_layout->addWidget(by_year);
+    connect(by_year, &QToolButton::clicked, this, [this] {
+      const bool rising = years_sorted_->sortColumn() <= 0 && years_sorted_->sortOrder() == Qt::AscendingOrder;
+      years_view_->sortByColumn(0, rising ? Qt::DescendingOrder : Qt::AscendingOrder);
+    });
+  }
   years_view_->setToolTip(tr("Click any calculated cell to explain & view citations"));
   connect(years_view_, &QTableView::clicked, this, [this](const QModelIndex& proxy_idx) {
     if (proxy_idx.isValid()) explain_year_cell(proxy_idx.row(), proxy_idx.column());
   });
-  tabs_->addTab(years_view_, tr("Year by year"));
+  tabs_->addTab(years_page, tr("Year by year"));
 
   // Strategies compared.
   compare_sorted_ = new QSortFilterProxyModel(this);
@@ -838,16 +895,18 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   // Strategy search.
   search_page_ = new QWidget(tabs_);
   auto* search_layout = new QVBoxLayout(search_page_);
-  search_toggle_ = new QCheckBox(tr("Search strategies: run the base plan with every combination of conversion and "
-                                    "withdrawal settings, now and on each save"),
+  search_toggle_ = new QCheckBox(tr("Search again each time the plan is saved. Uncheck to stop and clear the results."),
                                  search_page_);
-  search_layout->addWidget(wrapping_checkbox_row(search_toggle_, search_page_));
+  search_toggle_row_ = wrapping_checkbox_row(search_toggle_, search_page_);
+  search_layout->addWidget(search_toggle_row_);
   search_summary_ = make_label(search_page_);
   search_layout->addWidget(search_summary_);
   search_sorted_ = new QSortFilterProxyModel(this);
   search_sorted_->setSourceModel(&search_model_);
   search_view_ = make_table(search_page_, search_sorted_);
   search_layout->addWidget(search_view_, 1);
+  search_start_ = run_button_row(tr("Run strategy search"), QStringLiteral("search_run"), search_toggle_, search_page_);
+  search_layout->addWidget(search_start_, 1);
   tabs_->addTab(search_page_, tr("Strategy search"));
   connect(search_toggle_, &QCheckBox::toggled, this, [this](bool on) {
     session_.set_search(on);
@@ -858,10 +917,10 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   // Stress test.
   stress_page_ = new QWidget(tabs_);
   auto* stress_layout = new QVBoxLayout(stress_page_);
-  stress_toggle_ = new QCheckBox(tr("Stress test: run every plan on sequences of returns from US market history, "
-                                    "now and on each save"),
+  stress_toggle_ = new QCheckBox(tr("Test again each time the plan is saved. Uncheck to stop and clear the results."),
                                  stress_page_);
-  stress_layout->addWidget(wrapping_checkbox_row(stress_toggle_, stress_page_));
+  stress_toggle_row_ = wrapping_checkbox_row(stress_toggle_, stress_page_);
+  stress_layout->addWidget(stress_toggle_row_);
   auto* stress_controls = new QHBoxLayout;
   stress_controls->addWidget(new QLabel(tr("Stocks"), stress_page_));
   stress_stocks_ = new QSpinBox(stress_page_);
@@ -966,6 +1025,8 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   stress_sorted_->setSourceModel(&stress_model_);
   stress_view_ = make_table(stress_page_, stress_sorted_);
   stress_layout->addWidget(stress_view_, 1);
+  stress_start_ = run_button_row(tr("Run stress test"), QStringLiteral("stress_run"), stress_toggle_, stress_page_);
+  stress_layout->addWidget(stress_start_, 1);
   tabs_->addTab(stress_page_, tr("Stress test"));
   references_view_ = new ReferencesView(tabs_);
   tabs_->addTab(references_view_, tr("References"));
@@ -1257,6 +1318,8 @@ void MainWindow::wipe_displayed_data() {
   if (active_explain_dialog_) active_explain_dialog_->close();
   result_.reset();
   years_.clear();
+  years_hidden_->hide();
+  years_hidden_->clear();
   compare_.clear();
   search_model_.set_result(nullptr);
   stress_model_.set_result(nullptr, nullptr);
@@ -1866,6 +1929,7 @@ void MainWindow::show_selection() {
   const auto& np = result_->plans.at(static_cast<std::size_t>(i));
   const auto& r = results.at(static_cast<std::size_t>(i));
   years_.set_plan(np.plan, r);
+  hide_empty_year_columns();
   compare_.set_plans(result_->plans, results);
   fill_summary(np.plan, r);
   fill_summary_best();
@@ -1931,13 +1995,18 @@ void MainWindow::fill_stress() {
     }
   }
   stress_model_.set_result(s ? &s->result : nullptr, s ? &s->summary : nullptr);
+  const bool stress_on = stress_toggle_->isChecked();
+  stress_toggle_row_->setVisible(stress_on);
+  stress_chart_tabs_->setVisible(stress_on);
+  stress_view_->setVisible(stress_on);
+  stress_start_->setVisible(!stress_on);
   if (!s) {
     stress_fan_chart_->clear();
     stress_chart_->clear();
     if (!stress_toggle_->isChecked()) {
-      stress_summary_->setText(tr("Turn the stress test on to run every plan in the file on real sequences of market "
-                                  "returns since 1928 or parametric Monte Carlo trials and see how often each runs "
-                                  "out of money and how wide its outcomes are. See docs/stress-test.md."));
+      stress_summary_->setText(tr("Shows how often your money lasts. It runs every plan in the file through past markets "
+                                  "since 1928, or through random ones, and shows how often each runs out and how far "
+                                  "apart the outcomes are."));
     } else if (result_ && !result_->stress_error.isEmpty() && !session_.running()) {
       stress_summary_->setText(tr("The stress test could not run: %1").arg(result_->stress_error));
     } else {
@@ -2226,17 +2295,46 @@ void MainWindow::export_chart_png(const QString& suggested_name, const std::func
   }
 }
 
+void MainWindow::show_help(const QString& page) {
+  // One window, beside the plan rather than over it.
+  if (!help_) help_ = new HelpDialog(this);
+  help_->show_page(page);
+  help_->show();
+  help_->raise();
+  help_->activateWindow();
+}
+
+void MainWindow::hide_empty_year_columns() {
+  QStringList empty;
+  for (int c = 0; c < years_.columnCount(); ++c) {
+    const bool none = years_.empty_column(c);
+    if (none) empty << years_.headerData(c, Qt::Horizontal).toString();
+    // The year is the row's header.
+    years_view_->setColumnHidden(c, c == 0 || (none && !show_empty_columns_));
+  }
+  years_hidden_->setVisible(!empty.isEmpty());
+  years_hidden_->setText(
+      show_empty_columns_
+          ? QStringLiteral("<a href=\"#\">%1</a>").arg(tr("Hide the columns with nothing in them"))
+          : tr("Not shown, because they have nothing in any year: %1.").arg(empty.join(QStringLiteral(", ")).toHtmlEscaped()) +
+                QStringLiteral(" <a href=\"#\">%1</a>").arg(tr("Show them")));
+}
+
 void MainWindow::fill_search() {
   const bool real = showing_real();
   const SearchResult* r = !result_ ? nullptr : real && result_->search_real ? &*result_->search_real
                                               : result_->search ? &*result_->search : nullptr;
   search_model_.set_result(r);
+  const bool search_on = search_toggle_->isChecked();
+  search_toggle_row_->setVisible(search_on);
+  search_view_->setVisible(search_on);
+  search_start_->setVisible(!search_on);
   if (!r) {
     search_summary_->setText(search_toggle_->isChecked()
                                  ? tr("Searching…")
-                                 : tr("Turn the search on to rank every combination of conversion fill rate and "
-                                      "window, IRMAA and premium-tax-credit caps, withdrawal limits and withdrawal "
-                                      "order by what is left at the end. See docs/strategy-search.md."));
+                                 : tr("Finds a better way to convert and withdraw. It runs your base plan with many "
+                                      "combinations of Roth conversions, income limits and withdrawal order, and ranks "
+                                      "them by what is left at the end."));
     return;
   }
   const auto& best = r->runs.front();
