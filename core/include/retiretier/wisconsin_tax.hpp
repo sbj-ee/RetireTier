@@ -82,7 +82,7 @@ struct WisconsinTax {
   // limited deductions (state and local taxes, mortgage interest, gifts;
   // not medical expenses) lose the lesser of 3% of AGI over it or 80% of
   // them. Schedule 1's interest and gifts keep the share left, to 4 places
-  // (DOR's 2016 worksheet). The taxes are property tax and Wisconsin's tax
+  // (DOR's 2026 Schedule I instructions, Worksheets B and C). The taxes are property tax and Wisconsin's tax
   // before credits; the 2022 IRC has no SALT limit from 2026.
   Money itemized_limitation_threshold;  // the applicable amount, when AGI is over it
   Money itemized_limited_deductions;    // what the limitation applies to
@@ -90,9 +90,9 @@ struct WisconsinTax {
   std::optional<Decimal> itemized_limitation_share;  // the share left
   Money itemized_limited_away;          // interest and gifts it took off Schedule 1
   // AGI was over the applicable amount, but the household owes federal AMT,
-  // so the limitation does not apply (DOR's 2016 Form 1 instructions: "If
-  // you owe federal alternative minimum tax ... you do not have to limit
-  // your federal itemized deductions").
+  // so the limitation does not apply (DOR's 2026 Schedule I instructions,
+  // Part II: not "if you are reporting alternative minimum tax on line 2 of
+  // federal Schedule 2").
   bool itemized_limitation_waived = false;
   // Federal AMT is owed with the limitation, but would not be without it
   // (the lower Wisconsin tax, deducted federally, raises regular tax past

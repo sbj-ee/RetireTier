@@ -14,7 +14,7 @@ rules/
 
 Every rule cites at least one entry in the file's references table. Each reference records source type, document ID, publisher, https URL, effective tax year, retrieved date and the exact locator (section, table or example). The loader (core/src/rules.cpp) refuses any file where a rule has no reference, cites an unknown one, or a reference is missing a required field.
 
-kind is published (a number printed by the agency for that year), statutory (fixed in law or regulation, not indexed) or projected (estimated by RetireTier; must state its method). Projections for other years are built in memory (see below). A file holds a projected value only when the agency has not published a figure the law calls for and RetireTier computes it from the statute and published data, with the computation as its method: the 2026 Wisconsin IRC 68 applicable amounts (wi.itemized_limitation.applicable_amount.*) are the one case.
+kind is published (a number printed by the agency for that year), statutory (fixed in law or regulation, not indexed) or projected (estimated by RetireTier; must state its method). Projections for other years are built in memory (see below). A file holds a projected value only when the agency has not published a figure the law calls for and RetireTier computes it from the statute and published data, with the computation as its method; no file has one now.
 
 Do not add a value without an official source. If a year is not published yet, add a pending file with a status_note and fallback_tax_year instead of guessing.
 

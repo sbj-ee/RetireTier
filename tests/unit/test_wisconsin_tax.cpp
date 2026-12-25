@@ -333,7 +333,7 @@ TEST_CASE("gifts to charity under the IRC Wisconsin adopts: 50% of AGI, no floor
 
 TEST_CASE("IRC 68 as Wisconsin adopts it limits Schedule 1's interest and gifts", "[wisconsin][credits][limitation]") {
   // Wisconsin Tax Bulletin 234: sec. 68 as before P.L. 115-97. Single,
-  // AGI 400,000, over the computed 2026 applicable amount of 340,750.
+  // AGI 400,000, over the 2026 applicable amount of 340,600.
   auto h = single_2026(Date{1970, 6, 1});
   h.income.wages = Money::dollars(400000);
   h.expenses.property_tax = Money::dollars(10000);
@@ -341,18 +341,18 @@ TEST_CASE("IRC 68 as Wisconsin adopts it limits Schedule 1's interest and gifts"
   h.expenses.charitable_gifts = Money::dollars(20000);
   h.expenses.medical_expenses = Money::dollars(40000);
   auto t = both(h);
-  CHECK(t.itemized_limitation_threshold == Money::dollars(340750));
+  CHECK(t.itemized_limitation_threshold == Money::dollars(340600));
   // The taxes count: property tax and Wisconsin's tax before credits (no
   // SALT limit under the 2022 IRC). Medical expenses do not (68(c)).
   CHECK(t.itemized_limited_deductions == Money::dollars(60000) + t.tax_before_credits);
   CHECK(t.tax_before_credits == Money::parse("22123.99"));
-  CHECK(t.itemized_limitation == Money::parse("1777.50"));  // 3% x 59,250, under 80%
+  CHECK(t.itemized_limitation == Money::parse("1782.00"));  // 3% x 59,400, under 80%
   REQUIRE(t.itemized_limitation_share);
-  CHECK(*t.itemized_limitation_share == Decimal::parse("0.9784"));  // 80,346.49 / 82,123.99
-  CHECK(t.itemized_limited_away == Money::dollars(1080));
+  CHECK(*t.itemized_limitation_share == Decimal::parse("0.9783"));  // 80,341.99 / 82,123.99
+  CHECK(t.itemized_limited_away == Money::dollars(1085));
   CHECK(t.itemized_medical == Money::dollars(10000));  // 40,000 - 7.5% x 400,000: not limited
-  CHECK(t.itemized_total == Money::dollars(10000 + 29352 + 19568));
-  CHECK(t.itemized_deduction_credit == Money::parse("2946.00"));  // 5% x 58,920 (standard deduction 0)
+  CHECK(t.itemized_total == Money::dollars(10000 + 29349 + 19566));
+  CHECK(t.itemized_deduction_credit == Money::parse("2945.75"));  // 5% x 58,915 (standard deduction 0)
 
   // The 80% cap does not bind here: Wisconsin's own tax (about 7.65% of
   // income at the top) is among the limited deductions, so 80% of them is
@@ -360,11 +360,11 @@ TEST_CASE("IRC 68 as Wisconsin adopts it limits Schedule 1's interest and gifts"
   h.income.wages = Money::dollars(5000000);
   h.expenses.property_tax = Money{};
   t = both(h);
-  CHECK(t.itemized_limitation == multiply(Money::dollars(5000000 - 340750), Decimal::parse("0.03")));
+  CHECK(t.itemized_limitation == multiply(Money::dollars(5000000 - 340600), Decimal::parse("0.03")));
   CHECK(t.itemized_limitation < multiply(t.itemized_limited_deductions, Decimal::parse("0.80")));
 
   // At or under the applicable amount, nothing is limited.
-  h.income.wages = Money::dollars(340750);
+  h.income.wages = Money::dollars(340600);
   t = both(h);
   CHECK(t.itemized_limitation == Money{});
   CHECK_FALSE(t.itemized_limitation_share);
