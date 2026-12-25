@@ -49,6 +49,7 @@
 #include "labels.hpp"
 #include "new_plan_dialog.hpp"
 #include "main_window.hpp"
+#include "plan_library_dialog.hpp"
 #include <QListWidget>
 #include <QTableWidget>
 #include <QTextBrowser>
@@ -346,6 +347,174 @@ class AppTest : public QObject {
     QVERIFY(must.encrypt());
     QVERIFY(!must.findChild<QCheckBox*>(QStringLiteral("new_encrypt"))->isEnabled());
     QCOMPARE(must.findChild<QLineEdit*>(QStringLiteral("new_first_year"))->text(), QStringLiteral("2026"));
+  }
+
+  void plan_library_lists_and_moves_files_without_replacing_any() {
+    QTemporaryDir dir, other;
+    PlanLibrary lib;
+    lib.set_folder(dir.filePath(QStringLiteral("plans")));
+    const auto done = qScopeGuard([] { QSettings().remove(QStringLiteral("library")); });
+    QVERIFY(lib.plans().empty());  // no folder yet, and looking doesn't make one
+    QVERIFY(!QFileInfo::exists(lib.folder()));
+    const auto doc = read(kSource + QStringLiteral("/docs/example-compare.json"));
+    QString error;
+
+    for (const char* bad : {"", "  ", "a/b", "a:b", ".hidden", "ends."}) {
+      QVERIFY2(!PlanLibrary::name_problem(QLatin1String(bad)).isEmpty(), bad);
+    }
+    const QString first = lib.path_for_new(QStringLiteral("Retire at 62"), false, &error);
+    QVERIFY2(!first.isEmpty(), qPrintable(error));
+    write(first, doc);
+    // The name is taken, encrypted or not.
+    QVERIFY(lib.path_for_new(QStringLiteral("Retire at 62"), true, &error).isEmpty());
+    QVERIFY(error.contains(QStringLiteral("already have")));
+
+    // Not plans, and a broken one.
+    write(QDir(lib.folder()).filePath(QStringLiteral("report.json")), nlohmann::json{{"rows", 3}});
+    QFile broken(QDir(lib.folder()).filePath(QStringLiteral("broken.json")));
+    QVERIFY(broken.open(QIODevice::WriteOnly));
+    broken.write("{ oops");
+    broken.close();
+    // Encrypted: nothing from inside it.
+    const QString secret = lib.path_for_new(QStringLiteral("Secret"), true, &error);
+    write_file_atomic_private(QFile::encodeName(secret).toStdString(),
+                              encrypt_plan_text(doc.dump(), SecureBuffer::from_string("made up"), KdfProfile::FastTest));
+    // Opened from elsewhere.
+    const QString away = other.filePath(QStringLiteral("away.json"));
+    write(away, doc);
+    lib.opened(away);
+    lib.opened(first);  // in the folder: listed once
+
+    const auto find = [&](const QString& path) -> std::optional<PlanEntry> {
+      for (const auto& e : lib.plans()) {
+        if (e.path == path) return e;
+      }
+      return std::nullopt;
+    };
+    QCOMPARE(lib.plans().size(), std::size_t{4});
+    QCOMPARE(find(first)->people, QStringLiteral("Pat and Lee"));
+    QCOMPARE(find(first)->years, QStringLiteral("2026–2035"));
+    QVERIFY(find(secret)->encrypted && find(secret)->people.isEmpty() && find(secret)->years.isEmpty());
+    QVERIFY(!find(broken.fileName())->readable);
+    QVERIFY(!find(away)->in_library);
+
+    // A favorite comes first, and stays one under its new name.
+    lib.set_favorite(first, true);
+    QCOMPARE(lib.plans().front().path, first);
+    QVERIFY(lib.rename(first, QStringLiteral("Secret"), &error).isEmpty());
+    QVERIFY(QFileInfo::exists(first));
+    const QString renamed = lib.rename(first, QStringLiteral("Retire at 63"), &error);
+    QVERIFY2(!renamed.isEmpty(), qPrintable(error));
+    QVERIFY(!QFileInfo::exists(first));
+    QVERIFY(find(renamed)->favorite);
+
+    // Copies never replace each other.
+    const QString copy = lib.duplicate(renamed, &error), copy2 = lib.duplicate(renamed, &error);
+    QCOMPARE(QFileInfo(copy).completeBaseName(), QStringLiteral("Retire at 63 copy"));
+    QCOMPARE(QFileInfo(copy2).completeBaseName(), QStringLiteral("Retire at 63 copy 2"));
+    QCOMPARE(read(copy), doc);
+
+    // Archived under a name the archive already has: both are kept.
+    const QString old = lib.archive(copy, &error);
+    QCOMPARE(QFileInfo(old).absolutePath(), lib.archive_folder());
+    write(copy, doc);
+    const QString old2 = lib.archive(copy, &error);
+    QVERIFY(old2 != old && QFileInfo::exists(old) && QFileInfo::exists(old2));
+    QCOMPARE(lib.archived().size(), std::size_t{2});
+    QCOMPARE(lib.restore(old, &error), copy);
+    QVERIFY(lib.archive(away, &error).isEmpty());  // not in the folder
+    QVERIFY(QFileInfo::exists(away));
+
+    // Off the list, not off the disk.
+    lib.forget(away);
+    QVERIFY(!find(away) && QFileInfo::exists(away));
+    // Settings hold paths, nothing from inside a plan.
+    QSettings settings;
+    for (const QString& key : settings.allKeys()) {
+      QVERIFY(!settings.value(key).toStringList().join(QLatin1Char('\n')).contains(QStringLiteral("Pat")));
+    }
+  }
+
+  void my_plans_window_searches_and_acts_on_the_selected_plan() {
+    QTemporaryDir dir;
+    MainWindow w(kRules);
+    w.set_kdf_profile_for_test(KdfProfile::FastTest);
+    auto kc_ptr = std::make_unique<MemoryKeychainStore>(true, "Memory Keychain (test)");
+    auto* kc = kc_ptr.get();
+    w.set_keychain_store_for_test(std::move(kc_ptr));
+    PlanLibrary& lib = w.library();
+    lib.set_folder(dir.path());
+    const auto cleanup = qScopeGuard([] { QSettings().remove(QStringLiteral("library")); });
+    auto doc = read(kSource + QStringLiteral("/docs/example-compare.json"));
+    QString error;
+    const QString a = lib.path_for_new(QStringLiteral("Alpha"), false, &error);
+    const QString b = lib.path_for_new(QStringLiteral("Beta"), false, &error);
+    write(a, doc);
+    doc["people"][0]["name"] = "Quinn";
+    write(b, doc);
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    w.open(a);
+    QVERIFY(done.wait(20000));
+
+    {
+      PlanLibraryDialog d(lib, w.session().path(), false, true);
+      connect(&d, &PlanLibraryDialog::moved, &w, &MainWindow::plan_file_moved);
+      d.show();
+      QCOMPARE(d.selected(), a);
+      // The open plan stays put, but can be renamed: the window follows it.
+      QVERIFY(!d.archive_selected());
+      QVERIFY(!d.trash_selected());
+      QVERIFY(QFileInfo::exists(a));
+      QVERIFY(!d.rename_selected(QStringLiteral("Beta")));
+      QVERIFY(d.message()->text().contains(QStringLiteral("already a plan")));
+      QVERIFY(d.rename_selected(QStringLiteral("Gamma")));
+      QVERIFY(done.wait(20000));
+      QCOMPARE(w.session().path(), QDir(dir.path()).filePath(QStringLiteral("Gamma.json")));
+
+      // A search hides the selected plan: nothing is left to act on.
+      d.search()->setText(QStringLiteral("quinn 2035"));
+      QVERIFY(d.selected().isEmpty());
+      QVERIFY(!d.duplicate_selected());
+      QVERIFY(d.select(b));
+      // Sorted by a click, the row still acts on its own plan.
+      d.search()->clear();
+      d.table()->sortItems(1, Qt::DescendingOrder);
+      QCOMPARE(d.selected(), b);
+      QVERIFY(d.archive_selected());
+      QVERIFY(!QFileInfo::exists(b));
+      d.show_archived()->setChecked(true);
+      QCOMPARE(d.table()->rowCount(), 1);
+      QVERIFY(d.archive_selected());  // restores
+      QVERIFY(QFileInfo::exists(b));
+      d.show_archived()->setChecked(false);
+      QCOMPARE(d.table()->rowCount(), 2);
+
+      // Only encrypted copies allowed: no plain duplicate.
+      PlanLibraryDialog strict(lib, QString(), false, false);
+      QVERIFY(strict.select(b));
+      QVERIFY(!strict.duplicate_selected());
+    }
+
+    // An encrypted plan's saved passphrase follows a rename.
+    const QString secret = lib.path_for_new(QStringLiteral("Secret"), true, &error);
+    QVERIFY2(w.create_plan(secret, doc, SecureBuffer::from_string("made up"), &error), qPrintable(error));
+    QVERIFY(done.wait(20000));
+    QVERIFY(w.store_current_passphrase_in_keychain(&error));
+    PlanLibraryDialog d(lib, secret, false, true);
+    connect(&d, &PlanLibraryDialog::moved, &w, &MainWindow::plan_file_moved);
+    QVERIFY(d.rename_selected(QStringLiteral("Quiet")));
+    QVERIFY(done.wait(20000));
+    QVERIFY(w.is_encrypted() && !w.is_locked());
+    const QString quiet = QDir(dir.path()).filePath(QStringLiteral("Quiet.rtplan"));
+    QCOMPARE(w.session().path(), quiet);
+    auto moved = retrieve_plan_passphrase(*kc, QFile::encodeName(quiet).toStdString());
+    QVERIFY(moved.ok());
+    moved.secret->clear();
+    QVERIFY(!retrieve_plan_passphrase(*kc, QFile::encodeName(secret).toStdString()).ok());
+    // Locked, it can't be renamed.
+    PlanLibraryDialog locked(lib, quiet, true, true);
+    QVERIFY(!locked.rename_selected(QStringLiteral("Other")));
+    QVERIFY(QFileInfo::exists(quiet));
   }
 
   void example_opens_as_an_editable_copy_and_best_link_switches() {
@@ -1644,6 +1813,8 @@ class AppTest : public QObject {
     spending_edit->setText(QStringLiteral("82000"));
     QMetaObject::invokeMethod(spending_edit, "textEdited", Q_ARG(QString, QStringLiteral("82000")));
     QVERIFY(e->is_dirty());
+    // My Plans can't rename the plan now: following it would lose the edit.
+    QVERIFY(!w.open_plan_can_be_renamed());
     QVERIFY(dirty_spy.count() >= 1);
     QVERIFY(w.windowTitle().contains(QLatin1Char('*')));
 

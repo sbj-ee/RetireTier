@@ -58,6 +58,7 @@
 #include "labels.hpp"
 #include "new_plan_dialog.hpp"
 #include "passphrase_dialog.hpp"
+#include "plan_library_dialog.hpp"
 #include "privacy_dialog.hpp"
 #include "retiretier/report.hpp"
 #include "retiretier/sankey.hpp"
@@ -233,6 +234,11 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   auto* new_action = file->addAction(tr("&New plan…"), this, [this] { new_plan_dialog(); });
   new_action->setObjectName(QStringLiteral("action_new_plan"));
   new_action->setShortcut(QKeySequence::New);
+  auto* my_plans_action = file->addAction(tr("&My Plans…"), this, [this] { my_plans_dialog(); });
+  my_plans_action->setObjectName(QStringLiteral("action_my_plans"));
+  my_plans_action->setIconText(tr("My Plans…"));
+  my_plans_action->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_M));
+  my_plans_action->setToolTip(tr("Find, open and organize your plans (Ctrl+M)."));
   auto* open_action = file->addAction(tr("&Open plan…"), this, [this] { choose_file(); });
   open_action->setShortcut(QKeySequence::Open);
   auto* save_action = file->addAction(tr("&Save"), this, [this] { editor_->commit_pending(); });
@@ -324,6 +330,15 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   bar->setObjectName(QStringLiteral("view_toolbar"));
   bar->setMovable(false);
   bar->setFloatable(false);
+  auto* my_plans_button = new QToolButton(bar);
+  my_plans_button->setObjectName(QStringLiteral("my_plans_button"));
+  my_plans_button->setDefaultAction(my_plans_action);
+  my_plans_button->setToolButtonStyle(Qt::ToolButtonTextOnly);
+  my_plans_button->setCursor(Qt::PointingHandCursor);
+  bar->addWidget(my_plans_button);
+  auto* spacer0 = new QWidget(bar);
+  spacer0->setFixedWidth(12);
+  bar->addWidget(spacer0);
   bar->addWidget(new QLabel(tr("Plan"), bar));
   plan_picker_ = new QComboBox(bar);
   plan_picker_->setSizeAdjustPolicy(QComboBox::AdjustToContents);
@@ -377,8 +392,8 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
     };
     button(tr("New plan…"), QStringLiteral("welcome_new"), tr("Answer a few questions to make a plan."),
            [this] { new_plan_dialog(); });
-    button(tr("Open a plan…"), QStringLiteral("welcome_open"), tr("Open a plan file you already have."),
-           [this] { choose_file(); });
+    button(tr("My Plans…"), QStringLiteral("welcome_plans"), tr("Open one of your plans, or a file from elsewhere."),
+           [this] { my_plans_dialog(); });
     button(tr("Try an example"), QStringLiteral("welcome_example"),
            tr("Open a made-up couple's plan to look around. It is your own copy: change anything."), [this] {
              QString error;
@@ -1078,7 +1093,7 @@ void MainWindow::open(const QString& path) {
     locked_dirty_envelope_.reset();
     lock_panel_->hide();
     idle_timer_->stop();
-    QSettings().setValue(QStringLiteral("last_plan"), QFileInfo(path).absoluteFilePath());
+    remember_opened(path);
     if (session_.rules_dir().isEmpty()) {
       failed(tr("No rules folder found. Choose one with File > Rules folder… (the rules/ folder of RetireTier)."));
     }
@@ -1150,7 +1165,7 @@ bool MainWindow::open_encrypted(const QString& path, SecureBuffer passphrase, QS
   locked_dirty_envelope_.reset();
   lock_panel_->hide();
 
-  QSettings().setValue(QStringLiteral("last_plan"), QFileInfo(path).absoluteFilePath());
+  remember_opened(path);
   if (session_.rules_dir().isEmpty()) {
     failed(tr("No rules folder found. Choose one with File > Rules folder… (the rules/ folder of RetireTier)."));
   }
@@ -1173,7 +1188,7 @@ bool MainWindow::save_encrypted_to(const QString& path, SecureBuffer passphrase)
   encrypted_ = true;
   locked_ = false;
   locked_dirty_envelope_.reset();
-  QSettings().setValue(QStringLiteral("last_plan"), QFileInfo(path).absoluteFilePath());
+  remember_opened(path);
   session_.open(path, passphrase_->clone());
   update_security_ui();
   reset_idle_timer();
@@ -1601,28 +1616,59 @@ void MainWindow::choose_file() {
   open(path);
 }
 
+void MainWindow::remember_opened(const QString& path) {
+  QSettings().setValue(QStringLiteral("last_plan"), QFileInfo(path).absoluteFilePath());
+  library_.opened(path);
+}
+
+void MainWindow::my_plans_dialog() {
+  PlanLibraryDialog dlg(library_, session_.path(), !open_plan_can_be_renamed(), !privacy_policy_.encrypted_only_exports, this);
+  connect(&dlg, &PlanLibraryDialog::moved, this, &MainWindow::plan_file_moved);
+  if (dlg.exec() != QDialog::Accepted) return;
+  if (dlg.wants_new()) {
+    new_plan_dialog();
+  } else if (dlg.wants_browse()) {
+    choose_file();
+  } else if (!dlg.chosen().isEmpty() && dlg.chosen() != session_.path()) {
+    if (!locked_ && !confirm_unsaved()) return;
+    open(dlg.chosen());
+  }
+}
+
+bool MainWindow::open_plan_can_be_renamed() const { return !locked_ && !(editor_ && editor_->is_dirty()); }
+
+void MainWindow::plan_file_moved(const QString& from, const QString& to) {
+  if (keychain_ && keychain_->is_available()) {
+    const std::filesystem::path old_path = QFile::encodeName(from).toStdString();
+    auto saved = retrieve_plan_passphrase(*keychain_, old_path);
+    // Only forget the old entry once the new one is in.
+    if (saved.ok() && store_plan_passphrase(*keychain_, QFile::encodeName(to).toStdString(), *saved.secret).ok()) {
+      (void)remove_plan_passphrase(*keychain_, old_path);
+    }
+    if (saved.secret) saved.secret->clear();
+  }
+  if (from != session_.path() || locked_) return;
+  QString error;
+  if (!encrypted_) {
+    open(to);
+  } else if (passphrase_ && !open_encrypted(to, passphrase_->clone(), &error)) {
+    failed(error);
+  }
+}
+
 void MainWindow::new_plan_dialog() {
   if (!locked_ && !confirm_unsaved()) return;
   NewPlanDialog dlg(QDate::currentDate(), privacy_policy_.encrypted_only_exports, this);
+  // A name in use, or going back from the passphrase, returns to what was
+  // entered.
   while (dlg.exec() == QDialog::Accepted) {
-    // Going back from choosing the file or the passphrase returns to what was
-    // entered.
     const auto plan = dlg.plan(nullptr);
     if (!plan) continue;
-    const QString suffix = dlg.encrypt() ? QStringLiteral(".rtplan") : QStringLiteral(".json");
-    QString path = QFileDialog::getSaveFileName(
-        this, tr("Save the new plan"),
-        QDir(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)).filePath(tr("my-plan") + suffix),
-        dlg.encrypt() ? tr("Encrypted plan (*.rtplan)") : tr("Plan (*.json)"));
-    if (path.isEmpty()) continue;
-    if (QFileInfo(path).suffix().isEmpty()) {
-      path += suffix;
-      // The file dialog asked about the name without the suffix.
-      if (QFileInfo::exists(path) &&
-          QMessageBox::question(this, tr("Replace the file?"),
-                                tr("%1 already exists. Replace it?").arg(QFileInfo(path).fileName())) != QMessageBox::Yes) {
-        continue;
-      }
+    QString error;
+    const QString path = library_.path_for_new(dlg.plan_name(), dlg.encrypt(), &error);
+    if (path.isEmpty()) {
+      dlg.set_error(error);
+      continue;
     }
     std::optional<SecureBuffer> passphrase;
     if (dlg.encrypt()) {
@@ -1631,9 +1677,8 @@ void MainWindow::new_plan_dialog() {
       if (ask.exec() != QDialog::Accepted) continue;
       passphrase = ask.take_passphrase();
     }
-    QString error;
     if (create_plan(path, *plan, std::move(passphrase), &error)) return;
-    QMessageBox::warning(this, tr("New Plan"), tr("The plan could not be saved: %1").arg(error));
+    dlg.set_error(tr("The plan could not be saved: %1").arg(error));
   }
 }
 
