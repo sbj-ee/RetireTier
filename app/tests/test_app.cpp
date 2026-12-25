@@ -49,6 +49,7 @@
 #include "labels.hpp"
 #include "new_plan_dialog.hpp"
 #include "main_window.hpp"
+#include "plan_checklist.hpp"
 #include "plan_library_dialog.hpp"
 #include "snapshots_dialog.hpp"
 #include <QListWidget>
@@ -688,6 +689,31 @@ class AppTest : public QObject {
     QCOMPARE(read(path)["variants"][1]["name"].get<std::string>(), old_name.toStdString());
     QVERIFY(e->set_variant_note(1, QString()));
     QVERIFY(!read(path)["variants"][1].contains("description"));
+  }
+
+  void checklist_says_what_is_needed_and_where_to_find_it() {
+    const auto sections = plan_checklist();
+    QVERIFY(sections.size() > 1);
+    QString all;
+    for (const auto& s : sections) {
+      QVERIFY(!s.items.empty());
+      for (const auto& i : s.items) {
+        QVERIFY(!i.what.isEmpty() && !i.where.isEmpty());
+        all += i.what + QLatin1Char('\n');
+      }
+    }
+    // Each amount New plan asks for is in the first part.
+    QString first;
+    for (const auto& i : sections.front().items) first += i.what + QLatin1Char('\n');
+    for (const char* asked : {"Birth date", "Filing status", "Traditional IRA", "Roth IRA", "Social Security", "Spending",
+                              "Cash savings"}) {
+      QVERIFY2(first.contains(QLatin1String(asked)), asked);
+    }
+    NewPlanDialog dlg(QDate(2026, 12, 25), false);
+    QVERIFY(dlg.findChild<QPushButton*>(QStringLiteral("new_checklist")));
+    ChecklistDialog d;
+    const QString shown = d.text()->toPlainText();
+    for (const QString& what : all.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) QVERIFY2(shown.contains(what), qPrintable(what));
   }
 
   void example_opens_as_an_editable_copy_and_best_link_switches() {

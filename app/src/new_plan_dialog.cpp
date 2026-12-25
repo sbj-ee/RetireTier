@@ -16,6 +16,7 @@
 #include <exception>
 
 #include "labels.hpp"
+#include "plan_checklist.hpp"
 #include "plan_editor.hpp"
 #include "plan_library.hpp"
 #include "retiretier/plan.hpp"
@@ -62,6 +63,12 @@ NewPlanDialog::NewPlanDialog(const QDate& today, bool must_encrypt, QWidget* par
                            this);
   intro->setWordWrap(true);
   outer->addWidget(intro);
+  auto* needed = new QPushButton(tr("What you'll need…"), this);
+  needed->setObjectName(QStringLiteral("new_checklist"));
+  needed->setToolTip(tr("A checklist of what to have at hand and which document shows it, to read or print."));
+  needed->setAutoDefault(false);
+  connect(needed, &QPushButton::clicked, this, [this] { ChecklistDialog(this).exec(); });
+  outer->addWidget(needed, 0, Qt::AlignLeft);
 
   auto* scroll = new QScrollArea(this);
   scroll->setFrameShape(QFrame::NoFrame);

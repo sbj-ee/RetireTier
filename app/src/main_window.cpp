@@ -58,6 +58,7 @@
 #include "labels.hpp"
 #include "new_plan_dialog.hpp"
 #include "passphrase_dialog.hpp"
+#include "plan_checklist.hpp"
 #include "plan_library_dialog.hpp"
 #include "snapshots_dialog.hpp"
 #include "privacy_dialog.hpp"
@@ -325,6 +326,10 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   if (QAction* active = theme_action(theme_mode_)) active->setChecked(true);
 
   auto* help_menu = menuBar()->addMenu(tr("&Help"));
+  auto* checklist_action =
+      help_menu->addAction(tr("&What You'll Need for a Plan…"), this, [this] { ChecklistDialog(this).exec(); });
+  checklist_action->setObjectName(QStringLiteral("action_checklist"));
+  checklist_action->setToolTip(tr("A checklist of what to have at hand and which document shows it."));
   check_for_updates_action_ = help_menu->addAction(
       tr("Check for &Updates…"), this, [this] { check_for_updates_dialog(); });
   check_for_updates_action_->setObjectName(QStringLiteral("action_check_for_updates"));
