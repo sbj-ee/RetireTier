@@ -134,6 +134,7 @@ joint threshold isn't indexed before 2027. 2027's come from Rev. Proc.
 DOR's 2016 Form 1 instructions, quoted: "If you owe federal alternative
 minimum tax (line 45 of Form 1040), you do not have to limit your federal
 itemized deductions when computing the Wisconsin itemized" deduction credit.
+Its 2026 Schedule I instructions keep the exception (Part II, difference 1).
 That makes the two returns depend on each other both ways:
 
 - Wisconsin's tax depends on whether federal AMT is owed.
@@ -154,7 +155,7 @@ step:
    because a lower state tax raises regular tax and lowers the AMT add-back
    by the same amount.
 
-Wisconsin's limitation applies only above $340,750 single or $408,900
+Wisconsin's limitation applies only above $340,600 single or $408,750
 joint, and AMT only in large-gain years, so this step rarely runs. It needs
 a unit test in that band, even if one has to be constructed.
 
@@ -170,7 +171,7 @@ a unit test in that band, even if one has to be constructed.
   against the independent reference. The reference gets its own Form 6251
   written from the form and IRC 55–56. The case shows AMT in the one-year
   variant and none in the three-year one, which is the planning point.
-- **Wisconsin:** a joint household over $408,900 that owes AMT gets no
+- **Wisconsin:** a joint household over $408,750 that owes AMT gets no
   IRC 68 limitation.
 
 ## Questions settled

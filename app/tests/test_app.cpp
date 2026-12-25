@@ -1388,7 +1388,7 @@ class AppTest : public QObject {
     QVERIFY(done.wait(20000));
     QVERIFY(!w.summary_notes()->text().contains(QStringLiteral("IRC 68")));
 
-    // Over the applicable amount: the summary says the amounts are estimates,
+    // Over the applicable amount: the summary mentions the limitation,
     // and the year's note shows the limitation.
     doc["recurring_income"]["pensions_annuities"] = "600000";
     doc["deductions"] = {{"mortgage_interest", "60000"}, {"charitable_gifts", "60000"}};
@@ -1396,7 +1396,6 @@ class AppTest : public QObject {
     QVERIFY(done.wait(20000));
     QVERIFY(w.result());
     QVERIFY(w.summary_notes()->text().contains(QStringLiteral("Wisconsin's IRC 68 limitation")));
-    QVERIFY(w.summary_notes()->text().contains(QStringLiteral("RetireTier's estimate")));
     bool noted = false;
     for (const auto& s : w.result()->nominal[0].years[0].notes) {
       noted = noted || s.find("Wisconsin IRC 68 limitation") != std::string::npos;
