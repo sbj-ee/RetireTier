@@ -298,6 +298,7 @@ int usage() {
                "  retiretier-cli monte-carlo <rules-dir> <plan.json> [--trials N] [--seed N]\n"
                "                           [--mean R] [--stddev SD] [--inflation R] [--threads N] [--json]\n"
                "  retiretier-cli claiming <rules-dir> <plan.json> [--ages A,B,...] [--horizons Y,Y,...]\n"
+               "                        [--survivor-ages A,B,...]\n"
                "                        [--threads N] [--real]\n"
                "  retiretier-cli search <rules-dir> <plan.json> [--fill-rates none,0.12,...] [--irmaa none,0,...]\n"
                "                      [--aca none,400] [--limit-withdrawals no,yes]\n"
@@ -560,29 +561,21 @@ bool search_flag(const std::string& flag, const std::string& value, retiretier::
   return true;
 }
 
-// The claiming comparison: a grid per horizon (one row for a single person).
-void print_claiming(const retiretier::Plan& plan, const retiretier::ClaimingSpec& spec,
-                    const retiretier::ClaimingResult& r, const retiretier::Rules& rules) {
-  const auto& people = plan.people;
-  std::cout << "claiming ages compared: " << plan.start_year << "-" << plan.end_year << ", "
-            << retiretier::status_key(plan.filing.status) << ", " << r.runs.size() << " combinations\n";
-  for (const auto& p : people) {
-    std::cout << "  " << p.name << ": born " << p.birth.to_string() << ", PIA " << p.social_security_pia->to_string()
-              << " a month, full retirement age " << retiretier::full_retirement_age(rules, p.birth).to_string()
-              << "; the plan claims at " << p.social_security_claim_age->to_string();
-    if (p.retirement_date) std::cout << "; retires " << p.retirement_date->to_string();
-    if (p.death_date) std::cout << "; dies " << p.death_date->to_string();
-    std::cout << '\n';
-  }
+// A grid of runs per horizon: rows the first of `names`, columns the last
+// (one row when there is one).
+void print_claiming_grids(const std::vector<std::string>& names, const std::vector<retiretier::AgeYM>& plan_ages,
+                          const std::vector<retiretier::AgeYM>& columns, const retiretier::ClaimingSpec& spec,
+                          const retiretier::ClaimingResult& r, int start_year) {
+  const bool two = names.size() == 2;
   const auto is_plan_choice = [&](const retiretier::ClaimingRun& run) {
-    for (std::size_t i = 0; i < people.size(); ++i) {
-      if (run.ages[i] != *people[i].social_security_claim_age) return false;
+    for (std::size_t i = 0; i < names.size(); ++i) {
+      if (run.ages[i] != plan_ages[i]) return false;
     }
     return true;
   };
   const auto label = [&](const retiretier::ClaimingRun& run) {
     std::string s;
-    for (std::size_t i = 0; i < people.size(); ++i) s += (i ? ", " : "") + people[i].name + " " + run.ages[i].to_string();
+    for (std::size_t i = 0; i < names.size(); ++i) s += (i ? ", " : "") + names[i] + " " + run.ages[i].to_string();
     return s;
   };
   for (std::size_t h = 0; h < r.horizons.size(); ++h) {
@@ -600,19 +593,19 @@ void print_claiming(const retiretier::Plan& plan, const retiretier::ClaimingSpec
     }
     std::cout << "\n" << (r.after_tax ? "after-tax value" : "balances") << " at the end of " << r.horizons[h]
               << " (thousands of "
-              << (spec.inflation ? std::to_string(plan.start_year) + " dollars at " + percent(*spec.inflation) + " inflation"
+              << (spec.inflation ? std::to_string(start_year) + " dollars at " + percent(*spec.inflation) + " inflation"
                                  : std::string("dollars"))
               << ")";
-    const std::size_t cols = spec.ages.back().size();
-    if (people.size() == 2) std::cout << "; rows " << people[0].name << ", columns " << people[1].name;
+    const std::size_t cols = columns.size();
+    if (two) std::cout << "; rows " << names[0] << ", columns " << names[1];
     std::cout << "\n  " << std::string(10, ' ');
-    for (const auto& a : spec.ages.back()) std::cout << std::setw(9) << a.to_string();
+    for (const auto& a : columns) std::cout << std::setw(9) << a.to_string();
     std::cout << '\n';
     bool marked_unfunded = false;
     for (std::size_t row = 0; row < r.runs.size() / cols; ++row) {
       const auto& first = r.runs[row * cols];
       std::cout << "  " << std::left << std::setw(10)
-                << (people.size() == 2 ? people[0].name + " " + first.ages[0].to_string() : people[0].name) << std::right;
+                << (two ? names[0] + " " + first.ages[0].to_string() : names[0]) << std::right;
       for (std::size_t c = 0; c < cols; ++c) {
         const std::size_t k = row * cols + c;
         const auto& run = r.runs[k];
@@ -643,6 +636,48 @@ void print_claiming(const retiretier::Plan& plan, const retiretier::ClaimingSpec
       std::cout << "  the plan's choice: " << label(p) << ": " << whole_dollars(net(p)) << ", "
                 << whole_dollars(net(b) - net(p)) << " less (" << describe(p) << ")\n";
     }
+  }
+}
+
+// The claiming comparison, and for a survivor their own claiming age against
+// the age they start the survivor benefit. For one person that grid has the
+// other's row in it, so it stands alone.
+void print_claiming(const retiretier::Plan& plan, const retiretier::ClaimingSpec& spec,
+                    const retiretier::ClaimingResult& r, const std::optional<retiretier::SurvivorAges>& survivor,
+                    const retiretier::Rules& rules) {
+  const auto& people = plan.people;
+  std::cout << "claiming ages compared: " << plan.start_year << "-" << plan.end_year << ", "
+            << retiretier::status_key(plan.filing.status) << ", " << (people.size() == 1 && survivor ? survivor->result.runs.size() : r.runs.size()) << " combinations\n";
+  for (const auto& p : people) {
+    std::cout << "  " << p.name << ": born " << p.birth.to_string() << ", PIA " << p.social_security_pia->to_string()
+              << " a month, full retirement age " << retiretier::full_retirement_age(rules, p.birth).to_string()
+              << "; the plan claims at " << p.social_security_claim_age->to_string();
+    if (p.retirement_date) std::cout << "; retires " << p.retirement_date->to_string();
+    if (p.death_date) std::cout << "; dies " << p.death_date->to_string();
+    if (p.late_spouse) std::cout << "; widowed " << p.late_spouse->death.to_string();
+    std::cout << '\n';
+  }
+  if (people.size() == 2 || !survivor) {
+    std::vector<std::string> names;
+    std::vector<retiretier::AgeYM> plan_ages;
+    for (const auto& p : people) {
+      names.push_back(p.name);
+      plan_ages.push_back(*p.social_security_claim_age);
+    }
+    print_claiming_grids(names, plan_ages, spec.ages.back(), spec, r, plan.start_year);
+  }
+  if (survivor) {
+    const auto& p = people[survivor->person];
+    std::cout << "\n" << p.name << "'s own benefit and survivor benefit: ";
+    if (people.size() == 2) {
+      const auto& other = people[1 - survivor->person];
+      std::cout << survivor->result.runs.size() << " combinations, with " << other.name << " claiming at "
+                << other.social_security_claim_age->to_string() << "; ";
+    }
+    std::cout << "survivor full retirement age " << survivor->result.full_retirement_ages[1].to_string()
+              << "; the plan starts the survivor benefit at " << survivor->plan_age.to_string() << '\n';
+    print_claiming_grids({"own", "survivor"}, {*p.social_security_claim_age, survivor->plan_age},
+                         survivor->survivor_ages, spec, survivor->result, plan.start_year);
   }
   std::cout << "\nSocial Security and tax are totals to the end of each year, in "
             << (spec.inflation ? std::to_string(plan.start_year) + " dollars" : std::string("nominal dollars")) << ".\n";
@@ -1658,6 +1693,8 @@ int main(int argc, char** argv) {
         if (args[i] == "--ages") {
           ages.clear();
           for (const auto& a : split_list(args[i + 1])) ages.push_back(retiretier::parse_age_ym(a));
+        } else if (args[i] == "--survivor-ages") {
+          for (const auto& a : split_list(args[i + 1])) spec.survivor_ages.push_back(retiretier::parse_age_ym(a));
         } else if (args[i] == "--horizons") {
           for (const auto& y : split_list(args[i + 1])) {
             std::size_t used = 0;
@@ -1673,8 +1710,12 @@ int main(int argc, char** argv) {
       spec.ages.assign(plan.people.size(), ages);
       retiretier::RulesCache cache(args[1]);
       const auto result = retiretier::compare_claiming(plan, spec, cache);
+      const auto survivor = retiretier::compare_survivor_ages(plan, spec, cache);
+      if (!spec.survivor_ages.empty() && !survivor) {
+        throw std::invalid_argument("--survivor-ages: the plan has no survivor (a death_date, or late_spouse)");
+      }
       const auto& rules_set = cache.get("us-federal", plan.start_year, plan.rules_growth);
-      print_claiming(plan, spec, result, retiretier::Rules::untraced(rules_set));
+      print_claiming(plan, spec, result, survivor, retiretier::Rules::untraced(rules_set));
       return 0;
     }
     if (args[0] == "search" && args.size() >= 3) {
@@ -1814,14 +1855,18 @@ int main(int argc, char** argv) {
         retiretier::ClaimingSpec cs;
         cs.ages.assign(plans[0].plan.people.size(), *claiming_ages);
         cs.horizons = claiming_horizons;
-        claiming = retiretier::ReportClaiming{cs, retiretier::compare_claiming(plans[0].plan, cs, cache), std::nullopt};
+        claiming = retiretier::ReportClaiming{cs, retiretier::compare_claiming(plans[0].plan, cs, cache), std::nullopt,
+                                              retiretier::compare_survivor_ages(plans[0].plan, cs, cache), std::nullopt};
       }
       // Start-year dollars for the page's toggle, at the base plan's inflation.
       const retiretier::Decimal inflation = retiretier::plan_inflation(plans[0].plan);
+      const std::size_t claiming_runs =
+          claiming ? claiming->result.runs.size() + (claiming->survivor ? claiming->survivor->result.runs.size() : 0) : 0;
       if (claiming && !inflation.is_zero()) {
         retiretier::ClaimingSpec cs = claiming->spec;
         cs.inflation = inflation;
         claiming->real_result = retiretier::compare_claiming(plans[0].plan, cs, cache);
+        claiming->real_survivor = retiretier::compare_survivor_ages(plans[0].plan, cs, cache);
       }
       std::optional<retiretier::ReportSearch> searched;
       if (search) {
@@ -1844,7 +1889,7 @@ int main(int argc, char** argv) {
         std::cout << "wrote encrypted report " << *out_path << " (" << plans.size()
                   << (plans.size() == 1 ? " plan" : " plans");
         if (stress) std::cout << ", " << stress->result.sequences.size() << " stress runs";
-        if (claiming) std::cout << ", " << claiming->result.runs.size() << " claiming combinations";
+        if (claiming) std::cout << ", " << claiming_runs << " claiming combinations";
         if (searched) std::cout << ", " << searched->result.combinations << " strategies searched";
         std::cout << ")\n";
       } else {
@@ -1855,7 +1900,7 @@ int main(int argc, char** argv) {
         if (!out) throw std::runtime_error("cannot write " + *out_path);
         std::cout << "wrote " << *out_path << " (" << plans.size() << (plans.size() == 1 ? " plan" : " plans");
         if (stress) std::cout << ", " << stress->result.sequences.size() << " stress runs";
-        if (claiming) std::cout << ", " << claiming->result.runs.size() << " claiming combinations";
+        if (claiming) std::cout << ", " << claiming_runs << " claiming combinations";
         if (searched) std::cout << ", " << searched->result.combinations << " strategies searched";
         std::cout << "); open it in a browser\n";
       }

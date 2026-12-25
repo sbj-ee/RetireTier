@@ -1,0 +1,15 @@
+{
+  "start_year": 2026,
+  "end_year": 2054,
+  "filing_status": "single",
+  "people": [
+    {"name": "Lee", "birth_date": "1964-03-15", "traditional_balance": "300000",
+     "social_security_pia": "2000", "social_security_claim_age": "70", "survivor_benefit_age": "62",
+     "late_spouse": {"birth_date": "1958-02-10", "death_date": "2024-08-10",
+                     "social_security_pia": "2400", "social_security_claim_age": "65"}}
+  ],
+  "investment_return": "0.04",
+  "ss_cola": "0.025",
+  "spending": "42000",
+  "ending_traditional_tax_rate": "0.22"
+}

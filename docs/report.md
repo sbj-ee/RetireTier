@@ -40,6 +40,8 @@ retiretier-cli report rules docs/example-stress.json -o report.html \
   a grid of the value at the end of a chosen year for each pair of claiming
   ages, shaded from least to most, with the best and the plan's choice
   marked. Hover over or tab to a cell for its Social Security and tax.
+  With a survivor in the plan, a second grid has their own claiming age by the
+  age they start the survivor benefit.
 - **Year by year** for the selected plan: balances by account, tax by year,
   and a table of every figure with the year's notes (a death, a basis
   step-up, survivor filing). A death is marked on both charts.

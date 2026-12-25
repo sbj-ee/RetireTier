@@ -19,6 +19,10 @@ struct ClaimingSpec {
   // Years at whose end to measure; each from start_year to end_year.
   // Empty: end_year only.
   std::vector<int> horizons;
+  // compare_survivor_ages: ages to start the survivor benefit (at least 60).
+  // Empty: each whole age from the first month it could start to survivor
+  // full retirement age, and the plan's choice.
+  std::vector<AgeYM> survivor_ages;
   unsigned threads = 0;  // 0: hardware concurrency
   // Set: every figure in start-year dollars at this inflation (real_dollars.hpp).
   std::optional<Decimal> inflation;
@@ -46,6 +50,25 @@ struct ClaimingResult {
 // combination; values at earlier horizons come from that run's years (a
 // plan never looks ahead, so this equals ending the plan there).
 ClaimingResult compare_claiming(const Plan& plan, const ClaimingSpec& spec, RulesCache& rules);
+
+// For a plan with a survivor (a death_date, or late_spouse): the survivor's
+// own claiming age against the age they start the survivor benefit, with the
+// other's claiming age as the plan has it.
+struct SurvivorAges {
+  std::size_t person = 0;       // the survivor, in Plan::people
+  AgeYM plan_age;               // when the plan starts their survivor benefit
+  std::vector<AgeYM> own_ages;  // spec.ages of the survivor
+  std::vector<AgeYM> survivor_ages;
+  // Each run's ages: own, survivor (own outermost). full_retirement_ages:
+  // for retirement, then for survivor benefits.
+  ClaimingResult result;
+};
+
+// Nothing when no one is widowed, or there is only one age to try: the
+// survivor benefit can't start before survivor full retirement age, or has
+// started before the plan. Ages before the first possible month count as
+// that month. With spec.survivor_ages given, only nothing without a survivor.
+std::optional<SurvivorAges> compare_survivor_ages(const Plan& plan, const ClaimingSpec& spec, RulesCache& rules);
 
 // Whole years 62 to 70.
 std::vector<AgeYM> whole_claiming_ages();

@@ -335,6 +335,23 @@ json search_json(const SearchResult& s) {
           {"as_written_rank", s.as_written_rank}};
 }
 
+json claiming_runs_json(const ClaimingResult& result) {
+  json runs = json::array();
+  for (const auto& r : result.runs) {
+    json ages = json::array();
+    for (const auto& a : r.ages) ages.push_back(a.to_string());
+    json value = json::array(), ss = json::array(), tax = json::array(), unfunded = json::array();
+    for (std::size_t h = 0; h < result.horizons.size(); ++h) {
+      value.push_back(cents(r.value[h]));
+      ss.push_back(cents(r.social_security[h]));
+      tax.push_back(cents(r.tax[h]));
+      unfunded.push_back(cents(r.unfunded[h]));
+    }
+    runs.push_back({{"ages", ages}, {"value", value}, {"social_security", ss}, {"tax", tax}, {"unfunded", unfunded}});
+  }
+  return runs;
+}
+
 json claiming_json(const Plan& plan, const ReportClaiming& c) {
   json people = json::array();
   for (std::size_t i = 0; i < plan.people.size(); ++i) {
@@ -347,20 +364,40 @@ json claiming_json(const Plan& plan, const ReportClaiming& c) {
                       {"plan_age", p.social_security_claim_age->to_string()},
                       {"ages", ages}});
   }
-  json runs = json::array();
-  for (const auto& r : c.result.runs) {
-    json ages = json::array();
-    for (const auto& a : r.ages) ages.push_back(a.to_string());
-    json value = json::array(), ss = json::array(), tax = json::array(), unfunded = json::array();
-    for (std::size_t h = 0; h < c.result.horizons.size(); ++h) {
-      value.push_back(cents(r.value[h]));
-      ss.push_back(cents(r.social_security[h]));
-      tax.push_back(cents(r.tax[h]));
-      unfunded.push_back(cents(r.unfunded[h]));
+  json out{{"people", people},
+           {"horizons", c.result.horizons},
+           {"after_tax", c.result.after_tax},
+           {"runs", claiming_runs_json(c.result)},
+           {"survivor", nullptr}};
+  if (c.survivor) {
+    // The same shape, so the page draws both the same way: the survivor's
+    // own benefit in the rows, the survivor benefit in the columns.
+    const SurvivorAges& s = *c.survivor;
+    const auto texts = [](const std::vector<AgeYM>& ages) {
+      json a = json::array();
+      for (const auto& age : ages) a.push_back(age.to_string());
+      return a;
+    };
+    const PlanPerson& p = plan.people.at(s.person);
+    json axes = json::array();
+    axes.push_back({{"name", "own benefit"},
+                    {"plan_age", p.social_security_claim_age->to_string()},
+                    {"ages", texts(s.own_ages)}});
+    axes.push_back({{"name", "survivor benefit"}, {"plan_age", s.plan_age.to_string()}, {"ages", texts(s.survivor_ages)}});
+    json other = nullptr;
+    if (plan.people.size() == 2) {
+      const PlanPerson& o = plan.people[1 - s.person];
+      other = {{"name", o.name}, {"claim_age", o.social_security_claim_age->to_string()}};
     }
-    runs.push_back({{"ages", ages}, {"value", value}, {"social_security", ss}, {"tax", tax}, {"unfunded", unfunded}});
+    out["survivor"] = {{"name", p.name},
+                       {"other", other},
+                       {"full_retirement_age", s.result.full_retirement_ages.at(1).to_string()},
+                       {"people", axes},
+                       {"horizons", s.result.horizons},
+                       {"after_tax", s.result.after_tax},
+                       {"runs", claiming_runs_json(s.result)}};
   }
-  return {{"people", people}, {"horizons", c.result.horizons}, {"after_tax", c.result.after_tax}, {"runs", runs}};
+  return out;
 }
 
 }  // namespace
@@ -384,7 +421,8 @@ json report_data(const std::vector<NamedPlan>& plans, const std::vector<PlanResu
     }
     json real_claiming = nullptr;
     if (claiming && claiming->real_result) {
-      real_claiming = claiming_json(plans[0].plan, ReportClaiming{claiming->spec, *claiming->real_result, std::nullopt});
+      real_claiming = claiming_json(plans[0].plan, ReportClaiming{claiming->spec, *claiming->real_result, std::nullopt,
+                                                                  claiming->real_survivor, std::nullopt});
     }
     j["real"] = {{"inflation", inflation->to_string()},
                  {"start_year", plans[0].plan.start_year},
