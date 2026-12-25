@@ -16,6 +16,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **Edit Plan shows the common fields first (desktop app).** **More options** at the end of a section opens the rest, and its tooltip names them. A rarer field shows by itself when the plan uses it.
+- **Amounts and dates in Edit Plan read as people write them (desktop app)**: $900,000 and 09/05/1961, with a calendar to pick a date from. Type them either way; plan files keep the same values.
 - **Year by year keeps the year in view (desktop app)** when the table scrolls sideways, and leaves out columns with nothing in any year. A line above the table names them, with a link to show them.
 - **Strategy search and Stress test start with a Run button (desktop app)** and a short explanation. Once run, they run again on each save until you turn that off.
 

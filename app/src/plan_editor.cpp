@@ -1,5 +1,15 @@
 #include "plan_editor.hpp"
 
+#include <QWidgetAction>
+#include <QSet>
+#include <QPixmap>
+#include <QPainter>
+#include <QMenu>
+#include <QLocale>
+#include <QIcon>
+#include <QDate>
+#include <QCalendarWidget>
+#include <QAction>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
@@ -326,7 +336,7 @@ class YearlyAmountDialog : public QDialog {
         const Money m = Money::parse(at.toStdString());
         amount = m.cents() % 100 == 0 ? std::to_string(m.cents() / 100) : m.to_string();
       } catch (const std::exception&) {
-        return fail(tr("%1: an amount in dollars, like 70000 or 70000.50.").arg(y));
+        return fail(tr("%1: an amount in dollars, like $70,000.").arg(y));
       }
       // Keep the file's own key and text for a year whose amount did not change.
       std::string key = std::to_string(y);
@@ -386,6 +396,102 @@ class YearlyAmountDialog : public QDialog {
   QPushButton* remove_row_ = nullptr;
   QLabel* error_ = nullptr;
 };
+
+namespace {
+
+QDate typed_date(const QString& text) {
+  for (const QString& format : {QStringLiteral("yyyy-MM-dd"), QStringLiteral("M/d/yyyy")}) {
+    if (const QDate d = QDate::fromString(text.trimmed(), format); d.isValid()) return d;
+  }
+  return {};
+}
+
+Money typed_money(QString text) {
+  text.remove(QLatin1Char('$')).remove(QLatin1Char(','));
+  return Money::parse(text.trimmed().toStdString());
+}
+
+// As people write it: $900,000 and 09/05/1961. Text that isn't a value of
+// its kind is left as it is.
+QString friendly_value(PlanEditor::Kind kind, const QString& text) {
+  if (kind == PlanEditor::Kind::Date) {
+    const QDate d = typed_date(text);
+    return d.isValid() ? d.toString(QStringLiteral("MM/dd/yyyy")) : text;
+  }
+  if (kind != PlanEditor::Kind::Money || text.trimmed().isEmpty()) return text;
+  try {
+    const std::int64_t cents = typed_money(text).cents();
+    const std::int64_t size = cents < 0 ? -cents : cents;
+    QString out = (cents < 0 ? QStringLiteral("-$") : QStringLiteral("$")) +
+                  QLocale(QLocale::English, QLocale::UnitedStates).toString(static_cast<qlonglong>(size / 100));
+    if (size % 100 != 0) out += QStringLiteral(".%1").arg(size % 100, 2, 10, QLatin1Char('0'));
+    return out;
+  } catch (const std::exception&) {
+    return text;
+  }
+}
+
+// The same as the file has it: 900000 and 1961-09-05.
+QString plain_value(PlanEditor::Kind kind, const QString& text) {
+  if (kind == PlanEditor::Kind::Date) {
+    const QDate d = typed_date(text);
+    return d.isValid() ? d.toString(Qt::ISODate) : text;
+  }
+  if (kind != PlanEditor::Kind::Money || text.trimmed().isEmpty()) return text;
+  try {
+    const Money m = typed_money(text);
+    return QString::fromStdString(m.cents() % 100 == 0 ? std::to_string(m.cents() / 100) : m.to_string());
+  } catch (const std::exception&) {
+    return text;
+  }
+}
+
+// Fields few plans use. The rest of each section shows at once.
+bool rare_field(const QString& key) {
+  static const QRegularExpression person(QStringLiteral("^people/\\d+/"));
+  QString k = key;
+  k.replace(person, QStringLiteral("person/"));
+  for (const char* group : {"spending_guardrails/", "withdrawal_limits/", "wisconsin_credits/", "rules_growth/",
+                            "capital_loss_carryover/", "estate/", "deductions/charitable_carryover/",
+                            "deductions/wi_charitable_carryover/", "brokerage/planned_sales/", "person/sepp/",
+                            "person/marketplace_"}) {
+    if (k.startsWith(QLatin1String(group))) return true;
+  }
+  static const QSet<QString> keys = [] {
+    QSet<QString> s;
+    for (const char* key_ :
+         {"lived_with_spouse", "survivor_filing_status", "wisconsin_exclude_conversions", "health_premium_growth",
+          "ending_capital_gains_tax_rate", "heir_marginal_rate", "conversions/max_aca_income_percent",
+          "deductions/medical_insurance_premiums", "deductions/growth", "deductions/wi_mortgage_interest",
+          "person/blind", "person/traditional_stock_share", "person/roth_stock_share", "person/survivor_benefit_age",
+          "person/rmd_applicable_age", "person/qcd_annual", "person/death_date",
+          "person/defer_medicare_until_retirement", "person/medicare_start_year", "person/medicare_start_month",
+          "person/rule_of_55_balance", "person/separation_year", "person/roth_contribution_basis",
+          "recurring_income/other_ordinary_income", "recurring_income/adjustments",
+          "recurring_income/us_government_interest", "recurring_income/tax_exempt_interest",
+          "recurring_income/wi_exempt_municipal_interest", "recurring_income/short_term_capital_gains",
+          "brokerage/stock_share", "brokerage/lot_method", "brokerage/harvest_losses", "brokerage/harvest_gains"}) {
+      s.insert(QLatin1String(key_));
+    }
+    return s;
+  }();
+  return keys.contains(k);
+}
+
+QIcon calendar_icon() {
+  QPixmap pix(32, 32);
+  pix.fill(Qt::transparent);
+  QPainter p(&pix);
+  p.setRenderHint(QPainter::Antialiasing);
+  p.setPen(QPen(QColor(0x7a, 0x86, 0x99), 2.5));  // reads on light and dark
+  p.drawRoundedRect(QRectF(4, 7, 24, 21), 3, 3);
+  p.drawLine(4, 14, 28, 14);
+  p.drawLine(11, 3, 11, 9);
+  p.drawLine(21, 3, 21, 9);
+  return QIcon(pix);
+}
+
+}  // namespace
 
 PlanEditor::PlanEditor(QWidget* parent) : QWidget(parent) {
   auto* outer = new QVBoxLayout(this);
@@ -788,6 +894,7 @@ void PlanEditor::build() {
       tr("Create and edit scenario variants (the base plan with some things changed) to compare strategies "
          "side by side in the Compare tab."));
 
+  build_more_options();
   if (prev_tab >= 0 && prev_tab < tabs_->count()) {
     tabs_->setCurrentIndex(prev_tab);
   }
@@ -1350,7 +1457,7 @@ void PlanEditor::build_people_tab(QVBoxLayout* layout) {
     add(p, parent, tr("Name"), at + QStringLiteral("name"), Kind::Text, false,
         tr("Display name for this person in reports and tables (e.g. Alex or Spouse)."));
     add(p, parent, tr("Birth date"), at + QStringLiteral("birth_date"), Kind::Date, false,
-        tr("Date of birth in YYYY-MM-DD format. Determines age for RMDs, Medicare eligibility at 65, age-59½ early-withdrawal penalty, and Social Security full retirement age."));
+        tr("Date of birth, like 09/05/1961. Determines age for RMDs, Medicare eligibility at 65, age-59½ early-withdrawal penalty, and Social Security full retirement age."));
     add(p, parent, tr("Blind"), at + QStringLiteral("blind"), Kind::Flag, true,
         tr("Adds the additional standard deduction for blindness"),
         {QString(), QStringLiteral("true"), QStringLiteral("false")});
@@ -1390,7 +1497,7 @@ void PlanEditor::build_people_tab(QVBoxLayout* layout) {
     add(p, parent, tr("Death date"), at + QStringLiteral("death_date"), Kind::Date, true,
         tr("Joint plans, one person at most"));
     add(p, parent, tr("Retirement date"), at + QStringLiteral("retirement_date"), Kind::Date, true,
-        tr("YYYY-MM-DD when this person stops working. Scalar wages and workplace contributions are prorated by "
+        tr("The date this person stops working, like 06/30/2028. Scalar wages and workplace contributions are prorated by "
            "working months in that year and drop to 0 afterwards"));
     add(p, parent, tr("Wages"), at + QStringLiteral("wages"), Kind::Money, true,
         tr("Gross annual wages before pre-tax 401(k) deferral: a constant amount, or amounts by year"), {}, true);
@@ -1733,6 +1840,11 @@ void PlanEditor::add(QFormLayout* form, QWidget* parent, const QString& label, c
     auto* line = new QLineEdit(parent);
     if (optional) line->setPlaceholderText(tr("not set"));
     f.widget = line;
+    if (kind == Kind::Date) {
+      QAction* pick = line->addAction(calendar_icon(), QLineEdit::TrailingPosition);
+      pick->setToolTip(tr("Pick the date from a calendar"));
+      connect(pick, &QAction::triggered, this, [this, line, i = fields_.size()] { pick_date(line, i); });
+    }
     connect(line, &QLineEdit::editingFinished, this, [this, i = fields_.size()] {
       if (i < fields_.size()) commit(fields_[i]);
     });
@@ -1749,10 +1861,35 @@ void PlanEditor::add(QFormLayout* form, QWidget* parent, const QString& label, c
   } else {
     form->addRow(label, f.widget);
   }
+  f.row = row;
   f.label = qobject_cast<QLabel*>(form->labelForField(row));
   f.label_text = label;
   if (const auto* line = qobject_cast<QLineEdit*>(f.widget)) f.placeholder = line->placeholderText();
   fields_.push_back(std::move(f));
+}
+
+void PlanEditor::pick_date(QLineEdit* line, std::size_t index) {
+  QMenu menu(line);
+  auto* calendar = new QCalendarWidget(&menu);
+  calendar->setObjectName(QStringLiteral("date_calendar"));
+  calendar->setVerticalHeaderFormat(QCalendarWidget::NoVerticalHeader);
+  calendar->setMinimumSize(calendar->sizeHint() + QSize(40, 50));  // room for six weeks
+  if (const QDate d = typed_date(line->text()); d.isValid()) calendar->setSelectedDate(d);
+  auto* holder = new QWidgetAction(&menu);
+  holder->setDefaultWidget(calendar);
+  menu.addAction(holder);
+  std::optional<QDate> picked;
+  // clicked: a day. activated: Enter on one. Changing the month is neither.
+  for (const auto signal : {&QCalendarWidget::clicked, &QCalendarWidget::activated}) {
+    connect(calendar, signal, &menu, [&menu, &picked](const QDate& d) {
+      picked = d;
+      menu.close();
+    });
+  }
+  menu.exec(line->mapToGlobal(QPoint(0, line->height())));
+  if (!picked || index >= fields_.size() || fields_[index].widget != line) return;
+  line->setText(picked->toString(QStringLiteral("MM/dd/yyyy")));
+  commit(fields_[index]);
 }
 
 void PlanEditor::add_variant_field(QFormLayout* form, QWidget* parent, const QString& label, const QString& patch_key,
@@ -1807,12 +1944,67 @@ void PlanEditor::add_variant_field(QFormLayout* form, QWidget* parent, const QSt
   variant_fields_.push_back(std::move(vf));
 }
 
+void PlanEditor::build_more_options() {
+  sections_.clear();
+  for (Field& f : fields_) {
+    f.rare = rare_field(f.key);
+    if (!f.rare) continue;
+    auto* box = qobject_cast<QGroupBox*>(f.row->parentWidget());
+    if (!box) {
+      f.rare = false;
+      continue;
+    }
+    if (std::any_of(sections_.begin(), sections_.end(), [&](const Section& s) { return s.box == box; })) continue;
+    auto* more = new QPushButton(box);
+    more->setObjectName(QStringLiteral("more_options"));
+    more->setAutoDefault(false);
+    qobject_cast<QFormLayout*>(box->layout())->addRow(QString(), more);
+    sections_.push_back({box, more, box->title()});
+    connect(more, &QPushButton::clicked, this, [this, title = box->title()] {
+      if (open_sections_.erase(title) == 0) open_sections_.insert(title);
+      update_more_options();
+    });
+  }
+}
+
+void PlanEditor::update_more_options() {
+  for (const Section& s : sections_) {
+    const bool open = open_sections_.count(s.title) > 0;
+    QStringList hidden;
+    bool any_extra = false;
+    for (Field& f : fields_) {
+      if (!f.rare || f.row->parentWidget() != s.box) continue;
+      bool in_use = f.needed || held_.count(f.key) > 0;
+      // Asked of everyone married filing separately, though it can be left out.
+      if (f.key == QLatin1String("lived_with_spouse")) {
+        in_use = in_use || field_text(QStringLiteral("filing_status")) == QLatin1String("mfs");
+      }
+      if (const auto* combo = qobject_cast<QComboBox*>(f.widget)) {
+        in_use = in_use || !combo->currentData().toString().isEmpty();
+      } else if (const auto* line = qobject_cast<QLineEdit*>(f.widget)) {
+        in_use = in_use || (line->isEnabled() && !line->text().isEmpty());
+      }
+      f.seen = f.seen || in_use;
+      if (!f.seen) {
+        any_extra = true;
+        if (!open) hidden << f.label_text;
+      }
+      f.row->setVisible(open || f.seen);
+      if (f.label) f.label->setVisible(open || f.seen);
+    }
+    s.more->setVisible(any_extra);
+    s.more->setText(open ? tr("Fewer options") : tr("More options (%1)").arg(hidden.size()));
+    s.more->setToolTip(open ? tr("Hide the fields this plan doesn't use.")
+                            : tr("Fields few plans use: %1").arg(hidden.join(QStringLiteral(", "))));
+  }
+}
+
 QString PlanEditor::shown(const Field& f) const {
   const json* v = text_ ? text_->find(f.path) : nullptr;
   if (!v || v->is_null()) return {};
   const QString raw =
       v->is_string() ? QString::fromStdString(v->get<std::string>()) : QString::fromStdString(v->dump());
-  return f.kind == Kind::Rate ? rate_to_percent(raw) : raw;
+  return f.kind == Kind::Rate ? rate_to_percent(raw) : friendly_value(f.kind, raw);
 }
 
 QString PlanEditor::shown_variant_field(int index, const VariantField& vf) const {
@@ -1822,7 +2014,7 @@ QString PlanEditor::shown_variant_field(int index, const VariantField& vf) const
   if (v->is_object()) return tr("by year (in the file)");  // amounts by year: edited in the file
   const QString raw =
       v->is_string() ? QString::fromStdString(v->get<std::string>()) : QString::fromStdString(v->dump());
-  return vf.kind == Kind::Rate ? rate_to_percent(raw) : raw;
+  return vf.kind == Kind::Rate ? rate_to_percent(raw) : friendly_value(vf.kind, raw);
 }
 
 namespace {
@@ -1921,7 +2113,10 @@ void PlanEditor::fill() {
       const bool by_year = v && v->is_object();
       const QString shown_text = by_year ? tr("by year (in the file)") : t;
       line->setReadOnly(by_year);
-      if (line->text() != shown_text) line->setText(shown_text);
+      if (line->text() != shown_text) {
+        line->setText(shown_text);
+        line->setCursorPosition(0);  // a long note shows its start
+      }
       line->setStyleSheet({});
     }
   }
@@ -2126,7 +2321,7 @@ QString PlanEditor::field_text(const QString& key) const {
     const int i = combo->currentIndex();
     return i >= 0 && i < f->choices.size() ? f->choices[i] : QString();
   }
-  return qobject_cast<QLineEdit*>(f->widget)->text();
+  return plain_value(f->kind, qobject_cast<QLineEdit*>(f->widget)->text());
 }
 
 bool PlanEditor::edit(const QString& key, const QString& text) {
@@ -2177,11 +2372,7 @@ std::optional<json> PlanEditor::parse_typed_value(const QString& label, Kind kin
         return n;
       }
       case Kind::Money: {
-        QString clean = typed;
-        clean.remove(QLatin1Char('$'));
-        clean.remove(QLatin1Char(','));
-        clean = clean.trimmed();
-        const Money m = Money::parse(clean.toStdString());
+        const Money m = typed_money(typed);
         return m.cents() % 100 == 0 ? std::to_string(m.cents() / 100) : m.to_string();
       }
       case Kind::Rate: {
@@ -2193,18 +2384,18 @@ std::optional<json> PlanEditor::parse_typed_value(const QString& label, Kind kin
         return r->toStdString();
       }
       case Kind::Date: {
-        static const QRegularExpression re(QStringLiteral("^\\d{4}-\\d{2}-\\d{2}$"));
-        if (!re.match(typed).hasMatch()) {
-          *error = tr("%1: a date as YYYY-MM-DD.").arg(label);
+        const QDate d = typed_date(typed);
+        if (!d.isValid()) {
+          *error = tr("%1: a date like 09/05/1961.").arg(label);
           return std::nullopt;
         }
-        return typed.toStdString();
+        return d.toString(Qt::ISODate).toStdString();
       }
       case Kind::Flag:
         return typed == QLatin1String("true");
     }
   } catch (const std::exception&) {
-    *error = tr("%1: an amount in dollars, like 70000 or 70000.50.").arg(label);
+    *error = tr("%1: an amount in dollars, like $70,000.").arg(label);
     return std::nullopt;
   }
   return std::nullopt;
@@ -2405,7 +2596,9 @@ void PlanEditor::show_needs() {
       }
     }
     mark_field(f.widget, f.label, f.label_text, f.placeholder, mark);
+    f.needed = mark != Mark::None;
   }
+  update_more_options();
 
   std::vector<PlanNeed> variant_needs;
   const int idx = selected_variant();
@@ -2480,6 +2673,11 @@ void PlanEditor::show_held_message(const QString& problem) {
 }
 
 void PlanEditor::go_to(QWidget* field_widget) {
+  for (Field& f : fields_) {
+    if (f.widget != field_widget || !f.rare || f.seen) continue;
+    f.seen = true;  // it can't take the focus while hidden
+    update_more_options();
+  }
   for (int i = 0; i < tabs_->count(); ++i) {
     if (!tabs_->widget(i)->isAncestorOf(field_widget)) continue;
     tabs_->setCurrentIndex(i);
@@ -2498,11 +2696,14 @@ bool PlanEditor::commit(Field& f) {
     typed = i >= 0 && i < f.choices.size() ? f.choices[i] : QString();
   } else if (line) {
     if (line->isReadOnly()) return true;
-    typed = line->text().trimmed();
+    typed = friendly_value(f.kind, line->text().trimmed());
   }
   const bool was_held = held_.erase(f.key) > 0;
   if (typed == shown(f)) {
-    if (line) line->setStyleSheet({});
+    if (line) {
+      line->setStyleSheet({});
+      if (line->text() != typed) line->setText(typed);  // 70000 -> $70,000
+    }
     if (was_held) {
       // Back to the saved value. What is still held may be complete now.
       if (!commit_doc(*text_, tr("Saved the changes that were waiting"))) return false;
@@ -3118,6 +3319,9 @@ bool PlanEditor::edit_variant_field(int index, const QString& patch_key, const Q
     update_dirty();
     return false;
   }
+  if (auto* line = qobject_cast<QLineEdit*>(vf->widget); line && index == selected_variant()) {
+    line->setText(friendly_value(vf->kind, trimmed));  // 70000 -> $70,000
+  }
   if (index != held_variant_index_) held_variant_.clear();
   held_variant_index_ = index;
   held_variant_.erase(patch_key);
@@ -3142,7 +3346,7 @@ bool PlanEditor::edit_variant_field(int index, const QString& patch_key, const Q
       next = std::move(with);
     } else if (!reads(next, &problem)) {
       // Keep it in the form if it waits on other fields.
-      if (index == selected_variant() && in_plan_needs(patch_key)) held_variant_[patch_key] = trimmed;
+      if (index == selected_variant() && in_plan_needs(patch_key)) held_variant_[patch_key] = friendly_value(vf->kind, trimmed);
       show_needs();
       if (!held_variant_.empty() && (others || !missing_variant_.empty())) {
         show_held_message(problem);
@@ -3174,7 +3378,7 @@ bool PlanEditor::edit_variant_field(int index, const QString& patch_key, const Q
 QString PlanEditor::variant_field_text(int index, const QString& patch_key) const {
   const VariantField* vf = variant_field(patch_key);
   if (!vf) return {};
-  return shown_variant_field(index, *vf);
+  return plain_value(vf->kind, shown_variant_field(index, *vf));
 }
 
 void PlanEditor::add_by_year_button(QFormLayout* form, QWidget* parent, const QString& label, QWidget* line,
