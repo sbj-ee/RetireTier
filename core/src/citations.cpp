@@ -108,6 +108,17 @@ std::string short_jurisdiction(const std::string& j) {
   return j;
 }
 
+// As a reader knows it: "Wisconsin", not "us-wi".
+std::string jurisdiction_name(const std::string& j) {
+  if (j == "us-federal") return "Federal";
+  if (j == "us-wi") return "Wisconsin";
+  if (j == "us-az") return "Arizona";
+  if (j == "us-fl") return "Florida";
+  if (j == "us-tn") return "Tennessee";
+  if (j == "us-tx") return "Texas";
+  return j;
+}
+
 std::string topic_for_rule_id(const std::string& rule_id) {
   if (starts_with(rule_id, "wi.")) return "Wisconsin State Tax";
   if (starts_with(rule_id, "az.")) return "Arizona State Tax";
@@ -323,6 +334,12 @@ void append_unique_citations(std::vector<CitationEntry>& dest, const std::vector
 
 }  // namespace
 
+bool RuleFreshnessSummary::only_pending_years() const {
+  return has_warnings() && std::all_of(warnings.begin(), warnings.end(), [](const RuleWarning& w) {
+    return w.kind == RuleWarningKind::PendingRuleYear;
+  });
+}
+
 std::string RuleFreshnessSummary::status_bar_text(const std::string& plan_state) const {
   if (packs.empty()) return "Rules: none loaded";
   std::vector<std::string> parts;
@@ -354,7 +371,7 @@ std::string RuleFreshnessSummary::status_bar_text(const std::string& plan_state)
     if (i > 0) out += " · ";
     out += parts[i];
   }
-  if (has_warnings()) out += " (stale)";
+  if (has_warnings()) out += only_pending_years() ? " (newer year pending)" : " (stale)";
   return out;
 }
 
@@ -418,6 +435,7 @@ RuleFreshnessSummary assess_rule_freshness(const std::filesystem::path& rules_di
         !has_plan_context || pack.jurisdiction == "us-federal" ||
         (!options.plan_state.empty() && pack.jurisdiction == options.plan_state);
     if (!relevant) continue;
+    const std::string name = jurisdiction_name(pack.jurisdiction);
 
     // 1. Provisional / partial / non-published pack.
     if (pack.published_years.empty()) {
@@ -425,7 +443,7 @@ RuleFreshnessSummary assess_rule_freshness(const std::filesystem::path& rules_di
           RuleWarningKind::ProvisionalOrPartialRules,
           pack.jurisdiction,
           pack.latest_published_year,
-          pack.jurisdiction + " rules have no published tax year (latest status: " +
+          name + " rules have no published tax year (latest status: " +
               (pack.latest_status.empty() ? "unknown" : pack.latest_status) + ").",
       });
     } else if (pack.latest_status == "provisional" || pack.latest_status == "draft" ||
@@ -434,7 +452,7 @@ RuleFreshnessSummary assess_rule_freshness(const std::filesystem::path& rules_di
           RuleWarningKind::ProvisionalOrPartialRules,
           pack.jurisdiction,
           pack.latest_published_year,
-          pack.jurisdiction + " " + std::to_string(pack.latest_published_year) + " rules are marked " +
+          name + " " + std::to_string(pack.latest_published_year) + " rules are marked " +
               pack.latest_status + " rather than final.",
       });
     }
@@ -446,7 +464,7 @@ RuleFreshnessSummary assess_rule_freshness(const std::filesystem::path& rules_di
           RuleWarningKind::PlanStartsPastLatestRules,
           pack.jurisdiction,
           pack.latest_published_year,
-          "Plan starts in " + std::to_string(*options.plan_start_year) + ", past the latest " + pack.jurisdiction +
+          "Plan starts in " + std::to_string(*options.plan_start_year) + ", past the latest " + name +
               " published rules (" + std::to_string(pack.latest_published_year) +
               "); every plan year is extrapolated.",
       });
@@ -458,7 +476,7 @@ RuleFreshnessSummary assess_rule_freshness(const std::filesystem::path& rules_di
           RuleWarningKind::RulesOlderThanReferenceYear,
           pack.jurisdiction,
           pack.latest_published_year,
-          pack.jurisdiction + " rules only cover through " + std::to_string(pack.latest_published_year) +
+          name + " rules only cover through " + std::to_string(pack.latest_published_year) +
               ", which is older than " + std::to_string(out.reference_year) + ".",
       });
     }
@@ -469,9 +487,9 @@ RuleFreshnessSummary assess_rule_freshness(const std::filesystem::path& rules_di
       const bool touches_plan = options.plan_start_year && options.plan_end_year &&
                                 pending_yr >= *options.plan_start_year && pending_yr <= *options.plan_end_year;
       if (touches_ref || touches_plan) {
-        std::string msg = pack.jurisdiction + " " + std::to_string(pending_yr) +
-                          " rules are still pending; values fall back to " +
-                          std::to_string(pack.latest_published_year) + ".";
+        std::string msg = name + " figures for " + std::to_string(pending_yr) +
+                          " aren't in RetireTier yet; plans use " +
+                          std::to_string(pack.latest_published_year) + "'s until they are.";
         out.warnings.push_back(RuleWarning{
             RuleWarningKind::PendingRuleYear,
             pack.jurisdiction,
@@ -491,7 +509,7 @@ RuleFreshnessSummary assess_rule_freshness(const std::filesystem::path& rules_di
               RuleWarningKind::StaleVerificationDate,
               pack.jurisdiction,
               pack.latest_published_year,
-              pack.jurisdiction + " rules were last verified on " + pack.latest_retrieved_date + " (" +
+              name + " rules were last verified on " + pack.latest_retrieved_date + " (" +
                   std::to_string(age_months) + " months before " + out.reference_date + ").",
           });
         }
@@ -504,7 +522,7 @@ RuleFreshnessSummary assess_rule_freshness(const std::filesystem::path& rules_di
           RuleWarningKind::SupersededOrStaleReference,
           pack.jurisdiction,
           pack.latest_published_year,
-          pack.jurisdiction + " " + std::to_string(pack.latest_published_year) +
+          name + " " + std::to_string(pack.latest_published_year) +
               " contains one or more citations marked stale or superseded.",
       });
     }

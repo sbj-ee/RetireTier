@@ -10,7 +10,9 @@ add_library(retiretier-app-lib STATIC
   src/sankey_chart.cpp
   src/chart.cpp
   src/format.cpp
+  src/labels.cpp
   src/models.cpp
+  src/new_plan_dialog.cpp
   src/passphrase_dialog.cpp
   src/pdf_report.cpp
   src/edit_plan_dialog.cpp
@@ -29,6 +31,9 @@ target_link_libraries(retiretier-app-lib PUBLIC retiretier::core Qt6::Widgets Qt
 target_compile_definitions(retiretier-app-lib PRIVATE RETIRETIER_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
   RETIRETIER_DATA_DIR="${CMAKE_INSTALL_FULL_DATADIR}/retiretier")
 retiretier_set_warnings(retiretier-app-lib)
+# The plan "Try an example" copies, so it works wherever the app is installed.
+qt_add_resources(retiretier-app-lib examples PREFIX /examples BASE ${PROJECT_SOURCE_DIR}/docs
+  FILES ${PROJECT_SOURCE_DIR}/docs/example-compare.json)
 
 if(APPLE AND RETIRETIER_MACOS_BUNDLE)
   configure_file(macos/Info.plist.in ${CMAKE_CURRENT_BINARY_DIR}/Info.plist @ONLY)

@@ -54,6 +54,12 @@ class MainWindow : public QMainWindow {
   ~MainWindow() override;
 
   void open(const QString& path);
+  // Writes a new plan file and opens it, encrypted when a passphrase is
+  // given. Refused without one while only encrypted files are allowed.
+  bool create_plan(const QString& path, const nlohmann::json& plan, std::optional<SecureBuffer> passphrase = std::nullopt,
+                   QString* error_out = nullptr);
+  // Opens the user's own copy of the bundled example, made the first time.
+  bool open_example(QString* error_out = nullptr);
   // Programmatic / test entry points for encrypted plan workflows.
   bool open_encrypted(const QString& path, SecureBuffer passphrase, QString* error_out = nullptr);
   bool save_encrypted_to(const QString& path, SecureBuffer passphrase);
@@ -122,6 +128,7 @@ class MainWindow : public QMainWindow {
   QComboBox* plan_picker() const { return plan_picker_; }
   QComboBox* units_picker() const { return units_picker_; }
   QLabel* error_banner() const { return error_; }
+  QWidget* welcome_page() const { return empty_; }
   QLabel* summary_value() const { return summary_value_; }
   QLabel* summary_tax() const { return summary_tax_; }
   QLabel* summary_best() const { return summary_best_; }
@@ -178,6 +185,7 @@ class MainWindow : public QMainWindow {
 
  private:
   void choose_file();
+  void new_plan_dialog();
   void save_as();
   void save_encrypted_dialog();
   void change_passphrase_dialog();
@@ -276,7 +284,7 @@ class MainWindow : public QMainWindow {
   QComboBox* plan_picker_ = nullptr;
   QComboBox* units_picker_ = nullptr;
   QLabel* error_ = nullptr;
-  QLabel* empty_ = nullptr;
+  QWidget* empty_ = nullptr;  // the welcome page
   QLabel* summary_title_ = nullptr;
   QLabel* summary_units_ = nullptr;
   QLabel* summary_best_ = nullptr;

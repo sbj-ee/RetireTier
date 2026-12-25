@@ -34,6 +34,7 @@
 #include <QSortFilterProxyModel>
 #include <QDoubleSpinBox>
 #include <QSpinBox>
+#include <QStandardPaths>
 #include <QStatusBar>
 #include <QTabWidget>
 #include <QTableView>
@@ -54,6 +55,8 @@
 #include <QTimer>
 
 #include "format.hpp"
+#include "labels.hpp"
+#include "new_plan_dialog.hpp"
 #include "passphrase_dialog.hpp"
 #include "privacy_dialog.hpp"
 #include "retiretier/report.hpp"
@@ -227,6 +230,9 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   menuBar()->setNativeMenuBar(false);
 #endif
   auto* file = menuBar()->addMenu(tr("&File"));
+  auto* new_action = file->addAction(tr("&New plan…"), this, [this] { new_plan_dialog(); });
+  new_action->setObjectName(QStringLiteral("action_new_plan"));
+  new_action->setShortcut(QKeySequence::New);
   auto* open_action = file->addAction(tr("&Open plan…"), this, [this] { choose_file(); });
   open_action->setShortcut(QKeySequence::Open);
   auto* save_action = file->addAction(tr("&Save"), this, [this] { editor_->commit_pending(); });
@@ -338,13 +344,56 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   error_ = make_label(central);
   error_->setObjectName(QStringLiteral("error"));
   error_->setFrameShape(QFrame::StyledPanel);
+  error_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
   error_->hide();
   layout->addWidget(error_);
-  empty_ = make_label(central, tr("Open a plan file (File > Open plan…). RetireTier runs it, and runs it again "
-                                  "each time you save it, so you can edit it in any text editor and watch the "
-                                  "results here. See docs/plan-format.md for the format."));
-  empty_->setAlignment(Qt::AlignCenter);
-  layout->addWidget(empty_);
+  empty_ = new QWidget(central);
+  empty_->setObjectName(QStringLiteral("welcome_page"));
+  {
+    auto* outer = new QVBoxLayout(empty_);
+    outer->addStretch(1);
+    auto* title = make_label(empty_, tr("Welcome to RetireTier"));
+    QFont tf = title->font();
+    tf.setPointSizeF(tf.pointSizeF() * 1.8);
+    tf.setBold(true);
+    title->setFont(tf);
+    title->setAlignment(Qt::AlignCenter);
+    outer->addWidget(title);
+    auto* about = make_label(empty_, tr("See your retirement year by year: taxes, Medicare surcharges, withdrawals "
+                                        "and what is left, and compare strategies side by side."));
+    about->setAlignment(Qt::AlignCenter);
+    outer->addWidget(about);
+    outer->addSpacing(14);
+    auto* row = new QHBoxLayout();
+    row->setSpacing(10);
+    row->addStretch(1);
+    const auto button = [&](const QString& text, const QString& name, const QString& tip, auto action) {
+      auto* b = new QPushButton(text, empty_);
+      b->setObjectName(name);
+      b->setToolTip(tip);
+      b->setMinimumSize(140, 38);
+      connect(b, &QPushButton::clicked, this, action);
+      row->addWidget(b);
+    };
+    button(tr("New plan…"), QStringLiteral("welcome_new"), tr("Answer a few questions to make a plan."),
+           [this] { new_plan_dialog(); });
+    button(tr("Open a plan…"), QStringLiteral("welcome_open"), tr("Open a plan file you already have."),
+           [this] { choose_file(); });
+    button(tr("Try an example"), QStringLiteral("welcome_example"),
+           tr("Open a made-up couple's plan to look around. It is your own copy: change anything."), [this] {
+             QString error;
+             if (!open_example(&error)) failed(error);
+           });
+    row->addStretch(1);
+    outer->addLayout(row);
+    outer->addSpacing(14);
+    auto* privacy = make_label(empty_, tr("Your plan stays in a file on this computer."));
+    privacy->setProperty("mutedNote", true);
+    privacy->setAlignment(Qt::AlignCenter);
+    outer->addWidget(privacy);
+    outer->addStretch(1);
+  }
+  layout->addWidget(empty_, 1);
 
   lock_panel_ = new QWidget(central);
   {
@@ -462,6 +511,14 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   summary_best_ = make_label(summary_body);
   summary_best_->setObjectName(QStringLiteral("summary_best"));
   summary_best_->setFrameShape(QFrame::StyledPanel);
+  summary_best_->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::LinksAccessibleByMouse |
+                                         Qt::LinksAccessibleByKeyboard);
+  // The link's target is the plan's place in the picker.
+  connect(summary_best_, &QLabel::linkActivated, this, [this](const QString& link) {
+    bool ok = false;
+    const int i = link.mid(1).toInt(&ok);
+    if (ok && i >= 0 && i < plan_picker_->count()) plan_picker_->setCurrentIndex(i);
+  });
   summary_best_->hide();
   summary_layout->addWidget(summary_best_);
 
@@ -1347,7 +1404,11 @@ void MainWindow::update_security_ui() {
     forget_keychain_action_->setEnabled(has_plan && encrypted_ && keychain_ && keychain_->is_available());
   }
   if (lock_now_action_) lock_now_action_->setEnabled(has_plan && encrypted_ && !locked_);
-  if (edit_plan_action_) edit_plan_action_->setEnabled(!locked_);
+  if (edit_plan_action_) edit_plan_action_->setEnabled(has_plan && !locked_);
+  if (!result_) {  // nothing to pick from yet
+    plan_picker_->setEnabled(false);
+    units_picker_->setEnabled(false);
+  }
   if (network_badge_) {
     if (privacy_policy_.network.is_fully_offline()) {
       network_badge_->setText(privacy_policy_.encrypted_only_exports ? tr("Offline | Encrypted-Only") : tr("Offline"));
@@ -1540,6 +1601,76 @@ void MainWindow::choose_file() {
   open(path);
 }
 
+void MainWindow::new_plan_dialog() {
+  if (!locked_ && !confirm_unsaved()) return;
+  NewPlanDialog dlg(QDate::currentDate(), privacy_policy_.encrypted_only_exports, this);
+  while (dlg.exec() == QDialog::Accepted) {
+    // Going back from choosing the file or the passphrase returns to what was
+    // entered.
+    const auto plan = dlg.plan(nullptr);
+    if (!plan) continue;
+    const QString suffix = dlg.encrypt() ? QStringLiteral(".rtplan") : QStringLiteral(".json");
+    QString path = QFileDialog::getSaveFileName(
+        this, tr("Save the new plan"),
+        QDir(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)).filePath(tr("my-plan") + suffix),
+        dlg.encrypt() ? tr("Encrypted plan (*.rtplan)") : tr("Plan (*.json)"));
+    if (path.isEmpty()) continue;
+    if (QFileInfo(path).suffix().isEmpty()) {
+      path += suffix;
+      // The file dialog asked about the name without the suffix.
+      if (QFileInfo::exists(path) &&
+          QMessageBox::question(this, tr("Replace the file?"),
+                                tr("%1 already exists. Replace it?").arg(QFileInfo(path).fileName())) != QMessageBox::Yes) {
+        continue;
+      }
+    }
+    std::optional<SecureBuffer> passphrase;
+    if (dlg.encrypt()) {
+      PassphraseDialog ask(PassphraseDialog::Mode::SetNew, tr("Encrypt plan"),
+                           tr("Choose a passphrase to encrypt %1:").arg(QFileInfo(path).fileName()), this);
+      if (ask.exec() != QDialog::Accepted) continue;
+      passphrase = ask.take_passphrase();
+    }
+    QString error;
+    if (create_plan(path, *plan, std::move(passphrase), &error)) return;
+    QMessageBox::warning(this, tr("New Plan"), tr("The plan could not be saved: %1").arg(error));
+  }
+}
+
+bool MainWindow::create_plan(const QString& path, const nlohmann::json& plan, std::optional<SecureBuffer> passphrase,
+                             QString* error_out) {
+  try {
+    const std::filesystem::path file = QFile::encodeName(path).toStdString();
+    const std::string text = plan.dump(2) + "\n";
+    if (!passphrase) {
+      require_plaintext_export_allowed(privacy_policy_, "a new plain JSON plan");
+      write_file_atomic_private(file, text);
+      open(path);
+      return true;
+    }
+    write_file_atomic_private(file, encrypt_plan_text(text, *passphrase, kdf_profile_));
+  } catch (const std::exception& e) {
+    if (error_out) *error_out = QString::fromUtf8(e.what());
+    return false;
+  }
+  return open_encrypted(path, std::move(*passphrase), error_out);
+}
+
+bool MainWindow::open_example(QString* error_out) {
+  const QDir dir(QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)).filePath(QStringLiteral("examples")));
+  const QString path = dir.filePath(QStringLiteral("example-compare.json"));
+  if (!QFileInfo::exists(path)) {
+    // A resource's copy is read-only: make it one the editor can save.
+    if (!QDir().mkpath(dir.path()) || !QFile::copy(QStringLiteral(":/examples/example-compare.json"), path) ||
+        !QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner)) {
+      if (error_out) *error_out = tr("The example could not be copied to %1.").arg(QDir::toNativeSeparators(path));
+      return false;
+    }
+  }
+  open(path);
+  return true;
+}
+
 void MainWindow::choose_rules() {
   const QString dir = QFileDialog::getExistingDirectory(this, tr("Rules folder"), session_.rules_dir());
   if (dir.isEmpty()) return;
@@ -1610,8 +1741,10 @@ void MainWindow::failed(const QString& message) {
   if (locked_) return;
   busy_->hide();
   if (!session_.path().isEmpty()) editor_->load(session_.path());
-  error_->setText(result_ ? tr("The plan could not run: %1\nShowing the last results that ran.").arg(message)
-                          : tr("The plan could not run: %1").arg(message));
+  const QString plain = friendly_error(message);
+  error_->setText(result_ ? tr("The plan could not run: %1\nShowing the last results that ran.").arg(plain)
+                          : tr("The plan could not run: %1").arg(plain));
+  error_->setToolTip(plain == message ? QString() : message);  // the parser's own words
   error_->show();
   status_->setText(tr("Error at %1").arg(QTime::currentTime().toString(QStringLiteral("HH:mm:ss"))));
 }
@@ -2107,9 +2240,11 @@ void MainWindow::fill_summary_best() {
   Money best = ending_value(results[0]);
   for (std::size_t i = 1; i < n; ++i) best = std::max(best, ending_value(results[i]));
   QStringList winners;
+  std::size_t first_winner = n;
   bool all_after_tax = true;
   for (std::size_t i = 0; i < n; ++i) {
     if (ending_value(results[i]) == best) {
+      if (first_winner == n) first_winner = i;
       winners << QString::fromStdString(result_->plans[i].name);
       all_after_tax = all_after_tax && results[i].ending_after_tax.has_value();
     }
@@ -2129,6 +2264,8 @@ void MainWindow::fill_summary_best() {
   }
   if (selected_wins) {
     text += winners.size() == 1 ? tr(" This plan is the best.") : tr(" This plan ties for best.");
+  } else {
+    text += QStringLiteral(" <a href=\"#%1\">%2</a>").arg(first_winner).arg(tr("Show it"));
   }
   if (summary_best_->text() != text) summary_best_->setText(text);
   summary_best_->show();
@@ -2577,7 +2714,8 @@ void MainWindow::refresh_rules_info() {
       if (rule_freshness_.warnings.size() > 1) {
         msg += tr(" (+%1 more)").arg(rule_freshness_.warnings.size() - 1);
       }
-      const QString full_msg = tr("Stale rules: %1").arg(msg);
+      // A year not out yet is expected; anything else may need an update.
+      const QString full_msg = rule_freshness_.only_pending_years() ? msg : tr("Tax rules may be out of date: %1").arg(msg);
       stale_rules_label_->setText(full_msg);
       stale_rules_label_->setToolTip(full_msg);
       stale_rules_banner_->setVisible(!stale_rules_dismissed_);
