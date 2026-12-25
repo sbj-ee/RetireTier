@@ -20,6 +20,8 @@ add_library(retiretier-app-lib STATIC
   src/plan_library.cpp
   src/plan_library_dialog.cpp
   src/plan_needs.cpp
+  src/plan_snapshots.cpp
+  src/snapshots_dialog.cpp
   src/plan_session.cpp
   src/privacy_dialog.cpp
   src/explain_dialog.cpp

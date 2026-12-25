@@ -59,6 +59,7 @@
 #include "new_plan_dialog.hpp"
 #include "passphrase_dialog.hpp"
 #include "plan_library_dialog.hpp"
+#include "snapshots_dialog.hpp"
 #include "privacy_dialog.hpp"
 #include "retiretier/report.hpp"
 #include "retiretier/sankey.hpp"
@@ -245,6 +246,10 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   save_action->setShortcut(QKeySequence::Save);
   auto* save_as_action = file->addAction(tr("Save &As…"), this, [this] { save_as(); });
   save_as_action->setShortcut(QKeySequence::SaveAs);
+  snapshots_action_ = file->addAction(tr("S&napshots…"), this, [this] { snapshots_dialog(); });
+  snapshots_action_->setObjectName(QStringLiteral("action_snapshots"));
+  snapshots_action_->setToolTip(tr("Keep a dated copy of the plan, or go back to one."));
+  snapshots_action_->setEnabled(false);
   save_encrypted_action_ = file->addAction(tr("Save &Encrypted…"), this, [this] { save_encrypted_dialog(); });
   save_encrypted_action_->setEnabled(false);
   create_backup_action_ = file->addAction(tr("Create Encrypted &Backup…"), this, [this] { create_backup_dialog(); });
@@ -1415,6 +1420,7 @@ void MainWindow::update_security_ui() {
   if (export_encrypted_report_action_) export_encrypted_report_action_->setEnabled(has_results && !locked_);
   if (export_pdf_action_) export_pdf_action_->setEnabled(has_results && !locked_);
   if (change_passphrase_action_) change_passphrase_action_->setEnabled(has_plan && encrypted_ && !locked_);
+  if (snapshots_action_) snapshots_action_->setEnabled(has_plan && !locked_);
   if (forget_keychain_action_) {
     forget_keychain_action_->setEnabled(has_plan && encrypted_ && keychain_ && keychain_->is_available());
   }
@@ -1633,6 +1639,52 @@ void MainWindow::my_plans_dialog() {
     if (!locked_ && !confirm_unsaved()) return;
     open(dlg.chosen());
   }
+}
+
+void MainWindow::snapshots_dialog() {
+  if (locked_ || session_.path().isEmpty() || !confirm_unsaved()) return;
+  SnapshotsDialog dlg(
+      session_.path(), encrypted_, encrypted_ || !privacy_policy_.encrypted_only_exports,
+      [this](const QString& s, QString* error) { return restore_open_plan(s, error); },
+      [this](const QString& s, QString* error) { return open_snapshot_copy(s, error); }, this);
+  dlg.exec();
+}
+
+bool MainWindow::restore_open_plan(const QString& snapshot, QString* error) {
+  const QString path = session_.path();
+  const auto refuse = [error](const QString& why) {
+    if (error) *error = why;
+    return false;
+  };
+  if (locked_ || path.isEmpty()) return refuse(tr("Unlock the plan first."));
+  if (editor_->is_dirty()) return refuse(tr("Save or revert the plan's edits first."));
+  // Only a snapshot this window can open again takes the plan's place.
+  try {
+    bool was_encrypted = false;
+    SecureBuffer text = read_plan_file(QFile::encodeName(snapshot).toStdString(), passphrase_ ? &*passphrase_ : nullptr,
+                                       &was_encrypted);
+    (void)parse_plan_json(text, was_encrypted);
+    text.clear();
+    if (was_encrypted != encrypted_) return refuse(tr("That snapshot's encryption doesn't match the plan's."));
+  } catch (const std::exception&) {
+    return refuse(encrypted_ ? tr("The plan's passphrase doesn't open that snapshot, perhaps because it was changed "
+                                  "since. Use Open as a new plan and enter the earlier one.")
+                             : tr("That snapshot can't be read as a plan."));
+  }
+  if (!restore_snapshot(path, snapshot, error)) return false;
+  if (encrypted_) return open_encrypted(path, passphrase_->clone(), error);
+  open(path);
+  return true;
+}
+
+bool MainWindow::open_snapshot_copy(const QString& snapshot, QString* error) {
+  const QString name = QFileInfo(session_.path()).completeBaseName() + QLatin1Char(' ') +
+                       QFileInfo(snapshot).completeBaseName().left(10);  // the date
+  const QString copy = library_.copy_in(snapshot, name, error);
+  if (copy.isEmpty()) return false;
+  // After the dialog is gone: this can ask for a passphrase.
+  QTimer::singleShot(0, this, [this, copy] { open(copy); });
+  return true;
 }
 
 bool MainWindow::open_plan_can_be_renamed() const { return !locked_ && !(editor_ && editor_->is_dirty()); }

@@ -6,6 +6,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Snapshots (desktop app).** **File > Snapshots…** keeps a dated copy of the open plan, with a note if you like. Restore one (the plan as it was is kept as a snapshot first), open one as a new plan, or move one to the trash. An encrypted plan's snapshots are encrypted too. They follow the plan when My Plans renames, archives or deletes it.
+
 ## [0.27.0] - 2026-12-25
 
 ### Added

@@ -143,7 +143,7 @@ PlanLibraryDialog::PlanLibraryDialog(PlanLibrary& library, const QString& curren
       reload();
       return;
     }
-    if (QMessageBox::question(this, tr("Delete plan"), tr("Move \"%1\" to the trash?").arg(e->title)) ==
+    if (QMessageBox::question(this, tr("Delete plan"), tr("Move \"%1\" and its snapshots to the trash?").arg(e->title)) ==
         QMessageBox::Yes) {
       trash_selected();
     }
@@ -356,7 +356,7 @@ bool PlanLibraryDialog::trash_selected() {
     return false;
   }
   reload();
-  say(tr("Moved \"%1\" to the trash.").arg(title));
+  say(error.isEmpty() ? tr("Moved \"%1\" to the trash.").arg(title) : error, !error.isEmpty());
   return true;
 }
 

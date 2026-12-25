@@ -27,7 +27,7 @@ struct PlanEntry {
 // opened elsewhere, never anything from inside a plan.
 //
 // Nothing here replaces or erases a file: a name in use is refused, and
-// deleting goes to the system's trash.
+// deleting goes to the system's trash. A plan's snapshots go where it goes.
 class PlanLibrary {
  public:
   PlanLibrary();
@@ -54,8 +54,11 @@ class PlanLibrary {
   // Each gives the file's new path, or empty and the reason.
   QString rename(const QString& path, const QString& name, QString* error);
   QString duplicate(const QString& path, QString* error);
+  // A copy of any plan file in the plans folder, as name or "name 2", ...
+  QString copy_in(const QString& path, const QString& name, QString* error);
   QString archive(const QString& path, QString* error);
   QString restore(const QString& path, QString* error);
+  // True with a message when the plan went but its snapshots could not.
   bool trash(const QString& path, QString* error);
 
  private:
