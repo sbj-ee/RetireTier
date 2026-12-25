@@ -45,6 +45,7 @@ SnapshotsDialog::SnapshotsDialog(const QString& plan, bool encrypted, bool copie
   top->addWidget(note_, 1);
   take_ = button(tr("Take snapshot"), tr("Keep a copy of the plan as it is now."));
   take_->setDefault(true);
+  take_->setMinimumWidth(140);  // the default button's bold text
   top->addWidget(take_);
   layout->addLayout(top);
   if (encrypted) {
