@@ -19,7 +19,7 @@ QString tr(const char* text) { return QCoreApplication::translate("PlanChecklist
 std::vector<ChecklistSection> plan_checklist() {
   return {
       {tr("To start a plan"),
-       tr("New plan asks for these. Estimates are fine, and you can leave amounts out and add them later."),
+       tr("New plan asks for these. Estimates are fine. Balances, Social Security and cash can be added later."),
        {
            {tr("Birth dates"), tr("Yours, and your spouse's if you file jointly")},
            {tr("Filing status"), tr("The top of last year's Form 1040")},
