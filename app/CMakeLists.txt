@@ -1,5 +1,5 @@
 # Qt 6 Widgets desktop app. Qt 6.2 is the oldest supported (Ubuntu 22.04).
-find_package(Qt6 6.2 REQUIRED COMPONENTS Widgets Concurrent Network)
+find_package(Qt6 6.2 REQUIRED COMPONENTS Widgets Concurrent Network PrintSupport)
 
 option(RETIRETIER_MACOS_BUNDLE "Build retiretier as a macOS .app bundle" OFF)
 
@@ -17,6 +17,7 @@ add_library(retiretier-app-lib STATIC
   src/pdf_report.cpp
   src/edit_plan_dialog.cpp
   src/plan_editor.cpp
+  src/plan_checklist.cpp
   src/plan_library.cpp
   src/plan_library_dialog.cpp
   src/plan_needs.cpp
@@ -30,7 +31,7 @@ add_library(retiretier-app-lib STATIC
   src/update_dialog.cpp
   src/main_window.cpp)
 target_include_directories(retiretier-app-lib PUBLIC src)
-target_link_libraries(retiretier-app-lib PUBLIC retiretier::core Qt6::Widgets Qt6::Concurrent Qt6::Network)
+target_link_libraries(retiretier-app-lib PUBLIC retiretier::core Qt6::Widgets Qt6::Concurrent Qt6::Network Qt6::PrintSupport)
 # A development build finds the source tree's rules/ when nothing else is set.
 target_compile_definitions(retiretier-app-lib PRIVATE RETIRETIER_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
   RETIRETIER_DATA_DIR="${CMAKE_INSTALL_FULL_DATADIR}/retiretier")

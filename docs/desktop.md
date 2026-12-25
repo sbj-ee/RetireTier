@@ -25,6 +25,14 @@ time. **New plan…** (Ctrl+N) asks for the basics, saves a plan in your plans
 folder (encrypted if you choose) and shows its results; **Try an example** opens your own copy
 of a made-up couple's plan. **File > Open plan…** (Ctrl+O) opens another; **File > Run again** (F5) runs the current one now.
 
+### What you'll need
+
+**What you'll need…** in New plan (also **Help > What You'll Need for a
+Plan…**) is a checklist of what to have at hand and the document that shows
+each item, such as year-end statements, your Social Security Statement and
+last year's Form 1040. **Print…** prints it, or saves a PDF. The first part is
+all New plan asks for; the rest applies to some people and goes in Edit Plan.
+
 ### My Plans
 
 **File > My Plans…** (Ctrl+M) lists your plans: the plan files in one folder,
