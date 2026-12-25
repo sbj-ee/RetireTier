@@ -6,12 +6,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Snapshots (desktop app).** **File > Snapshots…** keeps a dated copy of the open plan, with a note if you like. Restore one (the plan as it was is kept as a snapshot first), open one as a new plan, or move one to the trash. An encrypted plan's snapshots are encrypted too. They follow the plan when My Plans renames, archives or deletes it.
+
 ## [0.27.0] - 2026-12-25
 
 ### Added
 
 - **My Plans (desktop app).** A window (**File > My Plans…**, Ctrl+M, and on the toolbar and welcome page) lists your plans with their people, years, last change and whether they are encrypted, with search, sorting and favorites. Open, rename, duplicate, archive and restore plans, or move them to the system's trash; nothing is overwritten or erased. Plans are ordinary files in one folder, Documents/RetireTier unless you choose another; plans opened from other folders are listed too. An encrypted plan shows only its file name and date, and its saved passphrase follows a rename.
-- **Snapshots (desktop app).** **File > Snapshots…** keeps a dated copy of the open plan, with a note if you like. Restore one (the plan as it was is kept as a snapshot first), open one as a new plan, or move one to the trash. An encrypted plan's snapshots are encrypted too. They follow the plan when My Plans renames, archives or deletes it.
 - **New plan (desktop app).** With no plan open, the app now shows a welcome page with **New plan…**, **My Plans…** and **Try an example**. New plan (also **File > New plan…**, Ctrl+N) asks for the basics (filing status, state, birth dates, balances, Social Security, spending, and return and inflation assumptions), saves the plan in your plans folder, encrypted if you choose, and shows its results. Try an example opens your own copy of a made-up couple's plan.
 - **Show it, on the Best line.** When another plan in the file has the highest ending value, the Summary's Best line links to it.
 
