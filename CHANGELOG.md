@@ -6,6 +6,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-25
+
 ### Added
 
 - **My Plans (desktop app).** A window (**File > My Plans…**, Ctrl+M, and on the toolbar and welcome page) lists your plans with their people, years, last change and whether they are encrypted, with search, sorting and favorites. Open, rename, duplicate, archive and restore plans, or move them to the system's trash; nothing is overwritten or erased. Plans are ordinary files in one folder, Documents/RetireTier unless you choose another; plans opened from other folders are listed too. An encrypted plan shows only its file name and date, and its saved passphrase follows a rename.
