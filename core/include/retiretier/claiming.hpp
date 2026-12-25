@@ -51,6 +51,22 @@ struct ClaimingResult {
 // plan never looks ahead, so this equals ending the plan there).
 ClaimingResult compare_claiming(const Plan& plan, const ClaimingSpec& spec, RulesCache& rules);
 
+// Who could take a survivor benefit in the plan, and when: nothing when no
+// one is widowed.
+struct SurvivorTiming {
+  std::size_t person = 0;  // the survivor, in Plan::people
+  AgeYM earliest;          // the first month it could start, as an age
+  AgeYM plan_age;          // when the plan starts it
+  // Each whole age from the first month still open to survivor full
+  // retirement age, and the plan's own. One, or the plan's alone, when there
+  // is nothing to choose.
+  std::vector<AgeYM> ages;
+};
+std::optional<SurvivorTiming> survivor_timing(const Plan& plan, RulesCache& rules);
+
+// The age, in whole months, reached in a month.
+AgeYM age_in_month(const Date& birth, YearMonth month);
+
 // For a plan with a survivor (a death_date, or late_spouse): the survivor's
 // own claiming age against the age they start the survivor benefit, with the
 // other's claiming age as the plan has it.

@@ -4736,9 +4736,6 @@ std::vector<NamedPlan> plans_from_json(const json& doc) {
   return out;
 }
 
-namespace {
-
-// The merge patch that turns `from` into `to` (both objects).
 json merge_patch_between(const json& from, const json& to) {
   json patch = json::object();
   for (const auto& [key, value] : from.items()) {
@@ -4751,8 +4748,6 @@ json merge_patch_between(const json& from, const json& to) {
   }
   return patch;
 }
-
-}  // namespace
 
 json with_variant_as_base(const json& doc, std::size_t index) {
   if (!doc.contains("variants") || !doc.at("variants").is_array() || index >= doc.at("variants").size()) {

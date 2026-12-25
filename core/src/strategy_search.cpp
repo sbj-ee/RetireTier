@@ -41,7 +41,9 @@ bool has_marketplace(const Plan& plan) {
                      [](const PlanPerson& p) { return p.marketplace_benchmark_premium.has_value(); });
 }
 
-SearchRun measure(const Plan& p, const PlanResult& nominal, const std::optional<Decimal>& inflation) {
+}  // namespace
+
+SearchRun measure_run(const Plan& p, const PlanResult& nominal, const std::optional<Decimal>& inflation) {
   const PlanResult r = inflation ? to_start_year_dollars(p, nominal, *inflation) : nominal;
   SearchRun run;
   run.tax = r.total;
@@ -60,8 +62,6 @@ bool same_results(const SearchRun& a, const SearchRun& b) {
   return a.value == b.value && a.tax == b.tax && a.unfunded == b.unfunded &&
          a.ending_traditional == b.ending_traditional && a.ending_roth == b.ending_roth && a.roth_years == b.roth_years;
 }
-
-}  // namespace
 
 std::string ConversionWindow::label() const {
   if (name.empty()) return "";
@@ -203,8 +203,7 @@ bool ranks_ahead(const SearchRun& a, const SearchRun& b) {
   return a.tax < b.tax;
 }
 
-SearchResult search_strategies(const Plan& plan, const SearchSpec& spec, RulesCache& rules) {
-  validate_plan(plan);
+std::vector<Strategy> strategy_combinations(const Plan& plan, const SearchSpec& spec, RulesCache& rules) {
   const bool spending = plan.spending.has_value();
   auto fills = spec.fill_rates;
   if (fills.empty()) {
@@ -253,6 +252,12 @@ SearchResult search_strategies(const Plan& plan, const SearchSpec& spec, RulesCa
     }
   }
   if (combos.empty()) throw std::invalid_argument("search: no combinations to try");
+  return combos;
+}
+
+SearchResult search_strategies(const Plan& plan, const SearchSpec& spec, RulesCache& rules) {
+  validate_plan(plan);
+  const std::vector<Strategy> combos = strategy_combinations(plan, spec, rules);
 
   SearchResult result;
   result.after_tax = plan.ending_traditional_tax_rate.has_value();
@@ -270,7 +275,7 @@ SearchResult search_strategies(const Plan& plan, const SearchSpec& spec, RulesCa
         } catch (const std::exception& e) {
           throw std::invalid_argument("search: " + combos[k].label() + ": " + e.what());
         }
-        result.runs[k] = measure(p, r, spec.inflation);
+        result.runs[k] = measure_run(p, r, spec.inflation);
         result.runs[k].strategy = combos[k];
       } catch (...) {
         std::lock_guard lock(failure_mutex);
@@ -301,7 +306,7 @@ SearchResult search_strategies(const Plan& plan, const SearchSpec& spec, RulesCa
     }
   }
   result.runs = std::move(merged);
-  result.as_written = measure(plan, run_plan(plan, rules), spec.inflation);
+  result.as_written = measure_run(plan, run_plan(plan, rules), spec.inflation);
   result.as_written_rank = 1;
   for (const auto& r : result.runs) {
     if (ranks_ahead(r, result.as_written)) ++result.as_written_rank;

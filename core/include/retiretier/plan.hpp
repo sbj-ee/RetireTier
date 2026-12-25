@@ -884,6 +884,9 @@ struct NamedPlan {
 };
 std::vector<NamedPlan> plans_from_json(const nlohmann::json& doc);
 
+// The JSON merge patch that turns `from` into `to` (both objects).
+nlohmann::json merge_patch_between(const nlohmann::json& from, const nlohmann::json& to);
+
 // The document with variant number `index` as its base plan, and the base as
 // a variant in its place. The other variants' patches are rewritten so that
 // every plan still says exactly what it did. Throws std::invalid_argument if
