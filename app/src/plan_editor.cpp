@@ -10,6 +10,7 @@
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
+#include <QHash>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -31,6 +32,7 @@
 
 #include "retiretier/decimal.hpp"
 #include "retiretier/money.hpp"
+#include "labels.hpp"
 #include "passphrase_dialog.hpp"
 #include "retiretier/crypto.hpp"
 #include "retiretier/plan.hpp"
@@ -107,19 +109,61 @@ QWidget* make_scroll_tab(QWidget* parent, QVBoxLayout** out_layout) {
   return scroll;
 }
 
+// A field a variant changes, as the form names it; other fields by their key
+// with spaces ("spending_growth" -> "spending growth").
+QString patch_key_label(const QString& key) {
+  static const QHash<QString, QString> labels{
+      {QStringLiteral("spending"), PlanEditor::tr("Spending")},
+      {QStringLiteral("investment_return"), PlanEditor::tr("Investment return")},
+      {QStringLiteral("withdrawal_order"), PlanEditor::tr("Withdrawal order")},
+      {QStringLiteral("conversions/strategy"), PlanEditor::tr("Conversions")},
+      {QStringLiteral("conversions/fill_rate"), PlanEditor::tr("up to bracket")},
+      {QStringLiteral("conversions/max_irmaa_tier"), PlanEditor::tr("IRMAA tier at most")},
+      {QStringLiteral("conversions/max_aca_income_percent"), PlanEditor::tr("% of poverty line at most")},
+      {QStringLiteral("conversions/first_year"), PlanEditor::tr("conversions from")},
+      {QStringLiteral("conversions/last_year"), PlanEditor::tr("conversions through")},
+      {QStringLiteral("withdrawal_limits/max_bracket_rate"), PlanEditor::tr("Withdrawals: bracket at most")},
+      {QStringLiteral("withdrawal_limits/max_irmaa_tier"), PlanEditor::tr("Withdrawals: IRMAA tier at most")},
+  };
+  const auto it = labels.constFind(key);
+  if (it != labels.constEnd()) return *it;
+  return key.section(QLatin1Char('/'), -1).replace(QLatin1Char('_'), QLatin1Char(' '));
+}
+
+QString patch_value_label(const QString& key, const json& v) {
+  if (v.is_null()) return PlanEditor::tr("removed");
+  if (v.is_array() || v.is_object()) return PlanEditor::tr("changed");
+  const QString text = QString::fromStdString(v.is_string() ? v.get<std::string>() : v.dump());
+  if (key == QLatin1String("investment_return") || key == QLatin1String("conversions/fill_rate") ||
+      key == QLatin1String("withdrawal_limits/max_bracket_rate")) {
+    const QString percent = rate_to_percent(text);
+    if (!percent.isEmpty()) return percent + QLatin1Char('%');
+  }
+  return choice_label(text);
+}
+
+// What a variant changes, for the list. The strategy comes before its
+// settings, whatever the file's order.
 QString summarize_patch(const json& patch) {
-  if (!patch.is_object() || patch.empty()) return QStringLiteral("(same as base)");
+  if (!patch.is_object() || patch.empty()) return PlanEditor::tr("same as base");
   QStringList parts;
   for (const auto& [k, v] : patch.items()) {
-    if (v.is_object()) {
-      QStringList sub;
-      for (const auto& [sk, sv] : v.items()) {
-        sub << QString::fromStdString(sk + "=" + sv.dump());
-      }
-      parts << QString::fromStdString(k) + QStringLiteral(": ") + sub.join(QStringLiteral(", "));
-    } else {
-      parts << QString::fromStdString(k + "=" + v.dump());
+    const QString key = QString::fromStdString(k);
+    if (!v.is_object()) {
+      parts << PlanEditor::tr("%1: %2").arg(patch_key_label(key), patch_value_label(key, v));
+      continue;
     }
+    QStringList sub;
+    for (const auto& [sk, sv] : v.items()) {
+      const QString path = key + QLatin1Char('/') + QString::fromStdString(sk);
+      const QString part = PlanEditor::tr("%1: %2").arg(patch_key_label(path), patch_value_label(path, sv));
+      if (path == QLatin1String("conversions/strategy")) {
+        sub.prepend(part);
+      } else {
+        sub << part;
+      }
+    }
+    parts << (sub.isEmpty() ? patch_key_label(key) : sub.join(QStringLiteral(", ")));
   }
   return parts.join(QStringLiteral("; "));
 }
@@ -607,7 +651,8 @@ void PlanEditor::load(const QString& path) {
     if (encrypted_) {
       show_message(tr("The decrypted plan is not valid JSON, so the form is off until it is fixed."), true);
     } else {
-      show_message(tr("The file is not valid JSON, so the form is off until it is: %1").arg(QString::fromUtf8(e.what())),
+      show_message(tr("The file is not valid JSON, so the form is off until it is fixed. %1")
+                       .arg(friendly_error(QString::fromUtf8(e.what()))),
                    true);
     }
     update_dirty();
@@ -734,7 +779,7 @@ void PlanEditor::build() {
   const int variants_idx = tabs_->addTab(variants_tab, tr("Variants"));
   tabs_->setTabToolTip(
       variants_idx,
-      tr("Create and edit scenario variants (JSON merge patches over the base plan) to compare strategies "
+      tr("Create and edit scenario variants (the base plan with some things changed) to compare strategies "
          "side by side in the Compare tab."));
 
   if (prev_tab >= 0 && prev_tab < tabs_->count()) {
@@ -763,14 +808,14 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
   add(plan, parent, tr("Last year"), QStringLiteral("end_year"), Kind::Year, false,
       tr("Final four-digit calendar year of the projection (e.g. 2055). Must be on or after First year."));
   add(plan, parent, tr("Filing status"), QStringLiteral("filing_status"), Kind::Choice, false,
-      tr("Federal tax filing status: single, mfj (married filing jointly), mfs (married filing separately), hoh (head of household), or qss (qualifying surviving spouse). Determines tax brackets, standard deduction, IRMAA tiers, and ACA thresholds."),
+      tr("Federal tax filing status: the one on your tax return. Determines tax brackets, standard deduction, IRMAA tiers, and ACA thresholds."),
       {QStringLiteral("single"), QStringLiteral("mfj"), QStringLiteral("mfs"), QStringLiteral("hoh"),
        QStringLiteral("qss")});
   add(plan, parent, tr("Lived with spouse (MFS only)"), QStringLiteral("lived_with_spouse"), Kind::Flag, true,
-      tr("Lived with spouse only applies to Married Filing Separately (mfs): it records whether you lived with your "
+      tr("Lived with spouse only applies to Married Filing Separately: it records whether you lived with your "
          "spouse at any time during the year, which affects Social Security taxation and IRMAA. It is enabled only "
-         "when Filing status is mfs. Leave it (not set) for mfj and other filing statuses; switching Filing status "
-         "away from mfs clears it automatically."),
+         "when Filing status is Married filing separately. Leave it (not set) for other filing statuses; switching "
+         "Filing status away from it clears it automatically."),
       {QString(), QStringLiteral("true"), QStringLiteral("false")});
   if (auto* lived = qobject_cast<QComboBox*>(fields_.back().widget)) {
     lived->setAttribute(Qt::WA_AlwaysShowToolTips, true);
@@ -780,10 +825,10 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
     }
   }
   add(plan, parent, tr("Survivor filing status"), QStringLiteral("survivor_filing_status"), Kind::Choice, true,
-      tr("After a death in a joint plan: single (default) or qss"),
+      tr("After a death in a joint plan: Single (default) or Qualifying surviving spouse"),
       {QString(), QStringLiteral("single"), QStringLiteral("qss")});
   add(plan, parent, tr("State"), QStringLiteral("state"), Kind::Choice, true,
-      tr("State income tax rule pack: us-wi (Wisconsin), us-az (Arizona), us-fl (Florida, no state income tax), us-tn (Tennessee, no state income tax), or us-tx (Texas, no state income tax). Leave empty for federal taxes only."),
+      tr("The state you pay income tax to. Leave it (not set) for federal tax only, or when your state is not listed."),
       {QString(), QStringLiteral("us-wi"), QStringLiteral("us-az"), QStringLiteral("us-fl"), QStringLiteral("us-tn"),
        QStringLiteral("us-tx")});
   add(plan, parent, tr("WI exclude conversions"), QStringLiteral("wisconsin_exclude_conversions"), Kind::Flag, true,
@@ -833,10 +878,10 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
 
   QFormLayout* conv = add_section(layout, parent, tr("Roth conversions"));
   add(conv, parent, tr("Strategy"), QStringLiteral("conversions/strategy"), Kind::Choice, true,
-      tr("fill_bracket fills a tax bracket each year; fixed amounts by year are edited in the file"),
+      tr("Fill a tax bracket converts each year up to the top of the bracket below. Fixed amounts by year are edited in the plan file"),
       {QString(), QStringLiteral("none"), QStringLiteral("fill_bracket"), QStringLiteral("fixed")});
   add(conv, parent, tr("Fill up to bracket %"), QStringLiteral("conversions/fill_rate"), Kind::Rate, true,
-      tr("Target federal marginal tax bracket percentage to fill with Roth conversions each year (e.g. 22 or 24) when Strategy is fill_bracket."));
+      tr("Target federal marginal tax bracket percentage to fill with Roth conversions each year (e.g. 22 or 24) when Strategy is Fill a tax bracket."));
   add(conv, parent, tr("From year"), QStringLiteral("conversions/first_year"), Kind::Year, true,
       tr("First four-digit calendar year to perform Roth conversions (leave empty to start in First year)."));
   add(conv, parent, tr("Through year"), QStringLiteral("conversions/last_year"), Kind::Year, true,
@@ -1000,11 +1045,11 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
   cash_bucket_tax_ = new QComboBox(cb_box);
   cash_bucket_tax_->setObjectName(QStringLiteral("cash_bucket_tax"));
   cash_bucket_tax_->setToolTip(
-      tr("Tax treatment of this bucket's interest: ordinary (federal + state taxable), treasury (state tax-exempt), "
-         "municipal (federal tax-exempt; counts in IRMAA/SS provisional income), or i_bond (federal tax deferred until redeemed)."));
+      tr("How this bucket's interest is taxed: ordinary (federal and state), Treasury (no state tax), "
+         "municipal (no federal tax, but it counts for IRMAA and Social Security), or I bond (federal tax when redeemed)."));
   for (const QString& c : {QStringLiteral("ordinary"), QStringLiteral("treasury"), QStringLiteral("municipal"),
                            QStringLiteral("i_bond")}) {
-    cash_bucket_tax_->addItem(c);
+    cash_bucket_tax_->addItem(choice_label(c), c);
   }
   cash_bucket_state_exempt_ = new QCheckBox(tr("In-state municipal (tax-exempt)"), cb_box);
   cash_bucket_state_exempt_->setToolTip(tr("In-state municipal (state tax-exempt)"));
@@ -1048,7 +1093,7 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
 
   const auto sync_cb_controls = [this]() {
     if (!cash_bucket_tax_) return;
-    const QString tt = cash_bucket_tax_->currentText();
+    const QString tt = cash_bucket_tax_->currentData().toString();
     const bool is_muni = (tt == QStringLiteral("municipal"));
     const bool is_ibond = (tt == QStringLiteral("i_bond"));
     if (cash_bucket_state_exempt_) {
@@ -1077,7 +1122,7 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
     const QString rate_raw = str_field("interest_rate");
     cash_bucket_rate_->setText(rate_raw.isEmpty() ? QString() : rate_to_percent(rate_raw));
     const QString tt = QString::fromStdString(b.value("tax_treatment", std::string("ordinary")));
-    const int ti = cash_bucket_tax_->findText(tt);
+    const int ti = cash_bucket_tax_->findData(tt);
     if (ti >= 0) cash_bucket_tax_->setCurrentIndex(ti);
     sync_cb_controls();
     cash_bucket_state_exempt_->setChecked(b.value("state_tax_exempt", false));
@@ -1097,7 +1142,7 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
       }
     }
     set_cash_bucket(cash_bucket_name_->text(), cash_bucket_balance_->text(), cash_bucket_rate_->text(),
-                    cash_bucket_tax_->currentText(), cash_bucket_state_exempt_->isChecked(), prio,
+                    cash_bucket_tax_->currentData().toString(), cash_bucket_state_exempt_->isChecked(), prio,
                     cash_bucket_exclude_->isChecked(), cash_bucket_accrued_->text());
   });
   connect(cash_bucket_remove_, &QPushButton::clicked, this, [this] {
@@ -1131,19 +1176,19 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
   magi_filing_->setToolTip(tr("Federal filing status on that prior year's tax return (used to select the IRMAA tier table)."));
   for (const QString& c : {QStringLiteral("mfj"), QStringLiteral("single"), QStringLiteral("mfs"),
                            QStringLiteral("hoh"), QStringLiteral("qss")}) {
-    magi_filing_->addItem(c);
+    magi_filing_->addItem(choice_label(c), c);
   }
   magi_lived_ = new QComboBox(magi_box);
   magi_lived_->setObjectName(QStringLiteral("magi_lived_with_spouse"));
   magi_filing_->setObjectName(QStringLiteral("magi_filing_status"));
   magi_lived_->setAttribute(Qt::WA_AlwaysShowToolTips, true);
-  magi_lived_->setToolTip(tr("Lived with spouse only applies to Married Filing Separately (mfs): for that prior year, whether you lived "
+  magi_lived_->setToolTip(tr("Lived with spouse only applies to Married Filing Separately: for that prior year, whether you lived "
          "with your spouse at any time during the year (affects IRMAA tiers). It is enabled only when that year's "
-         "Filing status is mfs. Leave it (not set) for mfj and other filing statuses; choosing another filing "
-         "status clears it automatically."));
-  magi_lived_->addItem(tr("(not set)"));
-  magi_lived_->addItem(QStringLiteral("true"));
-  magi_lived_->addItem(QStringLiteral("false"));
+         "Filing status is Married filing separately. Leave it (not set) for other filing statuses; choosing another "
+         "clears it automatically."));
+  magi_lived_->addItem(tr("(not set)"), QString());
+  magi_lived_->addItem(choice_label(QStringLiteral("true")), QStringLiteral("true"));
+  magi_lived_->addItem(choice_label(QStringLiteral("false")), QStringLiteral("false"));
   magi_form->addRow(tr("Year"), magi_year_);
   magi_form->addRow(tr("MAGI"), magi_amount_);
   magi_form->addRow(tr("Filing status"), magi_filing_);
@@ -1153,7 +1198,7 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
   }
   connect(magi_filing_, &QComboBox::currentIndexChanged, this, [this](int) {
     if (!magi_lived_ || !magi_filing_) return;
-    const bool mfs = magi_filing_->currentText() == QLatin1String("mfs");
+    const bool mfs = magi_filing_->currentData().toString() == QLatin1String("mfs");
     // Leaving mfs clears the flag so it is never saved on another status.
     if (!mfs && !filling_) magi_lived_->setCurrentIndex(0);
     magi_lived_->setEnabled(mfs);
@@ -1184,7 +1229,7 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
                                      : (m->contains("magi") ? (*m)["magi"].dump() : std::string());
     magi_amount_->setText(QString::fromStdString(magi_str));
     const QString fs = QString::fromStdString(m->value("filing_status", std::string("mfj")));
-    const int fi = magi_filing_->findText(fs);
+    const int fi = magi_filing_->findData(fs);
     if (fi >= 0) magi_filing_->setCurrentIndex(fi);
     if (fs == QLatin1String("mfs") && m->contains("lived_with_spouse") &&
         (*m)["lived_with_spouse"].is_boolean()) {
@@ -1202,11 +1247,11 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
       return;
     }
     std::optional<bool> lived;
-    if (magi_filing_->currentText() == QLatin1String("mfs")) {
+    if (magi_filing_->currentData().toString() == QLatin1String("mfs")) {
       if (magi_lived_->currentIndex() == 1) lived = true;
       if (magi_lived_->currentIndex() == 2) lived = false;
     }
-    set_magi_history(y, magi_amount_->text(), magi_filing_->currentText(), lived);
+    set_magi_history(y, magi_amount_->text(), magi_filing_->currentData().toString(), lived);
   });
   connect(magi_remove_, &QPushButton::clicked, this, [this] {
     QListWidgetItem* item = magi_list_->currentItem();
@@ -1505,7 +1550,7 @@ void PlanEditor::build_variants_tab(QVBoxLayout* layout) {
   QWidget* parent = layout->parentWidget();
 
   auto* intro = new QLabel(
-      tr("Each variant patches the base plan (RFC 7386 JSON merge patch) so you can compare strategies side by side."),
+      tr("Each variant is a copy of the base plan with some things changed, so you can compare strategies side by side."),
       parent);
   intro->setWordWrap(true);
   intro->setEnabled(false);
@@ -1514,7 +1559,7 @@ void PlanEditor::build_variants_tab(QVBoxLayout* layout) {
   variant_list_ = new QListWidget(parent);
   variant_list_->setObjectName(QStringLiteral("variant_list"));
   variant_list_->setMaximumHeight(120);
-  variant_list_->setToolTip(tr("Scenario variants defined in this plan. Select a variant to edit its overrides or JSON merge patch."));
+  variant_list_->setToolTip(tr("Scenario variants defined in this plan. Select a variant to edit what it changes."));
   layout->addWidget(variant_list_);
 
   auto* btns = new QHBoxLayout();
@@ -1580,13 +1625,13 @@ void PlanEditor::build_variants_tab(QVBoxLayout* layout) {
                     Kind::Rate, tr("Override the assumed tax rate percentage on remaining Traditional balances for after-tax ending value (empty: inherit from base)."));
   vbox->addLayout(form);
 
-  auto* patch_label = new QLabel(tr("Patch JSON (advanced — supports any plan field):"), variant_box_);
+  auto* patch_label = new QLabel(tr("Advanced: every change as JSON, for fields not listed above"), variant_box_);
   vbox->addWidget(patch_label);
   variant_patch_ = new QPlainTextEdit(variant_box_);
   variant_patch_->setObjectName(QStringLiteral("variant_patch"));
   variant_patch_->setMaximumHeight(110);
   variant_patch_->setToolTip(
-      tr("Advanced RFC 7386 JSON merge patch object applied on top of the base plan for this variant. Supports overriding any plan field."));
+      tr("What this variant changes, as a JSON merge patch (RFC 7386) over the base plan. It can change any plan field."));
   vbox->addWidget(variant_patch_);
 
   auto* patch_btns = new QHBoxLayout();
@@ -1654,7 +1699,7 @@ void PlanEditor::add(QFormLayout* form, QWidget* parent, const QString& label, c
   f.choices = std::move(choices);
   if (kind == Kind::Choice || kind == Kind::Flag) {
     auto* combo = new QComboBox(parent);
-    for (const QString& c : f.choices) combo->addItem(c.isEmpty() ? tr("(not set)") : c);
+    for (const QString& c : f.choices) combo->addItem(c.isEmpty() ? tr("(not set)") : choice_label(c), c);
     f.widget = combo;
     connect(combo, qOverload<int>(&QComboBox::activated), this, [this, i = fields_.size()] {
       if (i < fields_.size()) commit(fields_[i]);
@@ -1693,7 +1738,7 @@ void PlanEditor::add_variant_field(QFormLayout* form, QWidget* parent, const QSt
   vf.choices = std::move(choices);
   if (kind == Kind::Choice || kind == Kind::Flag) {
     auto* combo = new QComboBox(parent);
-    for (const QString& c : vf.choices) combo->addItem(c.isEmpty() ? tr("(inherit)") : c);
+    for (const QString& c : vf.choices) combo->addItem(c.isEmpty() ? tr("(same as base)") : choice_label(c), c);
     vf.widget = combo;
     connect(combo, qOverload<int>(&QComboBox::activated), this, [this, patch_key] {
       if (filling_) return;
@@ -1707,7 +1752,7 @@ void PlanEditor::add_variant_field(QFormLayout* form, QWidget* parent, const QSt
     });
   } else {
     auto* line = new QLineEdit(parent);
-    line->setPlaceholderText(tr("inherit"));
+    line->setPlaceholderText(tr("same as base"));
     vf.widget = line;
     connect(line, &QLineEdit::editingFinished, this, [this, patch_key] {
       if (filling_) return;
@@ -1820,13 +1865,13 @@ void PlanEditor::update_lived_with_spouse_controls() {
     if (f.key == QLatin1String("lived_with_spouse")) lived = qobject_cast<QComboBox*>(f.widget);
   }
   if (status && lived) {
-    const bool mfs = status->currentText() == QLatin1String("mfs");
+    const bool mfs = status->currentData().toString() == QLatin1String("mfs");
     lived->setEnabled(mfs);
     if (lived_label_) lived_label_->setEnabled(mfs);
   }
   // MAGI history row editor: same rule for the selected prior year's status.
   if (magi_filing_ && magi_lived_) {
-    magi_lived_->setEnabled(magi_filing_->currentText() == QLatin1String("mfs"));
+    magi_lived_->setEnabled(magi_filing_->currentData().toString() == QLatin1String("mfs"));
   }
 }
 
@@ -1841,7 +1886,7 @@ void PlanEditor::fill() {
       int i = static_cast<int>(f.choices.indexOf(t));
       if (i < 0) {  // a value the form doesn't list: show it as it is
         f.choices << t;
-        combo->addItem(t);
+        combo->addItem(choice_label(t), t);
         i = static_cast<int>(f.choices.size()) - 1;
       }
       combo->setCurrentIndex(i);
@@ -1890,7 +1935,7 @@ void PlanEditor::fill_cash_buckets() {
       const QString rate_pct = rate_to_percent(rate_raw);
       const QString tt = QString::fromStdString(b.value("tax_treatment", std::string("ordinary")));
       const bool excl = b.value("exclude_from_withdrawals", false);
-      QString label = QStringLiteral("%1: $%2 @ %3% (%4)").arg(name, bal, rate_pct.isEmpty() ? QStringLiteral("0") : rate_pct, tt);
+      QString label = QStringLiteral("%1: $%2 @ %3% (%4)").arg(name, bal, rate_pct.isEmpty() ? QStringLiteral("0") : rate_pct, choice_label(tt));
       if (excl) label += tr(" [ring-fenced]");
       auto* item = new QListWidgetItem(label, cash_bucket_list_);
       item->setData(Qt::UserRole, name);
@@ -1920,7 +1965,7 @@ void PlanEditor::fill_magi_history() {
                                                       ? v["magi"].get<std::string>()
                                                       : (v.contains("magi") ? v["magi"].dump() : std::string()));
       const QString fs = QString::fromStdString(v.value("filing_status", std::string()));
-      auto* item = new QListWidgetItem(QStringLiteral("%1: $%2 (%3)").arg(y).arg(magi, fs), magi_list_);
+      auto* item = new QListWidgetItem(QStringLiteral("%1: $%2 (%3)").arg(y).arg(magi, choice_label(fs)), magi_list_);
       item->setData(Qt::UserRole, y);
     }
   }
@@ -1995,7 +2040,7 @@ void PlanEditor::fill_selected_variant() {
       int ci = static_cast<int>(vf.choices.indexOf(t));
       if (ci < 0) {
         vf.choices << t;
-        combo->addItem(t);
+        combo->addItem(choice_label(t), t);
         ci = static_cast<int>(vf.choices.size()) - 1;
       }
       combo->setCurrentIndex(ci);

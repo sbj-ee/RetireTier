@@ -6,6 +6,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **New plan (desktop app).** With no plan open, the app now shows a welcome page with **New plan…**, **Open a plan…** and **Try an example**. New plan (also **File > New plan…**, Ctrl+N) asks for the basics (filing status, state, birth dates, balances, Social Security, spending, and return and inflation assumptions), saves the plan, encrypted if you choose, and shows its results. Try an example opens your own copy of a made-up couple's plan.
+- **Show it, on the Best line.** When another plan in the file has the highest ending value, the Summary's Best line links to it.
+
+### Changed
+
+- **Edit Plan shows names, not the file's codes**: "Married filing jointly" for `mfj`, "Wisconsin" for `us-wi`, "Fill a tax bracket" for `fill_bracket`, and what each variant changes in words. Plan files keep the same values.
+- **Clearer messages (desktop app).** A plan file with a typing mistake says which line it is on and what is probably wrong, in a compact banner. A tax year that isn't out yet is no longer called stale rules: "Wisconsin figures for 2027 aren't in RetireTier yet; plans use 2026's until they are." The CLI's rule warnings name states too.
+
 ## [0.26.0] - 2026-12-22
 
 ### Added

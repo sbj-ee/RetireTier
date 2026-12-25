@@ -71,6 +71,9 @@ struct RuleFreshnessSummary {
 
   // Concise label for a status bar, e.g. "Rules: US 2026-2027 · WI 2026"
   // or "Rules: US 2026-2027 · WI 2026 (stale)".
+  // The only warnings are for years the agency or RetireTier has yet to add:
+  // expected each year, not a fault.
+  bool only_pending_years() const;
   std::string status_bar_text(const std::string& plan_state = "") const;
 
   nlohmann::json to_json() const;

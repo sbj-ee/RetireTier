@@ -20,8 +20,10 @@ cmake --build build
 retiretier [plan.json] [--rules DIR]
 ```
 
-With no plan, it opens the last one it showed. **File > Open plan…**
-(Ctrl+O) opens another; **File > Run again** (F5) runs the current one now.
+With no plan, it opens the last one it showed, or a welcome page the first
+time. **New plan…** (Ctrl+N) asks for the basics, saves a plan file (encrypted
+if you choose) and shows its results; **Try an example** opens your own copy
+of a made-up couple's plan. **File > Open plan…** (Ctrl+O) opens another; **File > Run again** (F5) runs the current one now.
 
 ### The rules folder
 
@@ -55,7 +57,7 @@ The status bar shows the folder in use.
   When the file has two or more plans, a framed line under the units names
   the plan with the highest ending value (after tax when the plan sets
   `ending_traditional_tax_rate`), in the dollars the **Dollars** toggle shows,
-  or every plan that ties for it. The title of the plan on show starts with
+  or every plan that ties for it; **Show it** switches to that plan. The title of the plan on show starts with
   **Best ·** when that plan is the best or ties for best. A single plan shows
   no such line.
 - **Charts**: three sub-tabs, all following the **Dollars** toggle (nominal
@@ -122,7 +124,8 @@ engine and the CLI's documented results.
 resizable modal dialog covering all of the plan's inputs without hand-editing
 JSON, leaving the full main-window width for Summary, Years, Charts, and
 Compare. Every tab, input field, and button includes a plain-English tooltip.
-Edits are staged in memory until you click **Apply** (saves and updates the
+Lists show names ("Married filing jointly") for the values the file keeps as
+codes (`mfj`). Edits are staged in memory until you click **Apply** (saves and updates the
 live views while keeping the dialog open) or **OK** (saves and closes);
 clicking **Cancel** discards any unapplied edits since opening the dialog or
 since the last **Apply**:

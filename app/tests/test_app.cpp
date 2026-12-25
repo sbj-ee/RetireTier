@@ -29,6 +29,8 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QSettings>
+#include <QScopeGuard>
+#include <QStandardPaths>
 #include <QSignalSpy>
 #include <QTabWidget>
 #include <QTemporaryDir>
@@ -44,6 +46,8 @@
 #include "retiretier/version.hpp"
 #include <QDir>
 #include <QImage>
+#include "labels.hpp"
+#include "new_plan_dialog.hpp"
 #include "main_window.hpp"
 #include <QListWidget>
 #include <QTableWidget>
@@ -187,6 +191,209 @@ class AppTest : public QObject {
     QCOMPARE(percent(Decimal::parse("0.025")), QStringLiteral("2.5%"));
     QCOMPARE(percent(Decimal::parse("0.22")), QStringLiteral("22%"));
     QCOMPARE(percent(Decimal::parse("0.0275")), QStringLiteral("2.75%"));
+  }
+
+  void labels_and_errors_are_in_plain_words() {
+    QCOMPARE(choice_label(QStringLiteral("mfj")), QStringLiteral("Married filing jointly"));
+    QCOMPARE(choice_label(QStringLiteral("us-wi")), QStringLiteral("Wisconsin"));
+    QCOMPARE(choice_label(QStringLiteral("something_new")), QStringLiteral("something_new"));
+
+    const auto explain = [](const std::string& text) {
+      try {
+        (void)parse_plan_json(SecureBuffer::from_string(text), false);
+      } catch (const std::exception& e) {
+        return friendly_error(QString::fromUtf8(e.what()));
+      }
+      return QString();
+    };
+    const QString extra = explain("{\n  \"start_year\": 2026,,\n}\n");
+    QVERIFY2(extra.contains(QStringLiteral("line 2")) && extra.contains(QStringLiteral("extra comma")), qPrintable(extra));
+    QVERIFY2(!extra.contains(QStringLiteral("json.exception")), qPrintable(extra));
+    const QString trailing = explain("{\"a\": 1,\n}");
+    QVERIFY2(trailing.contains(QStringLiteral("line 2")) && trailing.contains(QStringLiteral("extra comma")), qPrintable(trailing));
+    const QString missing = explain("{\"a\": 1\n \"b\": 2}");
+    QVERIFY2(missing.contains(QStringLiteral("comma or colon is probably missing")), qPrintable(missing));
+    const QString ends = explain("{\"a\": 1");
+    QVERIFY2(ends.contains(QStringLiteral("ends too soon")), qPrintable(ends));
+    // The engine's own messages pass through.
+    QCOMPARE(friendly_error(QStringLiteral("a joint plan needs two people")), QStringLiteral("a joint plan needs two people"));
+  }
+
+  void editor_shows_names_and_saves_codes() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("plan.json"));
+    write(path, read(kSource + QStringLiteral("/docs/example-compare.json")));
+    PlanEditor e;
+    e.load(path);
+    // No list shows a code from the file.
+    for (const auto* combo : e.findChildren<QComboBox*>()) {
+      for (int i = 0; i < combo->count(); ++i) {
+        const QString t = combo->itemText(i);
+        QVERIFY2(!t.contains(QLatin1Char('_')) && !t.startsWith(QStringLiteral("us-")) && t != QStringLiteral("mfj") &&
+                     t != QStringLiteral("true"),
+                 qPrintable(combo->objectName() + QStringLiteral(": ") + t));
+      }
+    }
+    auto* state = e.findChild<QComboBox*>(QStringLiteral("state"));
+    QCOMPARE(state->currentText(), QStringLiteral("Wisconsin"));
+    state->setCurrentIndex(state->findText(QStringLiteral("Arizona")));
+    emit state->activated(state->currentIndex());
+    QCOMPARE(read(path)["state"], nlohmann::json("us-az"));
+    // A variant's changes read as words.
+    bool found = false;
+    for (const auto* list : e.findChildren<QListWidget*>()) {
+      for (int i = 0; i < list->count(); ++i) {
+        found = found || list->item(i)->text() ==
+                             QStringLiteral("fill 12% bracket — Conversions: Fill a tax bracket, up to bracket: 12%");
+      }
+    }
+    QVERIFY(found);
+  }
+
+  void typed_dollars_accepts_what_people_type() {
+    QCOMPARE(typed_dollars(QStringLiteral("$900,000")).value_or(QString()), QStringLiteral("900000"));
+    QCOMPARE(typed_dollars(QStringLiteral(" 1,234,567.50 ")).value_or(QString()), QStringLiteral("1234567.50"));
+    QCOMPARE(typed_dollars(QStringLiteral("0")).value_or(QString()), QStringLiteral("0"));
+    for (const char* bad : {"", "-5", "9,00", "1.234", "500k", "1e6", "$"}) {
+      QVERIFY2(!typed_dollars(QLatin1String(bad)), bad);
+    }
+  }
+
+  void new_plan_dialog_makes_a_plan_that_runs() {
+    NewPlanDialog d(QDate(2026, 12, 25), false);
+    const auto set = [&](const char* name, const char* text) {
+      auto* l = d.findChild<QLineEdit*>(QLatin1String(name));
+      QVERIFY2(l, name);
+      l->setText(QLatin1String(text));
+    };
+    // Late in the year, the plan starts next year.
+    QCOMPARE(d.findChild<QLineEdit*>(QStringLiteral("new_first_year"))->text(), QStringLiteral("2027"));
+    QString error;
+    QVERIFY(!d.plan(&error));
+    QVERIFY2(error.contains(QStringLiteral("birth date")), qPrintable(error));
+    d.accept();  // says why, and stays
+    QVERIFY(d.result() != QDialog::Accepted);
+    QCOMPARE(d.error_label()->text(), error);
+
+    // Made up.
+    set("new_person1_name", "Ash");
+    set("new_person1_birth", "3/1/1961");
+    set("new_person1_traditional", "$700,000");
+    set("new_person1_ss", "32,000");
+    QVERIFY(!d.plan(&error));  // the spouse, and the year benefits start
+    set("new_person1_ss_from", "2028");
+    set("new_person2_name", "Ash");
+    set("new_person2_birth", "1963-09-15");
+    set("new_spending", "80,000");
+    QVERIFY(!d.plan(&error));
+    QVERIFY2(error.contains(QStringLiteral("different name")), qPrintable(error));
+    set("new_person2_name", "Blair");
+    set("new_cash", "forty");
+    QVERIFY(!d.plan(&error));
+    QVERIFY2(error.contains(QStringLiteral("Cash savings")), qPrintable(error));
+    set("new_cash", "$40,000");
+    auto* state = d.findChild<QComboBox*>(QStringLiteral("new_state"));
+    state->setCurrentIndex(state->findData(QStringLiteral("us-wi")));
+    const auto plan = d.plan(&error);
+    QVERIFY2(plan.has_value(), qPrintable(error));
+    QCOMPARE((*plan)["filing_status"], nlohmann::json("mfj"));
+    QCOMPARE((*plan)["end_year"], nlohmann::json(1963 + 95));
+    QCOMPARE((*plan)["people"][0]["traditional_balance"], nlohmann::json("700000"));
+    QCOMPARE((*plan)["people"][0]["birth_date"], nlohmann::json("1961-03-01"));
+    QCOMPARE((*plan)["inflation"], nlohmann::json("0.025"));
+
+    // One person: the spouse's fields don't count.
+    auto* status = d.findChild<QComboBox*>(QStringLiteral("new_status"));
+    status->setCurrentIndex(status->findData(QStringLiteral("single")));
+    const auto single = d.plan(&error);
+    QVERIFY2(single.has_value(), qPrintable(error));
+    QCOMPARE((*single)["people"].size(), std::size_t{1});
+
+    // Saved, opened and run; encrypted too, and not in the clear.
+    QTemporaryDir dir;
+    MainWindow w(kRules);
+    w.set_kdf_profile_for_test(KdfProfile::Interactive);
+    w.show();
+    QVERIFY(w.welcome_page()->isVisible());
+    QVERIFY(!w.edit_plan_action()->isEnabled());
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    const QString path = dir.filePath(QStringLiteral("new.json"));
+    QVERIFY2(w.create_plan(path, *plan, std::nullopt, &error), qPrintable(error));
+    QVERIFY(done.wait(20000));
+    QVERIFY(w.welcome_page()->isHidden());
+    QVERIFY(w.edit_plan_action()->isEnabled());
+    QCOMPARE(w.result()->nominal[0].years.size(), std::size_t{1963 + 95 - 2027 + 1});
+    QCOMPARE(read(path), *plan);
+
+    const QString secret = dir.filePath(QStringLiteral("new.rtplan"));
+    QVERIFY2(w.create_plan(secret, *plan, SecureBuffer::from_string("made-up test phrase"), &error), qPrintable(error));
+    QVERIFY(done.wait(20000));
+    QVERIFY(w.is_encrypted());
+    QFile f(secret);
+    QVERIFY(f.open(QIODevice::ReadOnly));
+    QVERIFY(!f.readAll().contains("Blair"));
+
+    // Only encrypted files allowed: a plain one is refused, and not written.
+    PrivacyPolicy only = w.privacy_policy();
+    only.encrypted_only_exports = true;
+    w.set_privacy_policy(only);
+    const QString refused = dir.filePath(QStringLiteral("refused.json"));
+    QVERIFY(!w.create_plan(refused, *plan, std::nullopt, &error));
+    QVERIFY(!QFileInfo::exists(refused));
+    only.encrypted_only_exports = false;
+    w.set_privacy_policy(only);
+    NewPlanDialog must(QDate(2026, 3, 1), true);
+    QVERIFY(must.encrypt());
+    QVERIFY(!must.findChild<QCheckBox*>(QStringLiteral("new_encrypt"))->isEnabled());
+    QCOMPARE(must.findChild<QLineEdit*>(QStringLiteral("new_first_year"))->text(), QStringLiteral("2026"));
+  }
+
+  void example_opens_as_an_editable_copy_and_best_link_switches() {
+    QStandardPaths::setTestModeEnabled(true);
+    const auto restore = qScopeGuard([] { QStandardPaths::setTestModeEnabled(false); });
+    MainWindow w(kRules);
+    w.set_rules_reference_year_for_test(2026, QStringLiteral("2026-12-20"));
+    w.show();
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    QString error;
+    QVERIFY2(w.open_example(&error), qPrintable(error));
+    QVERIFY(done.wait(20000));
+    QVERIFY(QFileInfo(w.session().path()).isWritable());
+    QVERIFY(w.session().path() != kSource + QStringLiteral("/docs/example-compare.json"));
+
+    // Wisconsin's next year isn't out: said calmly, not as stale rules.
+    QVERIFY(w.rule_freshness().only_pending_years());
+    QVERIFY2(w.stale_rules_label()->text().startsWith(QStringLiteral("Wisconsin figures for 2027")),
+             qPrintable(w.stale_rules_label()->text()));
+    QVERIFY(!w.rules_badge()->text().contains(QStringLiteral("stale")));
+
+    // The Best line's link shows that plan, and then has nothing to link to.
+    QCOMPARE(w.plan_picker()->currentIndex(), 0);
+    QVERIFY2(w.summary_best()->text().contains(QStringLiteral("href=\"#1\"")), qPrintable(w.summary_best()->text()));
+    emit w.summary_best()->linkActivated(QStringLiteral("#1"));
+    QCOMPARE(w.plan_picker()->currentIndex(), 1);
+    QVERIFY(!w.summary_best()->text().contains(QStringLiteral("href")));
+    QFile::remove(w.session().path());
+  }
+
+  void a_broken_file_gets_a_compact_plain_message() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("plan.json"));
+    QFile f(path);
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    f.write("{\n  \"start_year\": 2026,,\n}\n");
+    f.close();
+    MainWindow w(kRules);
+    w.resize(1280, 780);
+    w.show();
+    QSignalSpy failed(&w.session(), &PlanSession::failed);
+    w.open(path);
+    QVERIFY(failed.wait(20000));
+    QVERIFY(w.error_banner()->text().contains(QStringLiteral("line 2")));
+    QVERIFY(!w.error_banner()->text().contains(QStringLiteral("json.exception")));
+    QVERIFY(w.error_banner()->toolTip().contains(QStringLiteral("parse error")));  // the details
+    QTest::qWait(50);
+    QVERIFY2(w.error_banner()->height() < 120, qPrintable(QString::number(w.error_banner()->height())));
   }
 
   void year_table_matches_the_engine() {
@@ -2884,7 +3091,7 @@ class AppTest : public QObject {
     QVERIFY(w.rule_freshness().has_warnings());
     QVERIFY(w.rules_badge()->text().contains(QStringLiteral("(stale)")));
     QVERIFY(w.stale_rules_banner()->isVisible());
-    QVERIFY(w.stale_rules_label()->text().contains(QStringLiteral("Stale rules:")));
+    QVERIFY(w.stale_rules_label()->text().contains(QStringLiteral("may be out of date:")));
 
     // Back to fresh clears warning banner cleanly.
     w.set_rules_reference_year_for_test(2026, QStringLiteral("2026-12-20"));
@@ -4108,7 +4315,7 @@ class AppTest : public QObject {
 
     QComboBox* state_combo = nullptr;
     for (QComboBox* cb : ed.findChildren<QComboBox*>()) {
-      if (cb->findText(QStringLiteral("us-wi")) >= 0) {
+      if (cb->findData(QStringLiteral("us-wi")) >= 0) {
         state_combo = cb;
         break;
       }
@@ -4118,11 +4325,11 @@ class AppTest : public QObject {
     QVERIFY(state_combo->findData(QString()) >= 0 || state_combo->count() >= 6);
     for (const QString& code : {QStringLiteral("us-wi"), QStringLiteral("us-az"), QStringLiteral("us-fl"),
                                 QStringLiteral("us-tn"), QStringLiteral("us-tx")}) {
-      QVERIFY2(state_combo->findText(code) >= 0, qPrintable(QStringLiteral("missing state: ") + code));
+      QVERIFY2(state_combo->findData(code) >= 0, qPrintable(QStringLiteral("missing state: ") + code));
     }
     for (const QString& excluded : {QStringLiteral("us-ca"), QStringLiteral("us-il"), QStringLiteral("us-wa"),
                                     QStringLiteral("us-dc"), QStringLiteral("us-ma")}) {
-      QCOMPARE(state_combo->findText(excluded), -1);
+      QCOMPARE(state_combo->findData(excluded), -1);
     }
 
     // Round-trip selecting us-az and us-tn through PlanEditor to disk and back.
@@ -4338,9 +4545,9 @@ class AppTest : public QObject {
     e.resize(700, 600);
     e.show();
     auto* combo = e.findChild<QComboBox*>(strategy);
-    combo->setCurrentIndex(combo->findText(QStringLiteral("fill_bracket")));
+    combo->setCurrentIndex(combo->findData(QStringLiteral("fill_bracket")));
     emit combo->activated(combo->currentIndex());
-    QCOMPARE(combo->currentText(), QStringLiteral("fill_bracket"));
+    QCOMPARE(combo->currentData().toString(), QStringLiteral("fill_bracket"));
     QCOMPARE(e.focusWidget(), e.findChild<QWidget*>(rate));
     e.revert_pending();
 
@@ -4421,9 +4628,9 @@ class AppTest : public QObject {
     const QString strategy = QStringLiteral("conversions/strategy"), rate = QStringLiteral("conversions/fill_rate");
     // As picking it from the list does.
     auto* combo = e.findChild<QComboBox*>(QStringLiteral("variant_patch/") + strategy);
-    combo->setCurrentIndex(combo->findText(QStringLiteral("fill_bracket")));
+    combo->setCurrentIndex(combo->findData(QStringLiteral("fill_bracket")));
     emit combo->activated(combo->currentIndex());
-    QCOMPARE(combo->currentText(), QStringLiteral("fill_bracket"));
+    QCOMPARE(combo->currentData().toString(), QStringLiteral("fill_bracket"));
     QCOMPARE(e.missing_variant_fields(), QStringList{rate});
     QVERIFY(!e.commit_pending());
     QVERIFY(e.edit_variant_field(0, rate, QStringLiteral("24")));
@@ -4904,16 +5111,15 @@ class AppTest : public QObject {
     QVERIFY(status && lived && magi_status && magi_lived);
 
     // Plan tab: mfs -> enabled.
-    QCOMPARE(status->currentText(), QStringLiteral("mfs"));
+    QCOMPARE(status->currentData().toString(), QStringLiteral("mfs"));
     QVERIFY(lived->isEnabled());
-    QCOMPARE(lived->currentText(), QStringLiteral("true"));
-    QVERIFY(lived->toolTip().contains(QStringLiteral("only applies to Married Filing Separately (mfs)")));
+    QCOMPARE(lived->currentData().toString(), QStringLiteral("true"));
+    QVERIFY(lived->toolTip().contains(QStringLiteral("only applies to Married Filing Separately")));
     QVERIFY(lived->toolTip().contains(QStringLiteral("(not set)")));
-    QVERIFY(lived->toolTip().contains(QStringLiteral("mfj")));
 
     // Switching away from mfs clears and disables it.
     QVERIFY(ed.edit(QStringLiteral("filing_status"), QStringLiteral("single")));
-    QCOMPARE(status->currentText(), QStringLiteral("single"));
+    QCOMPARE(status->currentData().toString(), QStringLiteral("single"));
     QVERIFY(!lived->isEnabled());
     QCOMPARE(lived->currentIndex(), 0);
     QVERIFY(!read(path).contains("lived_with_spouse"));
@@ -4935,18 +5141,18 @@ class AppTest : public QObject {
     }
     QVERIFY(magi_list != nullptr);
     // Default row editor state is mfj -> disabled.
-    QCOMPARE(magi_status->currentText(), QStringLiteral("mfj"));
+    QCOMPARE(magi_status->currentData().toString(), QStringLiteral("mfj"));
     QVERIFY(!magi_lived->isEnabled());
-    QVERIFY(magi_lived->toolTip().contains(QStringLiteral("only applies to Married Filing Separately (mfs)")));
+    QVERIFY(magi_lived->toolTip().contains(QStringLiteral("only applies to Married Filing Separately")));
     QVERIFY(magi_lived->toolTip().contains(QStringLiteral("(not set)")));
 
     magi_list->setCurrentRow(0);  // 2024: mfs, lived true
-    QCOMPARE(magi_status->currentText(), QStringLiteral("mfs"));
+    QCOMPARE(magi_status->currentData().toString(), QStringLiteral("mfs"));
     QVERIFY(magi_lived->isEnabled());
-    QCOMPARE(magi_lived->currentText(), QStringLiteral("true"));
+    QCOMPARE(magi_lived->currentData().toString(), QStringLiteral("true"));
 
     // Choose mfj for that year: cleared and disabled; saving omits the flag.
-    magi_status->setCurrentIndex(magi_status->findText(QStringLiteral("mfj")));
+    magi_status->setCurrentIndex(magi_status->findData(QStringLiteral("mfj")));
     QVERIFY(!magi_lived->isEnabled());
     QCOMPARE(magi_lived->currentIndex(), 0);
     QPushButton* save = nullptr;
@@ -4959,7 +5165,7 @@ class AppTest : public QObject {
     QCOMPARE(read(path)["magi_history"]["2024"]["filing_status"], nlohmann::json("mfj"));
 
     // Choose mfs again: enabled.
-    magi_status->setCurrentIndex(magi_status->findText(QStringLiteral("mfs")));
+    magi_status->setCurrentIndex(magi_status->findData(QStringLiteral("mfs")));
     QVERIFY(magi_lived->isEnabled());
     magi_lived->setCurrentIndex(2);  // false
     save->click();
@@ -4967,7 +5173,7 @@ class AppTest : public QObject {
 
     // Selecting the single 2025 row disables it.
     magi_list->setCurrentRow(1);
-    QCOMPARE(magi_status->currentText(), QStringLiteral("single"));
+    QCOMPARE(magi_status->currentData().toString(), QStringLiteral("single"));
     QVERIFY(!magi_lived->isEnabled());
     QCOMPARE(magi_lived->currentIndex(), 0);
 
