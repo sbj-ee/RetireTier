@@ -636,6 +636,60 @@ class AppTest : public QObject {
     QVERIFY(!w.restore_open_plan(snap, &error));
   }
 
+  void notes_show_and_a_variant_becomes_the_base() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("p.json"));
+    write(path, read(kSource + QStringLiteral("/docs/example-compare.json")));
+    MainWindow w(kRules);
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    w.open(path);
+    QVERIFY(done.wait(20000));
+    PlanEditor* e = w.editor();
+    auto* shown = w.findChild<QLabel*>(QStringLiteral("summary_own_note"));
+    auto* picker = w.plan_picker();
+    QVERIFY(shown);
+    std::map<std::string, retiretier::Money> before, ending;
+    for (std::size_t i = 0; i < w.result()->plans.size(); ++i) {
+      before.emplace(w.result()->plans[i].name, w.result()->nominal[i].total_state);
+      ending.emplace(w.result()->plans[i].name, ending_value(w.result()->nominal[i]));
+    }
+
+    // A name and a note typed together are both saved.
+    e->select_variant(1);
+    auto* name = e->findChild<QLineEdit*>(QStringLiteral("variant_name"));
+    auto* note = e->findChild<QLineEdit*>(QStringLiteral("variant_note"));
+    QVERIFY(name && note);
+    const QString old_name = name->text();
+    note->setText(QStringLiteral("<b>Ask</b> the adviser"));
+    QMetaObject::invokeMethod(note, "textEdited", Q_ARG(QString, note->text()));
+    QVERIFY(e->is_dirty());
+    done.clear();
+    QVERIFY(e->commit_pending());
+    QVERIFY(!e->is_dirty());
+    QVERIFY(done.wait(20000));
+    QCOMPARE(w.result()->plans[2].note, std::string("<b>Ask</b> the adviser"));
+    picker->setCurrentIndex(2);
+    QCOMPARE(shown->text(), QStringLiteral("<b>Ask</b> the adviser"));
+    QCOMPARE(shown->textFormat(), Qt::PlainText);
+
+    done.clear();
+    QVERIFY(e->make_variant_base(1));
+    QVERIFY(done.wait(20000));
+    const auto doc = read(path);
+    QCOMPARE(QString::fromStdString(doc["name"].get<std::string>()), old_name);
+    QCOMPARE(w.result()->plans.front().note, std::string("<b>Ask</b> the adviser"));
+    QCOMPARE(w.result()->plans.size(), before.size());
+    for (std::size_t i = 0; i < w.result()->plans.size(); ++i) {
+      QVERIFY(before.at(w.result()->plans[i].name) == w.result()->nominal[i].total_state);
+      QVERIFY(ending.at(w.result()->plans[i].name) == ending_value(w.result()->nominal[i]));
+    }
+    // One undo puts it back.
+    e->undo();
+    QCOMPARE(read(path)["variants"][1]["name"].get<std::string>(), old_name.toStdString());
+    QVERIFY(e->set_variant_note(1, QString()));
+    QVERIFY(!read(path)["variants"][1].contains("description"));
+  }
+
   void example_opens_as_an_editable_copy_and_best_link_switches() {
     QStandardPaths::setTestModeEnabled(true);
     const auto restore = qScopeGuard([] { QStandardPaths::setTestModeEnabled(false); });

@@ -864,12 +864,20 @@ void validate_plan(const Plan& plan);
 // A plan and its variants, for comparison. The document is a plan with an
 // optional "name" (default "base") and "variants": [{"name": ..., "patch":
 // {...}}]: each variant is the base plan with the patch applied as a JSON
-// merge patch (RFC 7386), so it can change any field.
+// merge patch (RFC 7386), so it can change any field. The plan and each
+// variant can have a "description", the user's own note about it.
 struct NamedPlan {
   std::string name;
   Plan plan;
+  std::string note = {};
 };
 std::vector<NamedPlan> plans_from_json(const nlohmann::json& doc);
+
+// The document with variant number `index` as its base plan, and the base as
+// a variant in its place. The other variants' patches are rewritten so that
+// every plan still says exactly what it did. Throws std::invalid_argument if
+// that can't be done, or there is no such variant.
+nlohmann::json with_variant_as_base(const nlohmann::json& doc, std::size_t index);
 
 // The after-tax value at the end of one plan year, as PlanResult::ending_after_tax
 // is at the end of the last (needs ending_traditional_tax_rate).

@@ -526,6 +526,12 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   summary_units_->setProperty("mutedNote", true);
   summary_layout->addWidget(summary_units_);
 
+  summary_own_note_ = make_label(summary_body);
+  summary_own_note_->setObjectName(QStringLiteral("summary_own_note"));
+  summary_own_note_->setTextFormat(Qt::PlainText);  // typed by the user
+  summary_own_note_->hide();
+  summary_layout->addWidget(summary_own_note_);
+
   // With two or more plans: which plan has the highest ending value, and a
   // "Best" mark when that is the plan on show. Hidden for a single plan.
   summary_best_ = make_label(summary_body);
@@ -1269,6 +1275,8 @@ void MainWindow::wipe_displayed_data() {
   if (stress_chart_) stress_chart_->clear();
   summary_title_->clear();
   summary_units_->clear();
+  summary_own_note_->clear();
+  summary_own_note_->hide();
   summary_best_->clear();
   summary_best_->hide();
   summary_value_->clear();
@@ -2325,6 +2333,12 @@ void MainWindow::fill_summary(const Plan& plan, const PlanResult& r) {
 }
 
 void MainWindow::fill_summary_best() {
+  const auto on_show = static_cast<std::size_t>(std::max(0, plan_picker_->currentIndex()));
+  const QString own_note =
+      on_show < result_->plans.size() ? QString::fromStdString(result_->plans[on_show].note).trimmed() : QString();
+  summary_own_note_->setText(own_note);
+  summary_own_note_->setVisible(!own_note.isEmpty());
+
   const auto& results = shown_results();
   const std::size_t n = std::min(result_->plans.size(), results.size());
   if (n < 2) {

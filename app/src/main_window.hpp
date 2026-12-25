@@ -241,6 +241,7 @@ class MainWindow : public QMainWindow {
   PlanSession session_;
   PlanLibrary library_;
   QAction* snapshots_action_ = nullptr;
+  QLabel* summary_own_note_ = nullptr;  // the user's note about the plan on show
   std::shared_ptr<const SessionResult> result_;
   YearTableModel years_;
   CompareModel compare_;

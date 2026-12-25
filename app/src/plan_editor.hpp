@@ -145,6 +145,10 @@ class PlanEditor : public QWidget {
   bool duplicate_variant(int index);
   bool remove_variant(int index);
   bool rename_variant(int index, const QString& name);
+  bool set_variant_note(int index, const QString& note);  // empty removes it
+  // The variant becomes the base plan, and the base a variant in its place.
+  // Every plan keeps saying what it did.
+  bool make_variant_base(int index);
   bool set_variant_patch(int index, const nlohmann::json& patch);
   bool edit_variant_field(int index, const QString& patch_key, const QString& text);
   QString variant_field_text(int index, const QString& patch_key) const;
@@ -359,8 +363,10 @@ class PlanEditor : public QWidget {
   QPushButton* variant_add_ = nullptr;
   QPushButton* variant_dup_ = nullptr;
   QPushButton* variant_remove_ = nullptr;
+  QPushButton* variant_base_ = nullptr;
   QGroupBox* variant_box_ = nullptr;
   QLineEdit* variant_name_ = nullptr;
+  QLineEdit* variant_note_ = nullptr;
   QPlainTextEdit* variant_patch_ = nullptr;
   QPushButton* variant_patch_apply_ = nullptr;
   QPushButton* variant_patch_revert_ = nullptr;

@@ -430,6 +430,9 @@ void PlanEditor::update_dirty() {
       if (variant_name_ && variant_name_->text() != saved_name) {
         now_dirty = true;
       }
+      if (variant_note_ && variant_note_->text() != QString::fromStdString(v.value("description", std::string()))) {
+        now_dirty = true;
+      }
       if (!now_dirty && variant_patch_ && variant_patch_->toPlainText() != variant_patch_saved_) {
         now_dirty = true;
       }
@@ -531,6 +534,7 @@ void PlanEditor::clear_sensitive_state(bool emit_signals) {
   clear_line_edit_secure(event_linked_mort_id_);
   if (variant_list_) variant_list_->clear();
   clear_line_edit_secure(variant_name_);
+  clear_line_edit_secure(variant_note_);
   if (variant_patch_) variant_patch_->clear();
   variant_patch_saved_.clear();
   filling_ = false;
@@ -721,8 +725,10 @@ void PlanEditor::build() {
   variant_add_ = nullptr;
   variant_dup_ = nullptr;
   variant_remove_ = nullptr;
+  variant_base_ = nullptr;
   variant_box_ = nullptr;
   variant_name_ = nullptr;
+  variant_note_ = nullptr;
   variant_patch_ = nullptr;
   variant_patch_apply_ = nullptr;
   variant_patch_revert_ = nullptr;
@@ -801,8 +807,8 @@ void PlanEditor::build_plan_tab(QVBoxLayout* layout) {
 
   QFormLayout* plan = add_section(layout, parent, tr("Plan"));
   add(plan, parent, tr("Name"), QStringLiteral("name"), Kind::Text, true, tr("Shown when comparing with the variants"));
-  add(plan, parent, tr("Description"), QStringLiteral("description"), Kind::Text, true,
-      tr("Optional note about this plan"));
+  add(plan, parent, tr("Notes"), QStringLiteral("description"), Kind::Text, true,
+      tr("Your own note about this plan, shown on the Summary"));
   add(plan, parent, tr("First year"), QStringLiteral("start_year"), Kind::Year, false,
       tr("First four-digit calendar year of the projection (e.g. 2026). Starting balances are as of December 31 of the prior year."));
   add(plan, parent, tr("Last year"), QStringLiteral("end_year"), Kind::Year, false,
@@ -1575,6 +1581,11 @@ void PlanEditor::build_variants_tab(QVBoxLayout* layout) {
   btns->addWidget(variant_add_);
   btns->addWidget(variant_dup_);
   btns->addWidget(variant_remove_);
+  variant_base_ = new QPushButton(tr("Make this the base plan"), parent);
+  variant_base_->setObjectName(QStringLiteral("variant_make_base"));
+  variant_base_->setToolTip(tr("Swap this variant with the base plan. The base becomes a variant, and every plan's "
+                               "results stay the same."));
+  btns->addWidget(variant_base_);
   btns->addStretch(1);
   layout->addLayout(btns);
 
@@ -1588,6 +1599,11 @@ void PlanEditor::build_variants_tab(QVBoxLayout* layout) {
   variant_name_->setObjectName(QStringLiteral("variant_name"));
   variant_name_->setToolTip(tr("Display name of this scenario variant in the plan selector, charts, and Compare table."));
   form->addRow(tr("Variant name"), variant_name_);
+  variant_note_ = new QLineEdit(variant_box_);
+  variant_note_->setObjectName(QStringLiteral("variant_note"));
+  variant_note_->setPlaceholderText(tr("not set"));
+  variant_note_->setToolTip(tr("Your own note about this variant, shown on the Summary"));
+  form->addRow(tr("Notes"), variant_note_);
 
   add_variant_field(form, variant_box_, tr("Spending"), QStringLiteral("spending"), Kind::Money,
                     tr("Override base spending (empty: inherit from base)"));
@@ -1665,6 +1681,15 @@ void PlanEditor::build_variants_tab(QVBoxLayout* layout) {
     if (filling_) return;
     const int idx = selected_variant();
     if (idx >= 0) rename_variant(idx, variant_name_->text());
+  });
+  connect(variant_base_, &QPushButton::clicked, this, [this] { make_variant_base(selected_variant()); });
+  connect(variant_note_, &QLineEdit::editingFinished, this, [this] {
+    if (filling_) return;
+    const int idx = selected_variant();
+    if (idx >= 0) set_variant_note(idx, variant_note_->text());
+  });
+  connect(variant_note_, &QLineEdit::textEdited, this, [this] {
+    if (!filling_) update_dirty();
   });
   connect(variant_name_, &QLineEdit::textEdited, this, [this] {
     if (!filling_) update_dirty();
@@ -2005,12 +2030,14 @@ void PlanEditor::fill_selected_variant() {
   variant_box_->setEnabled(valid);
   if (variant_dup_) variant_dup_->setEnabled(valid);
   if (variant_remove_) variant_remove_->setEnabled(valid);
+  if (variant_base_) variant_base_->setEnabled(valid);
 
   if (!valid) {
     if (variant_name_) {
       variant_name_->clear();
       variant_name_->setStyleSheet({});
     }
+    if (variant_note_) variant_note_->clear();
     for (auto& vf : variant_fields_) {
       if (auto* combo = qobject_cast<QComboBox*>(vf.widget)) {
         combo->setCurrentIndex(0);
@@ -2033,6 +2060,7 @@ void PlanEditor::fill_selected_variant() {
     variant_name_->setText(name);
     variant_name_->setStyleSheet({});
   }
+  if (variant_note_) variant_note_->setText(QString::fromStdString(v.value("description", std::string())));
   for (auto& vf : variant_fields_) {
     const auto held = held_variant_.find(vf.patch_key);
     const QString t = held != held_variant_.end() ? held->second : shown_variant_field(idx, vf);
@@ -2590,8 +2618,13 @@ bool PlanEditor::commit_pending() {
   if (idx >= 0 && idx < variant_count()) {
     const auto& v = text_->value()["variants"][static_cast<std::size_t>(idx)];
     const QString saved_name = QString::fromStdString(v.value("name", std::string()));
+    // Read first: saving the name refills the form.
+    const QString note_typed = variant_note_ ? variant_note_->text() : QString();
     if (variant_name_ && variant_name_->text() != saved_name) {
       if (!rename_variant(idx, variant_name_->text())) all_ok = false;
+    }
+    if (variant_note_ && idx < variant_count()) {
+      if (!set_variant_note(idx, note_typed)) all_ok = false;
     }
     for (auto& vf : variant_fields_) {
       if (auto* line = qobject_cast<QLineEdit*>(vf.widget)) {
@@ -2952,6 +2985,7 @@ bool PlanEditor::duplicate_variant(int index) {
   const auto& src = text_->value()["variants"][static_cast<std::size_t>(index)];
   const QString base_name = QString::fromStdString(src.value("name", std::string("variant")));
   const json patch = src.contains("patch") ? src["patch"] : json::object();
+  // The note is about the original, so the copy starts without one.
   return add_variant(tr("%1 (copy)").arg(base_name), patch);
 }
 
@@ -2993,6 +3027,57 @@ bool PlanEditor::rename_variant(int index, const QString& name) {
     return false;
   }
   return commit_doc(std::move(next), tr("Renamed variant to \"%1\".").arg(trimmed));
+}
+
+bool PlanEditor::set_variant_note(int index, const QString& note) {
+  if (!text_ || index < 0 || index >= variant_count()) return false;
+  const auto& v = text_->value()["variants"][static_cast<std::size_t>(index)];
+  const std::string typed = note.trimmed().toStdString();
+  if (typed == v.value("description", std::string())) {
+    update_dirty();
+    return true;
+  }
+  JsonText next = *text_;
+  const JsonPath path{std::string("variants"), static_cast<std::size_t>(index), std::string("description")};
+  try {
+    if (typed.empty()) {
+      next.remove(path);
+    } else {
+      next.set(path, typed);
+    }
+  } catch (const std::exception& e) {
+    show_message(tr("Not saved: %1").arg(QString::fromUtf8(e.what())), true);
+    return false;
+  }
+  return commit_doc(std::move(next), tr("Saved the variant's note."));
+}
+
+bool PlanEditor::make_variant_base(int index) {
+  if (!text_ || index < 0 || index >= variant_count()) return false;
+  if (has_held_edits()) {
+    show_message(tr("Finish or revert the changes that are waiting before changing the base plan."), true);
+    return false;
+  }
+  const QString name =
+      QString::fromStdString(text_->value()["variants"][static_cast<std::size_t>(index)].value("name", std::string()));
+  JsonText next = *text_;
+  try {
+    const json swapped = with_variant_as_base(text_->value(), static_cast<std::size_t>(index));
+    // Field by field, so what doesn't change keeps its place in the file.
+    std::vector<std::string> gone;
+    for (const auto& [key, value] : text_->value().items()) {
+      if (!swapped.contains(key)) gone.push_back(key);
+    }
+    for (const std::string& key : gone) next.remove({key});
+    for (const auto& [key, value] : swapped.items()) {
+      const json* now = next.find({key});
+      if (!now || *now != value) next.set({key}, value);
+    }
+  } catch (const std::exception& e) {
+    show_message(tr("The base plan was not changed: %1").arg(QString::fromUtf8(e.what())), true);
+    return false;
+  }
+  return commit_doc(std::move(next), tr("\"%1\" is now the base plan.").arg(name));
 }
 
 bool PlanEditor::set_variant_patch(int index, const json& patch) {

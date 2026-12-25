@@ -50,7 +50,7 @@ coverage before Medicare and the premium tax credit).
 | `estate` | What the estate holds beyond the plan's accounts, its deductions and lifetime taxable gifts, for the federal estate tax (below). |
 | `mortgages` | Optional array of fixed-rate mortgages already owed on December 31 before `start_year` (below). Needs `spending`. |
 | `life_events` | Optional array of real estate and big one-off life events by year: home purchases, home sales, mortgage payoffs, one-off expenses and inflows, and cash moved to brokerage (below). Needs `spending`. |
-| `name`, `variants` | For `compare`: the base plan's name, and `[{"name": ..., "patch": {...}}]`. Each variant is the base with the patch applied as a JSON merge patch (RFC 7386): objects merge, `null` removes a field. |
+| `name`, `variants` | For `compare`: the base plan's name, and `[{"name": ..., "patch": {...}}]`, each with an optional `"description"` (your own note, like the plan's). Each variant is the base with the patch applied as a JSON merge patch (RFC 7386): objects merge, `null` removes a field. |
 
 Each person:
 
