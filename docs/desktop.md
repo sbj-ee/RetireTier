@@ -46,6 +46,22 @@ The files are the only store: copy or back up the folder as you like. The
 app's settings remember the folder and the paths of favorites and of plans
 opened elsewhere. An encrypted plan shows only its file name and date.
 
+### Snapshots
+
+**File > Snapshots…** lists dated copies of the open plan. **Take snapshot**
+keeps the plan as it is now, with a note if you type one.
+
+- **Restore** returns the plan to a snapshot. The plan as it was is kept as a
+  snapshot first, marked "Before restoring".
+- **Open as a new plan** copies a snapshot to your plans folder and opens it.
+- **Delete** moves a snapshot to the system's trash.
+
+They are ordinary plan files in `Snapshots`, next to the plan, and go with it
+when My Plans renames, archives or deletes it. An encrypted plan's snapshots
+are encrypted with the passphrase it had when each was taken: after changing
+the passphrase, keep the old one to open earlier snapshots. Notes are part of
+the file names, so they are not encrypted.
+
 ### The rules folder
 
 The app needs the `rules/` folder (federal and state tax tables). It looks,

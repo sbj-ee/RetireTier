@@ -50,6 +50,7 @@
 #include "new_plan_dialog.hpp"
 #include "main_window.hpp"
 #include "plan_library_dialog.hpp"
+#include "snapshots_dialog.hpp"
 #include <QListWidget>
 #include <QTableWidget>
 #include <QTextBrowser>
@@ -515,6 +516,124 @@ class AppTest : public QObject {
     PlanLibraryDialog locked(lib, quiet, true, true);
     QVERIFY(!locked.rename_selected(QStringLiteral("Other")));
     QVERIFY(QFileInfo::exists(quiet));
+  }
+
+  void snapshots_keep_and_return_the_plan_as_it_was() {
+    QTemporaryDir dir;
+    PlanLibrary lib;
+    lib.set_folder(dir.path());
+    const auto cleanup = qScopeGuard([] { QSettings().remove(QStringLiteral("library")); });
+    const auto one = read(kSource + QStringLiteral("/docs/example-compare.json"));
+    auto two = one, three = one;
+    two["end_year"] = 2036;
+    three["end_year"] = 2037;
+    QString error;
+    const QString plan = lib.path_for_new(QStringLiteral("Mine"), false, &error);
+    write(plan, one);
+    QVERIFY(list_snapshots(plan).empty());
+    const QDateTime noon(QDate(2026, 12, 25), QTime(12, 0));
+    const QString first = take_snapshot(plan, QStringLiteral("Before the Roth change"), &error, noon);
+    QVERIFY2(!first.isEmpty(), qPrintable(error));
+    write(plan, two);
+    // The same second: both are kept.
+    const QString second = take_snapshot(plan, {}, &error, noon);
+    QVERIFY(second != first);
+    QVERIFY(take_snapshot(plan, QStringLiteral("a/b"), &error).isEmpty());
+    auto all = list_snapshots(plan);
+    QCOMPARE(all.size(), std::size_t{2});
+    QCOMPARE(all[1].note, QStringLiteral("Before the Roth change"));
+    QCOMPARE(all[1].when, noon);
+    QCOMPARE(read(first), one);
+    QCOMPARE(lib.plans().size(), std::size_t{1});  // snapshots aren't listed as plans
+
+    // The plan's text is already a snapshot: no other is made.
+    QVERIFY(restore_snapshot(plan, first, &error));
+    QCOMPARE(read(plan), one);
+    QCOMPARE(list_snapshots(plan).size(), std::size_t{2});
+    // It isn't: it is kept first.
+    write(plan, three);
+    QVERIFY(restore_snapshot(plan, first, &error));
+    all = list_snapshots(plan);
+    QCOMPARE(all.size(), std::size_t{3});
+    QCOMPARE(read(all[0].path), three);
+
+    // They follow the plan's name and place, and join any already there.
+    const QString renamed = lib.rename(plan, QStringLiteral("Ours"), &error);
+    QCOMPARE(list_snapshots(renamed).size(), std::size_t{3});
+    QVERIFY(list_snapshots(plan).empty());
+    const QString old = lib.archive(renamed, &error);
+    QCOMPARE(list_snapshots(old).size(), std::size_t{3});
+    write(renamed, two);
+    QVERIFY(!take_snapshot(renamed, {}, &error, noon).isEmpty());
+    QVERIFY(QFile::remove(renamed));
+    const QString back = lib.restore(old, &error);
+    QCOMPARE(back, renamed);
+    QCOMPARE(list_snapshots(back).size(), std::size_t{4});
+  }
+
+  void snapshots_window_restores_the_open_plan() {
+    QTemporaryDir dir;
+    MainWindow w(kRules);
+    w.set_kdf_profile_for_test(KdfProfile::FastTest);
+    w.set_keychain_store_for_test(std::make_unique<UnavailableKeychainStore>("none"));
+    w.library().set_folder(dir.path());
+    const auto cleanup = qScopeGuard([] { QSettings().remove(QStringLiteral("library")); });
+    auto* action = w.findChild<QAction*>(QStringLiteral("action_snapshots"));
+    QVERIFY(action && !action->isEnabled());
+    auto doc = read(kSource + QStringLiteral("/docs/example-compare.json"));
+    QString error;
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    const QString plan = dir.filePath(QStringLiteral("Mine.json"));
+    QVERIFY(w.create_plan(plan, doc, std::nullopt, &error));
+    QVERIFY(done.wait(20000));
+    QVERIFY(action->isEnabled());
+
+    const auto restore = [&](const QString& s, QString* e) { return w.restore_open_plan(s, e); };
+    const auto copy = [&](const QString& s, QString* e) { return w.open_snapshot_copy(s, e); };
+    SnapshotsDialog d(plan, false, true, restore, copy);
+    d.note()->setText(QStringLiteral("start"));
+    QVERIFY(d.take());
+    QCOMPARE(d.table()->rowCount(), 1);
+    doc["end_year"] = 2036;
+    write(plan, doc);
+    QVERIFY(done.wait(20000));
+    QCOMPARE(w.result()->plans.size(), std::size_t{4});
+    done.clear();
+    QVERIFY2(d.restore_selected(), qPrintable(d.message()->text()));
+    QVERIFY(done.wait(20000));
+    QCOMPARE(read(plan)["end_year"].get<int>(), 2035);
+    QCOMPARE(d.table()->rowCount(), 2);  // what it replaced was kept
+    done.clear();
+    QVERIFY(d.copy_selected());
+    QVERIFY(done.wait(20000));
+    QVERIFY(w.session().path() != plan);
+    QVERIFY(QFileInfo(w.session().path()).completeBaseName().startsWith(QStringLiteral("Mine 20")));
+
+    // Only encrypted files allowed, and the plan isn't.
+    SnapshotsDialog strict(plan, false, false, restore, copy);
+    QVERIFY(!strict.take() && !strict.restore_selected() && !strict.copy_selected());
+
+    // Encrypted: the copy is too, and one from before a passphrase change
+    // doesn't replace the plan.
+    const QString secret = dir.filePath(QStringLiteral("Secret.rtplan"));
+    done.clear();
+    QVERIFY(w.create_plan(secret, doc, SecureBuffer::from_string("made up"), &error));
+    QVERIFY(done.wait(20000));
+    const QString snap = take_snapshot(secret, {}, &error);
+    QVERIFY(is_encrypted_plan_file(QFile::encodeName(snap).toStdString()));
+    QVERIFY2(w.restore_open_plan(snap, &error), qPrintable(error));
+    QVERIFY(w.change_passphrase(SecureBuffer::from_string("made up"), SecureBuffer::from_string("another"), &error));
+    QFile now(secret);
+    QVERIFY(now.open(QIODevice::ReadOnly));
+    const QByteArray before = now.readAll();
+    now.close();
+    QVERIFY(!w.restore_open_plan(snap, &error));
+    QVERIFY(error.contains(QStringLiteral("passphrase")));
+    QVERIFY(now.open(QIODevice::ReadOnly));
+    QCOMPARE(now.readAll(), before);
+    w.lock_plan(QStringLiteral("test"));
+    QVERIFY(!action->isEnabled());
+    QVERIFY(!w.restore_open_plan(snap, &error));
   }
 
   void example_opens_as_an_editable_copy_and_best_link_switches() {

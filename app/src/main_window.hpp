@@ -65,6 +65,9 @@ class MainWindow : public QMainWindow {
   void plan_file_moved(const QString& from, const QString& to);
   // Following a rename reloads the plan, which would lose unsaved edits.
   bool open_plan_can_be_renamed() const;
+  // The open plan back to a snapshot, or a snapshot opened as a new plan.
+  bool restore_open_plan(const QString& snapshot, QString* error);
+  bool open_snapshot_copy(const QString& snapshot, QString* error);
   // Opens the user's own copy of the bundled example, made the first time.
   bool open_example(QString* error_out = nullptr);
   // Programmatic / test entry points for encrypted plan workflows.
@@ -194,6 +197,7 @@ class MainWindow : public QMainWindow {
   void choose_file();
   void new_plan_dialog();
   void my_plans_dialog();
+  void snapshots_dialog();
   void remember_opened(const QString& path);  // as the last plan, and in My Plans
   void save_as();
   void save_encrypted_dialog();
@@ -236,6 +240,7 @@ class MainWindow : public QMainWindow {
   bool fitted_once_ = false;
   PlanSession session_;
   PlanLibrary library_;
+  QAction* snapshots_action_ = nullptr;
   std::shared_ptr<const SessionResult> result_;
   YearTableModel years_;
   CompareModel compare_;

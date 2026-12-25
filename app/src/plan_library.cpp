@@ -1,5 +1,7 @@
 #include "plan_library.hpp"
 
+#include "plan_snapshots.hpp"
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -246,6 +248,11 @@ QString PlanLibrary::rename(const QString& path, const QString& name, QString* e
     fail(error, tr("The plan could not be renamed: %1").arg(file.errorString()));
     return {};
   }
+  if (!move_snapshots(from, to)) {
+    QFile::rename(to, from);
+    fail(error, tr("The plan was not renamed, because its snapshots could not be moved."));
+    return {};
+  }
   path_changed(from, to);
   return to;
 }
@@ -253,14 +260,17 @@ QString PlanLibrary::rename(const QString& path, const QString& name, QString* e
 QString PlanLibrary::duplicate(const QString& path, QString* error) {
   const QFileInfo info(path);
   const bool archived_plan = same_dir(info.absolutePath(), archive_folder());
+  // Copies always go to the plans folder, also of a plan kept elsewhere.
+  const bool elsewhere = !archived_plan && !same_dir(info.absolutePath(), folder());
+  return copy_in(path, elsewhere ? info.completeBaseName() : tr("%1 copy").arg(info.completeBaseName()), error);
+}
+
+QString PlanLibrary::copy_in(const QString& path, const QString& name, QString* error) {
   if (!QDir().mkpath(folder())) {
     fail(error, tr("The plans folder %1 could not be made.").arg(QDir::toNativeSeparators(folder())));
     return {};
   }
-  // Copies always go to the plans folder, also of a plan kept elsewhere.
-  const bool elsewhere = !archived_plan && !same_dir(info.absolutePath(), folder());
-  const QString base = elsewhere ? info.completeBaseName() : tr("%1 copy").arg(info.completeBaseName());
-  const QString to = free_path(folder(), base, suffix_of(path));
+  const QString to = free_path(folder(), name, suffix_of(path));
   QFile file(path);
   if (!file.copy(to)) {
     fail(error, tr("The plan could not be copied: %1").arg(file.errorString()));
@@ -279,6 +289,11 @@ QString PlanLibrary::move_into(const QString& path, const QString& dir, QString*
   QFile file(path);
   if (!file.rename(to)) {
     fail(error, tr("The plan could not be moved: %1").arg(file.errorString()));
+    return {};
+  }
+  if (!move_snapshots(path, to)) {
+    QFile::rename(to, path);
+    fail(error, tr("The plan was not moved, because its snapshots could not be."));
     return {};
   }
   path_changed(path, to);
@@ -309,6 +324,10 @@ bool PlanLibrary::trash(const QString& path, QString* error) {
                            .arg(file.errorString()));
   }
   forget(path);
+  if (!trash_snapshots(path)) {
+    fail(error, tr("The plan is in the trash, but its snapshots could not be moved there. They are in %1.")
+                    .arg(QDir::toNativeSeparators(snapshot_folder(path))));
+  }
   return true;
 }
 
