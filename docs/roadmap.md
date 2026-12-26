@@ -26,7 +26,8 @@ Social Security earnings test.
 
 ## Larger additions
 
-- [ ] Other states (only Wisconsin is modeled)
+- [ ] Other states (Wisconsin, Arizona, Florida, Tennessee and Texas are
+      modeled)
 - [x] Specific-lot sales and tax-loss harvesting in the brokerage account, with
       short-term gains and losses, and tax-gain harvesting in the 0% bracket
       (plan-format.md, "Lots, short-term gains and harvesting")
