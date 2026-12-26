@@ -9,6 +9,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ### Added
 
 - **Compare plans from different files (desktop app).** **File > Compare Plans…**, or **Compare…** in My Plans, shows two or more plans side by side: what each leaves over the years they share, what each assumes, and what keeps them from being like for like. Encrypted plans can be compared too.
+- **Compare plan files on the command line.** `retiretier-cli compare` takes two plan files or more, with `--variants` for their variants, and shows the same comparison. What it prints for one file hasn't changed.
 
 ## [0.31.0] - 2026-12-25
 

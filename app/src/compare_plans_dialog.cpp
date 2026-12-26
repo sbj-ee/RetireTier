@@ -16,8 +16,6 @@
 #include <QtConcurrent>
 #include <nlohmann/json.hpp>
 
-#include "retiretier/best_plan_report.hpp"
-
 namespace retiretier::app {
 
 namespace {
@@ -241,23 +239,7 @@ void ComparePlansDialog::show_table() {
   if (!have) return;
   const PlanComparison& c = *comparison_;
 
-  if (c.best) {
-    const std::size_t b = *c.best;
-    std::optional<std::size_t> second;
-    for (std::size_t i = 0; i < plans.size(); ++i) {
-      if (i == b) continue;
-      if (!second || c.unfunded[i] < c.unfunded[*second] || (c.unfunded[i] == c.unfunded[*second] && c.left[i] > c.left[*second])) second = i;
-    }
-    const QString name = QString::fromStdString(plans[b].label), other = QString::fromStdString(plans[*second].label);
-    const auto amount = [](Money m) { return QString::fromStdString(dollar_text(m)); };
-    summary_->setText(c.unfunded[b] < c.unfunded[*second]
-                          ? tr("%1 covers %2 more of its spending than %3, the next best.").arg(name, amount(c.unfunded[*second] - c.unfunded[b]), other)
-                          : tr("%1 leaves the most at the end of %2: %3 more than %4%5.")
-                                .arg(name).arg(c.last_year).arg(amount(c.left[b] - c.left[*second]), other,
-                                                                plans.size() > 2 ? tr(", the next best") : QString()));
-  } else {
-    summary_->setText(tr("No plan is clearly ahead."));
-  }
+  summary_->setText(QString::fromStdString(comparison_summary(plans, c)));
   QStringList cautions;
   for (const auto& line : c.cautions) cautions << QStringLiteral("• ") + QString::fromStdString(line);
   cautions_->setText(cautions.join(QLatin1Char('\n')));

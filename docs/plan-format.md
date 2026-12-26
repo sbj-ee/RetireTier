@@ -347,6 +347,29 @@ start year, as before. The table heading names the base year, for example
 `(whole 2026 dollars at 2.50% inflation)`, and `--json` reports it in
 `base_year`.
 
+## Comparing plan files
+
+```sh
+retiretier-cli compare rules retire-early.json retire-later.json
+retiretier-cli compare rules retire-early.json retire-later.json --variants --json
+```
+
+With two files or more, `compare` puts their base plans side by side, and
+`--variants` adds their variants. It is the desktop app's **Compare Plans**:
+
+- Figures are for the years every plan covers, in dollars of the first of them
+  when every plan sets `inflation`, each at its own rate. So `--real` and
+  `--real-base-year` aren't used, nor is `--heir-rate`.
+- Notes say what keeps the plans from being like for like: different years,
+  spending, savings, returns, inflation, or `ending_traditional_tax_rate`.
+  When they spend different amounts, no plan is called the best.
+- It then lists where the plans' choices and assumptions differ, and what is
+  the same.
+- `--json` has the same rows, in `results` (cents, in the order of `plans`) and
+  `inputs` (text), with `best`, `summary` and `cautions`. `--csv` has one
+  column per plan and one row per line, with the notes on standard error. Both
+  differ from the output for one file, described next.
+
 ## JSON and CSV output
 
 `retiretier-cli plan` and `retiretier-cli compare` can write their results

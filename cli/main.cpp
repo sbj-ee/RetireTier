@@ -35,11 +35,13 @@
 #include <ctime>
 #include <algorithm>
 #include <cctype>
+#include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <map>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -55,6 +57,7 @@
 #include "retiretier/household_tax.hpp"
 #include "retiretier/household_taxes.hpp"
 #include "retiretier/plan.hpp"
+#include "retiretier/plan_comparison.hpp"
 #include "retiretier/citations.hpp"
 #include "retiretier/state_tax.hpp"
 #include "retiretier/wisconsin_tax.hpp"
@@ -238,7 +241,8 @@ retiretier::SecureBuffer resolve_plan_passphrase(const PassphraseSource& src, co
 }
 
 nlohmann::json load_plan_doc(const std::string& path, const PassphraseSource& pass_source,
-                             bool* was_encrypted_out = nullptr) {
+                             bool* was_encrypted_out = nullptr,
+                             const std::string& prompt = "Enter plan passphrase: ") {
   const bool encrypted = retiretier::is_encrypted_plan_file(path);
   bool was_encrypted = false;
   if (!encrypted) {
@@ -248,7 +252,7 @@ nlohmann::json load_plan_doc(const std::string& path, const PassphraseSource& pa
     text.clear();
     return doc;
   }
-  retiretier::SecureBuffer pass = resolve_plan_passphrase(pass_source, path, "Enter plan passphrase: ", false);
+  retiretier::SecureBuffer pass = resolve_plan_passphrase(pass_source, path, prompt, false);
   retiretier::SecureBuffer text = retiretier::read_plan_file(path, &pass, &was_encrypted);
   pass.clear();
   if (was_encrypted_out) *was_encrypted_out = was_encrypted;
@@ -289,6 +293,9 @@ int usage() {
                "                      [--per-person] [--json | --csv]\n"
                "  retiretier-cli compare <rules-dir> <plan.json> [--real [--real-base-year YYYY]]\n"
                "                      [--json | --csv]\n"
+               "  retiretier-cli compare <rules-dir> <plan.json> <other.json>... [--variants] [--json | --csv]\n"
+               "    Two files or more: over the years they share, in dollars of one year when every plan\n"
+               "    sets inflation, with where they differ. --variants: each file's variants too.\n"
                "    --real: start-year dollars (compare: dollars of the earliest start year).\n"
                "    --real-base-year YYYY: dollars of that year instead; implies --real.\n"
                "    --json / --csv: machine-readable output (money in cents in JSON).\n"
@@ -1026,6 +1033,133 @@ void csv_compare(const std::vector<std::pair<std::string, retiretier::PlanResult
 nlohmann::json dollars_json(const std::optional<retiretier::Decimal>& inflation, int base_year) {
   if (!inflation) return {{"real", false}, {"base_year", nullptr}, {"inflation", nullptr}};
   return {{"real", true}, {"base_year", base_year}, {"inflation", inflation->to_string()}};
+}
+
+// compare with two plan files or more: compare_plans, as the desktop app's
+// Compare Plans shows it.
+int compare_files(const std::string& rules_dir, const std::vector<std::string>& files, const std::vector<std::string>& flags,
+                  const PassphraseSource& pass_source) {
+  bool variants = false, as_json = false, as_csv = false;
+  for (const auto& f : flags) {
+    if (f == "--variants") {
+      variants = true;
+    } else if (f == "--json") {
+      as_json = true;
+    } else if (f == "--csv") {
+      as_csv = true;
+    } else if (f.starts_with("--real")) {
+      throw std::invalid_argument("--real and --real-base-year are for one plan file; two or more are in dollars of the first "
+                                  "year they share whenever every plan sets inflation");
+    } else {
+      throw std::invalid_argument("compare: " + f.substr(0, f.find(' ')) + " doesn't work with two plan files or more");
+    }
+  }
+  if (as_json && as_csv) throw std::invalid_argument("--json and --csv cannot be used together");
+
+  // Named after their files; by the path as given where two share a name.
+  std::map<std::string, int> uses;
+  const auto stem = [](const std::string& f) { return std::filesystem::path(f).stem().string(); };
+  for (const auto& f : files) ++uses[stem(f)];
+  retiretier::RulesCache rules(rules_dir);
+  std::vector<retiretier::ComparedPlan> plans;
+  std::set<std::string> warnings;
+  for (const auto& f : files) {
+    const std::string name = uses[stem(f)] > 1 ? f : stem(f);
+    try {
+      const auto all = retiretier::plans_from_json(load_plan_doc(f, pass_source, nullptr, "Enter the passphrase for " + f + ": "));
+      for (std::size_t k = 0; k < (variants ? all.size() : 1); ++k) {
+        const retiretier::Plan& p = all[k].plan;
+        plans.push_back({k == 0 ? name : name + ": " + all[k].name, p, retiretier::run_plan(p, rules)});
+        retiretier::RuleFreshnessOptions fresh;
+        fresh.plan_start_year = p.start_year;
+        fresh.plan_end_year = p.end_year;
+        if (p.state) fresh.plan_state = *p.state;
+        for (const auto& w : retiretier::assess_rule_freshness(rules_dir, fresh).warnings) warnings.insert(w.message);
+      }
+    } catch (const std::exception& e) {
+      throw std::runtime_error(f + ": " + e.what());
+    }
+  }
+  for (const auto& w : warnings) std::cerr << "warning: " << w << '\n';
+  const retiretier::PlanComparison c = retiretier::compare_plans(plans);
+
+  if (as_json) {
+    nlohmann::json out{{"format", 1},
+                       {"generator", std::string("RetireTier ") + retiretier::kVersion},
+                       {"command", "compare"},
+                       {"money_unit", "cents"},
+                       {"first_year", c.first_year},
+                       {"last_year", c.last_year},
+                       {"real", c.real},
+                       {"base_year", c.real ? nlohmann::json(c.first_year) : nlohmann::json(nullptr)},
+                       {"after_tax", c.after_tax},
+                       {"best", c.best ? nlohmann::json(plans[*c.best].label) : nlohmann::json(nullptr)},
+                       {"summary", retiretier::comparison_summary(plans, c)},
+                       {"cautions", c.cautions},
+                       {"plans", nlohmann::json::array()},
+                       {"results", nlohmann::json::array()},
+                       {"inputs", nlohmann::json::array()}};
+    for (const auto& p : plans) out["plans"].push_back(p.label);
+    for (const auto& r : c.results) {
+      auto amounts = nlohmann::json::array();
+      for (const auto& m : r.amounts) amounts.push_back(m.cents());
+      out["results"].push_back({{"label", r.label}, {"values", amounts}, {"differs", r.differs}});
+    }
+    for (const auto& r : c.inputs) out["inputs"].push_back({{"label", r.label}, {"values", r.cells}, {"differs", r.differs}});
+    std::cout << out.dump(2) << '\n';
+    return 0;
+  }
+  if (as_csv) {
+    // No room for them in the table, and they change what it means.
+    for (const auto& line : c.cautions) std::cerr << "note: " << line << '\n';
+    std::vector<std::string> header{""};
+    for (const auto& p : plans) header.push_back(p.label);
+    csv_row(header);
+    for (const auto* rows : {&c.results, &c.inputs}) {
+      for (const auto& r : *rows) {
+        std::vector<std::string> fields{r.label};
+        if (r.amounts.empty()) fields.insert(fields.end(), r.cells.begin(), r.cells.end());
+        for (const auto& m : r.amounts) fields.push_back(money_text(m));
+        csv_row(fields);
+      }
+    }
+    return 0;
+  }
+
+  std::cout << "compare " << plans.size() << " plans, " << c.first_year << "-" << c.last_year << "  ("
+            << (c.real ? "whole " + std::to_string(c.first_year) + " dollars" : std::string("whole dollars of each year")) << ")\n\n";
+  std::size_t label_width = 0;
+  for (const auto& r : c.results) label_width = std::max(label_width, r.label.size());
+  std::cout << "  " << std::string(label_width, ' ');
+  for (const auto& p : plans) std::cout << "  " << std::setw(static_cast<int>(std::max<std::size_t>(12, p.label.size()))) << p.label;
+  std::cout << '\n';
+  for (const auto& r : c.results) {
+    std::cout << "  " << std::left << std::setw(static_cast<int>(label_width)) << r.label << std::right;
+    for (std::size_t i = 0; i < plans.size(); ++i) {
+      std::cout << "  " << std::setw(static_cast<int>(std::max<std::size_t>(12, plans[i].label.size()))) << r.cells[i];
+    }
+    std::cout << '\n';
+  }
+  std::cout << "\n  " << retiretier::comparison_summary(plans, c) << '\n';
+  for (const auto& line : c.cautions) std::cout << "  note: " << line << '\n';
+  std::size_t name_width = 0;
+  for (const auto& p : plans) name_width = std::max(name_width, p.label.size());
+  std::cout << "\n  what differs\n";
+  bool any = false;
+  for (const auto& r : c.inputs) {
+    if (!r.differs) continue;
+    any = true;
+    std::cout << "    " << r.label << '\n';
+    for (std::size_t i = 0; i < plans.size(); ++i) {
+      std::cout << "      " << std::left << std::setw(static_cast<int>(name_width)) << plans[i].label << std::right << "  " << r.cells[i] << '\n';
+    }
+  }
+  if (!any) std::cout << "    nothing in the main choices and assumptions\n";
+  std::cout << "\n  the same in every plan\n";
+  for (const auto& r : c.inputs) {
+    if (!r.differs) std::cout << "    " << r.label << ": " << r.cells.front() << '\n';
+  }
+  return 0;
 }
 
 void add_peak_tier(nlohmann::json& plan_json, const retiretier::PlanResult& r) {
@@ -2008,6 +2142,23 @@ int main(int argc, char** argv) {
         std::cout << "); open it in a browser\n";
       }
       return 0;
+    }
+    if (args[0] == "compare" && args.size() >= 4) {
+      // Files come first and flags after, in any order.
+      std::vector<std::string> files, flags;
+      for (std::size_t i = 2; i < args.size(); ++i) {
+        if (args[i].starts_with("--")) {
+          flags.push_back(args[i]);
+        } else if (flags.empty() || (flags.back() != "--heir-rate" && flags.back() != "--real-base-year")) {
+          files.push_back(args[i]);
+        } else {
+          flags.back() += " " + args[i];
+        }
+      }
+      if (files.size() >= 2) return compare_files(args[1], files, flags, pass_source);
+      if (std::find(flags.begin(), flags.end(), "--variants") != flags.end()) {
+        throw std::invalid_argument("--variants is for comparing two files or more; one file's variants are always compared");
+      }
     }
     bool per_person = false;
     bool real_flag = false;
