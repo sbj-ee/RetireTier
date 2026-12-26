@@ -129,6 +129,29 @@ TEST_CASE("best plan: a variant with the choice runs the same", "[best_plan]") {
   }
 }
 
+TEST_CASE("best plan: ages alone as a variant", "[best_plan]") {
+  // Only the people change: the conversions stay as the plan has them.
+  const auto doc = couple();
+  const auto patch = ages_patch(doc, {{70, 0}, {62, 6}}, std::nullopt);
+  CHECK(patch.size() == 1);
+  auto patched = doc;
+  patched.merge_patch(patch);
+  auto expected = doc;
+  expected["people"][0]["social_security_claim_age"] = "70";
+  expected["people"][1]["social_security_claim_age"] = "62y6m";
+  CHECK(patched == expected);
+  // The plan's own ages change nothing.
+  CHECK(ages_patch(doc, {{67, 0}, {67, 0}}, std::nullopt).empty());
+
+  const auto widow = test::read_json(test::source_dir() / "docs/example-widowed.json");
+  patched = widow;
+  patched.merge_patch(ages_patch(widow, {{66, 0}}, AgeYM{63, 0}));
+  expected = widow;
+  expected["people"][0]["social_security_claim_age"] = "66";
+  expected["people"][0]["survivor_benefit_age"] = "63";
+  CHECK(patched == expected);
+}
+
 TEST_CASE("best plan: what stays as it is", "[best_plan]") {
   RulesCache cache(test::rules_dir());
   // Benefits by the year, and one already claimed, aren't changed.

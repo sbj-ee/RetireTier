@@ -37,6 +37,11 @@ Plan apply_choice(const Plan& plan, const PlanChoice& choice);
 // later changes to the base plan's people don't reach such a variant.
 nlohmann::json choice_patch(const nlohmann::json& doc, const PlanChoice& choice);
 
+// The same for Social Security ages alone (as PlanChoice has them): the rest
+// stays as the base plan has it.
+nlohmann::json ages_patch(const nlohmann::json& doc, const std::vector<AgeYM>& claim_ages,
+                          const std::optional<AgeYM>& survivor_age);
+
 struct BestPlanSpec {
   // Its dimensions; its threads and inflation aren't used. Nor are its window
   // names: which milestones leave any years follows the claiming ages, so the

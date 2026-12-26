@@ -817,6 +817,7 @@ class AppTest : public QObject {
     QVERIFY2(page->result(), qPrintable(status->text()));
 
     // One person: the survivor grid says it all.
+    QVERIFY(grid->currentItem() && grid->currentItem()->text().contains(QStringLiteral("★")));
     const auto* found = page->result();
     QVERIFY(found->survivor && !found->own);
     const SurvivorAges& s = *found->survivor;
@@ -853,6 +854,30 @@ class AppTest : public QObject {
     QCOMPARE(grid->currentRow(), 0);
     QVERIFY(detail->text() != before && detail->text().contains(dollars(s.result.runs[0].value[2])));
 
+    // The best is chosen to begin with. A choice is saved as a variant that
+    // gives what the box said, and the comparison stays current.
+    auto* save = page->findChild<QPushButton*>(QStringLiteral("claiming_survivor_save"));
+    year->setCurrentIndex(0);
+    grid->setCurrentCell(1, 2);
+    const auto& chosen = s.result.runs[std::size_t(grid->columnCount() + 2)];
+    QVERIFY(save->isEnabled());
+    done.clear();
+    save->click();
+    QVERIFY(done.count() > 0 || done.wait(20000));
+    QTRY_COMPARE(w.result()->plans.size(), std::size_t{2});
+    const NamedPlan& saved = w.result()->plans[1];
+    QVERIFY(detail->text().startsWith(QString::fromStdString(saved.name)));
+    QVERIFY(*saved.plan.people[0].social_security_claim_age == chosen.ages[0]);
+    QVERIFY(*saved.plan.people[0].survivor_benefit_age == chosen.ages[1]);
+    QVERIFY(*w.result()->nominal[1].ending_after_tax == chosen.value[0]);
+    QVERIFY(!page->out_of_date() && status->text().contains(QStringLiteral("Saved as the variant")));
+    // The plan's own ages have nothing to save.
+    for (int k = 0; k < grid->rowCount() * grid->columnCount(); ++k) {
+      const int r = k / grid->columnCount(), c = k % grid->columnCount();
+      if (grid->item(r, c)->text().contains(QStringLiteral("●"))) grid->setCurrentCell(r, c);
+    }
+    QVERIFY(!save->isEnabled());
+
     // A change marks it out of date; locking or closing forgets it.
     done.clear();
     QVERIFY(w.editor()->edit(QStringLiteral("spending"), QStringLiteral("41000")));
@@ -864,7 +889,7 @@ class AppTest : public QObject {
   }
 
   void claiming_ages_for_two_and_without_a_pia() {
-    ClaimingPage page([] { return kRules; });
+    ClaimingPage page({[] { return kRules; }, [](const QString& name, const auto&, const auto&) { return name; }});
     auto* run = page.findChild<QPushButton*>(QStringLiteral("claiming_run"));
     auto* status = page.findChild<QLabel*>(QStringLiteral("claiming_status"));
     const auto load = [](const char* file) {

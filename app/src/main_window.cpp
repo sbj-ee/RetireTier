@@ -924,7 +924,12 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   tabs_->addTab(best_plan_page_, tr("Best plan"));
 
   // Social Security ages compared.
-  claiming_page_ = new ClaimingPage([this] { return session_.rules_dir(); }, tabs_);
+  ClaimingPage::Hooks claiming;
+  claiming.rules_dir = [this] { return session_.rules_dir(); };
+  claiming.save_variant = [this](const QString& name, const std::vector<AgeYM>& ages, const std::optional<AgeYM>& survivor) {
+    return locked_ ? QString() : editor_->add_ages_variant(name, ages, survivor);
+  };
+  claiming_page_ = new ClaimingPage(std::move(claiming), tabs_);
   tabs_->addTab(claiming_page_, tr("Claiming ages"));
 
   // Strategies compared.

@@ -3166,6 +3166,15 @@ void PlanEditor::select_variant(int index) {
 }
 
 QString PlanEditor::add_choice_variant(const QString& name, const PlanChoice& choice) {
+  return add_named_variant(name, [&](const json& doc) { return choice_patch(doc, choice); });
+}
+
+QString PlanEditor::add_ages_variant(const QString& name, const std::vector<AgeYM>& claim_ages,
+                                     const std::optional<AgeYM>& survivor_age) {
+  return add_named_variant(name, [&](const json& doc) { return ages_patch(doc, claim_ages, survivor_age); });
+}
+
+QString PlanEditor::add_named_variant(const QString& name, const std::function<json(const json&)>& patch) {
   if (!text_ || is_dirty()) return {};
   QStringList used;
   if (const auto it = text_->value().find("variants"); it != text_->value().end() && it->is_array()) {
@@ -3178,7 +3187,7 @@ QString PlanEditor::add_choice_variant(const QString& name, const PlanChoice& ch
   QString free = name;
   for (int n = 2; used.contains(free, Qt::CaseInsensitive); ++n) free = QStringLiteral("%1 %2").arg(name).arg(n);
   try {
-    return add_variant(free, choice_patch(text_->value(), choice)) ? free : QString();
+    return add_variant(free, patch(text_->value())) ? free : QString();
   } catch (const std::exception& e) {
     show_message(tr("Not saved: %1").arg(QString::fromUtf8(e.what())), true);
     return {};
