@@ -44,6 +44,18 @@ i128 nominal_nano(i128 real, const Decimal& inflation) {
   return detail::round_div((kNano + real) * (kNano + to_nano(inflation)), kNano) - kNano;
 }
 
+// What a return leaves after a yearly fee: (1 + r) x (1 - fee) - 1, in nano units.
+i128 after_fee(i128 r, const Decimal& fee) {
+  if (fee.is_zero()) return r;
+  return detail::round_div((kNano + r) * (kNano - to_nano(fee)), kNano) - kNano;
+}
+
+void require_fee(const Decimal& fee) {
+  if (fee < Decimal{} || Decimal::parse("0.1") < fee) {
+    throw std::invalid_argument("stress: the yearly fee must be between 0 and 0.1 (0.005 is 0.5%)");
+  }
+}
+
 void require_field(const nlohmann::json& j, const std::string& key, const std::string& where) {
   if (!j.is_object() || !j.contains(key)) throw std::invalid_argument(where + ": missing " + key);
 }
@@ -391,6 +403,7 @@ std::map<int, YearReturns> sequence_returns(const ReturnHistory& history, const 
   if (!spec.historical_inflation && !(Decimal::parse("-1") < spec.inflation)) {
     throw std::invalid_argument("stress: inflation must be above -1");
   }
+  require_fee(spec.fee);
   const int first = history.years.front().year;
   std::map<int, YearReturns> out;
   for (std::size_t i = 0; i < sequence.years.size(); ++i) {
@@ -406,7 +419,7 @@ std::map<int, YearReturns> sequence_returns(const ReturnHistory& history, const 
     const auto mix = [&](const std::optional<Decimal>& own) {
       const i128 s = to_nano(own.value_or(spec.stock_share));
       const i128 m = detail::round_div(s * stocks + (kNano - s) * bonds, kNano);
-      return nominal ? m : nominal_nano(m, spec.inflation);
+      return after_fee(nominal ? m : nominal_nano(m, spec.inflation), spec.fee);
     };
     YearReturns r;
     r.investment = from_nano(mix(std::nullopt));
@@ -503,12 +516,14 @@ std::vector<std::vector<Decimal>> parametric_return_paths(const StressSpec& spec
   return paths;
 }
 
-std::map<int, YearReturns> parametric_returns(const std::vector<Decimal>& path, const Plan& plan) {
+std::map<int, YearReturns> parametric_returns(const std::vector<Decimal>& path, const Plan& plan,
+                                              const Decimal& fee) {
+  require_fee(fee);
   std::map<int, YearReturns> out;
   for (std::size_t i = 0; i < path.size(); ++i) {
     YearReturns r;
-    const i128 inv_nano = to_nano(path[i]);
-    r.investment = path[i];
+    const i128 inv_nano = std::max<i128>(after_fee(to_nano(path[i]), fee), kMinReturnNano);
+    r.investment = fee.is_zero() ? path[i] : from_nano(inv_nano);
     r.cash = plan.cash_return;
     const auto price = [&](const Decimal& yield) {
       return from_nano(std::max<i128>(inv_nano - to_nano(yield), kMinReturnNano));
@@ -537,7 +552,7 @@ StressResult run_parametric_monte_carlo(const std::vector<NamedPlan>& plans, con
   if (spec.historical_inflation) throw std::invalid_argument("monte carlo: historical inflation needs the return history");
   return execute_stress_runs(
       plans, std::move(sequences), spec, rules_dir,
-      [&](std::size_t r, const Plan& plan) { return parametric_returns(paths[r], plan); },
+      [&](std::size_t r, const Plan& plan) { return parametric_returns(paths[r], plan, spec.fee); },
       [](std::size_t, const Plan&) { return std::map<int, Decimal>{}; });
 }
 

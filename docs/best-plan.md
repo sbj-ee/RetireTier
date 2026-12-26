@@ -45,8 +45,8 @@ money left at the end, and says so.
   where spending comes from.
 - How much more it leaves than your plan, and which part matters most.
 - The same comparison if the plan ended 10 or 5 years sooner, or 5 years later.
-- How both plans hold up in past markets, with the stock share set on the
-  **Stress test** tab.
+- How both plans hold up in past markets, with the stock share and
+  yearly fees set on the **Stress test** tab (`--stocks` and `--fees`).
 - Other plans that do nearly as well. One may suit you better.
 
 **Save as a variant** adds the choices to your plan file, to see year by year.

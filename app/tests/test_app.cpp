@@ -5754,6 +5754,17 @@ class AppTest : public QObject {
       QVERIFY(pt.p10 <= pt.p25 && pt.p25 <= pt.p50 && pt.p50 <= pt.p75 && pt.p75 <= pt.p90);
     }
 
+    // A yearly fee: run again with it, less left, and named in the summary.
+    const Money before_fee = st.result.plans[0].bands.back().p50;
+    QVERIFY(!w.stress_summary()->text().contains(QStringLiteral("Fees of")));
+    w.stress_fee()->setValue(0.75);
+    for (int i = 0; i < 6 && !(w.result()->stress && w.result()->stress->spec.fee == Decimal::parse("0.0075")); ++i) {
+      QVERIFY(done.wait(120000));
+    }
+    QVERIFY(w.result()->stress && w.result()->stress->spec.fee == Decimal::parse("0.0075"));
+    QVERIFY(w.result()->stress->result.plans[0].bands.back().p50 < before_fee);
+    QVERIFY(w.stress_summary()->text().contains(QStringLiteral("Fees of 0.75% a year")));
+
     // Zero volatility collapses all percentile bands.
     w.stress_stddev()->setValue(0.0);
     for (int i = 0; i < 6 && !(w.result()->stress && w.result()->stress->spec.stddev_return.is_zero()); ++i) {

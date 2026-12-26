@@ -304,6 +304,7 @@ json stress_json(const ReportStress& s) {
          {"runs", s.result.sequences.size()},
          {"inflation", s.spec.inflation.to_string()},
          {"historical_inflation", s.spec.historical_inflation},
+         {"fee", s.spec.fee.to_string()},
          {"plans", plans}};
   if (parametric) {
     j["mean_return"] = s.spec.mean_return.to_string();

@@ -179,6 +179,7 @@ class MainWindow : public QMainWindow {
   QCheckBox* stress_historical_inflation() const { return stress_historical_inflation_; }
   QSpinBox* stress_runs() const { return stress_runs_; }
   QSpinBox* stress_seed() const { return stress_seed_; }
+  QDoubleSpinBox* stress_fee() const { return stress_fee_; }
   QDoubleSpinBox* stress_mean() const { return stress_mean_; }
   QDoubleSpinBox* stress_stddev() const { return stress_stddev_; }
   QLabel* stress_summary() const { return stress_summary_; }
@@ -306,6 +307,7 @@ class MainWindow : public QMainWindow {
   QCheckBox* stress_historical_inflation_ = nullptr;
   QSpinBox* stress_runs_ = nullptr;
   QSpinBox* stress_seed_ = nullptr;
+  QDoubleSpinBox* stress_fee_ = nullptr;
   QDoubleSpinBox* stress_mean_ = nullptr;
   QDoubleSpinBox* stress_stddev_ = nullptr;
   QLabel* stress_summary_ = nullptr;

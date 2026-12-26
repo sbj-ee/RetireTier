@@ -147,6 +147,59 @@ TEST_CASE("stress: real returns put on the assumed inflation", "[stress]") {
   CHECK_THROWS(sequence_returns(h, spec_of("0.5", "0"), ReturnSequence{"z", {1999}}, plan));
 }
 
+TEST_CASE("stress: a yearly fee comes out of every return except cash's", "[stress][fee]") {
+  const auto h = return_history_from_json(history_doc());
+  auto plan = plan_from_json(plan_doc());
+  plan.brokerage = Brokerage{};
+  plan.brokerage->dividend_yield = dec("0.02");
+  plan.people[0].roth_stock_share = dec("1");
+  const ReturnSequence seq{"x", {2000, 2001}};
+  auto spec = spec_of("0.5", "0.03");
+  spec.fee = dec("0.01");
+  const auto r = sequence_returns(h, spec, seq, plan);
+  // 2000 before the fee is 0.080490196 (as above): 1.080490196 x 0.99 = 1.06968529404.
+  CHECK(r.at(2026).investment == dec("0.069685294"));
+  CHECK(r.at(2026).traditional.at(0) == dec("0.069685294"));
+  CHECK(r.at(2026).brokerage_price == dec("0.049685294"));
+  CHECK(r.at(2026).cash == dec("0.03"));
+  // All stocks: 1.078431373 x 1.03 = 1.110784314 (rounded), x 0.99 = 1.09967647086.
+  CHECK(r.at(2026).roth.at(0) == dec("0.099676471"));
+
+  // On the years' own inflation: 0.5 x 0.10 + 0.5 x 0.04 = 0.07; 1.07 x 0.99 = 1.0593.
+  spec.historical_inflation = true;
+  CHECK(sequence_returns(h, spec, seq, plan).at(2026).investment == dec("0.0593"));
+
+  // Parametric: 1.07 x 0.99 = 1.0593, less the 2% yield for the price.
+  const auto p = parametric_returns({dec("0.07"), dec("-0.999999999")}, plan, dec("0.01"));
+  CHECK(p.at(2026).investment == dec("0.0593"));
+  CHECK(p.at(2026).brokerage_price == dec("0.0393"));
+  CHECK(p.at(2026).cash == plan.cash_return);
+  CHECK(dec("-1") < p.at(2027).investment);
+
+  for (const char* bad : {"-0.001", "0.5"}) {
+    spec.fee = dec(bad);
+    CHECK_THROWS_WITH(sequence_returns(h, spec, seq, plan), ContainsSubstring("0.005 is 0.5%"));
+    CHECK_THROWS_WITH(parametric_returns({dec("0.07")}, plan, dec(bad)), ContainsSubstring("yearly fee"));
+  }
+}
+
+TEST_CASE("stress: a fee leaves less in every run", "[stress][fee]") {
+  const auto h = return_history_from_json(history_doc());
+  const std::vector<NamedPlan> plans{{"base", plan_from_json(plan_doc())}};
+  for (const auto method : {StressSpec::Method::Historical, StressSpec::Method::Bootstrap, StressSpec::Method::Parametric}) {
+    auto spec = spec_of("0.6", "0.02");
+    spec.method = method;
+    spec.runs = 5;
+    const auto without = run_stress(plans, h, spec, test::rules_dir());
+    spec.fee = dec("0.01");
+    const auto with = run_stress(plans, h, spec, test::rules_dir());
+    REQUIRE(with.plans[0].runs.size() == without.plans[0].runs.size());
+    for (std::size_t i = 0; i < with.plans[0].runs.size(); ++i) {
+      CHECK(with.plans[0].runs[i].ending_after_tax_real < without.plans[0].runs[i].ending_after_tax_real);
+    }
+  }
+}
+
 TEST_CASE("stress: per-year returns in a plan", "[stress][plan]") {
   const Plan fixed = plan_from_json(plan_doc());
   Plan same = fixed;

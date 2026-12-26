@@ -1096,6 +1096,7 @@ table.heat td.short { background: var(--muted-mark); color: var(--text-primary);
         ? "Returns and inflation are each year's own: spending, the COLA and brackets follow that year's inflation."
         : "Returns are net of each year's inflation, then put on " + pct(Number(s.inflation)) + " assumed inflation.");
     }
+    if (Number(s.fee) > 0) subtitle += " Fees of " + Number((Number(s.fee) * 100).toFixed(4)) + "% a year come out of every return except cash's.";
     el("p", { class: "sub" }, sh, subtitle);
     for (const p of s.plans) {
       if (!p.own_stock_shares) continue;
