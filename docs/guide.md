@@ -39,6 +39,9 @@ If you are already widowed, add your late spouse's record there, on the
 A variant is your plan with something changed, such as converting to Roth up
 to the 12% bracket. Add them in **Edit Plan…**, on the **Variants** tab.
 
+- **Find my best plan**, on the toolbar, searches Social Security ages,
+  conversions and withdrawals together, and makes a summary to go over with
+  your accountant.
 - **Strategies compared** puts the plan and its variants side by side.
 - **Strategy search** tries many combinations of conversions and withdrawals
   and ranks them.
@@ -62,6 +65,7 @@ higher inflation, a longer life.
 - [The desktop app, screen by screen](desktop.md)
 - [Social Security](social-security.md)
 - [Marketplace insurance and the premium tax credit](aca.md)
+- [Find my best plan](best-plan.md)
 - [Strategy search](strategy-search.md)
 - [Stress tests](stress-test.md)
 - [Encrypted plans](encryption.md)

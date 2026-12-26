@@ -1,0 +1,18 @@
+{
+  "name": "Made up: one person, a short plan",
+  "start_year": 2026,
+  "end_year": 2032,
+  "filing_status": "single",
+  "people": [
+    {"name": "Lee", "birth_date": "1963-03-10", "traditional_balance": "400000",
+     "social_security_pia": "2000", "social_security_claim_age": "67"}
+  ],
+  "magi_history": {"2024": {"magi": "60000", "filing_status": "single"},
+                   "2025": {"magi": "60000", "filing_status": "single"}},
+  "conversions": {"strategy": "fixed", "amounts": {}},
+  "investment_return": "0.05",
+  "ss_cola": "0.025",
+  "spending": "40000",
+  "cash_balance": "60000",
+  "ending_traditional_tax_rate": "0.22"
+}

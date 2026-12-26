@@ -8,6 +8,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Find my best plan.** Searches Social Security ages, a survivor benefit's start, Roth conversions and withdrawals together, and says in plain words what the best plan found does, how much more it leaves than yours, which part matters most, and how it holds up over other lifetimes and in past markets. In the desktop app it is on the toolbar and can save the result as a variant; on the command line it is `retiretier-cli best`. See docs/best-plan.md.
+- **A summary for your accountant**, from Find my best plan: what to do each year, how it compares with your plan, what it assumes and what to ask, to print or save as a PDF.
 - **Survivor ages in the claiming comparison.** For a plan with a survivor, `retiretier-cli claiming` and the HTML report's claiming section add a grid of their own claiming age against the age they start the survivor benefit. `--survivor-ages` chooses the ages.
 
 ## [0.29.0] - 2026-12-25

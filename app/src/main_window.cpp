@@ -384,6 +384,23 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   units_picker_ = new QComboBox(bar);
   units_picker_->setSizeAdjustPolicy(QComboBox::AdjustToContents);
   bar->addWidget(units_picker_);
+  auto* spacer2 = new QWidget(bar);
+  spacer2->setFixedWidth(12);
+  bar->addWidget(spacer2);
+  best_plan_action_ = new QAction(tr("Find my best plan"), this);
+  best_plan_action_->setObjectName(QStringLiteral("action_best_plan"));
+  best_plan_action_->setToolTip(tr("Search Social Security ages, Roth conversions and withdrawals together for the best plan."));
+  best_plan_action_->setEnabled(false);
+  auto* best_button = new QToolButton(bar);
+  best_button->setObjectName(QStringLiteral("best_plan_button"));
+  best_button->setDefaultAction(best_plan_action_);
+  best_button->setToolButtonStyle(Qt::ToolButtonTextOnly);
+  best_button->setCursor(Qt::PointingHandCursor);
+  bar->addWidget(best_button);
+  connect(best_plan_action_, &QAction::triggered, this, [this] {
+    tabs_->setCurrentWidget(best_plan_page_);
+    if (!best_plan_page_->result() || best_plan_page_->out_of_date()) best_plan_page_->start();
+  });
   connect(plan_picker_, qOverload<int>(&QComboBox::currentIndexChanged), this, [this] { show_selection(); });
   connect(units_picker_, qOverload<int>(&QComboBox::currentIndexChanged), this, [this] { show_selection(); });
 
@@ -886,6 +903,26 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   });
   tabs_->addTab(years_page, tr("Year by year"));
 
+  // Find my best plan.
+  BestPlanPage::Hooks best;
+  best.rules_dir = [this] { return session_.rules_dir(); };
+  best.stress = [this] {
+    StressOptions o;
+    o.returns_file = returns_file_;
+    o.spec.stock_share = Decimal::from_units(stress_stocks_->value(), 2);
+    return o;
+  };
+  best.save_variant = [this](const PlanChoice& choice) {
+    return locked_ ? QString() : editor_->add_choice_variant(tr("Best plan"), choice);
+  };
+  best.print_refused = [this] {
+    return privacy_policy_.encrypted_only_exports
+               ? tr("Your privacy settings allow only encrypted exports, and the print window can write a file that isn't.")
+               : QString();
+  };
+  best_plan_page_ = new BestPlanPage(std::move(best), tabs_);
+  tabs_->addTab(best_plan_page_, tr("Best plan"));
+
   // Strategies compared.
   compare_sorted_ = new QSortFilterProxyModel(this);
   compare_sorted_->setSourceModel(&compare_);
@@ -1323,6 +1360,7 @@ void MainWindow::wipe_displayed_data() {
   compare_.clear();
   search_model_.set_result(nullptr);
   stress_model_.set_result(nullptr, nullptr);
+  if (best_plan_page_) best_plan_page_->clear();
   if (balances_chart_) balances_chart_->clear();
   if (tax_chart_) tax_chart_->clear();
   if (magi_irmaa_chart_) magi_irmaa_chart_->clear();
@@ -1495,6 +1533,7 @@ void MainWindow::update_security_ui() {
   if (export_report_action_) export_report_action_->setEnabled(has_results && !locked_);
   if (export_encrypted_report_action_) export_encrypted_report_action_->setEnabled(has_results && !locked_);
   if (export_pdf_action_) export_pdf_action_->setEnabled(has_results && !locked_);
+  if (best_plan_action_) best_plan_action_->setEnabled(has_results && !locked_);
   if (change_passphrase_action_) change_passphrase_action_->setEnabled(has_plan && encrypted_ && !locked_);
   if (snapshots_action_) snapshots_action_->setEnabled(has_plan && !locked_);
   if (forget_keychain_action_) {
@@ -1896,6 +1935,7 @@ void MainWindow::finished(std::shared_ptr<const SessionResult> result) {
                                                  : tr("Set \"inflation\" in the plan to see start-year dollars"));
   }
   tabs_->setTabEnabled(tabs_->indexOf(compare_page_), result_->plans.size() > 1);
+  best_plan_page_->set_plan(result_->path, result_->plans.front(), result_->inflation, editor_->base_fingerprint());
   show_selection();
   update_security_ui();
   const auto n = result_->plans.size();

@@ -152,7 +152,7 @@ QToolBar#view_toolbar QLabel {
   font-weight: 600;
   padding: 0 2px;
 }
-QToolButton#edit_plan_button, QToolButton#my_plans_button {
+QToolButton#edit_plan_button, QToolButton#my_plans_button, QToolButton#best_plan_button {
   background: #252c38;
   color: #eef2f8;
   border: 1px solid #414c60;
@@ -161,11 +161,11 @@ QToolButton#edit_plan_button, QToolButton#my_plans_button {
   min-height: 20px;
   font-weight: 600;
 }
-QToolButton#edit_plan_button:hover, QToolButton#my_plans_button:hover {
+QToolButton#edit_plan_button:hover, QToolButton#my_plans_button:hover, QToolButton#best_plan_button:hover {
   background: #2f3848;
   border-color: #5b6b86;
 }
-QToolButton#edit_plan_button:checked, QToolButton#my_plans_button:checked {
+QToolButton#edit_plan_button:checked, QToolButton#my_plans_button:checked, QToolButton#best_plan_button:checked {
   background: #1e3a5f;
   color: #dbeafe;
   border: 1px solid #3b82f6;
@@ -465,7 +465,7 @@ QToolBar#view_toolbar QLabel {
   font-weight: 600;
   padding: 0 2px;
 }
-QToolButton#edit_plan_button, QToolButton#my_plans_button {
+QToolButton#edit_plan_button, QToolButton#my_plans_button, QToolButton#best_plan_button {
   background: #ffffff;
   color: #1f2937;
   border: 1px solid #c5cedb;
@@ -474,11 +474,11 @@ QToolButton#edit_plan_button, QToolButton#my_plans_button {
   min-height: 20px;
   font-weight: 600;
 }
-QToolButton#edit_plan_button:hover, QToolButton#my_plans_button:hover {
+QToolButton#edit_plan_button:hover, QToolButton#my_plans_button:hover, QToolButton#best_plan_button:hover {
   background: #f1f5f9;
   border-color: #9aa8bc;
 }
-QToolButton#edit_plan_button:checked, QToolButton#my_plans_button:checked {
+QToolButton#edit_plan_button:checked, QToolButton#my_plans_button:checked, QToolButton#best_plan_button:checked {
   background: #eff6ff;
   color: #1d4ed8;
   border: 1px solid #2563eb;

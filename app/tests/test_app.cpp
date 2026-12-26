@@ -721,6 +721,84 @@ class AppTest : public QObject {
     for (const QString& what : all.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) QVERIFY2(shown.contains(what), qPrintable(what));
   }
 
+  void best_plan_is_found_saved_and_summarized() {
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("p.json"));
+    write(path, read(kSource + QStringLiteral("/tests/data/best-plan.json")));  // short, to be quick
+    MainWindow w(kRules);
+    auto* go = w.findChild<QAction*>(QStringLiteral("action_best_plan"));
+    QVERIFY(go && !go->isEnabled());
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    w.open(path);
+    QVERIFY(done.wait(20000));
+    BestPlanPage* page = w.best_plan_page();
+    auto* save = page->findChild<QPushButton*>(QStringLiteral("best_plan_save"));
+    auto* summary = page->findChild<QPushButton*>(QStringLiteral("best_plan_summary"));
+    auto* status = page->findChild<QLabel*>(QStringLiteral("best_plan_status"));
+    QVERIFY(!page->result() && save->isHidden() && summary->isHidden());
+
+    // Stopped: nothing to show, and it can run again.
+    QSignalSpy found(page, &BestPlanPage::finished);
+    QVERIFY(go->isEnabled());
+    go->trigger();
+    QCOMPARE(w.tabs()->currentWidget(), page);
+    QVERIFY(page->running());
+    page->stop();
+    QVERIFY(found.wait(60000));
+    QVERIFY(!page->result());
+    QCOMPARE(status->text(), QStringLiteral("Stopped."));
+
+    page->start();
+    QVERIFY(found.wait(300000));
+    QVERIFY2(page->result(), qPrintable(status->text()));
+    QVERIFY(page->result()->improves);
+    const QString text = page->text()->toPlainText();
+    for (const char* part : {"The best plan found", "Lee claims Social Security at", "Next to your plan",
+                             "What matters most", "In bad markets", "isn't a guarantee or financial advice"}) {
+      QVERIFY2(text.contains(QLatin1String(part)), qPrintable(text));
+    }
+    QVERIFY(!text.contains(QStringLiteral("couldn't be checked")));
+
+    // The accountant's page.
+    QVERIFY(!summary->isHidden());
+    summary->click();
+    auto* dialog = page->findChild<AccountantSummaryDialog*>();
+    QVERIFY(dialog);
+    const QString sheet = dialog->text()->toPlainText();
+    for (const char* part : {"starting point", "What the plan suggests", "Year by year", "Convert to Roth", "What it assumes",
+                             "Questions to ask"}) {
+      QVERIFY2(sheet.contains(QLatin1String(part)), qPrintable(sheet));
+    }
+    QVERIFY(dialog->findChild<QPushButton*>(QStringLiteral("accountant_print"))->isEnabled());
+    dialog->close();
+
+    // Saved as a variant: it gives what the page said, and the result stays current.
+    const auto best = page->result()->best_result.ending_after_tax;
+    done.clear();
+    save->click();
+    QVERIFY(done.count() > 0 || done.wait(20000));
+    QTRY_COMPARE(w.result()->plans.size(), std::size_t{2});
+    QCOMPARE(QString::fromStdString(w.result()->plans[1].name), QStringLiteral("Best plan"));
+    QVERIFY(w.result()->nominal[1].ending_after_tax == best);
+    QVERIFY(!page->out_of_date());
+    QVERIFY(status->text().contains(QStringLiteral("Saved as the variant")));
+
+    // A change to the plan marks it out of date.
+    done.clear();
+    QVERIFY(w.editor()->edit(QStringLiteral("cash_balance"), QStringLiteral("61000")));
+    QVERIFY(done.count() > 0 || done.wait(20000));
+    QTRY_VERIFY(page->out_of_date());
+    QVERIFY(status->text().contains(QStringLiteral("has changed")));
+    QVERIFY(!save->isEnabled() && !summary->isEnabled());
+  }
+
+  void accountant_summary_print_can_be_refused() {
+    AccountantSummaryDialog d(QStringLiteral("<p>x</p>"), QStringLiteral("Not allowed."));
+    auto* print = d.findChild<QPushButton*>(QStringLiteral("accountant_print"));
+    QVERIFY(!print->isEnabled());
+    QCOMPARE(print->toolTip(), QStringLiteral("Not allowed."));
+  }
+
   void run_buttons_start_the_search_and_the_stress_test() {
     MainWindow w(kRules);
     QSignalSpy done(&w.session(), &PlanSession::finished);

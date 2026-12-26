@@ -7,6 +7,7 @@ set(CMAKE_AUTOMOC ON)
 
 add_library(retiretier-app-lib STATIC
   src/annotated_charts.cpp
+  src/best_plan_page.cpp
   src/sankey_chart.cpp
   src/chart.cpp
   src/format.cpp
@@ -47,6 +48,7 @@ qt_add_resources(retiretier-app-lib help PREFIX /docs BASE ${PROJECT_SOURCE_DIR}
   ${PROJECT_SOURCE_DIR}/docs/desktop.md
   ${PROJECT_SOURCE_DIR}/docs/social-security.md
   ${PROJECT_SOURCE_DIR}/docs/aca.md
+  ${PROJECT_SOURCE_DIR}/docs/best-plan.md
   ${PROJECT_SOURCE_DIR}/docs/strategy-search.md
   ${PROJECT_SOURCE_DIR}/docs/stress-test.md
   ${PROJECT_SOURCE_DIR}/docs/encryption.md

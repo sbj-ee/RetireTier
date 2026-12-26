@@ -71,6 +71,9 @@ struct SearchSpec {
   std::optional<Decimal> inflation;
 };
 
+// The combinations a spec asks for on this plan, simplest first.
+std::vector<Strategy> strategy_combinations(const Plan& plan, const SearchSpec& spec, RulesCache& rules);
+
 struct SearchRun {
   Strategy strategy;
   Money value;  // after tax at the end (ending_after_tax), or the total of the ending balances without a rate
@@ -96,6 +99,10 @@ struct SearchResult {
   SearchRun as_written;  // the plan as written, with the same measures
   std::size_t as_written_rank = 0;  // 1-based: its place among runs (tied with a run: that run's)
 };
+
+// A run's figures (with `inflation`, in start-year dollars); its strategy is unset.
+SearchRun measure_run(const Plan& plan, const PlanResult& nominal, const std::optional<Decimal>& inflation);
+bool same_results(const SearchRun& a, const SearchRun& b);
 
 // Runs every combination (in parallel). A combination the plan rejects is
 // an error naming it.
