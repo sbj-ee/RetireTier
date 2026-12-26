@@ -287,7 +287,7 @@ void ComparePlansDialog::show_table() {
       table_->setVerticalHeaderItem(r, new QTableWidgetItem(QString::fromStdString(row.label)));
       for (std::size_t i = 0; i < row.cells.size(); ++i) {
         auto* item = new QTableWidgetItem(QString::fromStdString(row.cells[i]));
-        item->setTextAlignment((amounts ? Qt::AlignRight : Qt::AlignLeft) | Qt::AlignVCenter);
+        item->setTextAlignment(static_cast<int>((amounts ? Qt::AlignRight : Qt::AlignLeft) | Qt::AlignVCenter));
         if (!amounts && row.differs) item->setFont(summary_->font());
         table_->setItem(r, static_cast<int>(i), item);
       }
