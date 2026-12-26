@@ -1,6 +1,6 @@
 # Roadmap
 
-What is left to do, as of 2026-12-25 (v0.31.0). Each "not modeled" item comes
+What is left to do, as of 2026-12-26 (v0.32.0). Each "not modeled" item comes
 from the doc named with it, which says more. Tick an item off here when its
 change merges, and remove the matching line from that doc.
 
@@ -26,7 +26,8 @@ Social Security earnings test.
 
 ## Larger additions
 
-- [ ] Other states (only Wisconsin is modeled)
+- [ ] Other states (Wisconsin, Arizona, Florida, Tennessee and Texas are
+      modeled)
 - [x] Specific-lot sales and tax-loss harvesting in the brokerage account, with
       short-term gains and losses, and tax-gain harvesting in the 0% bracket
       (plan-format.md, "Lots, short-term gains and harvesting")
