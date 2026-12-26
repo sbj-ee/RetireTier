@@ -131,6 +131,28 @@ AgeYM age_in_month(const Date& birth, YearMonth month) {
   return AgeYM{months / 12, months % 12};
 }
 
+std::vector<AgeYM> open_claim_ages(const Plan& plan, std::size_t i) {
+  const PlanPerson& p = plan.people[i];
+  const AgeYM own = *p.social_security_claim_age;
+  const AgeYM at_start = age_in_month(p.birth, YearMonth{plan.start_year, 1});
+  if (own < at_start) return {own};
+  std::vector<AgeYM> ages{own};
+  const AgeYM first = std::max(at_start, AgeYM{62, 0});
+  if (first <= AgeYM{70, 0}) ages.push_back(first);
+  for (int y = 62; y <= 70; ++y) {
+    if (first < AgeYM{y, 0}) ages.push_back(AgeYM{y, 0});
+  }
+  std::sort(ages.begin(), ages.end());
+  ages.erase(std::unique(ages.begin(), ages.end()), ages.end());
+  if (p.death_date) {
+    const AgeYM last = age_in_month(p.birth, YearMonth{p.death_date->year, p.death_date->month});
+    const auto after = std::find_if(ages.begin(), ages.end(), [&](const AgeYM& a) { return last < a; });
+    if (after != ages.end()) ages.erase(after + 1, ages.end());
+    if (std::find(ages.begin(), ages.end(), own) == ages.end()) ages.push_back(own);
+  }
+  return ages;
+}
+
 std::optional<SurvivorTiming> survivor_timing(const Plan& plan, RulesCache& rules) {
   SurvivorTiming out;
   std::optional<Date> death;

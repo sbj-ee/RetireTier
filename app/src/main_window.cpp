@@ -923,6 +923,10 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   best_plan_page_ = new BestPlanPage(std::move(best), tabs_);
   tabs_->addTab(best_plan_page_, tr("Best plan"));
 
+  // Social Security ages compared.
+  claiming_page_ = new ClaimingPage([this] { return session_.rules_dir(); }, tabs_);
+  tabs_->addTab(claiming_page_, tr("Claiming ages"));
+
   // Strategies compared.
   compare_sorted_ = new QSortFilterProxyModel(this);
   compare_sorted_->setSourceModel(&compare_);
@@ -1361,6 +1365,7 @@ void MainWindow::wipe_displayed_data() {
   search_model_.set_result(nullptr);
   stress_model_.set_result(nullptr, nullptr);
   if (best_plan_page_) best_plan_page_->clear();
+  if (claiming_page_) claiming_page_->clear();
   if (balances_chart_) balances_chart_->clear();
   if (tax_chart_) tax_chart_->clear();
   if (magi_irmaa_chart_) magi_irmaa_chart_->clear();
@@ -1936,6 +1941,7 @@ void MainWindow::finished(std::shared_ptr<const SessionResult> result) {
   }
   tabs_->setTabEnabled(tabs_->indexOf(compare_page_), result_->plans.size() > 1);
   best_plan_page_->set_plan(result_->path, result_->plans.front(), result_->inflation, editor_->base_fingerprint());
+  claiming_page_->set_plan(result_->path, result_->plans.front().plan, result_->inflation, editor_->base_fingerprint());
   show_selection();
   update_security_ui();
   const auto n = result_->plans.size();

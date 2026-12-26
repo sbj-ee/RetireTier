@@ -42,6 +42,8 @@ to the 12% bracket. Add them in **Edit Plan…**, on the **Variants** tab.
 - **Find my best plan**, on the toolbar, searches Social Security ages,
   conversions and withdrawals together, and makes a summary to go over with
   your accountant.
+- **Claiming ages** compares when to claim Social Security and, for a widow or
+  widower, when to start the survivor benefit.
 - **Strategies compared** puts the plan and its variants side by side.
 - **Strategy search** tries many combinations of conversions and withdrawals
   and ranks them.

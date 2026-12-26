@@ -86,6 +86,12 @@ struct SurvivorAges {
 // that month. With spec.survivor_ages given, only nothing without a survivor.
 std::optional<SurvivorAges> compare_survivor_ages(const Plan& plan, const ClaimingSpec& spec, RulesCache& rules);
 
+// The claiming ages still open to a person: whole ages 62 to 70 from the
+// plan's first month, the first of them, and the plan's own. Only the plan's
+// own when they have claimed already. For someone who dies in the plan, ages
+// after the death all come to not claiming: one is enough.
+std::vector<AgeYM> open_claim_ages(const Plan& plan, std::size_t person);
+
 // Whole years 62 to 70.
 std::vector<AgeYM> whole_claiming_ages();
 

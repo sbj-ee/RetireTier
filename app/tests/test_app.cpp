@@ -792,6 +792,116 @@ class AppTest : public QObject {
     QVERIFY(!save->isEnabled() && !summary->isEnabled());
   }
 
+  void claiming_ages_are_compared() {
+    QTemporaryDir dir;
+    // A widow, with a short plan to be quick.
+    auto doc = read(kSource + QStringLiteral("/docs/example-widowed.json"));
+    doc["end_year"] = 2040;
+    const QString path = dir.filePath(QStringLiteral("w.json"));
+    write(path, doc);
+    MainWindow w(kRules);
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    w.open(path);
+    QVERIFY(done.wait(20000));
+    ClaimingPage* page = w.claiming_page();
+    auto* run = page->findChild<QPushButton*>(QStringLiteral("claiming_run"));
+    auto* status = page->findChild<QLabel*>(QStringLiteral("claiming_status"));
+    auto* grid = page->findChild<QTableWidget*>(QStringLiteral("claiming_survivor"));
+    auto* year = page->findChild<QComboBox*>(QStringLiteral("claiming_year"));
+    auto* summary = page->findChild<QLabel*>(QStringLiteral("claiming_survivor_summary"));
+    auto* detail = page->findChild<QLabel*>(QStringLiteral("claiming_survivor_detail"));
+    QVERIFY(!page->result() && run->isEnabled());
+    QSignalSpy compared(page, &ClaimingPage::finished);
+    run->click();
+    QVERIFY(compared.wait(120000));
+    QVERIFY2(page->result(), qPrintable(status->text()));
+
+    // One person: the survivor grid says it all.
+    const auto* found = page->result();
+    QVERIFY(found->survivor && !found->own);
+    const SurvivorAges& s = *found->survivor;
+    QCOMPARE(grid->rowCount(), int(s.own_ages.size()));
+    QCOMPARE(grid->columnCount(), int(s.survivor_ages.size()));
+    QCOMPARE(s.result.horizons, (std::vector<int>{2040, 2035, 2030}));
+
+    // The plan's own box agrees with the plan, and the best has the most.
+    int best = 0, yours = 0;
+    for (int r = 0; r < grid->rowCount(); ++r) {
+      for (int c = 0; c < grid->columnCount(); ++c) {
+        const auto& cell = s.result.runs[std::size_t(r * grid->columnCount() + c)];
+        const auto* item = grid->item(r, c);
+        QVERIFY(item->toolTip().contains(dollars(cell.value[0])));
+        if (item->text().contains(QStringLiteral("●"))) {
+          ++yours;
+          QVERIFY(cell.ages == (std::vector<AgeYM>{AgeYM{70, 0}, s.plan_age}));
+          QVERIFY(cell.value[0] == *w.result()->nominal.front().ending_after_tax);
+        }
+        if (!item->text().contains(QStringLiteral("★"))) continue;
+        ++best;
+        QVERIFY(summary->text().contains(dollars(cell.value[0] - cell.unfunded[0])));
+        for (const auto& other : s.result.runs) QVERIFY(other.unfunded[0] > Money{} || other.value[0] <= cell.value[0]);
+      }
+    }
+    QCOMPARE(best, 1);
+    QCOMPARE(yours, 1);
+
+    // A box says what is behind it, also for an earlier year.
+    grid->setCurrentCell(0, 0);
+    QCOMPARE(detail->text(), grid->item(0, 0)->toolTip());
+    const QString before = detail->text();
+    year->setCurrentIndex(2);
+    QCOMPARE(grid->currentRow(), 0);
+    QVERIFY(detail->text() != before && detail->text().contains(dollars(s.result.runs[0].value[2])));
+
+    // A change marks it out of date; locking or closing forgets it.
+    done.clear();
+    QVERIFY(w.editor()->edit(QStringLiteral("spending"), QStringLiteral("41000")));
+    QVERIFY(done.count() > 0 || done.wait(20000));
+    QTRY_VERIFY(page->out_of_date());
+    QVERIFY(status->text().contains(QStringLiteral("has changed")) && !grid->isEnabled() && run->isEnabled());
+    page->clear();
+    QVERIFY(!page->result() && grid->rowCount() == 0 && detail->text().isEmpty() && !run->isEnabled());
+  }
+
+  void claiming_ages_for_two_and_without_a_pia() {
+    ClaimingPage page([] { return kRules; });
+    auto* run = page.findChild<QPushButton*>(QStringLiteral("claiming_run"));
+    auto* status = page.findChild<QLabel*>(QStringLiteral("claiming_status"));
+    const auto load = [](const char* file) {
+      return plan_from_json(read(kSource + QLatin1String(file)));
+    };
+    page.set_plan(QStringLiteral("a"), load("/docs/example-plan.json"), std::nullopt, "1");
+    QVERIFY(!run->isEnabled());
+    QVERIFY(status->text().contains(QStringLiteral("PIA")));
+
+    // Two people, one of whom dies: both grids.
+    Plan plan = load("/docs/example-claiming.json");
+    plan.people[0].death_date = Date{2028, 6, 30};
+    plan.end_year = 2031;
+    plan.people[0].social_security_claim_age = AgeYM{66, 6};  // not a whole age: still there
+    page.set_plan(QStringLiteral("b"), plan, std::nullopt, "2");
+    QSignalSpy compared(&page, &ClaimingPage::finished);
+    page.start();
+    QVERIFY(compared.wait(120000));
+    QVERIFY2(page.result(), qPrintable(status->text()));
+    QVERIFY(page.result()->survivor && page.result()->own);
+    for (const char* name : {"claiming_survivor", "claiming_own"}) {
+      const auto* grid = page.findChild<QTableWidget*>(QLatin1String(name));
+      QVERIFY(!grid->isHidden() && grid->rowCount() > 1 && grid->columnCount() > 1);
+      int yours = 0;
+      for (int k = 0; k < grid->rowCount() * grid->columnCount(); ++k) {
+        yours += grid->item(k / grid->columnCount(), k % grid->columnCount())->text().contains(QStringLiteral("●"));
+      }
+      QCOMPARE(yours, 1);
+    }
+
+    // Closed while it runs: nothing comes back.
+    page.start();
+    page.clear();
+    QVERIFY(compared.wait(120000));
+    QVERIFY(!page.result());
+  }
+
   void accountant_summary_print_can_be_refused() {
     AccountantSummaryDialog d(QStringLiteral("<p>x</p>"), QStringLiteral("Not allowed."));
     auto* print = d.findChild<QPushButton*>(QStringLiteral("accountant_print"));
