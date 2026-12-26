@@ -186,7 +186,8 @@ The status bar shows the folder in use.
 - **Stress test**: choose **Run stress test** to run every plan in the file on sequences
   of returns from US market history (`retiretier-cli stress`). Choose the
   stock share (the rest in 10-year Treasuries), for the accounts the plan
-  doesn't give their own in Edit Plan (Stocks %), and the sequences: every
+  doesn't give their own in Edit Plan (Stocks %), the yearly fees your funds
+  and adviser charge, and the sequences: every
   historical window as long as the plan, or runs of years drawn at random
   (how many, and a seed, so the same draws come back). Inflation is the
   plan's (`inflation`, or else `rules_growth.cpi_u`; 2.5% when it has

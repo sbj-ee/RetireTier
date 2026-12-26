@@ -9,7 +9,7 @@ how often each runs out of money and how wide the range of outcomes is.
 
 ~~~
 retiretier-cli stress <rules-dir> <returns.json> <plan.json> --stocks S --inflation R
-                     [--bootstrap N] [--seed N] [--threads N] [--show RUN]
+                     [--fees F] [--bootstrap N] [--seed N] [--threads N] [--show RUN]
 ~~~
 
 For example:
@@ -43,6 +43,7 @@ Each history year becomes one plan year's returns:
   return.
 - The brokerage account's price return is the mix return minus its
   `dividend_yield`. Dividends are still paid at the plan's yield.
+- [Fees](#fees), if you give any, come out of each return.
 - Every step is rounded half away from zero to 9 decimal places.
 
 Why real returns: everything else in a plan grows at fixed assumed rates,
@@ -146,6 +147,44 @@ every account (`--stocks 0.8`) gives "same mix" about the same median
 ($4,452,715). To judge where to hold bonds, compare plans whose overall mix
 stays similar.
 
+## Fees
+
+The history is of indexes, which charge nothing. `--fees F` (**Fees** in the
+desktop app's Stress test tab) takes out what your funds and adviser charge
+each year, as a share of the balance: `0.005` is 0.5%. Add a fund's expense
+ratio and any adviser's fee together. The default is no fee, and the most is
+0.1 (10%).
+
+- Each year's return becomes (1 + return) x (1 - F) - 1, on every account
+  except cash and the brokerage buckets that keep their own fixed return.
+- In a brokerage account the fee lowers the price return. Dividends are still
+  paid, and taxed, at the plan's yield. An adviser's fee is not deductible.
+- It works with every kind of run: history, years drawn at random, historical
+  inflation and [parametric Monte Carlo](#parametric-monte-carlo) (where
+  `--mean` is then the return before fees).
+- A plan's own fixed returns (`investment_return` and the accounts' own) don't
+  change: enter those after fees. Guardrails compare a run after fees with
+  the plan on those returns.
+
+~~~sh
+./build/cli/retiretier-cli stress rules data/returns/us-annual.json docs/example-stress.json \
+  --stocks 0.6 --inflation 0.025 --fees 0.01
+~~~
+
+~~~
+  fees: 1% a year, taken from every return except cash's
+  ...
+  plan                     funded     10th   median     90th  median tax  worst run                beats base
+  no conversions            94.2%   172130  1591588  3311606      931617  1966-1995         0
+  fill 12% bracket          94.2%    95400  1687735  4397998      567935  1966-1995         0         69.6%
+  fill 22%, IRMAA tier 0    89.9%        0  1533319  4424496      479514  1966-1995         0         43.5%
+  fill 22% bracket          87.0%        0  1426252  4147895      505354  1966-1995         0         36.2%
+~~~
+
+A 1% fee takes about a third off the median of "no conversions" ($2,335,729
+without fees) and it now runs short in four of the 69 sequences. Converting
+helps less too, because the Roth money it buys grows more slowly.
+
 ## Spending guardrails
 
 A plan's `spending_guardrails` cut spending after bad markets and raise it
@@ -227,7 +266,7 @@ it in 58% of runs instead of 54%.
 
 - Rebalancing across accounts to keep one overall mix, and stock shares that
   change with age.
-- Fees, and returns outside the US.
+- Returns outside the US, and a different fee for each account.
 
 ## Parametric Monte Carlo
 

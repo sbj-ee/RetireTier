@@ -23,7 +23,7 @@
 //     With --real, every plan is shown in dollars of one base year (the
 //     earliest start year, or --real-base-year).
 //   retiretier-cli stress <rules-dir> <returns.json> <plan.json> --stocks S --inflation R
-//                       [--bootstrap N] [--seed N] [--threads N] [--show RUN]
+//                       [--fees F] [--bootstrap N] [--seed N] [--threads N] [--show RUN]
 //     Runs the plan and its variants on historical return sequences
 //     (data/returns/us-annual.json): every window of the plan's length, or
 //     N bootstrap samples. S is the stock share (the rest 10-year
@@ -111,6 +111,8 @@ bool stress_flag(const std::string& flag, const std::string& v, retiretier::Stre
     spec.mean_return = retiretier::Decimal::parse(v);
   } else if (flag == "--stddev") {
     spec.stddev_return = retiretier::Decimal::parse(v);
+  } else if (flag == "--fees") {
+    spec.fee = retiretier::Decimal::parse(v);
   } else if (flag == "--seed") {
     spec.seed = count("--seed");
   } else if (flag == "--threads") {
@@ -302,14 +304,14 @@ int usage() {
                "    --heir-rate R: the heir's marginal tax rate for the after-tax estate to heirs\n"
                "                   (plan and compare), e.g. 0.32; overrides heir_marginal_rate.\n"
                "  retiretier-cli stress <rules-dir> <returns.json> <plan.json> --stocks S --inflation R\n"
-               "                      [--bootstrap N] [--seed N] [--threads N] [--show RUN] [--json]\n"
+               "                      [--fees F] [--bootstrap N] [--seed N] [--threads N] [--show RUN] [--json]\n"
                "    --inflation historical: each year's own inflation and nominal returns.\n"
                "  retiretier-cli monte-carlo <rules-dir> <plan.json> [--trials N] [--seed N]\n"
                "                           [--mean R] [--stddev SD] [--inflation R] [--threads N] [--json]\n"
                "  retiretier-cli claiming <rules-dir> <plan.json> [--ages A,B,...] [--horizons Y,Y,...]\n"
                "                        [--survivor-ages A,B,...]\n"
                "                        [--threads N] [--real]\n"
-               "  retiretier-cli best <rules-dir> <plan.json> [-o <summary.html>] [--returns <returns.json> --stocks 0.6] [--try-all N] [--threads N] [--nominal]\n"
+               "  retiretier-cli best <rules-dir> <plan.json> [-o <summary.html>] [--returns <returns.json> --stocks 0.6 [--fees F]] [--try-all N] [--threads N] [--nominal]\n"
                "    Social Security ages, conversions and withdrawals searched together; -o writes a\n"
                "    summary to go over with an accountant.\n"
                "  retiretier-cli search <rules-dir> <plan.json> [--fill-rates none,0.12,...] [--irmaa none,0,...]\n"
@@ -319,7 +321,7 @@ int usage() {
                "                      [--top N] [--threads N] [--nominal]\n"
                "  retiretier-cli report <rules-dir> <plan.json> -o <report.html>\n"
                "                      [--returns <returns.json> --stocks S --inflation R\n"
-               "                       [--bootstrap N] [--seed N] [--threads N]]\n"
+               "                       [--fees F] [--bootstrap N] [--seed N] [--threads N]]\n"
                "                      [--parametric N [--mean R] [--stddev SD] [--seed N] [--inflation R]]\n"
                "                      [--claiming all|A,B,... [--claiming-horizons Y,Y,...]]\n"
                "                      [--search [--fill-rates ...] [--irmaa ...] [--aca ...]\n"
@@ -503,6 +505,12 @@ std::string short_percent(const retiretier::Decimal& d) {
   while (p.back() == '0') p.pop_back();
   if (p.back() == '.') p.pop_back();
   return p + "%";
+}
+
+// The stress report's line about fees; empty without any.
+std::string fee_line(const retiretier::StressSpec& spec) {
+  if (spec.fee.is_zero()) return {};
+  return "  fees: " + short_percent(spec.fee) + " a year, taken from every return except cash's\n";
 }
 
 // part / whole as a percentage with one decimal, half up.
@@ -1902,7 +1910,7 @@ int main(int argc, char** argv) {
       retiretier::BestPlanSpec spec;
       std::optional<std::string> out_path, returns_path;
       retiretier::StressSpec market;
-      bool have_stocks = false;
+      bool have_stocks = false, have_fees = false;
       bool nominal = false;
       for (std::size_t i = 3; i < args.size(); i += 2) {
         if (args[i] == "--nominal") {
@@ -1918,6 +1926,9 @@ int main(int argc, char** argv) {
         } else if (args[i] == "--stocks") {
           market.stock_share = retiretier::Decimal::parse(args[i + 1]);
           have_stocks = true;
+        } else if (args[i] == "--fees") {
+          market.fee = retiretier::Decimal::parse(args[i + 1]);
+          have_fees = true;
         } else if (args[i] == "--try-all") {
           spec.try_all = std::stoul(args[i + 1]);
         } else if (args[i] == "--threads") {
@@ -1932,6 +1943,7 @@ int main(int argc, char** argv) {
       if (returns_path.has_value() != have_stocks) {
         throw std::invalid_argument("--returns and --stocks go together: the market history and the share in stocks");
       }
+      if (have_fees && !returns_path) throw std::invalid_argument("--fees needs --returns: fees apply to the market check");
       const auto result = retiretier::find_best_plan(plan, spec, cache);
       print_best(plan, spec, result, cache);
       std::vector<std::string> markets;
@@ -2438,6 +2450,7 @@ int main(int argc, char** argv) {
                            {"seed", spec.seed},
                            {"mean_return", spec.mean_return.to_string()},
                            {"stddev_return", spec.stddev_return.to_string()},
+                           {"fee", spec.fee.to_string()},
                            {"inflation", spec.inflation.to_string()},
                            {"start_year", base.start_year},
                            {"end_year", base.end_year},
@@ -2451,7 +2464,7 @@ int main(int argc, char** argv) {
                 << "  annual nominal return mean " << short_percent(spec.mean_return) << ", volatility "
                 << short_percent(spec.stddev_return) << " (lognormal); assumed inflation "
                 << short_percent(spec.inflation) << "\n"
-                << "  after tax at the end, in " << base.start_year << " dollars (whole dollars)\n";
+                << fee_line(spec) << "  after tax at the end, in " << base.start_year << " dollars (whole dollars)\n";
       for (const auto& pr : result.plans) {
         if (!pr.own_stock_shares.empty()) {
           std::cout << "  " << pr.name << ": its stock shares by account don't apply here; every account gets the same "
@@ -2499,7 +2512,7 @@ int main(int argc, char** argv) {
         if (it == sequences.end()) throw std::invalid_argument("--show: no run " + *show);
         std::cout << "stress run " << it->label << ": history years";
         for (int y : it->years) std::cout << ' ' << y;
-        std::cout << "\n";
+        std::cout << "\n" << fee_line(spec);
         for (const auto& np : plans) {
           retiretier::Plan plan = np.plan;
           plan.returns_by_year = retiretier::sequence_returns(history, spec, *it, plan);
@@ -2532,7 +2545,8 @@ int main(int argc, char** argv) {
                                       "follow that year's inflation\n")
                         : "  returns are real (net of each year's inflation), then put on " +
                               short_percent(spec.inflation) + " assumed inflation\n")
-                << "  after tax at the end, in " << base.start_year << " dollars (whole dollars)\n";
+                << fee_line(spec) << "  after tax at the end, in " << base.start_year
+                << " dollars (whole dollars)\n";
       for (const auto& pr : result.plans) {
         if (!pr.own_stock_shares.empty()) {
           std::cout << "  " << pr.name << ": stocks are " << pr.own_stock_shares << "; other accounts "

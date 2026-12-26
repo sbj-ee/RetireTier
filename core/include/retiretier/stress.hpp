@@ -51,6 +51,11 @@ ReturnHistory load_return_history(const std::filesystem::path& path);
 // uses it in place of stock_share.
 // Each step is rounded half away from zero to 9 decimal places.
 //
+// With every method, `fee` comes out of each year's return on every account
+// except cash (and the buckets that keep their own fixed return):
+//   net = (1 + return) x (1 - fee) - 1
+// before the dividend yield is taken off for a brokerage price return.
+//
 // Parametric: standard Monte Carlo simulation drawing independent annual
 // nominal investment returns from a lognormal distribution matched to
 // arithmetic mean `mean_return` and standard deviation `stddev_return`,
@@ -75,6 +80,7 @@ struct StressSpec {
   std::uint64_t seed = 1;  // Bootstrap and Parametric: std::mt19937_64 seed
   Decimal mean_return = Decimal::parse("0.07");    // Parametric: annual nominal mean return
   Decimal stddev_return = Decimal::parse("0.12");  // Parametric: annual nominal return volatility
+  Decimal fee;             // yearly, as a share of the balance: 0 to 0.1 (0.005 is 0.5%)
   unsigned threads = 0;    // 0: one per hardware thread
 };
 
@@ -111,8 +117,10 @@ std::map<int, Decimal> sequence_inflation(const ReturnHistory& history, const Re
 // return paths of `length` years (deterministic from `spec.seed`).
 std::vector<std::vector<Decimal>> parametric_return_paths(const StressSpec& spec, int length);
 
-// Converts one parametric annual return path into per-year returns for `plan`.
-std::map<int, YearReturns> parametric_returns(const std::vector<Decimal>& path, const Plan& plan);
+// Converts one parametric annual return path into per-year returns for `plan`,
+// after `fee` (StressSpec::fee).
+std::map<int, YearReturns> parametric_returns(const std::vector<Decimal>& path, const Plan& plan,
+                                              const Decimal& fee = {});
 
 // Per-year ending total portfolio balance percentiles across all trials
 // (traditional + Roth + brokerage + cash at year-end, in integer cents).

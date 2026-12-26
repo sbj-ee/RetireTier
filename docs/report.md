@@ -14,7 +14,7 @@ retiretier-cli report rules docs/example-stress.json -o report.html \
 |---|---|
 | `-o FILE` | Where to write the page (required). An existing file is replaced. |
 | `--claiming all` or `--claiming A,B,...` | Add a Social Security claiming comparison: every combination of these claiming ages (`all`: 62 to 70). The plan needs `social_security_pia`. `--claiming-horizons Y,Y,...` sets the years to measure at, as in [social-security.md](social-security.md). |
-| `--returns FILE` | Add a stress test on this return history. Needs `--stocks` and `--inflation`, and takes `--bootstrap N`, `--seed N` and `--threads N`, as in [stress-test.md](stress-test.md). |
+| `--returns FILE` | Add a stress test on this return history. Needs `--stocks` and `--inflation`, and takes `--fees F`, `--bootstrap N`, `--seed N` and `--threads N`, as in [stress-test.md](stress-test.md). |
 
 ## What is in it
 

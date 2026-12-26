@@ -233,7 +233,8 @@ std::vector<std::string> market_check(const Plan& plan, const BestPlanResult& re
   std::vector<std::string> out;
   out.push_back("Both plans were run through the " + std::to_string(best.runs) + " periods of this length in the markets from " +
                 std::to_string(history.years.front().year) + " to " + std::to_string(history.years.back().year) + ", with " +
-                rate_text(spec.stock_share) + " in stocks where the plan doesn't say.");
+                rate_text(spec.stock_share) + " in stocks where the plan doesn't say" +
+                (spec.fee.is_zero() ? "." : ", after fees of " + rate_text(spec.fee) + " a year."));
   out.push_back("The best plan found covers all the spending in " + of(best) + "; the current plan in " + of(was) + ".");
   out.push_back("In a bad market (one in ten ends lower), it leaves " + dollar_text(best.p10) +
                 " after tax; the current plan leaves " + dollar_text(was.p10) + ". Both are in " +

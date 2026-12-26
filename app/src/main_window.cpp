@@ -913,6 +913,7 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
     StressOptions o;
     o.returns_file = returns_file_;
     o.spec.stock_share = Decimal::from_units(stress_stocks_->value(), 2);
+    o.spec.fee = Decimal::from_units(static_cast<std::int64_t>(std::llround(stress_fee_->value() * 100.0)), 4);
     return o;
   };
   best.save_variant = [this](const PlanChoice& choice) {
@@ -980,6 +981,17 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   stress_stocks_->setToolTip(tr("The share of each account in the S&P 500, unless the plan gives the account its own; the rest is in 10-year "
                                 "Treasuries, rebalanced every year"));
   stress_controls->addWidget(stress_stocks_);
+  stress_controls->addSpacing(12);
+  stress_controls->addWidget(new QLabel(tr("Fees"), stress_page_));
+  stress_fee_ = new QDoubleSpinBox(stress_page_);
+  stress_fee_->setRange(0.0, 5.0);
+  stress_fee_->setDecimals(2);
+  stress_fee_->setSingleStep(0.05);
+  stress_fee_->setSuffix(QStringLiteral("%"));
+  stress_fee_->setAccessibleName(tr("Fees a year"));
+  stress_fee_->setToolTip(tr("What your funds and adviser charge each year, as a share of the balance: a fund's expense "
+                             "ratio plus any adviser's fee. It comes out of every return except cash's."));
+  stress_controls->addWidget(stress_fee_);
   stress_controls->addSpacing(12);
   stress_controls->addWidget(new QLabel(tr("Sequences"), stress_page_));
   stress_method_ = new QComboBox(stress_page_);
@@ -1083,7 +1095,7 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
     spin->setKeyboardTracking(false);  // run once the number is typed, not on every digit
     connect(spin, qOverload<int>(&QSpinBox::valueChanged), this, [this] { apply_stress(); });
   }
-  for (QDoubleSpinBox* dspin : {stress_mean_, stress_stddev_}) {
+  for (QDoubleSpinBox* dspin : {stress_fee_, stress_mean_, stress_stddev_}) {
     dspin->setKeyboardTracking(false);
     connect(dspin, qOverload<double>(&QDoubleSpinBox::valueChanged), this, [this] { apply_stress(); });
   }
@@ -2063,6 +2075,7 @@ void MainWindow::apply_stress() {
     o.spec.method = parametric ? StressSpec::Method::Parametric
                                : (bootstrap ? StressSpec::Method::Bootstrap : StressSpec::Method::Historical);
     o.spec.historical_inflation = !parametric && stress_historical_inflation_->isChecked();
+    o.spec.fee = Decimal::from_units(static_cast<std::int64_t>(std::llround(stress_fee_->value() * 100.0)), 4);
     o.spec.runs = stress_runs_->value();
     o.spec.seed = static_cast<std::uint64_t>(stress_seed_->value());
     o.spec.mean_return = Decimal::from_units(static_cast<std::int64_t>(std::llround(stress_mean_->value() * 10.0)), 3);
@@ -2087,7 +2100,9 @@ void MainWindow::fill_stress() {
         Decimal::from_units(static_cast<std::int64_t>(std::llround(stress_mean_->value() * 10.0)), 3);
     const Decimal sd_dec =
         Decimal::from_units(static_cast<std::int64_t>(std::llround(stress_stddev_->value() * 10.0)), 3);
-    if (spec.method != wanted ||
+    const Decimal fee_dec =
+        Decimal::from_units(static_cast<std::int64_t>(std::llround(stress_fee_->value() * 100.0)), 4);
+    if (spec.method != wanted || spec.fee != fee_dec ||
         (wanted != StressSpec::Method::Parametric && spec.stock_share != Decimal::from_units(stress_stocks_->value(), 2)) ||
         (wanted != StressSpec::Method::Parametric && spec.historical_inflation != stress_historical_inflation_->isChecked()) ||
         ((wanted == StressSpec::Method::Bootstrap || wanted == StressSpec::Method::Parametric) &&
@@ -2157,6 +2172,7 @@ void MainWindow::fill_stress() {
                   .arg(start);
     }
   }
+  if (!spec.fee.is_zero()) text += tr(" Fees of %1 a year come out of every return except cash's.").arg(percent(spec.fee));
   for (const auto& p : s->result.plans) {
     if (p.own_stock_shares.empty()) continue;
     text += spec.method == StressSpec::Method::Parametric

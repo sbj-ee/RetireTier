@@ -198,6 +198,15 @@ if(RETIRETIER_BUILD_CLI)
     --stocks 0.6 --inflation 0.025 --show 1973-1982)
   set_tests_properties(cli:stress-show PROPERTIES PASS_REGULAR_EXPRESSION
     "stress run 1973-1982: history years 1973 1974 .*== brokerage first ==.*2026 mfj +-12.42% .*== traditional first, fill 12% ==")
+  add_test(NAME cli:stress-fees COMMAND retiretier-cli stress ${PROJECT_SOURCE_DIR}/rules
+    ${PROJECT_SOURCE_DIR}/data/returns/us-annual.json ${PROJECT_SOURCE_DIR}/docs/example-stress.json
+    --stocks 0.6 --inflation 0.025 --fees 0.01)
+  set_tests_properties(cli:stress-fees PROPERTIES PASS_REGULAR_EXPRESSION
+    "fees: 1% a year.*no conversions +94.2% +172130 +1591588 +3311606 +931617 .*fill 12% bracket +94.2% +95400 +1687735 ")
+  add_test(NAME cli:stress-fees-too-high COMMAND retiretier-cli stress ${PROJECT_SOURCE_DIR}/rules
+    ${PROJECT_SOURCE_DIR}/data/returns/us-annual.json ${PROJECT_SOURCE_DIR}/docs/example-stress.json
+    --stocks 0.6 --inflation 0.025 --fees 0.5)
+  set_tests_properties(cli:stress-fees-too-high PROPERTIES PASS_REGULAR_EXPRESSION "yearly fee must be between 0 and 0.1")
   add_test(NAME cli:stress-needs-assumptions COMMAND retiretier-cli stress ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/data/returns/us-annual.json ${PROJECT_SOURCE_DIR}/docs/example-brokerage.json --stocks 0.6)
   set_tests_properties(cli:stress-needs-assumptions PROPERTIES WILL_FAIL TRUE)
