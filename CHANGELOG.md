@@ -6,6 +6,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Save the stress test settings with the plan (desktop app).** **Save with plan** on the Stress test tab keeps the stock share, fees and other settings in the plan file, so they are there when you open the plan again. The command line still uses only the settings you give it. RetireTier 0.32.0 and earlier can't open a plan that has saved settings.
+
 ## [0.32.0] - 2026-12-26
 
 ### Added

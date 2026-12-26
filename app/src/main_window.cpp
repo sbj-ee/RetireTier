@@ -912,8 +912,9 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   best.stress = [this] {
     StressOptions o;
     o.returns_file = returns_file_;
-    o.spec.stock_share = Decimal::from_units(stress_stocks_->value(), 2);
-    o.spec.fee = Decimal::from_units(static_cast<std::int64_t>(std::llround(stress_fee_->value() * 100.0)), 4);
+    const StressSpec shown = stress_spec();
+    o.spec.stock_share = shown.stock_share;
+    o.spec.fee = shown.fee;
     return o;
   };
   best.save_variant = [this](const PlanChoice& choice) {
@@ -984,7 +985,7 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   stress_controls->addSpacing(12);
   stress_controls->addWidget(new QLabel(tr("Fees"), stress_page_));
   stress_fee_ = new QDoubleSpinBox(stress_page_);
-  stress_fee_->setRange(0.0, 5.0);
+  stress_fee_->setRange(0.0, 10.0);
   stress_fee_->setDecimals(2);
   stress_fee_->setSingleStep(0.05);
   stress_fee_->setSuffix(QStringLiteral("%"));
@@ -1053,7 +1054,18 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   stress_controls_scroll->setWidget(stress_controls_host);
   stress_controls_scroll->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
   stress_controls_scroll->setMinimumWidth(160);
-  stress_layout->addWidget(stress_controls_scroll);
+  stress_save_ = new QPushButton(tr("Save with plan"), stress_page_);
+  stress_save_->setObjectName(QStringLiteral("stress_save"));
+  stress_save_->setEnabled(false);  // until a plan is open
+  auto* stress_settings_row = new QHBoxLayout;
+  stress_settings_row->addWidget(stress_controls_scroll, 1);
+  auto* stress_save_column = new QVBoxLayout;  // level with the controls, not with their scroll bar
+  stress_save_column->setContentsMargins(0, stress_controls->contentsMargins().top(), 0, 0);
+  stress_save_column->addWidget(stress_save_);
+  stress_save_column->addStretch(1);
+  stress_settings_row->addLayout(stress_save_column);
+  stress_layout->addLayout(stress_settings_row);
+  connect(stress_save_, &QPushButton::clicked, this, [this] { save_stress_settings(); });
   // Size the strip once the controls exist, so it is exactly one row tall
   // (plus room for a horizontal scroll bar when one is needed).
   QTimer::singleShot(0, stress_controls_scroll, [stress_controls_scroll, stress_controls_host] {
@@ -1105,6 +1117,7 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   });
   connect(stress_toggle_, &QCheckBox::toggled, this, [this] { apply_stress(); });
   connect(stress_historical_inflation_, &QCheckBox::toggled, this, [this] { apply_stress(); });
+  stress_defaults_ = stress_loaded_ = stress_settings_to_json(stress_spec());
   apply_stress();
 
   setCentralWidget(central);
@@ -1139,6 +1152,7 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   });
   connect(editor_, &PlanEditor::dirty_changed, this, [this, revert](bool dirty) {
     revert->setEnabled(dirty);
+    update_stress_save();
     update_window_title();
   });
   status_ = new ElidedLabel(this);
@@ -1237,6 +1251,7 @@ void MainWindow::open(const QString& path) {
     editor_->set_encryption(false, nullptr, kdf_profile_);
     session_.open(path, std::nullopt);
     editor_->load(session_.path());
+    sync_stress_settings();
     update_security_ui();
     return;
   }
@@ -1309,6 +1324,7 @@ bool MainWindow::open_encrypted(const QString& path, SecureBuffer passphrase, QS
   editor_->set_encryption(true, &*passphrase_, kdf_profile_);
   session_.open(path, passphrase_->clone());
   editor_->load(session_.path());
+  sync_stress_settings();
   update_security_ui();
   reset_idle_timer();
   return true;
@@ -1492,6 +1508,7 @@ bool MainWindow::unlock_plan(SecureBuffer passphrase, QString* error_out) {
 
   editor_->set_encryption(true, &*passphrase_, kdf_profile_);
   editor_->load(path);
+  sync_stress_settings();
   if (locked_dirty_envelope_) {
     try {
       editor_->restore_dirty_fields_from_lock(*locked_dirty_envelope_, *passphrase_);
@@ -1980,6 +1997,7 @@ void MainWindow::finished(std::shared_ptr<const SessionResult> result) {
   result_ = std::move(result);
   busy_->hide();
   editor_->load(session_.path());  // picks up saves from other editors
+  sync_stress_settings();
   error_->hide();
   empty_->hide();
   tabs_->show();
@@ -2028,6 +2046,7 @@ void MainWindow::failed(const QString& message) {
   if (locked_) return;
   busy_->hide();
   if (!session_.path().isEmpty()) editor_->load(session_.path());
+  sync_stress_settings();
   const QString plain = friendly_error(message);
   error_->setText(result_ ? tr("The plan could not run: %1\nShowing the last results that ran.").arg(plain)
                           : tr("The plan could not run: %1").arg(plain));
@@ -2058,7 +2077,92 @@ void MainWindow::set_returns_file(const QString& path) {
   apply_stress();
 }
 
-void MainWindow::apply_stress() {
+StressSpec MainWindow::stress_spec() const {
+  const auto hundredths = [](const QDoubleSpinBox* box) {
+    return Decimal::from_units(static_cast<std::int64_t>(std::llround(box->value() * 100.0)), 4);
+  };
+  const int idx = stress_method_->currentIndex();
+  StressSpec spec;
+  spec.stock_share = Decimal::from_units(stress_stocks_->value(), 2);
+  spec.method = idx == 2   ? StressSpec::Method::Parametric
+                : idx == 1 ? StressSpec::Method::Bootstrap
+                           : StressSpec::Method::Historical;
+  spec.historical_inflation = stress_historical_inflation_->isChecked();
+  spec.fee = hundredths(stress_fee_);
+  spec.runs = stress_runs_->value();
+  spec.seed = static_cast<std::uint64_t>(stress_seed_->value());
+  spec.mean_return = hundredths(stress_mean_);
+  spec.stddev_return = hundredths(stress_stddev_);
+  return spec;
+}
+
+void MainWindow::show_stress_spec(const StressSpec& spec) {
+  const auto percent_of = [](const Decimal& d) { return std::stod(d.to_string()) * 100.0; };
+  const QSignalBlocker blocks[] = {QSignalBlocker(stress_stocks_),  QSignalBlocker(stress_fee_),
+                                   QSignalBlocker(stress_method_),  QSignalBlocker(stress_historical_inflation_),
+                                   QSignalBlocker(stress_runs_),    QSignalBlocker(stress_seed_),
+                                   QSignalBlocker(stress_mean_),    QSignalBlocker(stress_stddev_)};
+  stress_stocks_->setValue(static_cast<int>(std::lround(percent_of(spec.stock_share))));
+  stress_fee_->setValue(percent_of(spec.fee));
+  stress_method_->setCurrentIndex(spec.method == StressSpec::Method::Parametric  ? 2
+                                  : spec.method == StressSpec::Method::Bootstrap ? 1
+                                                                                 : 0);
+  stress_historical_inflation_->setChecked(spec.historical_inflation);
+  stress_runs_->setValue(spec.runs);
+  stress_seed_->setValue(static_cast<int>(spec.seed));
+  stress_mean_->setValue(percent_of(spec.mean_return));
+  stress_stddev_->setValue(percent_of(spec.stddev_return));
+}
+
+void MainWindow::sync_stress_settings() {
+  const auto saved = editor_->stress_settings();
+  if (!saved) {  // locked, or a file that can't be read
+    update_stress_save();
+    return;
+  }
+  const bool other_plan = stress_path_ != session_.path();
+  stress_path_ = session_.path();
+  if (*saved != stress_saved_ || (other_plan && !saved->is_null())) {
+    try {
+      show_stress_spec(stress_settings_from_json(saved->is_null() ? stress_defaults_ : *saved));
+      stress_saved_ = *saved;
+      stress_loaded_ = stress_settings_to_json(stress_spec());
+      if (stress_toggle_->isChecked()) {
+        apply_stress();
+      } else {
+        enable_stress_controls();
+      }
+    } catch (const std::exception&) {
+      // The plan can't run with these either, and the window says why.
+    }
+  }
+  update_stress_save();
+}
+
+void MainWindow::save_stress_settings() {
+  const nlohmann::json shown = stress_settings_to_json(stress_spec());
+  const nlohmann::json saved = shown == stress_defaults_ ? nlohmann::json(nullptr) : shown;
+  if (locked_ || !editor_->set_stress_settings(saved)) {
+    status_->setText(tr("The stress test settings weren't saved. %1").arg(editor_->message()->text()));
+    return;
+  }
+  stress_saved_ = saved;
+  stress_loaded_ = shown;
+  update_stress_save();
+}
+
+void MainWindow::update_stress_save() {
+  if (!editor_) return;  // the window is still being built
+  const bool open = !locked_ && editor_->stress_settings().has_value();
+  const bool changed = stress_settings_to_json(stress_spec()) != stress_loaded_;
+  const bool edits = editor_->is_dirty();
+  stress_save_->setEnabled(open && changed && !edits);
+  stress_save_->setText(open && !changed && !stress_saved_.is_null() ? tr("Saved with plan") : tr("Save with plan"));
+  stress_save_->setToolTip(edits ? tr("Save or revert the plan's other edits first")
+                                 : tr("Keeps these settings in the plan file, so they are here when you open it again"));
+}
+
+void MainWindow::enable_stress_controls() {
   const int idx = stress_method_->currentIndex();
   const bool bootstrap = idx == 1;
   const bool parametric = idx == 2;
@@ -2068,19 +2172,16 @@ void MainWindow::apply_stress() {
   stress_stddev_->setEnabled(parametric);
   stress_runs_->setEnabled(bootstrap || parametric);
   stress_seed_->setEnabled(bootstrap || parametric);
+}
+
+void MainWindow::apply_stress() {
+  enable_stress_controls();
+  update_stress_save();
   if (stress_toggle_->isChecked()) {
     StressOptions o;
     o.returns_file = returns_file_;
-    o.spec.stock_share = Decimal::from_units(stress_stocks_->value(), 2);
-    o.spec.method = parametric ? StressSpec::Method::Parametric
-                               : (bootstrap ? StressSpec::Method::Bootstrap : StressSpec::Method::Historical);
-    o.spec.historical_inflation = !parametric && stress_historical_inflation_->isChecked();
-    o.spec.fee = Decimal::from_units(static_cast<std::int64_t>(std::llround(stress_fee_->value() * 100.0)), 4);
-    o.spec.runs = stress_runs_->value();
-    o.spec.seed = static_cast<std::uint64_t>(stress_seed_->value());
-    o.spec.mean_return = Decimal::from_units(static_cast<std::int64_t>(std::llround(stress_mean_->value() * 10.0)), 3);
-    o.spec.stddev_return =
-        Decimal::from_units(static_cast<std::int64_t>(std::llround(stress_stddev_->value() * 10.0)), 3);
+    o.spec = stress_spec();
+    if (o.spec.method == StressSpec::Method::Parametric) o.spec.historical_inflation = false;
     session_.set_stress(std::move(o));
   } else {
     session_.set_stress(std::nullopt);
@@ -2092,22 +2193,14 @@ void MainWindow::fill_stress() {
   // Only a result run with the settings now shown; a rerun is on its way otherwise.
   const SessionStress* s = result_ && result_->stress && stress_toggle_->isChecked() ? &*result_->stress : nullptr;
   if (s) {
-    const int idx = stress_method_->currentIndex();
-    const StressSpec::Method wanted = idx == 2 ? StressSpec::Method::Parametric
-                                               : (idx == 1 ? StressSpec::Method::Bootstrap : StressSpec::Method::Historical);
+    const StressSpec wanted = stress_spec();
     const auto& spec = s->spec;
-    const Decimal mean_dec =
-        Decimal::from_units(static_cast<std::int64_t>(std::llround(stress_mean_->value() * 10.0)), 3);
-    const Decimal sd_dec =
-        Decimal::from_units(static_cast<std::int64_t>(std::llround(stress_stddev_->value() * 10.0)), 3);
-    const Decimal fee_dec =
-        Decimal::from_units(static_cast<std::int64_t>(std::llround(stress_fee_->value() * 100.0)), 4);
-    if (spec.method != wanted || spec.fee != fee_dec ||
-        (wanted != StressSpec::Method::Parametric && spec.stock_share != Decimal::from_units(stress_stocks_->value(), 2)) ||
-        (wanted != StressSpec::Method::Parametric && spec.historical_inflation != stress_historical_inflation_->isChecked()) ||
-        ((wanted == StressSpec::Method::Bootstrap || wanted == StressSpec::Method::Parametric) &&
-         (spec.runs != stress_runs_->value() || spec.seed != static_cast<std::uint64_t>(stress_seed_->value()))) ||
-        (wanted == StressSpec::Method::Parametric && (spec.mean_return != mean_dec || spec.stddev_return != sd_dec))) {
+    const bool parametric = wanted.method == StressSpec::Method::Parametric;
+    const bool drawn = parametric || wanted.method == StressSpec::Method::Bootstrap;
+    if (spec.method != wanted.method || spec.fee != wanted.fee ||
+        (!parametric && (spec.stock_share != wanted.stock_share || spec.historical_inflation != wanted.historical_inflation)) ||
+        (drawn && (spec.runs != wanted.runs || spec.seed != wanted.seed)) ||
+        (parametric && (spec.mean_return != wanted.mean_return || spec.stddev_return != wanted.stddev_return))) {
       s = nullptr;
     }
   }

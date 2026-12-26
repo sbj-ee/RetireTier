@@ -182,6 +182,7 @@ class MainWindow : public QMainWindow {
   QDoubleSpinBox* stress_fee() const { return stress_fee_; }
   QDoubleSpinBox* stress_mean() const { return stress_mean_; }
   QDoubleSpinBox* stress_stddev() const { return stress_stddev_; }
+  QPushButton* stress_save() const { return stress_save_; }
   QLabel* stress_summary() const { return stress_summary_; }
   QTabWidget* stress_chart_tabs() const { return stress_chart_tabs_; }
   FanChart* stress_fan_chart() const { return stress_fan_chart_; }
@@ -249,6 +250,14 @@ class MainWindow : public QMainWindow {
   void fill_search();
   void fill_stress();
   void apply_stress();
+  StressSpec stress_spec() const;  // the settings as shown
+  void show_stress_spec(const StressSpec& spec);
+  void enable_stress_controls();
+  // The plan's saved settings into the controls, when they are new to the
+  // window; otherwise what the user has set stays.
+  void sync_stress_settings();
+  void save_stress_settings();
+  void update_stress_save();
   const std::vector<PlanResult>& shown_results() const;
 
   bool fitted_once_ = false;
@@ -310,6 +319,11 @@ class MainWindow : public QMainWindow {
   QDoubleSpinBox* stress_fee_ = nullptr;
   QDoubleSpinBox* stress_mean_ = nullptr;
   QDoubleSpinBox* stress_stddev_ = nullptr;
+  QPushButton* stress_save_ = nullptr;
+  nlohmann::json stress_defaults_;  // as the controls start
+  nlohmann::json stress_loaded_;    // as the controls stood when last saved or loaded
+  nlohmann::json stress_saved_;     // the open plan's `stress_test`; null for none
+  QString stress_path_;             // the plan it came from
   QLabel* stress_summary_ = nullptr;
   QTabWidget* stress_chart_tabs_ = nullptr;
   FanChart* stress_fan_chart_ = nullptr;

@@ -12,6 +12,7 @@
 #include "retiretier/int128.hpp"
 #include "retiretier/medicare.hpp"
 #include "retiretier/ss_benefits.hpp"
+#include "retiretier/stress.hpp"
 
 namespace retiretier {
 namespace {
@@ -4050,8 +4051,10 @@ Plan plan_from_json(const json& doc) {
               "cash_balance", "cash_return", "cash_buckets", "ending_traditional_tax_rate", "brokerage",
               "brokerage_buckets", "withdrawal_order", "ending_capital_gains_tax_rate", "heir_marginal_rate", "estate", "capital_loss_carryover",
               "health_premium_growth", "withdrawal_limits", "inflation", "inflation_by_year", "wisconsin_credits", "deductions",
-              "ssa44_override_years", "mortgages", "life_events"},
+              "ssa44_override_years", "mortgages", "life_events", "stress_test"},
              "plan");
+  // Checked here so a mistake shows; the plan itself doesn't use it.
+  if (doc.contains("stress_test")) (void)stress_settings_from_json(doc.at("stress_test"));
   Plan p;
   p.start_year = doc.at("start_year").get<int>();
   p.end_year = doc.at("end_year").get<int>();
@@ -4725,6 +4728,9 @@ std::vector<NamedPlan> plans_from_json(const json& doc) {
     if (v.contains("description") && !v.at("description").is_string()) {
       throw std::invalid_argument("variant \"" + name + "\": description: expected text");
     }
+    if (v.contains("patch") && v.at("patch").is_object() && v.at("patch").contains("stress_test")) {
+      throw std::invalid_argument("variant \"" + name + "\": stress_test is for the whole file, not one variant");
+    }
     json variant = base;
     variant.merge_patch(v.value("patch", json::object()));
     try {
@@ -4754,9 +4760,9 @@ json with_variant_as_base(const json& doc, std::size_t index) {
     throw std::invalid_argument("there is no such variant");
   }
   const json& variants = doc.at("variants");
-  // What a plan says, without what only names it.
+  // What a plan says, without what only names it or belongs to the whole file.
   const auto bare = [](json plan) {
-    for (const char* key : {"name", "description", "variants"}) plan.erase(key);
+    for (const char* key : {"name", "description", "variants", "stress_test"}) plan.erase(key);
     return plan;
   };
   const json old_base = bare(doc);
@@ -4774,6 +4780,7 @@ json with_variant_as_base(const json& doc, std::size_t index) {
   const json new_base = full(chosen);
   json out = new_base;
   label(out, chosen, chosen.at("name").get<std::string>());
+  if (doc.contains("stress_test")) out["stress_test"] = doc.at("stress_test");
   out["variants"] = json::array();
   for (std::size_t i = 0; i < variants.size(); ++i) {
     const json& from = i == index ? doc : variants.at(i);

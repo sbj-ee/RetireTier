@@ -3194,10 +3194,34 @@ QString PlanEditor::add_named_variant(const QString& name, const std::function<j
   }
 }
 
+std::optional<json> PlanEditor::stress_settings() const {
+  if (!text_ || !text_->value().is_object()) return std::nullopt;
+  const auto it = text_->value().find("stress_test");
+  return it == text_->value().end() ? json(nullptr) : *it;
+}
+
+bool PlanEditor::set_stress_settings(const json& settings) {
+  if (!text_ || is_dirty()) return false;
+  const JsonPath path = {std::string("stress_test")};
+  JsonText next = *text_;
+  try {
+    if (!settings.is_null()) {
+      next.set(path, settings);
+    } else if (next.find(path)) {
+      next.remove(path);
+    }
+  } catch (const std::exception& e) {
+    show_message(tr("Not saved: %1").arg(QString::fromUtf8(e.what())), true);
+    return false;
+  }
+  return commit_doc(std::move(next), tr("Saved the stress test settings."));
+}
+
 QByteArray PlanEditor::base_fingerprint() const {
   if (!text_ || !text_->value().is_object()) return {};
   json base = text_->value();
   base.erase("variants");
+  base.erase("stress_test");  // changes no figures
   return QCryptographicHash::hash(QByteArray::fromStdString(base.dump()), QCryptographicHash::Sha256);
 }
 

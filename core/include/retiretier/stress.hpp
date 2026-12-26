@@ -84,6 +84,14 @@ struct StressSpec {
   unsigned threads = 0;    // 0: one per hardware thread
 };
 
+// The plan file's `stress_test`: the settings a stress test starts with. They
+// are the desktop app's to use, and change no plan's figures. Fields not given
+// get the app's defaults: 60% stocks and otherwise a StressSpec's. Inflation and
+// threads aren't settings of the plan. Throws std::invalid_argument for an
+// unknown field or a value out of range.
+StressSpec stress_settings_from_json(const nlohmann::json& settings);
+nlohmann::json stress_settings_to_json(const StressSpec& spec);
+
 // The history years one run uses, in order, one per plan year (for Parametric
 // runs, `years` is empty and `label` is "#1", "#2", ...).
 struct ReturnSequence {

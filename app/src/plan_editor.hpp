@@ -163,6 +163,12 @@ class PlanEditor : public QWidget {
   bool edit_variant_field(int index, const QString& patch_key, const QString& text);
   QString variant_field_text(int index, const QString& patch_key) const;
 
+  // The file's stress test settings (`stress_test`): null when it has none,
+  // nullopt when no plan is loaded.
+  std::optional<nlohmann::json> stress_settings() const;
+  // Saves them, or removes them for null. Not while other edits are unsaved.
+  bool set_stress_settings(const nlohmann::json& settings);
+
   bool can_undo() const { return !undo_.empty(); }
   bool can_redo() const { return !redo_.empty(); }
   // Pre-existing mortgages (mortgages) helpers.

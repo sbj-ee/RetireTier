@@ -50,6 +50,7 @@ coverage before Medicare and the premium tax credit).
 | `estate` | What the estate holds beyond the plan's accounts, its deductions and lifetime taxable gifts, for the federal estate tax (below). |
 | `mortgages` | Optional array of fixed-rate mortgages already owed on December 31 before `start_year` (below). Needs `spending`. |
 | `life_events` | Optional array of real estate and big one-off life events by year: home purchases, home sales, mortgage payoffs, one-off expenses and inflows, and cash moved to brokerage (below). Needs `spending`. |
+| `stress_test` | The desktop app's stress test settings for this file ([below](#stress-test-settings)). They change no plan's figures. |
 | `name`, `variants` | For `compare`: the base plan's name, and `[{"name": ..., "patch": {...}}]`, each with an optional `"description"` (your own note, like the plan's). Each variant is the base with the patch applied as a JSON merge patch (RFC 7386): objects merge, `null` removes a field. |
 
 Each person:
@@ -301,6 +302,21 @@ year in start-year dollars (to the cent), which is a quick check.
 
 With `inflation_by_year`, each year's own inflation is taken out in place
 of `inflation` for the years it lists.
+
+### Stress test settings
+
+`stress_test` holds what the desktop app's Stress test tab starts with when
+the plan is opened. **Save with plan** on that tab writes it. The command line
+doesn't use it, and a variant can't have its own. Every field is optional:
+
+| Field | Meaning |
+|---|---|
+| `stocks` | The share in stocks, `"0"` to `"1"`. Default `"0.6"`. The app shows whole percents. |
+| `fees` | Yearly fees as a share of the balance, `"0"` to `"0.1"`. Default `"0"`. |
+| `method` | `historical` (default), `bootstrap` or `parametric`. |
+| `historical_inflation` | `true` or `false` (default). |
+| `runs`, `seed` | For `bootstrap` and `parametric`: 10 to 100000 runs (default 1000), and a seed from 1 (the default). |
+| `mean_return`, `volatility` | For `parametric`: `"-0.2"` to `"0.3"` (default `"0.07"`) and `"0"` to `"0.6"` (default `"0.12"`). |
 
 ### Inflation by year
 

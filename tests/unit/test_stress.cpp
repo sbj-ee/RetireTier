@@ -630,3 +630,65 @@ TEST_CASE("stress: guardrails compare with the accounts' own returns under histo
   CHECK(r.spending_cuts == 0);
   CHECK(r.spending_raises == 0);
 }
+
+TEST_CASE("stress settings: read from a plan file and written back", "[stress][settings]") {
+  const auto defaults = stress_settings_from_json(nlohmann::json::object());
+  CHECK(defaults.stock_share == dec("0.6"));
+  CHECK(defaults.fee.is_zero());
+  CHECK(defaults.method == StressSpec::Method::Historical);
+  CHECK(defaults.runs == 1000);
+
+  const auto doc = nlohmann::json::parse(R"({"stocks": "0.45", "fees": "0.0075", "method": "parametric",
+    "historical_inflation": true, "runs": 250, "seed": 9, "mean_return": "0.065", "volatility": "0.1"})");
+  const auto spec = stress_settings_from_json(doc);
+  CHECK(spec.stock_share == dec("0.45"));
+  CHECK(spec.fee == dec("0.0075"));
+  CHECK(spec.method == StressSpec::Method::Parametric);
+  CHECK(spec.historical_inflation);
+  CHECK(spec.runs == 250);
+  CHECK(spec.seed == 9);
+  CHECK(spec.mean_return == dec("0.065"));
+  CHECK(spec.stddev_return == dec("0.1"));
+  CHECK(stress_settings_to_json(spec) == doc);
+
+  auto padded = defaults;
+  padded.stock_share = dec("0.70");
+  padded.mean_return = dec("0.0700");
+  padded.fee = dec("0.0000");
+  const auto written = stress_settings_to_json(padded);
+  CHECK(written["stocks"] == "0.7");
+  CHECK(written["mean_return"] == "0.07");
+  CHECK(written["fees"] == "0");
+}
+
+TEST_CASE("stress settings: mistakes are refused by name", "[stress][settings]") {
+  for (const char* bad : {R"({"stocks": "1.01"})", R"({"stocks": 0.6})", R"({"fees": "0.11"})", R"({"fees": "-0.01"})",
+                          R"({"method": "random"})", R"({"method": 1})", R"({"historical_inflation": "yes"})",
+                          R"({"runs": 9})", R"({"runs": 100001})", R"({"runs": 20.5})", R"({"seed": 0})",
+                          R"({"seed": 18446744073709551615})", R"({"mean_return": "0.31"})", R"({"volatility": "-0.1"})",
+                          R"({"fee": "0.01"})", R"([])"}) {
+    CAPTURE(bad);
+    auto doc = plan_doc();
+    doc["stress_test"] = nlohmann::json::parse(bad);
+    CHECK_THROWS_WITH(plans_from_json(doc), ContainsSubstring("stress_test"));
+  }
+}
+
+TEST_CASE("stress settings: belong to the file and change no figures", "[stress][settings]") {
+  auto doc = plan_doc();
+  doc["variants"] = nlohmann::json::parse(R"([{"name": "less", "patch": {"spending": "30000"}}])");
+  const auto before = plans_from_json(doc);
+  doc["stress_test"] = {{"stocks", "0.4"}, {"fees", "0.01"}};
+  const auto after = plans_from_json(doc);
+  for (std::size_t i = 0; i < before.size(); ++i) {
+    CHECK(run_plan(before[i].plan, test::rules_dir()).ending_after_tax ==
+          run_plan(after[i].plan, test::rules_dir()).ending_after_tax);
+  }
+  // They stay with the file when a variant becomes the base plan.
+  const auto swapped = with_variant_as_base(doc, 0);
+  CHECK(swapped["stress_test"] == doc["stress_test"]);
+  CHECK_FALSE(swapped["variants"][0]["patch"].contains("stress_test"));
+  // One variant can't have its own.
+  doc["variants"][0]["patch"]["stress_test"] = {{"stocks", "0.4"}};
+  CHECK_THROWS_WITH(plans_from_json(doc), ContainsSubstring("whole file"));
+}

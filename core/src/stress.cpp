@@ -44,6 +44,12 @@ i128 nominal_nano(i128 real, const Decimal& inflation) {
   return detail::round_div((kNano + real) * (kNano + to_nano(inflation)), kNano) - kNano;
 }
 
+const char* method_name(StressSpec::Method m) {
+  return m == StressSpec::Method::Parametric ? "parametric"
+         : m == StressSpec::Method::Bootstrap ? "bootstrap"
+                                              : "historical";
+}
+
 // What a return leaves after a yearly fee: (1 + r) x (1 - fee) - 1, in nano units.
 i128 after_fee(i128 r, const Decimal& fee) {
   if (fee.is_zero()) return r;
@@ -328,6 +334,83 @@ StressResult execute_stress_runs(const std::vector<NamedPlan>& plans, std::vecto
 }
 
 }  // namespace
+
+StressSpec stress_settings_from_json(const nlohmann::json& settings) {
+  if (!settings.is_object()) throw std::invalid_argument("stress_test: expected an object");
+  StressSpec spec;
+  spec.stock_share = Decimal::parse("0.6");
+  for (const auto& [key, value] : settings.items()) {
+    const std::string at = "stress_test." + key;
+    const auto rate = [&](const char* low, const char* high) {
+      if (!value.is_string()) throw std::invalid_argument(at + ": rates are strings, e.g. \"0.05\"");
+      Decimal d;
+      try {
+        d = Decimal::parse(value.get<std::string>());
+      } catch (const std::exception& e) {
+        throw std::invalid_argument(at + ": " + e.what());
+      }
+      if (d < Decimal::parse(low) || Decimal::parse(high) < d) {
+        throw std::invalid_argument(at + ": must be from " + low + " to " + high);
+      }
+      return d;
+    };
+    const auto whole = [&](std::int64_t low, std::int64_t high) {
+      const bool fits = value.is_number_integer() &&
+                        !(value.is_number_unsigned() && value.get<std::uint64_t>() > static_cast<std::uint64_t>(high));
+      if (!fits || value.get<std::int64_t>() < low || value.get<std::int64_t>() > high) {
+        throw std::invalid_argument(at + ": must be a whole number from " + std::to_string(low) + " to " +
+                                    std::to_string(high));
+      }
+      return value.get<std::int64_t>();
+    };
+    if (key == "stocks") {
+      spec.stock_share = rate("0", "1");
+    } else if (key == "fees") {
+      spec.fee = rate("0", "0.1");
+    } else if (key == "method") {
+      const std::string name = value.is_string() ? value.get<std::string>() : std::string();
+      bool known = false;
+      for (const auto m : {StressSpec::Method::Historical, StressSpec::Method::Bootstrap, StressSpec::Method::Parametric}) {
+        if (name != method_name(m)) continue;
+        spec.method = m;
+        known = true;
+      }
+      if (!known) throw std::invalid_argument(at + ": must be historical, bootstrap or parametric");
+    } else if (key == "historical_inflation") {
+      if (!value.is_boolean()) throw std::invalid_argument(at + ": true or false");
+      spec.historical_inflation = value.get<bool>();
+    } else if (key == "runs") {
+      spec.runs = static_cast<int>(whole(10, 100000));
+    } else if (key == "seed") {
+      spec.seed = static_cast<std::uint64_t>(whole(1, std::numeric_limits<std::int32_t>::max()));
+    } else if (key == "mean_return") {
+      spec.mean_return = rate("-0.2", "0.3");
+    } else if (key == "volatility") {
+      spec.stddev_return = rate("0", "0.6");
+    } else {
+      throw std::invalid_argument("stress_test: unknown field \"" + key + "\"");
+    }
+  }
+  return spec;
+}
+
+nlohmann::json stress_settings_to_json(const StressSpec& spec) {
+  const auto rate = [](const Decimal& d) {  // "0.07", not "0.0700"
+    std::string text = d.to_string();
+    if (text.find('.') == std::string::npos) return text;
+    text.erase(text.find_last_not_of('0') + 1);
+    if (text.back() == '.') text.pop_back();
+    return text;
+  };
+  return {{"stocks", rate(spec.stock_share)},
+          {"fees", rate(spec.fee)},
+          {"method", method_name(spec.method)},
+          {"historical_inflation", spec.historical_inflation},
+          {"runs", spec.runs},
+          {"seed", spec.seed},
+          {"mean_return", rate(spec.mean_return)},
+          {"volatility", rate(spec.stddev_return)}};
+}
 
 ReturnHistory return_history_from_json(const nlohmann::json& doc) {
   ReturnHistory h;
