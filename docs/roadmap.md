@@ -1,6 +1,6 @@
 # Roadmap
 
-What is left to do, as of 2026-12-25 (v0.29.0). Each "not modeled" item comes
+What is left to do, as of 2026-12-25 (v0.30.0). Each "not modeled" item comes
 from the doc named with it, which says more. Tick an item off here when its
 change merges, and remove the matching line from that doc.
 
