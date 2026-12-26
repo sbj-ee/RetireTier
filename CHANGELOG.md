@@ -8,11 +8,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- **Claiming ages (desktop app).** A new tab compares every choice of Social Security ages still open in the base plan, as grids. For a survivor, one grid sets the age they claim their own benefit against the age they start the survivor benefit. Another compares both people's claiming ages.
-- **Save a claiming choice as a variant (desktop app).** On the Claiming ages tab, choose a box and **Save as a variant** to see it year by year next to your plan. Your plan itself doesn't change, and the variant keeps its own copy of the people.
 - **Compare plans from different files (desktop app).** **File > Compare Plans…**, or **Compare…** in My Plans, shows two or more plans side by side: what each leaves over the years they share, what each assumes, and what keeps them from being like for like. Encrypted plans can be compared too.
 - **Compare plan files on the command line.** `retiretier-cli compare` takes two plan files or more, with `--variants` for their variants, and shows the same comparison. What it prints for one file hasn't changed.
 - **Fees in the stress test.** Set the yearly fees your funds and adviser charge with **Fees** on the desktop app's Stress test tab, or `--fees 0.005` for 0.5% on the command line (`stress`, `monte-carlo`, `report`, and `best` with `--returns`). They come out of every return except cash's. The default is no fee, so results don't change until you set one.
+
+## [0.31.0] - 2026-12-25
+
+### Added
+
+- **Claiming ages (desktop app).** A new tab compares every choice of Social Security ages still open in the base plan, as grids. For a survivor, one grid sets the age they claim their own benefit against the age they start the survivor benefit. Another compares both people's claiming ages.
+- **Save a claiming choice as a variant (desktop app).** On the Claiming ages tab, choose a box and **Save as a variant** to see it year by year next to your plan. Your plan itself doesn't change, and the variant keeps its own copy of the people.
 
 ## [0.30.0] - 2026-12-25
 
