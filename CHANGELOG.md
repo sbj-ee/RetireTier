@@ -8,11 +8,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- **User guide and glossary (desktop app).** **Help > User Guide** (F1) and **Help > Glossary** open help that is built into the app and works offline, with a search box.
-- **Already widowed.** A plan for one person can have the record of a spouse who died before it starts (`late_spouse`: birth and death dates, PIA, and claiming age), and pays a survivor benefit from `survivor_benefit_age`. Take it before or after your own benefit. In Edit Plan it is on the People tab, under More options.
 - **Find my best plan.** Searches Social Security ages, a survivor benefit's start, Roth conversions and withdrawals together, and says in plain words what the best plan found does, how much more it leaves than yours, which part matters most, and how it holds up over other lifetimes and in past markets. In the desktop app it is on the toolbar and can save the result as a variant; on the command line it is `retiretier-cli best`. See docs/best-plan.md.
 - **A summary for your accountant**, from Find my best plan: what to do each year, how it compares with your plan, what it assumes and what to ask, to print or save as a PDF.
 - **Survivor ages in the claiming comparison.** For a plan with a survivor, `retiretier-cli claiming` and the HTML report's claiming section add a grid of their own claiming age against the age they start the survivor benefit. `--survivor-ages` chooses the ages.
+
+## [0.29.0] - 2026-12-25
+
+### Added
+
+- **User guide and glossary (desktop app).** **Help > User Guide** (F1) and **Help > Glossary** open help that is built into the app and works offline, with a search box.
+- **Already widowed.** A plan for one person can have the record of a spouse who died before it starts (`late_spouse`: birth and death dates, PIA, and claiming age), and pays a survivor benefit from `survivor_benefit_age`. Take it before or after your own benefit. In Edit Plan it is on the People tab, under More options. RetireTier 0.28.0 and earlier can't open a plan with a late spouse.
 
 ### Changed
 
@@ -23,7 +28,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
-- **The earnings test counts a survivor benefit taken before one's own.** Wages before full retirement age withheld nothing from it, so plans with `social_security_pia` where a survivor worked while receiving one showed too much Social Security. Months withheld now raise the survivor benefit at 62 and at survivor full retirement age.
+- **The earnings test counts a survivor benefit taken before one's own.** Wages before full retirement age withheld nothing from it, so plans with `social_security_pia` where a survivor worked while receiving one showed too much Social Security. Months withheld now raise the survivor benefit at 62 and at survivor full retirement age. This was the known issue in 0.28.0.
 - A plan's notes no longer say one's own Social Security starts when a larger survivor benefit is still what is paid.
 
 ## [0.28.0] - 2026-12-25
