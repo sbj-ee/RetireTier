@@ -28,7 +28,11 @@ prices. Use today's prices to compare years.
 
 **Edit Plan…** has the rest: pensions, wages, a brokerage account, Medicare
 and Marketplace insurance, deductions, a house sale. Fields you leave empty
-are not used.
+are not used. **More options** at the end of a section shows the less common
+ones.
+
+If you are already widowed, add your late spouse's record there, on the
+**People** tab, to plan a survivor benefit.
 
 ## 4. Compare ideas
 
