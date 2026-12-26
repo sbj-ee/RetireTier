@@ -6,6 +6,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-25
+
 ### Added
 
 - **Claiming ages (desktop app).** A new tab compares every choice of Social Security ages still open in the base plan, as grids. For a survivor, one grid sets the age they claim their own benefit against the age they start the survivor benefit. Another compares both people's claiming ages.
