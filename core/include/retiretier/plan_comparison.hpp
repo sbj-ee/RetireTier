@@ -22,6 +22,7 @@ struct ComparedPlan {
 struct ComparisonRow {
   std::string label;
   std::vector<std::string> cells;  // per plan
+  std::vector<Money> amounts;      // the same, for a row of money
   bool differs = false;            // between any two plans
 };
 
@@ -43,5 +44,8 @@ struct PlanComparison {
 // Two or more plans. Throws std::invalid_argument when they have no year in
 // common.
 PlanComparison compare_plans(const std::vector<ComparedPlan>& plans);
+
+// Which plan is ahead and by how much, in a sentence.
+std::string comparison_summary(const std::vector<ComparedPlan>& plans, const PlanComparison& comparison);
 
 }  // namespace retiretier

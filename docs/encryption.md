@@ -80,6 +80,11 @@ retiretier-cli decrypt plan.rtplan -o plan.json --passphrase-file /path/to/new.t
 All plan-reading subcommands (`plan`, `compare`, `stress`, `claiming`, `search`,
 and `report`) accept `--passphrase-file` and `--passphrase-env`.
 
+`compare` with two plan files or more uses the same passphrase file or variable
+for every encrypted one. If their passphrases differ, give one per line, in the
+files' order, with `--passphrase-file -`, use `--use-keychain`, or type each one
+at its prompt.
+
 ## Desktop App
 
 - **Open encrypted plans:** `File > Open plan…` accepts both `.rtplan` and

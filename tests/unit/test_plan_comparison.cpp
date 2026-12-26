@@ -61,6 +61,8 @@ TEST_CASE("plan comparison: one choice apart", "[plan_comparison]") {
   CHECK(c.left[*c.best] == std::max(c.left[0], c.left[1]));
   for (const auto& r : c.inputs) CHECK(r.differs == (r.label == "Social Security from"));
   CHECK(find(c.inputs, "Social Security from").cells == std::vector<std::string>{"at 67", "at 70"});
+  const std::size_t b = *c.best;
+  CHECK(comparison_summary(plans, c).starts_with(plans[b].label + " leaves the most at the end of 2032: $"));
   // The same plan twice: no best.
   CHECK_FALSE(compare_plans({plans[0], plans[0]}).best);
 }
@@ -94,11 +96,28 @@ TEST_CASE("plan comparison: only the years they share", "[plan_comparison]") {
   CHECK_THROWS(compare_plans({a}));
 }
 
+TEST_CASE("plan comparison: covering the spending comes first", "[plan_comparison]") {
+  auto poor = one();
+  poor["people"][0]["traditional_balance"] = "20000";
+  poor["people"][0]["roth_balance"] = "0";
+  auto poorer = poor;
+  poorer["cash_balance"] = "20000";
+  const std::vector<ComparedPlan> plans{ran("poorer", poorer), ran("a", one()), ran("poor", poor)};
+  const auto c = compare_plans(plans);
+  REQUIRE(c.unfunded[0] > c.unfunded[2]);
+  REQUIRE(c.unfunded[2] > Money{});
+  REQUIRE(c.best);
+  CHECK(*c.best == 1);
+  CHECK_THAT(comparison_summary(plans, c), ContainsSubstring("a covers $"));
+  CHECK_THAT(comparison_summary(plans, c), ContainsSubstring("more of its spending than poor, the next best."));
+}
+
 TEST_CASE("plan comparison: says when it isn't like for like", "[plan_comparison]") {
   auto other = one();
   other["spending"] = "30000";
   auto c = compare_plans({ran("a", one()), ran("b", other)});
   CHECK_FALSE(c.best);  // more left, but less spent
+  CHECK(comparison_summary({ran("a", one()), ran("b", other)}, c) == "No plan is clearly ahead.");
   CHECK_THAT(all(c.cautions), ContainsSubstring("spend different amounts"));
 
   other = one();

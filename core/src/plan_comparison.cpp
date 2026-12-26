@@ -76,6 +76,11 @@ std::string spending_text(const Plan& plan) {
   return out;
 }
 
+// Covers more of the spending, or as much and leaves more.
+bool is_ahead(const PlanComparison& c, std::size_t a, std::size_t b) {
+  return c.unfunded[a] != c.unfunded[b] ? c.unfunded[a] < c.unfunded[b] : c.left[a] > c.left[b];
+}
+
 template <typename Get>
 bool all_same(const std::vector<ComparedPlan>& plans, Get get) {
   return std::all_of(plans.begin(), plans.end(), [&](const ComparedPlan& p) { return get(p) == get(plans.front()); });
@@ -130,7 +135,7 @@ PlanComparison compare_plans(const std::vector<ComparedPlan>& plans) {
   }
 
   const auto row = [&](std::vector<ComparisonRow>& rows, std::string label, std::vector<std::string> cells) {
-    ComparisonRow r{std::move(label), std::move(cells), false};
+    ComparisonRow r{std::move(label), std::move(cells), {}, false};
     r.differs = std::any_of(r.cells.begin(), r.cells.end(), [&](const std::string& c) { return c != r.cells.front(); });
     rows.push_back(std::move(r));
   };
@@ -138,6 +143,7 @@ PlanComparison compare_plans(const std::vector<ComparedPlan>& plans) {
     std::vector<std::string> cells;
     for (Money m : amounts) cells.push_back(dollar_text(m));
     row(out.results, std::move(label), std::move(cells));
+    out.results.back().amounts = amounts;
   };
   const std::string first = std::to_string(out.first_year), last = std::to_string(out.last_year);
   money_row("Left at the end of " + last + (out.after_tax ? ", after tax" : ""), out.left);
@@ -184,7 +190,9 @@ PlanComparison compare_plans(const std::vector<ComparedPlan>& plans) {
   });
 
   // Not like for like.
-  const bool same_spending = std::all_of(spending.begin(), spending.end(), [&](Money m) { return m == spending.front(); });
+  // Growing and taking out inflation rounds each year: a dollar a year is the same.
+  const auto [least, most] = std::minmax_element(spending.begin(), spending.end());
+  const bool same_spending = *most - *least <= Money::dollars(out.last_year - out.first_year + 1);
   if (!all_same(plans, [](const ComparedPlan& p) { return p.plan.start_year; }) ||
       !all_same(plans, [](const ComparedPlan& p) { return p.plan.end_year; })) {
     out.cautions.push_back("The plans cover different years. The results are for " +
@@ -210,9 +218,7 @@ PlanComparison compare_plans(const std::vector<ComparedPlan>& plans) {
   }
 
   if (same_spending) {
-    const auto ahead = [&](std::size_t a, std::size_t b) {
-      return out.unfunded[a] != out.unfunded[b] ? out.unfunded[a] < out.unfunded[b] : out.left[a] > out.left[b];
-    };
+    const auto ahead = [&](std::size_t a, std::size_t b) { return is_ahead(out, a, b); };
     std::size_t top = 0;
     for (std::size_t i = 1; i < plans.size(); ++i) {
       if (ahead(i, top)) top = i;
@@ -222,6 +228,21 @@ PlanComparison compare_plans(const std::vector<ComparedPlan>& plans) {
     if (alone) out.best = top;
   }
   return out;
+}
+
+std::string comparison_summary(const std::vector<ComparedPlan>& plans, const PlanComparison& c) {
+  if (!c.best) return "No plan is clearly ahead.";
+  const std::size_t best = *c.best;
+  std::size_t second = best == 0 ? 1 : 0;
+  for (std::size_t i = 0; i < plans.size(); ++i) {
+    if (i != best && is_ahead(c, i, second)) second = i;
+  }
+  const std::string next = plans.at(second).label + (plans.size() > 2 ? ", the next best." : ".");
+  if (c.unfunded[best] < c.unfunded[second]) {
+    return plans.at(best).label + " covers " + dollar_text(c.unfunded[second] - c.unfunded[best]) + " more of its spending than " + next;
+  }
+  return plans.at(best).label + " leaves the most at the end of " + std::to_string(c.last_year) + ": " +
+         dollar_text(c.left[best] - c.left[second]) + " more than " + next;
 }
 
 }  // namespace retiretier

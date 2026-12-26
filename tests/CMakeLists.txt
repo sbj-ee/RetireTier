@@ -152,6 +152,17 @@ if(RETIRETIER_BUILD_CLI)
     ${PROJECT_SOURCE_DIR}/docs/example-compare.json)
   set_tests_properties(cli:compare PROPERTIES PASS_REGULAR_EXPRESSION
     "no conversions +64375 .*fill 12% bracket +129822 .*fill 22% bracket +273896")
+  # Two files: over the years they share.
+  add_test(NAME cli:compare-files COMMAND retiretier-cli compare ${PROJECT_SOURCE_DIR}/rules
+    ${PROJECT_SOURCE_DIR}/docs/example-compare.json ${PROJECT_SOURCE_DIR}/docs/example-brokerage.json --variants)
+  set_tests_properties(cli:compare-files PROPERTIES PASS_REGULAR_EXPRESSION
+    "compare [0-9]+ plans, 2026-2035.*example-compare: fill 12% bracket.*Left at the end of 2035, after tax.*what differs.*the same in every plan")
+  add_test(NAME cli:compare-files-json COMMAND retiretier-cli compare ${PROJECT_SOURCE_DIR}/rules
+    ${PROJECT_SOURCE_DIR}/docs/example-compare.json --json ${PROJECT_SOURCE_DIR}/docs/example-brokerage.json)
+  set_tests_properties(cli:compare-files-json PROPERTIES PASS_REGULAR_EXPRESSION "\"plans\": \\[[ \n]*\"example-compare\",[ \n]*\"example-brokerage\"")
+  add_test(NAME cli:compare-files-real COMMAND retiretier-cli compare ${PROJECT_SOURCE_DIR}/rules
+    ${PROJECT_SOURCE_DIR}/docs/example-compare.json ${PROJECT_SOURCE_DIR}/docs/example-brokerage.json --real)
+  set_tests_properties(cli:compare-files-real PROPERTIES WILL_FAIL TRUE)
   add_test(NAME cli:compare-brokerage COMMAND retiretier-cli compare ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/docs/example-brokerage.json)
   set_tests_properties(cli:compare-brokerage PROPERTIES PASS_REGULAR_EXPRESSION
