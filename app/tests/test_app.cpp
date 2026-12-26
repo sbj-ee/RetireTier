@@ -1702,6 +1702,79 @@ class AppTest : public QObject {
     QCOMPARE(w.result()->stress->summary.at(0).p50.cents(), direct.at(0).p50.cents());
   }
 
+  void stress_settings_are_saved_with_the_plan() {
+    QTemporaryDir dir;
+    const QString first = dir.filePath(QStringLiteral("a.json")), second = dir.filePath(QStringLiteral("b.json"));
+    auto doc = read(kSource + QStringLiteral("/docs/example-compare.json"));
+    write(first, doc);
+    doc["stress_test"] = {{"stocks", "0.35"}, {"method", "bootstrap"}, {"runs", 60}};
+    write(second, doc);
+    {
+      MainWindow w(kRules);
+      QSignalSpy done(&w.session(), &PlanSession::finished);
+      QVERIFY(!w.stress_save()->isEnabled());
+      w.open(first);
+      QVERIFY(done.wait(20000));
+      QVERIFY(!w.stress_save()->isEnabled());  // nothing to save yet
+      const QByteArray base = w.editor()->base_fingerprint();
+      w.stress_fee()->setValue(0.65);
+      w.stress_stocks()->setValue(70);
+      QVERIFY(w.stress_save()->isEnabled());
+      QVERIFY(!read(first).contains("stress_test"));  // only when asked
+      w.stress_save()->click();
+      QVERIFY(!w.stress_save()->isEnabled());
+      QCOMPARE(w.stress_save()->text(), QStringLiteral("Saved with plan"));
+      const auto saved = stress_settings_from_json(read(first)["stress_test"]);
+      QVERIFY(saved.fee == Decimal::parse("0.0065") && saved.stock_share == Decimal::parse("0.7"));
+      QCOMPARE(w.editor()->base_fingerprint(), base);  // the best plan found still stands
+      QVERIFY(done.wait(20000));
+      QCOMPARE(w.stress_fee()->value(), 0.65);
+
+      // A change not saved survives another run of the same plan.
+      w.stress_fee()->setValue(0.9);
+      QVERIFY(w.editor()->edit(QStringLiteral("spending"), QStringLiteral("61000")));
+      QVERIFY(done.wait(20000));
+      QCOMPARE(w.stress_fee()->value(), 0.9);
+      QVERIFY(w.stress_save()->isEnabled());
+
+      // Another plan brings its own, and doesn't inherit these.
+      w.open(second);
+      QVERIFY(done.wait(20000));
+      QCOMPARE(w.stress_stocks()->value(), 35);
+      QCOMPARE(w.stress_fee()->value(), 0.0);
+      QCOMPARE(w.stress_method()->currentIndex(), 1);
+      QCOMPARE(w.stress_runs()->value(), 60);
+      QVERIFY(w.stress_runs()->isEnabled());
+
+      // Back to the defaults and saved: the file no longer has any.
+      w.stress_stocks()->setValue(60);
+      w.stress_method()->setCurrentIndex(0);
+      w.stress_runs()->setValue(1000);
+      w.stress_save()->click();
+      QVERIFY(!read(second).contains("stress_test"));
+      QVERIFY(!w.stress_save()->isEnabled());
+      w.editor()->undo();
+      QVERIFY(done.wait(20000));
+      QTRY_COMPARE(w.stress_stocks()->value(), 35);
+    }
+    // In a new window, and run with them.
+    MainWindow w(kRules);
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    w.open(first);
+    QVERIFY(done.wait(20000));
+    QCOMPARE(w.stress_fee()->value(), 0.65);
+    QCOMPARE(w.stress_stocks()->value(), 70);
+    w.stress_toggle()->setChecked(true);
+    QTRY_VERIFY_WITH_TIMEOUT(w.result()->stress, 60000);
+    QVERIFY(w.result()->stress->spec.fee == Decimal::parse("0.0065"));
+    QVERIFY(w.stress_summary()->text().contains(QStringLiteral("Fees of 0.65% a year")));
+    // With the test on, opening another plan runs it with that plan's settings.
+    w.open(second);
+    QTRY_VERIFY_WITH_TIMEOUT(w.result() && w.result()->path.endsWith(QStringLiteral("b.json")) && w.result()->stress &&
+                                 w.result()->stress->result.sequences.size() == 60, 60000);
+    QVERIFY(w.stress_model().rowCount() > 0);
+  }
+
   void stress_with_historical_inflation() {
     QTemporaryDir dir;
     const QString path = dir.filePath(QStringLiteral("plan.json"));

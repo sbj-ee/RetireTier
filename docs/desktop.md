@@ -197,7 +197,10 @@ The status bar shows the folder in use.
   adds how often each plan was funded (hover it for the runs that fell
   short), the median lifetime tax, the worst run and how often each plan ends
   above the base plan on the same returns. It runs again on each save until
-  you turn that off. The market history comes from `data/returns/us-annual.json`, found
+  you turn that off. **Save with plan** keeps the settings in the plan file
+  ([`stress_test`](plan-format.md#stress-test-settings)), so they are there
+  when you open it again; until then a change lasts only while the window is
+  open. The market history comes from `data/returns/us-annual.json`, found
   like the rules: `$RETIRETIER_RETURNS`, then `data/returns/us-annual.json`
   or `../share/retiretier/data/returns/us-annual.json` next to the program,
   then under the install prefix, then the source tree's. See [stress-test.md](stress-test.md).

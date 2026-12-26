@@ -185,6 +185,13 @@ A 1% fee takes about a third off the median of "no conversions" ($2,335,729
 without fees) and it now runs short in four of the 69 sequences. Converting
 helps less too, because the Roth money it buys grows more slowly.
 
+## Settings saved with a plan
+
+**Save with plan** on the desktop app's Stress test tab keeps the settings in
+the plan file ([`stress_test`](plan-format.md#stress-test-settings)). The
+command line doesn't read them: give it `--stocks`, `--fees` and the rest
+yourself to get the figures the app shows.
+
 ## Spending guardrails
 
 A plan's `spending_guardrails` cut spending after bad markets and raise it
