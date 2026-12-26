@@ -57,6 +57,8 @@ higher inflation, a longer life.
 
 - **My Plans…** lists every plan. Rename, duplicate, archive or delete them
   there.
+- **File > Compare Plans…** puts plans from different files side by side, and
+  shows where they differ.
 - **File > Snapshots…** keeps a dated copy to go back to. Take one before a
   big change.
 - A plan can be protected with a passphrase. It can't be recovered if you

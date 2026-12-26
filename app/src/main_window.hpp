@@ -9,6 +9,7 @@
 #include "annotated_charts.hpp"
 #include "best_plan_page.hpp"
 #include "claiming_page.hpp"
+#include "compare_plans_dialog.hpp"
 #include "sankey_chart.hpp"
 #include "chart.hpp"
 #include "models.hpp"
@@ -170,6 +171,7 @@ class MainWindow : public QMainWindow {
   QWidget* search_page() const { return search_page_; }
   BestPlanPage* best_plan_page() const { return best_plan_page_; }
   ClaimingPage* claiming_page() const { return claiming_page_; }
+  ComparePlansDialog* compare_plans() const { return compare_plans_; }  // while it is open
   QWidget* stress_page() const { return stress_page_; }
   QCheckBox* stress_toggle() const { return stress_toggle_; }
   QSpinBox* stress_stocks() const { return stress_stocks_; }
@@ -202,6 +204,9 @@ class MainWindow : public QMainWindow {
  private:
   void choose_file();
   void new_plan_dialog();
+  void compare_plans_dialog(const QString& with = {});
+  std::optional<SecureBuffer> passphrase_for(const QString& path, QWidget* parent);
+  bool locks_when_idle() const { return (encrypted_ && !locked_) || compare_shows_encrypted_; }
   void my_plans_dialog();
   void snapshots_dialog();
   void show_help(const QString& page);
@@ -266,6 +271,8 @@ class MainWindow : public QMainWindow {
   QWidget* search_page_ = nullptr;
   BestPlanPage* best_plan_page_ = nullptr;
   ClaimingPage* claiming_page_ = nullptr;
+  QPointer<ComparePlansDialog> compare_plans_;
+  bool compare_shows_encrypted_ = false;  // so it is closed when no one is there
   QAction* best_plan_action_ = nullptr;
   StackedBarChart* balances_chart_ = nullptr;
   StackedBarChart* tax_chart_ = nullptr;

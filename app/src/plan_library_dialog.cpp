@@ -98,7 +98,9 @@ PlanLibraryDialog::PlanLibraryDialog(PlanLibrary& library, const QString& curren
   favorite_ = button(tr("Favorite"), tr("Keep the plan at the top of the list."));
   archive_ = button(tr("Archive"), tr("Move the plan to the Archive folder, out of this list."));
   delete_ = button(tr("Delete…"), tr("Move the plan to the system's trash."));
-  for (QPushButton* b : {open_, rename_, duplicate_, favorite_, archive_, delete_}) actions->addWidget(b);
+  compare_ = button(tr("Compare…"), tr("See the plan side by side with others."));
+  compare_->setObjectName(QStringLiteral("library_compare"));
+  for (QPushButton* b : {open_, compare_, rename_, duplicate_, favorite_, archive_, delete_}) actions->addWidget(b);
   actions->addStretch(1);
   layout->addLayout(actions);
 
@@ -131,6 +133,10 @@ PlanLibraryDialog::PlanLibraryDialog(PlanLibrary& library, const QString& curren
     bool ok = false;
     const QString name = QInputDialog::getText(this, tr("Rename plan"), tr("Name:"), QLineEdit::Normal, e->title, &ok);
     if (ok) rename_selected(name);
+  });
+  connect(compare_, &QPushButton::clicked, this, [this] {
+    wants_compare_ = selected();
+    if (!wants_compare_.isEmpty()) accept();
   });
   connect(duplicate_, &QPushButton::clicked, this, [this] { duplicate_selected(); });
   connect(favorite_, &QPushButton::clicked, this, [this] { toggle_favorite(); });
@@ -258,6 +264,7 @@ void PlanLibraryDialog::update_buttons() {
   const bool open_now = e && e->path == current_;
   const bool old = archived_->isChecked();
   open_->setEnabled(e != nullptr);
+  compare_->setEnabled(e && e->readable && !old);
   rename_->setEnabled(e && !(open_now && current_fixed_));
   rename_->setToolTip(open_now && current_fixed_ ? tr("This plan is open and locked, or has unsaved edits. Unlock or save it first.")
                                                  : tr("Give the plan's file another name."));

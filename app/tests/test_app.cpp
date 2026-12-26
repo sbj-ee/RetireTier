@@ -442,6 +442,125 @@ class AppTest : public QObject {
     }
   }
 
+  void plans_from_different_files_are_compared() {
+    QTemporaryDir dir;
+    PlanLibrary lib;
+    lib.set_folder(dir.path());
+    const auto cleanup = qScopeGuard([] { QSettings().remove(QStringLiteral("library")); });
+    auto doc = read(kSource + QStringLiteral("/docs/example-compare.json"));
+    QString error;
+    const auto path = [&](const char* name, bool encrypted = false) { return lib.path_for_new(QLatin1String(name), encrypted, &error); };
+    const QString a = path("Alpha"), b = path("Beta"), broken = path("Broken"), secret = path("Secret", true);
+    write(a, doc);
+    doc.erase("variants");
+    doc["conversions"] = {{"strategy", "fill_bracket"}, {"fill_rate", "0.12"}};
+    write(b, doc);
+    write(broken, {{"start_year", 2026}, {"people", nlohmann::json::array()}});  // listed, but can't run
+    doc["conversions"]["fill_rate"] = "0.22";
+    const std::string text = encrypt_plan_text(doc.dump(), SecureBuffer::from_string("pass"), KdfProfile::FastTest);
+    write_file_atomic_private(QFile::encodeName(secret).toStdString(), text);
+    const QByteArray before = QCryptographicHash::hash(QByteArray::fromStdString(read(a).dump()), QCryptographicHash::Sha256);
+
+    int asked = 0, shown = 0;
+    bool give_up = true;
+    ComparePlansDialog::Hooks hooks;
+    hooks.rules_dir = kRules;
+    hooks.unlock = [&](const QString& p, QWidget*) -> std::optional<SecureBuffer> {
+      ++asked;
+      if (p != secret || give_up) return std::nullopt;
+      return SecureBuffer::from_string("pass");
+    };
+    hooks.shows_encrypted = [&] { ++shown; };
+    ComparePlansDialog d(lib, {a}, std::move(hooks));
+    QSignalSpy updated(&d, &ComparePlansDialog::updated);
+    QVERIFY(updated.wait(30000));
+    QVERIFY(!d.comparison() && d.message()->text().contains(QStringLiteral("two plans or more")));
+
+    // The second plan does what the first one's variant does.
+    QVERIFY(d.tick(b));
+    QVERIFY(updated.wait(30000));
+    QVERIFY2(d.comparison(), qPrintable(d.message()->text()));
+    QCOMPARE(d.table()->columnCount(), 2);
+    const auto own = run_plan_file(a, kRules);
+    QVERIFY(d.comparison()->after_tax);
+    const Money second = d.comparison()->left[1];
+    QVERIFY(!d.summary()->text().isEmpty());
+    d.variants()->setChecked(true);
+    QCOMPARE(d.table()->columnCount(), int(own->plans.size()) + 1);
+    QVERIFY(d.comparison()->left[1] == second);
+    QVERIFY(d.table()->horizontalHeaderItem(1)->text().contains(QStringLiteral("Alpha: fill 12% bracket")));
+    d.variants()->setChecked(false);
+
+    // Only what differs: conversions do, the people don't.
+    const auto has = [&](const char* label) {
+      for (int r = 0; r < d.table()->rowCount(); ++r) {
+        if (d.table()->verticalHeaderItem(r)->text() == QLatin1String(label)) return true;
+      }
+      return false;
+    };
+    QVERIFY(has("People") && has("Roth conversions"));
+    d.findChild<QCheckBox*>(QStringLiteral("compare_plans_differences"))->setChecked(true);
+    QVERIFY(!has("People") && has("Roth conversions"));
+
+    // Giving up on a passphrase unticks the plan; with it, the plan joins in.
+    d.tick(secret);
+    QVERIFY(updated.wait(30000));
+    QCOMPARE(d.table()->columnCount(), 2);
+    QCOMPARE(shown, 0);
+    give_up = false;
+    d.tick(secret);
+    QVERIFY(updated.wait(30000));
+    QCOMPARE(asked, 2);
+    QCOMPARE(shown, 1);
+    QCOMPARE(d.table()->columnCount(), 3);
+
+    // One that can't run says so, and the others stay.
+    QVERIFY(d.tick(broken));
+    QVERIFY(updated.wait(30000));
+    QCOMPARE(d.table()->columnCount(), 3);
+    QVERIFY(d.message()->text().contains(QStringLiteral("Broken can't be compared")));
+
+    // Closed: nothing is left on show, and no file changed.
+    d.reject();
+    QVERIFY(!d.comparison() && d.table()->columnCount() == 0);
+    QCOMPARE(QCryptographicHash::hash(QByteArray::fromStdString(read(a).dump()), QCryptographicHash::Sha256), before);
+  }
+
+  void comparing_an_encrypted_plan_closes_when_idle() {
+    QTemporaryDir dir;
+    MainWindow w(kRules);
+    w.set_kdf_profile_for_test(KdfProfile::FastTest);
+    w.set_keychain_store_for_test(std::make_unique<UnavailableKeychainStore>("none"));
+    w.library().set_folder(dir.path());
+    const auto cleanup = qScopeGuard([] { QSettings().remove(QStringLiteral("library")); });
+    const auto doc = read(kSource + QStringLiteral("/docs/example-plan.json"));
+    QString error;
+    const QString plain = w.library().path_for_new(QStringLiteral("Plain"), false, &error);
+    const QString secret = w.library().path_for_new(QStringLiteral("Secret"), true, &error);
+    write(plain, doc);
+    write_file_atomic_private(QFile::encodeName(secret).toStdString(),
+                              encrypt_plan_text(doc.dump(), SecureBuffer::from_string("pass"), KdfProfile::FastTest));
+    QSignalSpy done(&w.session(), &PlanSession::finished);
+    QVERIFY(w.open_encrypted(secret, SecureBuffer::from_string("pass")));
+    QVERIFY(done.wait(20000));
+    // The open plan's own passphrase is used, without asking. Idle, the window
+    // closes and the plan locks.
+    bool compared = false;
+    QTimer::singleShot(0, &w, [&] {
+      ComparePlansDialog* d = w.compare_plans();
+      QVERIFY(d && d->tick(plain));
+      connect(d, &ComparePlansDialog::updated, &w, [&w, &compared, d] {
+        if (compared || !d->comparison()) return;
+        compared = true;
+        w.set_auto_lock_ms_for_test(60);
+      });
+    });
+    w.findChild<QAction*>(QStringLiteral("action_compare_plans"))->trigger();  // returns when it closes
+    QVERIFY(compared);
+    QVERIFY(!w.compare_plans());
+    QVERIFY(w.is_locked());
+  }
+
   void my_plans_window_searches_and_acts_on_the_selected_plan() {
     QTemporaryDir dir;
     MainWindow w(kRules);

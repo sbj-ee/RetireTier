@@ -6,6 +6,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Compare plans from different files (desktop app).** **File > Compare Plans…**, or **Compare…** in My Plans, shows two or more plans side by side: what each leaves over the years they share, what each assumes, and what keeps them from being like for like. Encrypted plans can be compared too.
+
 ## [0.31.0] - 2026-12-25
 
 ### Added
