@@ -256,6 +256,9 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   my_plans_action->setIconText(tr("My Plans…"));
   my_plans_action->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_M));
   my_plans_action->setToolTip(tr("Find, open and organize your plans (Ctrl+M)."));
+  auto* compare_action = file->addAction(tr("&Compare Plans…"), this, [this] { compare_plans_dialog(); });
+  compare_action->setObjectName(QStringLiteral("action_compare_plans"));
+  compare_action->setToolTip(tr("See plans from different files side by side."));
   auto* open_action = file->addAction(tr("&Open plan…"), this, [this] { choose_file(); });
   open_action->setShortcut(QKeySequence::Open);
   auto* save_action = file->addAction(tr("&Save"), this, [this] { editor_->commit_pending(); });
@@ -1152,9 +1155,8 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   idle_timer_ = new QTimer(this);
   idle_timer_->setSingleShot(true);
   connect(idle_timer_, &QTimer::timeout, this, [this] {
-    if (encrypted_ && !locked_) {
-      lock_plan(tr("Plan locked after inactivity."));
-    }
+    if (compare_plans_) compare_plans_->reject();  // it can show an encrypted plan with another open
+    if (encrypted_ && !locked_) lock_plan(tr("Plan locked after inactivity."));
   });
   if (qApp) qApp->installEventFilter(this);
 
@@ -1180,7 +1182,7 @@ MainWindow::~MainWindow() {
 }
 
 bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
-  if (encrypted_ && !locked_ && event != nullptr) {
+  if (locks_when_idle() && event != nullptr) {
     switch (event->type()) {
       case QEvent::MouseButtonPress:
       case QEvent::MouseMove:
@@ -1412,6 +1414,7 @@ void MainWindow::wipe_displayed_data() {
 }
 
 void MainWindow::lock_plan(const QString& reason) {
+  if (compare_plans_) compare_plans_->reject();
   if (!encrypted_ || locked_ || session_.path().isEmpty()) return;
 
   // Preserve uncommitted editor edits in encrypted form before wiping RAM.
@@ -1523,7 +1526,7 @@ void MainWindow::set_auto_lock_ms_for_test(int ms) {
 
 void MainWindow::reset_idle_timer() {
   if (!idle_timer_) return;
-  if (!encrypted_ || locked_) {
+  if (!locks_when_idle()) {
     idle_timer_->stop();
     return;
   }
@@ -1760,9 +1763,57 @@ void MainWindow::my_plans_dialog() {
     new_plan_dialog();
   } else if (dlg.wants_browse()) {
     choose_file();
+  } else if (!dlg.wants_compare().isEmpty()) {
+    compare_plans_dialog(dlg.wants_compare());
   } else if (!dlg.chosen().isEmpty() && dlg.chosen() != session_.path()) {
     if (!locked_ && !confirm_unsaved()) return;
     open(dlg.chosen());
+  }
+}
+
+void MainWindow::compare_plans_dialog(const QString& with) {
+  QStringList ticked;
+  if (!session_.path().isEmpty() && !locked_) ticked << session_.path();
+  if (!with.isEmpty() && !ticked.contains(with)) ticked << with;
+  ComparePlansDialog::Hooks hooks;
+  hooks.rules_dir = session_.rules_dir();
+  hooks.unlock = [this](const QString& path, QWidget* parent) { return passphrase_for(path, parent); };
+  hooks.shows_encrypted = [this] {
+    compare_shows_encrypted_ = true;
+    reset_idle_timer();
+  };
+  ComparePlansDialog dlg(library_, ticked, std::move(hooks), this);
+  compare_plans_ = &dlg;
+  dlg.exec();
+  compare_shows_encrypted_ = false;
+  reset_idle_timer();
+}
+
+std::optional<SecureBuffer> MainWindow::passphrase_for(const QString& path, QWidget* parent) {
+  if (path == session_.path() && passphrase_ && !locked_) return passphrase_->clone();
+  const auto opens = [&path](const SecureBuffer& passphrase, QString* error) {
+    try {
+      read_plan_file(QFile::encodeName(path).toStdString(), &passphrase).clear();
+      return true;
+    } catch (const std::exception& e) {
+      *error = QString::fromUtf8(e.what());
+      return false;
+    }
+  };
+  QString error;
+  if (keychain_ && keychain_->is_available()) {
+    auto saved = retrieve_plan_passphrase(*keychain_, QFile::encodeName(path).toStdString());
+    if (saved.ok() && opens(*saved.secret, &error)) return std::move(*saved.secret);
+  }
+  error.clear();
+  while (true) {
+    PassphraseDialog dlg(PassphraseDialog::Mode::Unlock, tr("Unlock encrypted plan"),
+                         tr("Enter the passphrase for %1:").arg(QFileInfo(path).fileName()), parent);
+    if (!error.isEmpty()) dlg.set_error(error);
+    if (dlg.exec() != QDialog::Accepted) return std::nullopt;
+    SecureBuffer passphrase = dlg.take_passphrase();
+    if (opens(passphrase, &error)) return passphrase;
+    passphrase.clear();
   }
 }
 

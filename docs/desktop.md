@@ -55,6 +55,24 @@ person or year, click a header to sort, and double-click a plan to open it.
 - **Delete** moves the file to the system's trash. A plan kept in another
   folder is only taken off the list. The open plan can't be archived or
   deleted.
+- **Compare** opens the selected plan next to the open one. See below.
+
+### Compare plans
+
+**File > Compare Plans…** puts plans from different files side by side. Tick
+two or more; **Include their variants** adds those too. The table shows what
+each plan leaves, its spending, tax, Social Security and conversions, and then
+what each one assumes and decides, with differences in bold.
+
+- Figures are for the years every plan covers, in dollars of the first of them
+  when every plan sets inflation, each at its own.
+- A list above the table says what keeps the plans from being like for like:
+  different years, spending, savings, returns, or tax rates on what is left.
+  When they spend different amounts, no plan is called the best.
+- Files are read as saved, so save the open plan's edits first. Nothing is
+  changed.
+- An encrypted plan asks for its passphrase, and the window closes after the
+  same idle time that locks a plan.
 
 The files are the only store: copy or back up the folder as you like. The
 app's settings remember the folder and the paths of favorites and of plans

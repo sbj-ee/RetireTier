@@ -29,6 +29,7 @@ add_executable(retiretier-unit-tests
   unit/test_spouse_balances.cpp
   unit/test_ss_benefits.cpp
   unit/test_best_plan.cpp
+  unit/test_plan_comparison.cpp
   unit/test_claiming.cpp
   unit/test_aca.cpp
   unit/test_real_dollars.cpp

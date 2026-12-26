@@ -27,6 +27,7 @@ add_library(retiretier-core
   src/real_dollars.cpp
   src/best_plan.cpp
   src/best_plan_report.cpp
+  src/plan_comparison.cpp
   src/strategy_search.cpp
   src/json_text.cpp
   src/crypto.cpp

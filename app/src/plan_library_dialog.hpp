@@ -28,6 +28,7 @@ class PlanLibraryDialog : public QDialog {
   const QString& chosen() const { return chosen_; }  // the plan to open
   bool wants_new() const { return wants_new_; }
   bool wants_browse() const { return wants_browse_; }
+  const QString& wants_compare() const { return wants_compare_; }  // the plan to compare with others
 
   // Also for tests: what the buttons do, without their questions.
   bool rename_selected(const QString& name);
@@ -58,13 +59,14 @@ class PlanLibraryDialog : public QDialog {
   bool current_fixed_, plain_copies_;
   QString chosen_;
   bool wants_new_ = false, wants_browse_ = false;
+  QString wants_compare_;
   std::vector<PlanEntry> entries_;
   QLineEdit* search_ = nullptr;
   QCheckBox* archived_ = nullptr;
   QTableWidget* table_ = nullptr;
   QLabel *folder_ = nullptr, *empty_ = nullptr, *message_ = nullptr;
   QPushButton *open_ = nullptr, *rename_ = nullptr, *duplicate_ = nullptr, *favorite_ = nullptr, *archive_ = nullptr,
-              *delete_ = nullptr;
+              *delete_ = nullptr, *compare_ = nullptr;
 };
 
 }  // namespace retiretier::app

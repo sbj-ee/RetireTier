@@ -410,14 +410,14 @@ QDialog QLineEdit:disabled, QDialog QComboBox:disabled, QDialog QPlainTextEdit:d
 QDialog QCheckBox {
   color: #f1f5fb;
 }
-QDialog QCheckBox::indicator {
+QDialog QCheckBox::indicator, QListWidget#compare_plans_list::indicator {
   width: 14px;
   height: 14px;
   border: 1px solid #8b9bb4;
   background: #151a23;
   border-radius: 3px;
 }
-QDialog QCheckBox::indicator:checked {
+QDialog QCheckBox::indicator:checked, QListWidget#compare_plans_list::indicator:checked {
   background: #3b82f6;
   border-color: #93c5fd;
 }
@@ -723,14 +723,14 @@ QDialog QLineEdit:disabled, QDialog QComboBox:disabled, QDialog QPlainTextEdit:d
 QDialog QCheckBox {
   color: #171c24;
 }
-QDialog QCheckBox::indicator {
+QDialog QCheckBox::indicator, QListWidget#compare_plans_list::indicator {
   width: 14px;
   height: 14px;
   border: 1px solid #7b8798;
   background: #ffffff;
   border-radius: 3px;
 }
-QDialog QCheckBox::indicator:checked {
+QDialog QCheckBox::indicator:checked, QListWidget#compare_plans_list::indicator:checked {
   background: #2563eb;
   border-color: #1d4ed8;
 }
