@@ -66,6 +66,77 @@ TEST_CASE("claiming: every combination, measured at each horizon", "[claiming]")
   for (std::size_t k = 0; k < r.runs.size(); ++k) CHECK(one.runs[k].value == r.runs[k].value);
 }
 
+namespace {
+// Made up: Lee, 61 and 10 months when the plan starts, was widowed in 2024.
+nlohmann::json widowed() {
+  return nlohmann::json::parse(R"({
+    "start_year": 2026, "end_year": 2045, "filing_status": "single",
+    "people": [{"name": "Lee", "birth_date": "1964-03-15", "traditional_balance": "300000",
+      "social_security_pia": "2000", "social_security_claim_age": "70", "survivor_benefit_age": "63y6m",
+      "late_spouse": {"birth_date": "1958-02-10", "death_date": "2024-08-10", "social_security_pia": "2400"}}],
+    "investment_return": "0.04", "ss_cola": "0.025", "spending": "42000", "cash_balance": "50000"
+  })");
+}
+}  // namespace
+
+TEST_CASE("claiming: a survivor's own claiming age by survivor age", "[claiming][survivor]") {
+  RulesCache cache(test::rules_dir());
+  const Plan plan = plan_from_json(widowed());
+  ClaimingSpec spec;
+  spec.ages = {{{62, 0}, {70, 0}}};
+  spec.horizons = {2045, 2035};
+  const auto s = compare_survivor_ages(plan, spec, cache);
+  REQUIRE(s);
+  // From the plan's start to survivor full retirement age, with the plan's own.
+  CHECK(s->survivor_ages == std::vector<AgeYM>{{61, 10}, {62, 0}, {63, 0}, {63, 6}, {64, 0}, {65, 0}, {66, 0}, {67, 0}});
+  CHECK(s->own_ages == spec.ages[0]);
+  CHECK(s->plan_age == AgeYM{63, 6});
+  CHECK(s->result.full_retirement_ages == std::vector<AgeYM>{{67, 0}, {67, 0}});
+  REQUIRE(s->result.runs.size() == 16);
+  for (const auto& run : s->result.runs) {
+    for (std::size_t h = 0; h < spec.horizons.size(); ++h) {
+      Plan p = plan;
+      p.end_year = spec.horizons[h];
+      p.people[0].social_security_claim_age = run.ages[0];
+      p.people[0].survivor_benefit_age = run.ages[1];
+      const PlanResult direct = run_plan(p, cache);
+      INFO(run.ages[0].to_string() << "/" << run.ages[1].to_string() << " to " << spec.horizons[h]);
+      Money ss;
+      for (const auto& y : direct.years) ss += y.people[0].social_security;
+      CHECK(run.social_security[h] == ss);
+      CHECK(run.tax[h] == direct.total);
+      CHECK(run.unfunded[h] == direct.total_unfunded);
+    }
+  }
+
+  // Given ages: before the first possible month count as that month, once.
+  spec.survivor_ages = {{65, 0}, {60, 0}, {60, 2}};
+  CHECK(compare_survivor_ages(plan, spec, cache)->survivor_ages == std::vector<AgeYM>{{60, 5}, {65, 0}});
+  spec.survivor_ages = {{59, 11}};
+  CHECK_THROWS_WITH(compare_survivor_ages(plan, spec, cache), ContainsSubstring("60 or later"));
+  spec.survivor_ages = {};
+
+  // Already receiving it when the plan starts, or never widowed: no grid.
+  auto doc = widowed();
+  doc["people"][0].erase("survivor_benefit_age");
+  CHECK_FALSE(compare_survivor_ages(plan_from_json(doc), spec, cache));
+  doc["people"][0].erase("late_spouse");
+  CHECK_FALSE(compare_survivor_ages(plan_from_json(doc), spec, cache));
+
+  // A death in a couple's plan: Lee is the survivor, Pat's age stays. Pat
+  // dies when Lee is 76, past survivor full retirement age: nothing to try.
+  auto both = couple();
+  spec.ages = {{{62, 0}, {70, 0}}, {{62, 0}, {67, 0}, {70, 0}}};
+  CHECK_FALSE(compare_survivor_ages(plan_from_json(both), spec, cache));
+  both["people"][0]["death_date"] = "2028-06-01";
+  const auto c = compare_survivor_ages(plan_from_json(both), spec, cache);
+  REQUIRE(c);
+  CHECK(c->person == 1);
+  CHECK(c->plan_age == AgeYM{63, 9});
+  CHECK(c->survivor_ages == std::vector<AgeYM>{{63, 9}, {64, 0}, {65, 0}, {66, 0}, {67, 0}});
+  CHECK(c->result.runs.size() == 15);
+}
+
 TEST_CASE("claiming: input checks", "[claiming]") {
   RulesCache cache(test::rules_dir());
   const Plan plan = plan_from_json(couple());

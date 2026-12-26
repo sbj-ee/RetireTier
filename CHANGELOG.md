@@ -6,6 +6,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Survivor ages in the claiming comparison.** For a plan with a survivor, `retiretier-cli claiming` and the HTML report's claiming section add a grid of their own claiming age against the age they start the survivor benefit. `--survivor-ages` chooses the ages.
+
 ## [0.29.0] - 2026-12-25
 
 ### Added

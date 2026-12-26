@@ -214,6 +214,33 @@ TEST_CASE("report: claiming comparison", "[report][claiming]") {
   CHECK(real["horizons"] == j["horizons"]);
 }
 
+TEST_CASE("report: a survivor's claiming ages", "[report][claiming]") {
+  const auto plans = plans_from_json(nlohmann::json::parse(R"({
+    "start_year": 2026, "end_year": 2040, "filing_status": "single",
+    "people": [{"name": "Lee", "birth_date": "1964-03-15", "traditional_balance": "300000",
+      "social_security_pia": "2000", "social_security_claim_age": "70", "survivor_benefit_age": "63",
+      "late_spouse": {"birth_date": "1958-02-10", "death_date": "2024-08-10", "social_security_pia": "2400"}}],
+    "investment_return": "0.04", "ss_cola": "0.025", "spending": "42000"
+  })"));
+  const std::vector<PlanResult> results{run_plan(plans[0].plan, test::rules_dir())};
+  RulesCache cache(test::rules_dir());
+  ReportClaiming c;
+  c.spec.ages = {{{62, 0}, {70, 0}}};
+  c.spec.survivor_ages = {{62, 0}, {63, 0}, {67, 0}};
+  c.result = compare_claiming(plans[0].plan, c.spec, cache);
+  CHECK(report_data(plans, results, nullptr, &c)["claiming"]["survivor"].is_null());
+  c.survivor = compare_survivor_ages(plans[0].plan, c.spec, cache);
+  const auto j = report_data(plans, results, nullptr, &c)["claiming"]["survivor"];
+  CHECK(j["name"] == "Lee");
+  CHECK(j["other"].is_null());
+  CHECK(j["people"][0]["plan_age"] == "70");
+  CHECK(j["people"][1]["plan_age"] == "63");
+  CHECK(j["people"][1]["ages"] == nlohmann::json::array({"62", "63", "67"}));
+  REQUIRE(j["runs"].size() == 6);
+  CHECK(j["runs"][4]["ages"] == nlohmann::json::array({"70", "63"}));
+  CHECK(j["runs"][4]["value"][0] == c.survivor->result.runs[4].value[0].cents());
+}
+
 TEST_CASE("report: start-year dollars for the toggle", "[report][real]") {
   const auto plans = plans_from_json(plan_doc());
   std::vector<PlanResult> results;

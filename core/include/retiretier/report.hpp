@@ -26,6 +26,8 @@ struct ReportClaiming {
   ClaimingSpec spec;
   ClaimingResult result;
   std::optional<ClaimingResult> real_result;  // the same in start-year dollars, for the report's toggle
+  std::optional<SurvivorAges> survivor;       // for a survivor: own claiming age by survivor age
+  std::optional<SurvivorAges> real_survivor;
 };
 
 // A strategy search of the first plan to include in a report.

@@ -162,6 +162,7 @@ before about 80 and wins after, so try more than one.
 | Flag | |
 |---|---|
 | `--ages A,B,...` | Claiming ages to try, for each person (default: 62 to 70 in whole years). |
+| `--survivor-ages A,B,...` | Ages to start a survivor benefit, at least 60 (see below). |
 | `--horizons Y,Y,...` | Years at whose end to measure (default: `end_year`). |
 | `--threads N` | Threads to use (default: all cores). |
 | `--real` | Show values, Social Security and tax in start-year dollars (see [plan-format.md](plan-format.md#start-year-dollars)). |
@@ -179,9 +180,31 @@ Each cell is a whole plan run, so taxes, IRMAA, RMDs, conversions and the
 order of withdrawals all follow from the claiming ages. Values are in nominal
 dollars. A `death_date` in the plan is the death the comparison assumes.
 
+### Your own benefit or the survivor benefit first
+
+When the plan has a survivor (a `death_date`, or `late_spouse`), a second grid
+compares the two benefits' ages: rows the survivor's own claiming age, columns
+the age they start the survivor benefit. The other person's claiming age stays
+as the plan has it. For one person already widowed, this grid replaces the
+single row.
+
+```
+retiretier-cli claiming rules docs/example-widowed.json --horizons 2040,2054
+```
+
+The columns run from the first month the survivor benefit could start (not
+before the plan does) to survivor full retirement age, after which waiting
+adds nothing, plus the plan's own choice. There is no grid when that leaves
+nothing to choose: the death comes after survivor full retirement age, or the
+survivor benefit has started before the plan. With no `survivor_benefit_age`
+it starts as early as possible, so someone widowed who hasn't claimed it yet
+should give the age they have in mind. `--survivor-ages` tries the ages you
+name instead; an age before the first possible month counts as that month.
+
 `retiretier-cli report ... --claiming all` (or a list of ages, as with
 `--ages`) adds the same grid to the HTML report. `--claiming-horizons`
-chooses the horizons there; the report switches between them.
+chooses the horizons there; the report switches between them. A survivor's grid
+is added too.
 
 ## Not modeled
 

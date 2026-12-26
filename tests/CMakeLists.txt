@@ -200,6 +200,13 @@ if(RETIRETIER_BUILD_CLI)
   add_test(NAME cli:claiming-bad-age COMMAND retiretier-cli claiming ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/docs/example-claiming.json --ages 61,70)
   set_tests_properties(cli:claiming-bad-age PROPERTIES WILL_FAIL TRUE)
+  add_test(NAME cli:claiming-survivor COMMAND retiretier-cli claiming ${PROJECT_SOURCE_DIR}/rules
+    ${PROJECT_SOURCE_DIR}/docs/example-widowed.json --horizons 2054)
+  set_tests_properties(cli:claiming-survivor PROPERTIES PASS_REGULAR_EXPRESSION
+    "63 combinations.*widowed 2024-08-10.*rows own, columns survivor.*61y10m.*best: own 70, survivor 61y10m")
+  add_test(NAME cli:claiming-no-survivor COMMAND retiretier-cli claiming ${PROJECT_SOURCE_DIR}/rules
+    ${PROJECT_SOURCE_DIR}/docs/example-aca.json --survivor-ages 60)
+  set_tests_properties(cli:claiming-no-survivor PROPERTIES WILL_FAIL TRUE)
   add_test(NAME cli:claiming-needs-pia COMMAND retiretier-cli claiming ${PROJECT_SOURCE_DIR}/rules
     ${PROJECT_SOURCE_DIR}/docs/example-brokerage.json)
   set_tests_properties(cli:claiming-needs-pia PROPERTIES WILL_FAIL TRUE)

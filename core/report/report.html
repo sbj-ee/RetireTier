@@ -113,6 +113,7 @@ section { margin-top: 28px; }
   background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px;
   padding: 16px 18px; position: relative;
 }
+section > .card + .card { margin-top: 16px; }
 .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 16px; }
 .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .card, .chart { min-width: 0; }
@@ -1182,21 +1183,35 @@ table.heat td.short { background: var(--muted-mark); color: var(--text-primary);
   function renderClaiming() {
     if (!claimSec) return;
     claimSec.textContent = "";
-    const c = claiming;
-    const people = c.people;
+    const people = claiming.people;
     const sh = el("div", { class: "section-head" }, claimSec);
     el("h2", {}, sh, "Social Security: when to claim");
     el("p", { class: "sub" }, sh, "Each cell runs the whole plan" + (plans.length > 1 ? " (" + base.name + ")" : "") +
       " with those claiming ages. " + people.map((p) => p.name + ": PIA " + dollars(p.pia) + " a month, full retirement age " + p.full_retirement_age).join("; ") + ".");
+    const sv = claiming.survivor;
+    // For one person the survivor grid includes what the other would show.
+    if (people.length === 2 || !sv) {
+      claimCard(claiming, "", people.length === 2
+        ? "Rows: " + people[0].name + "'s claiming age. Columns: " + people[1].name + "'s."
+        : "Columns: " + people[0].name + "'s claiming age.");
+    }
+    if (sv) {
+      claimCard(sv, sv.name + "'s own and survivor benefits: ",
+        "Rows: the age " + sv.name + " claims their own benefit. Columns: the age they start the survivor benefit, unreduced from " +
+        sv.full_retirement_age + (sv.other ? ". " + sv.other.name + " claims at " + sv.other.claim_age : "") + ".");
+    }
+  }
+
+  // One grid of claiming ages: rows the first of c.people, columns the last.
+  function claimCard(c, titleStart, axesText) {
+    const people = c.people;
     const card = el("div", { class: "card" }, claimSec);
     const head = el("div", { class: "chart-head" }, card);
     const t = el("div", {}, head);
     const h = horizonIndex;
     const year = c.horizons[h];
-    el("h3", {}, t, (c.after_tax ? "After-tax value" : "Balances") + " at the end of " + year + ", thousands of " + (showReal ? real.start_year + " dollars" : "dollars"));
-    el("p", { class: "sub small" }, t, people.length === 2
-      ? "Rows: " + people[0].name + "'s claiming age. Columns: " + people[1].name + "'s."
-      : "Columns: " + people[0].name + "'s claiming age.");
+    el("h3", {}, t, titleStart + (c.after_tax ? (titleStart ? "after-tax value" : "After-tax value") : (titleStart ? "balances" : "Balances")) + " at the end of " + year + ", thousands of " + (showReal ? real.start_year + " dollars" : "dollars"));
+    el("p", { class: "sub small" }, t, axesText);
     const toggle = el("button", { type: "button", class: "no-print", "aria-expanded": "false" }, head, "Table");
     if (c.horizons.length > 1) {
       const seg = el("div", { class: "segmented no-print", role: "group", "aria-label": "Measure at the end of" }, card);
