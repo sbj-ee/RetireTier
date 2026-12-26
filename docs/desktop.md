@@ -145,6 +145,14 @@ The status bar shows the folder in use.
   a variant, or open a summary for your accountant to print. With encrypted-only
   exports set, the summary can be read but not printed. See
   [best-plan.md](best-plan.md).
+- **Claiming ages**: runs the base plan with every choice of Social Security
+  ages still open, and shows what each leaves, as a grid. For a widow or
+  widower, a grid sets the age they claim their own benefit against the age
+  they start the survivor benefit. Another sets both people's claiming ages
+  against each other. Pick an earlier year to see what each choice leaves if
+  the plan ended then, and choose a box for the Social Security and tax behind
+  it. It needs each person's PIA, runs only when asked, and is marked out of
+  date when the plan changes. See [social-security.md](social-security.md).
 - **Strategies compared**: the base plan and every variant, side by side:
   tax, unfunded spending, ending balances and ending value.
 - **Strategy search**: choose **Run strategy search** to run the base plan with every

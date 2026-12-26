@@ -8,6 +8,7 @@
 
 #include "annotated_charts.hpp"
 #include "best_plan_page.hpp"
+#include "claiming_page.hpp"
 #include "sankey_chart.hpp"
 #include "chart.hpp"
 #include "models.hpp"
@@ -168,6 +169,7 @@ class MainWindow : public QMainWindow {
   QWidget* charts_page() const { return charts_page_; }
   QWidget* search_page() const { return search_page_; }
   BestPlanPage* best_plan_page() const { return best_plan_page_; }
+  ClaimingPage* claiming_page() const { return claiming_page_; }
   QWidget* stress_page() const { return stress_page_; }
   QCheckBox* stress_toggle() const { return stress_toggle_; }
   QSpinBox* stress_stocks() const { return stress_stocks_; }
@@ -263,6 +265,7 @@ class MainWindow : public QMainWindow {
   QWidget* charts_page_ = nullptr;
   QWidget* search_page_ = nullptr;
   BestPlanPage* best_plan_page_ = nullptr;
+  ClaimingPage* claiming_page_ = nullptr;
   QAction* best_plan_action_ = nullptr;
   StackedBarChart* balances_chart_ = nullptr;
   StackedBarChart* tax_chart_ = nullptr;

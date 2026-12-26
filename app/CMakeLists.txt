@@ -8,6 +8,7 @@ set(CMAKE_AUTOMOC ON)
 add_library(retiretier-app-lib STATIC
   src/annotated_charts.cpp
   src/best_plan_page.cpp
+  src/claiming_page.cpp
   src/sankey_chart.cpp
   src/chart.cpp
   src/format.cpp

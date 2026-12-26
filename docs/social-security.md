@@ -4,7 +4,8 @@ Give each person's primary insurance amount (PIA) and a claiming age, and a
 plan works out the monthly benefit from the regulations: the reduction for
 claiming early, delayed retirement credits for waiting, a spouse's benefit and
 a survivor benefit. `retiretier-cli claiming` runs the plan for every
-combination of claiming ages and shows which leaves the most.
+combination of claiming ages and shows which leaves the most. The desktop app
+has the same comparison on its **Claiming ages** tab.
 
 ```
 retiretier-cli claiming rules docs/example-claiming.json --horizons 2045,2056
