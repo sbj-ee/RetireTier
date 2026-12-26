@@ -455,6 +455,12 @@ class AppTest : public QObject {
     doc.erase("variants");
     doc["conversions"] = {{"strategy", "fill_bracket"}, {"fill_rate", "0.12"}};
     write(b, doc);
+    // The library lists the newest first, so say which that is.
+    const auto dated = [](const QString& p, int minutes_ago) {
+      QFile f(p);
+      return f.open(QIODevice::ReadWrite) && f.setFileTime(QDateTime::currentDateTime().addSecs(-60 * minutes_ago), QFileDevice::FileModificationTime);
+    };
+    QVERIFY(dated(a, 1) && dated(b, 2));
     write(broken, {{"start_year", 2026}, {"people", nlohmann::json::array()}});  // listed, but can't run
     doc["conversions"]["fill_rate"] = "0.22";
     const std::string text = encrypt_plan_text(doc.dump(), SecureBuffer::from_string("pass"), KdfProfile::FastTest);
