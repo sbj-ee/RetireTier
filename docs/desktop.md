@@ -151,7 +151,8 @@ The status bar shows the folder in use.
   they start the survivor benefit. Another sets both people's claiming ages
   against each other. Pick an earlier year to see what each choice leaves if
   the plan ended then, and choose a box for the Social Security and tax behind
-  it. It needs each person's PIA, runs only when asked, and is marked out of
+  it. **Save as a variant** adds the chosen ages to the plan file, with the
+  variant keeping its own copy of the people. It needs each person's PIA, runs only when asked, and is marked out of
   date when the plan changes. See [social-security.md](social-security.md).
 - **Strategies compared**: the base plan and every variant, side by side:
   tax, unfunded spending, ending balances and ending value.

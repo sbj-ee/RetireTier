@@ -34,7 +34,14 @@ class ClaimingPage : public QWidget {
     std::optional<ClaimingResult> own;     // not for one survivor: the grid above has it all
   };
 
-  explicit ClaimingPage(std::function<QString()> rules_dir, QWidget* parent = nullptr);
+  struct Hooks {
+    std::function<QString()> rules_dir;
+    // Saves the ages as a variant of the open plan, the survivor's only when
+    // it changes: the variant's name, or empty.
+    std::function<QString(const QString& name, const std::vector<AgeYM>& claim_ages, const std::optional<AgeYM>& survivor_age)>
+        save_variant;
+  };
+  explicit ClaimingPage(Hooks hooks, QWidget* parent = nullptr);
   ~ClaimingPage() override;
 
   // The base plan of the file on show. A comparison of another base plan
@@ -63,8 +70,12 @@ class ClaimingPage : public QWidget {
     QWidget* box = nullptr;
     QLabel *title = nullptr, *axes = nullptr, *summary = nullptr, *detail = nullptr;
     QTableWidget* table = nullptr;
+    QPushButton* save = nullptr;
+    QString label;               // of the chosen box
   };
-  Grid make_grid(const QString& name, QWidget* parent);
+  void make_grid(Grid& grid, const QString& name, QWidget* parent);
+  void choose(Grid& grid);  // shows what is behind the chosen box
+  void save(Grid& grid);
   void done();
   void refresh();
   void show_result();
@@ -72,7 +83,7 @@ class ClaimingPage : public QWidget {
                  const std::vector<AgeYM>& plan_ages, const std::function<QString(const ClaimingRun&)>& label);
   int horizon() const;
 
-  std::function<QString()> rules_dir_;
+  Hooks hooks_;
   QString path_;
   std::optional<Plan> base_;
   std::optional<Decimal> inflation_;
@@ -83,6 +94,7 @@ class ClaimingPage : public QWidget {
   bool drop_ = false;  // the plan was cleared or replaced while it ran
   std::shared_ptr<const Found> found_;
   QString error_;
+  QString message_;  // what happened to the last save
 
   QLabel *status_ = nullptr, *key_ = nullptr, *year_label_ = nullptr;
   QPushButton* run_ = nullptr;

@@ -6,6 +6,7 @@
 #include <map>
 #include <set>
 #include <memory>
+#include <functional>
 #include <optional>
 #include <vector>
 
@@ -147,6 +148,8 @@ class PlanEditor : public QWidget {
   // The choice as a variant of the base plan, under `name` or the first free
   // "name 2", "name 3"...: the name it got, or empty if it wasn't saved.
   QString add_choice_variant(const QString& name, const PlanChoice& choice);
+  // The same for Social Security ages alone (ages_patch).
+  QString add_ages_variant(const QString& name, const std::vector<AgeYM>& claim_ages, const std::optional<AgeYM>& survivor_age);
   // Changes when the base plan does, and not when only its variants do.
   QByteArray base_fingerprint() const;
   bool duplicate_variant(int index);
@@ -185,6 +188,8 @@ class PlanEditor : public QWidget {
   void dirty_changed(bool dirty);
 
  private:
+  // Under `name` or the first free "name 2"...; the patch is made from the file.
+  QString add_named_variant(const QString& name, const std::function<nlohmann::json(const nlohmann::json&)>& patch);
   struct Field {
     QString key;
     JsonPath path;

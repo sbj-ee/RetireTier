@@ -232,6 +232,22 @@ Plan apply_choice(const Plan& plan, const PlanChoice& choice) {
   return p;
 }
 
+namespace {
+
+// The ages in `to`, a plan file's base plan that starts as `from`.
+void set_file_ages(json& to, const json& from, const std::vector<AgeYM>& claim_ages, const std::optional<AgeYM>& survivor_age) {
+  for (std::size_t i = 0; i < claim_ages.size(); ++i) {
+    json& p = to.at("people").at(i);
+    if (parse_age_ym(p.at("social_security_claim_age").get<std::string>()) != claim_ages[i]) {
+      p["social_security_claim_age"] = claim_ages[i].to_string();
+    }
+  }
+  if (!survivor_age) return;
+  if (const auto who = survivor_of(plan_from_json(from))) to["people"][*who]["survivor_benefit_age"] = survivor_age->to_string();
+}
+
+}  // namespace
+
 json choice_patch(const json& doc, const PlanChoice& choice) {
   json from = doc;
   for (const char* key : {"name", "description", "variants"}) from.erase(key);
@@ -259,15 +275,15 @@ json choice_patch(const json& doc, const PlanChoice& choice) {
   }
   const char* order = s.withdrawal_order == WithdrawalOrder::TraditionalFirst ? "traditional_first" : "brokerage_first";
   if (from.value("withdrawal_order", "brokerage_first") != order) to["withdrawal_order"] = order;
-  for (std::size_t i = 0; i < choice.claim_ages.size(); ++i) {
-    json& p = to.at("people").at(i);
-    if (parse_age_ym(p.at("social_security_claim_age").get<std::string>()) != choice.claim_ages[i]) {
-      p["social_security_claim_age"] = choice.claim_ages[i].to_string();
-    }
-  }
-  if (const auto who = survivor_of(plan_from_json(from)); who && choice.survivor_age) {
-    to["people"][*who]["survivor_benefit_age"] = choice.survivor_age->to_string();
-  }
+  set_file_ages(to, from, choice.claim_ages, choice.survivor_age);
+  return merge_patch_between(from, to);
+}
+
+json ages_patch(const json& doc, const std::vector<AgeYM>& claim_ages, const std::optional<AgeYM>& survivor_age) {
+  json from = doc;
+  for (const char* key : {"name", "description", "variants"}) from.erase(key);
+  json to = from;
+  set_file_ages(to, from, claim_ages, survivor_age);
   return merge_patch_between(from, to);
 }
 

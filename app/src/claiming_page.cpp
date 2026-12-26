@@ -39,6 +39,9 @@ QString short_age(const AgeYM& a) {
   return a.months == 0 ? QString::number(a.years) : ClaimingPage::tr("%1y %2m").arg(a.years).arg(a.months);
 }
 
+// What a box holds besides its text.
+constexpr int kLabel = Qt::UserRole, kYours = Qt::UserRole + 1;
+
 // What is left, less any spending the plan couldn't cover.
 Money net(const ClaimingRun& r, std::size_t h) { return r.value[h] - r.unfunded[h]; }
 
@@ -74,8 +77,7 @@ QLabel* text_label(QWidget* parent) {
 
 }  // namespace
 
-ClaimingPage::ClaimingPage(std::function<QString()> rules_dir, QWidget* parent)
-    : QWidget(parent), rules_dir_(std::move(rules_dir)) {
+ClaimingPage::ClaimingPage(Hooks hooks, QWidget* parent) : QWidget(parent), hooks_(std::move(hooks)) {
   auto* layout = new QVBoxLayout(this);
   status_ = text_label(this);
   status_->setObjectName(QStringLiteral("claiming_status"));
@@ -106,8 +108,8 @@ ClaimingPage::ClaimingPage(std::function<QString()> rules_dir, QWidget* parent)
   column->setContentsMargins(0, 0, 0, 0);
   key_ = text_label(results_);
   column->addWidget(key_);
-  survivor_ = make_grid(QStringLiteral("claiming_survivor"), results_);
-  own_ = make_grid(QStringLiteral("claiming_own"), results_);
+  make_grid(survivor_, QStringLiteral("claiming_survivor"), results_);
+  make_grid(own_, QStringLiteral("claiming_own"), results_);
   column->addWidget(survivor_.box);
   column->addWidget(own_.box);
   column->addStretch(1);
@@ -128,8 +130,7 @@ ClaimingPage::~ClaimingPage() {
   watcher_.waitForFinished();
 }
 
-ClaimingPage::Grid ClaimingPage::make_grid(const QString& name, QWidget* parent) {
-  Grid g;
+void ClaimingPage::make_grid(Grid& g, const QString& name, QWidget* parent) {
   g.box = new QWidget(parent);
   auto* layout = new QVBoxLayout(g.box);
   layout->setContentsMargins(0, 8, 0, 12);
@@ -158,11 +159,45 @@ ClaimingPage::Grid ClaimingPage::make_grid(const QString& name, QWidget* parent)
   g.detail = text_label(g.box);
   g.detail->setObjectName(name + QStringLiteral("_detail"));
   for (QWidget* w : std::initializer_list<QWidget*>{g.title, g.summary, g.axes, g.table, g.detail}) layout->addWidget(w);
-  connect(g.table, &QTableWidget::currentCellChanged, this, [table = g.table, detail = g.detail](int r, int c) {
-    const auto* item = table->item(r, c);
-    detail->setText(item ? item->toolTip() : tr("Choose a box to see what is behind it."));
-  });
-  return g;
+  g.save = new QPushButton(tr("Save as a variant"), g.box);
+  g.save->setObjectName(name + QStringLiteral("_save"));
+  g.save->setMinimumSize(150, 38);
+  layout->addWidget(g.save, 0, Qt::AlignLeft);
+  connect(g.table, &QTableWidget::currentCellChanged, this, [this, &g] { choose(g); });
+  connect(g.save, &QPushButton::clicked, this, [this, &g] { save(g); });
+}
+
+void ClaimingPage::choose(Grid& g) {
+  const auto* item = g.table->currentItem();
+  g.label = item ? item->data(kLabel).toString() : QString();
+  g.detail->setText(item ? item->toolTip() : tr("Choose a box to see what is behind it."));
+  const bool yours = item && item->data(kYours).toBool();
+  g.save->setEnabled(item && !yours);
+  g.save->setToolTip(yours ? tr("These are the ages your plan already has.")
+                           : tr("Add the chosen ages to your plan file as a variant, to see year by year next to your own "
+                                "plan. Your plan itself doesn't change."));
+}
+
+void ClaimingPage::save(Grid& g) {
+  const auto found = found_;  // saving can bring new results
+  const int row = g.table->currentRow(), column = g.table->currentColumn();
+  if (!found || out_of_date() || row < 0 || column < 0) return;
+  const bool timing = &g == &survivor_;
+  const ClaimingResult& result = timing ? found->survivor->result : *found->own;
+  const auto& chosen = result.runs.at(static_cast<std::size_t>(row * g.table->columnCount() + column)).ages;
+  std::vector<AgeYM> ages;
+  std::optional<AgeYM> survivor;
+  if (timing) {
+    for (const auto& p : found->plan.people) ages.push_back(*p.social_security_claim_age);
+    ages[found->survivor->person] = chosen[0];
+    if (chosen[1] != found->survivor->plan_age) survivor = chosen[1];
+  } else {
+    ages = chosen;
+  }
+  const QString name = hooks_.save_variant(g.label, ages, survivor);
+  message_ = name.isEmpty() ? tr("It wasn't saved. Save or revert the plan's other edits first, then try again.")
+                            : tr("Saved as the variant \"%1\". Pick it at the top of the window to see it year by year.").arg(name);
+  refresh();
 }
 
 void ClaimingPage::set_plan(const QString& path, const Plan& base, std::optional<Decimal> inflation,
@@ -171,7 +206,10 @@ void ClaimingPage::set_plan(const QString& path, const Plan& base, std::optional
   path_ = path;
   base_ = base;
   inflation_ = inflation;
-  if (fingerprint != fingerprint_) error_.clear();
+  if (fingerprint != fingerprint_) {
+    error_.clear();
+    message_.clear();
+  }
   fingerprint_ = fingerprint;
   refresh();
 }
@@ -184,11 +222,13 @@ void ClaimingPage::clear() {
   fingerprint_.clear();
   found_.reset();
   error_.clear();
+  message_.clear();
   for (Grid* g : {&survivor_, &own_}) {
     g->table->clear();
     g->table->setRowCount(0);
     g->table->setColumnCount(0);
     for (auto* l : {g->title, g->axes, g->summary, g->detail}) l->clear();
+    g->label.clear();
   }
   refresh();
 }
@@ -196,9 +236,10 @@ void ClaimingPage::clear() {
 void ClaimingPage::start() {
   if (!base_ || running() || !base_->people.front().social_security_pia) return;
   error_.clear();
+  message_.clear();
   drop_ = false;
   outcome_ = std::make_shared<Outcome>();
-  auto job = [out = outcome_, base = *base_, inflation = inflation_, fingerprint = fingerprint_, rules_dir = rules_dir_()] {
+  auto job = [out = outcome_, base = *base_, inflation = inflation_, fingerprint = fingerprint_, rules_dir = hooks_.rules_dir()] {
     try {
       auto found = std::make_shared<Found>();
       found->plan = base;
@@ -259,6 +300,8 @@ void ClaimingPage::refresh() {
   QString text;
   if (!error_.isEmpty()) {
     text = tr("The comparison could not run: %1").arg(error_);
+  } else if (!message_.isEmpty()) {
+    text = message_;
   } else if (base_ && !able) {
     text = tr("This needs each person's full Social Security benefit (PIA) and claiming age. Add them in Edit Plan, on the "
               "People tab.");
@@ -343,7 +386,7 @@ void ClaimingPage::show_grid(Grid& grid, const ClaimingResult& result, const std
   const int column_count = static_cast<int>(columns.size());
   const int row_count = std::max(1, static_cast<int>(rows.size()));
   const bool same_shape = t->rowCount() == row_count && t->columnCount() == column_count;
-  const int keep_row = same_shape ? t->currentRow() : -1, keep_column = same_shape ? t->currentColumn() : -1;
+  int row_now = same_shape ? t->currentRow() : -1, column_now = same_shape ? t->currentColumn() : -1;
   {
     const QSignalBlocker quiet(t);
     t->clear();
@@ -372,8 +415,14 @@ void ClaimingPage::show_grid(Grid& grid, const ClaimingResult& result, const std
           f.setBold(true);
           item->setFont(f);
         }
+        if (&run == best && row_now < 0) {  // the best is chosen to begin with
+          row_now = r;
+          column_now = c;
+        }
         QString what = label(run);
         what[0] = what[0].toUpper();
+        item->setData(kLabel, what);
+        item->setData(kYours, &run == yours);
         what += tr(": %1 left. Social Security received %2, tax %3.")
                     .arg(dollars(run.value[h]), dollars(run.social_security[h]), dollars(run.tax[h]));
         if (uncovered) what += QLatin1Char(' ') + tr("Spending not covered: %1.").arg(dollars(run.unfunded[h]));
@@ -382,15 +431,14 @@ void ClaimingPage::show_grid(Grid& grid, const ClaimingResult& result, const std
         t->setItem(r, c, item);
       }
     }
-    t->setCurrentCell(keep_row, keep_column);
+    t->setCurrentCell(row_now, column_now);
   }
   t->verticalHeader()->setVisible(!rows.empty());
   t->verticalHeader()->setFixedWidth(rows.empty() ? 0 : 72);
   const int frame = 2 * t->frameWidth();
   t->setFixedHeight(t->horizontalHeader()->sizeHint().height() + row_count * 30 + frame + 2);
   t->setMaximumWidth((rows.empty() ? 0 : 72) + column_count * 84 + frame + 2);
-  const auto* item = t->currentItem();
-  grid.detail->setText(item ? item->toolTip() : tr("Choose a box to see what is behind it."));
+  choose(grid);
 
   QString summary;
   if (best == yours) {
