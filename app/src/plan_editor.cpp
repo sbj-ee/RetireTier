@@ -453,7 +453,7 @@ bool rare_field(const QString& key) {
   k.replace(person, QStringLiteral("person/"));
   for (const char* group : {"spending_guardrails/", "withdrawal_limits/", "wisconsin_credits/", "rules_growth/",
                             "capital_loss_carryover/", "estate/", "deductions/charitable_carryover/",
-                            "deductions/wi_charitable_carryover/", "brokerage/planned_sales/", "person/sepp/",
+                            "deductions/wi_charitable_carryover/", "brokerage/planned_sales/", "person/sepp/", "person/late_spouse/",
                             "person/marketplace_"}) {
     if (k.startsWith(QLatin1String(group))) return true;
   }
@@ -1476,9 +1476,20 @@ void PlanEditor::build_people_tab(QVBoxLayout* layout) {
     add(p, parent, tr("Claiming age"), at + QStringLiteral("social_security_claim_age"), Kind::Text, true,
         tr("62 to 70, or e.g. 66y6m"));
     add(p, parent, tr("Survivor benefit age"), at + QStringLiteral("survivor_benefit_age"), Kind::Text, true,
-        tr("Joint plan: age to start survivor benefits (at least 60, or e.g. 66y6m); before survivor full "
+        tr("Age to start survivor benefits after a spouse's death (at least 60, or e.g. 66y6m); before survivor full "
            "retirement age the benefit is reduced. Empty: as early as possible. Can be before or after the claiming "
            "age: each month pays the larger benefit that has started"));
+    if (people_ == 1) {
+      const QString late = at + QStringLiteral("late_spouse/");
+      add(p, parent, tr("Late spouse: birth date"), late + QStringLiteral("birth_date"), Kind::Date, true,
+          tr("If you were widowed before the plan's first year: your spouse's record can pay you a survivor benefit"));
+      add(p, parent, tr("Late spouse: death date"), late + QStringLiteral("death_date"), Kind::Date, true,
+          tr("Before the plan's first year"));
+      add(p, parent, tr("Late spouse: PIA (monthly)"), late + QStringLiteral("social_security_pia"), Kind::Money, true,
+          tr("Their benefit at full retirement age, in first-year dollars. Social Security can tell you the amount"));
+      add(p, parent, tr("Late spouse: claiming age"), late + QStringLiteral("social_security_claim_age"), Kind::Text,
+          true, tr("The age they started benefits, like 62 or 66y6m. Empty: they hadn't started"));
+    }
     add(p, parent, tr("Social Security a year"), at + QStringLiteral("social_security_annual"), Kind::Money, true,
         tr("In first-year dollars, instead of a PIA"));
     add(p, parent, tr("Social Security from year"), at + QStringLiteral("social_security_start_year"), Kind::Year, true,

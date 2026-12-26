@@ -61,11 +61,22 @@ struct PlanPerson {
   // ss_benefits.hpp). In a joint plan both people use this or neither does.
   std::optional<Money> social_security_pia;
   std::optional<AgeYM> social_security_claim_age;
-  // With a PIA, in a joint plan: the age the survivor starts survivor
+  // With a PIA, in a joint plan or with late_spouse: the age the survivor starts survivor
   // benefits after the other's death (at least 60). Default: the month of
   // death, or 60 if later. Starting before the survivor's full retirement
   // age reduces them.
   std::optional<AgeYM> survivor_benefit_age;
+  // A one-person plan, with a PIA: the spouse who died before start_year,
+  // whose record pays this person a survivor benefit. The PIA is in
+  // start_year dollars (with the COLAs since the death). No claiming age:
+  // they hadn't claimed.
+  struct LateSpouse {
+    Date birth;
+    Date death;
+    Money pia;
+    std::optional<AgeYM> claim_age;
+  };
+  std::optional<LateSpouse> late_spouse;
   // Gross withdrawals wanted from the traditional account, by year. The RMD
   // is taken in any case; a planned withdrawal above it adds the difference.
   std::map<int, Money> planned_withdrawals;
