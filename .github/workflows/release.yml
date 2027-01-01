@@ -19,7 +19,7 @@ on:
         required: false
         default: ''
       dry_run:
-        description: 'Build and verify packages without signing or publishing a GitHub Release'
+        description: 'Build, Apple-sign, and verify packages without minisign signing or publishing a GitHub Release'
         type: boolean
         required: false
         default: true

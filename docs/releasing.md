@@ -73,6 +73,9 @@ dpkg-deb -c build/retiretier-*-Linux-amd64.deb
 
 ### macOS arm64 `.dmg`
 
+This script creates a locally ad-hoc signed DMG. The Release workflow then
+replaces that signature with `tools/macos_sign_notarize.sh`.
+
 ```sh
 cmake -S . -B build -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
@@ -92,14 +95,17 @@ bash tools/packaging/build-macos-dmg.sh build "$(pwd)" 0.13.0 build/retiretier-0
    `README.md`, and `CHANGELOG.md` (with a dated `## [X.Y.Z] - YYYY-MM-DD`
    heading) are updated and merged on `main`. That CHANGELOG section becomes
    the release's notes; preview it with `python3 tools/release_notes.py X.Y.Z`.
-2. Verify `core/src/update_signing_key.cpp` contains the active minisign
+2. Make sure all six Apple Developer ID repository secrets are set. See
+   [Apple Developer ID signing (maintainers)](../README.md#apple-developer-id-signing-maintainers).
+   If any is missing, the release fails before building.
+3. Verify `core/src/update_signing_key.cpp` contains the active minisign
    public key matching `MINISIGN_SECRET_KEY`.
-3. Tag and push:
+4. Tag and push:
    ```sh
    git tag vX.Y.Z
    git push origin vX.Y.Z
    ```
-4. GitHub Actions (`.github/workflows/release.yml`) builds and tests the Linux
+5. GitHub Actions (`.github/workflows/release.yml`) builds and tests the Linux
    `.deb` and macOS arm64 `.dmg`, creates `SHA256SUMS`, signs it with
    `minisign`, verifies the signature against `core/src/update_signing_key.cpp`,
    and publishes the GitHub Release, whose notes are the CHANGELOG section
@@ -109,9 +115,10 @@ bash tools/packaging/build-macos-dmg.sh build "$(pwd)" 0.13.0 build/retiretier-0
    15 minutes), `.github/workflows/release-retry.yml` runs that job again, up
    to 8 times, and the release then publishes. Any other failure is left for
    you. If it runs out of tries: `gh run rerun <run id> --failed`.
-5. You can also trigger `.github/workflows/release.yml` manually via
-   **workflow_dispatch** with `dry_run: true` to test packaging without
-   signing or publishing.
+6. You can also trigger `.github/workflows/release.yml` manually via
+   **workflow_dispatch** with `dry_run: true` to test packaging, Apple signing,
+   and notarization without minisign signing or publishing. A dry run also
+   requires the six Apple secrets.
 
 ---
 

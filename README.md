@@ -14,13 +14,13 @@ claiming, RMDs and QCDs, year by year, with side-by-side scenarios.
   rules file with its official source cited (see [rules/](rules/README.md)).
 - **Explainable.** Every number can be traced to the rules and sources used.
 
-> **Status:** 0.33.0, early development: the calculation library and its
+> **Status:** 0.33.1, early development: the calculation library and its
 > tests, a command-line tool, and a desktop app (Qt 6).
 >
 > **Not tax, legal or investment advice.** RetireTier produces planning
 > estimates only.
 
-## What 0.33.0 contains
+## What 0.33.1 contains
 
 - retiretier-core: a Qt-free C++20 library.
   - Integer-cent money and exact decimal rates (no floating point).
@@ -105,7 +105,7 @@ A test (`install:smoke`) installs each build into a scratch folder and runs the 
 Each [release](https://github.com/sbj-ee/RetireTier/releases) from `v0.13.0` on has signed packages:
 
 - `retiretier-<version>-Linux-amd64.deb`: the CLI and the desktop app for Debian or Ubuntu (x86-64). The app needs Qt 6.2 or later from the system: `libqt6widgets6` (`libqt6widgets6t64` on newer releases) and `qt6-qpa-plugins`. Install it with `sudo apt install ./retiretier-<version>-Linux-amd64.deb`.
-- `retiretier-<version>-Darwin-arm64.dmg`: the desktop app for Apple silicon Macs.
+- `retiretier-<version>-Darwin-arm64.dmg`: the desktop app for Apple silicon Macs. Starting with 0.33.1, the DMG and `RetireTier.app` are signed with an Apple Developer ID certificate and notarized by Apple. Open the verified DMG and drag `RetireTier.app` to Applications; the app opens normally. Earlier releases are ad-hoc signed and not notarized.
 - `SHA256SUMS` and `SHA256SUMS.minisig`: the checksums of the packages and their minisign signature.
 
 Verify a download before installing it. Check the minisign signature on `SHA256SUMS` with the RetireTier release public key (the same key compiled into the app, see [docs/releasing.md](docs/releasing.md)), then check the package checksums:
@@ -119,7 +119,65 @@ Also check that the signed trusted comment printed by `minisign` names the versi
 
 ### Releasing
 
-Push a tag `vX.Y.Z` on main whose version matches `CMakeLists.txt` and has a section in the changelog. The release workflow builds and tests each archive, runs it unpacked, and attaches it to the GitHub release, creating the release from that changelog section if there isn't one yet. To rebuild the archives for an existing tag, run the workflow by hand with that tag.
+Push a tag `vX.Y.Z` on main whose version matches `CMakeLists.txt` and has a section in the changelog. The release workflow builds and tests each archive, signs and notarizes the macOS app and DMG, runs it unpacked, and attaches it to the GitHub release, creating the release from that changelog section if there isn't one yet. To rebuild the archives for an existing tag, run the workflow by hand with that tag.
+
+### Apple Developer ID signing (maintainers)
+
+Add the six secrets below under **Settings > Secrets and variables > Actions >
+Repository secrets** before pushing a release tag. They are repository secrets,
+not environment secrets. Every run of the Release workflow, including a manual
+dry run, requires all six. If any one is missing, the workflow fails before
+building and names the missing secrets; it never publishes a macOS release
+unless it is Developer ID signed and notarized. A signing, notarization,
+stapling, or Gatekeeper check failure also fails the release. Normal pull
+request and push CI does not need these secrets. The separate minisign secrets
+stay where they are (see [docs/releasing.md](docs/releasing.md)).
+
+| Secret | Format |
+| --- | --- |
+| `MACOS_CERT_P12_BASE64` | Base64 of a Developer ID Application certificate and its private key, exported as a `.p12` file |
+| `MACOS_CERT_PASSWORD` | The password chosen when exporting that `.p12` file |
+| `APPLE_TEAM_ID` | The 10-character Apple Developer Team ID |
+| `ASC_KEY_ID` | The App Store Connect API key ID |
+| `ASC_ISSUER_ID` | The App Store Connect issuer ID (a UUID) |
+| `ASC_KEY_P8_BASE64` | Base64 of the downloaded `AuthKey_XXXX.p8` file |
+
+To create them:
+
+1. In the Apple Developer account, create a **Developer ID Application**
+   certificate if you do not already have one, and install it in the login
+   keychain.
+2. In Keychain Access, open **login**, select **My Certificates**, expand the
+   Developer ID Application certificate so its private key is included, and
+   export it as a `.p12` file with a password. That password is
+   `MACOS_CERT_PASSWORD`.
+3. Encode the `.p12` file and copy the result:
+
+   ```sh
+   base64 -i cert.p12 | pbcopy
+   ```
+
+   Save it as `MACOS_CERT_P12_BASE64`.
+4. The Team ID is shown under Membership details in the Apple Developer
+   account. Save it as `APPLE_TEAM_ID`.
+5. In App Store Connect, open **Users and Access > Integrations > App Store
+   Connect API**, and create a key with the **Developer** role. Download the
+   `AuthKey_XXXX.p8` file. Apple lets you download it only once. The key ID is
+   `ASC_KEY_ID`, and the issuer ID on that page is `ASC_ISSUER_ID`.
+6. Encode the `.p8` file and save it as `ASC_KEY_P8_BASE64`:
+
+   ```sh
+   base64 -i AuthKey_XXXX.p8 | pbcopy
+   ```
+
+The workflow imports the certificate into a temporary keychain, signs the
+bundled libraries, Qt plugins, frameworks, the bundled command-line tool, and
+the app inside-out with the hardened runtime and no additional entitlements,
+signs the DMG, submits the app and the DMG to Apple's notary service, staples
+the tickets, and checks the result with `stapler` and `spctl` before
+publishing. It then deletes the temporary keychain and the decoded key files.
+The minisign signature on `SHA256SUMS` is unchanged, and the checksums are
+computed after stapling, so they match the published DMG.
 
 ## License
 
