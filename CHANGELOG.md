@@ -6,6 +6,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.33.2] - 2026-12-31
+
+### Fixed
+
+- **Release workflow version output.** The release gate now passes the validated version to the macOS signing and checksum steps. Version 0.33.1 was never published because the gate read an output that was never written, leaving the version empty. The signing, checksum, and upload steps now stop with a clear error if the version is empty, and signing checks that the DMG exists first.
+
+### Changed
+
+- This is the first published release with the signed and notarized macOS app and DMG introduced in the 0.33.1 changes below.
+
 ## [0.33.1] - 2026-12-31
 
 ### Changed

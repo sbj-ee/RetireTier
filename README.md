@@ -14,13 +14,13 @@ claiming, RMDs and QCDs, year by year, with side-by-side scenarios.
   rules file with its official source cited (see [rules/](rules/README.md)).
 - **Explainable.** Every number can be traced to the rules and sources used.
 
-> **Status:** 0.33.1, early development: the calculation library and its
+> **Status:** 0.33.2, early development: the calculation library and its
 > tests, a command-line tool, and a desktop app (Qt 6).
 >
 > **Not tax, legal or investment advice.** RetireTier produces planning
 > estimates only.
 
-## What 0.33.1 contains
+## What 0.33.2 contains
 
 - retiretier-core: a Qt-free C++20 library.
   - Integer-cent money and exact decimal rates (no floating point).
@@ -105,7 +105,7 @@ A test (`install:smoke`) installs each build into a scratch folder and runs the 
 Each [release](https://github.com/sbj-ee/RetireTier/releases) from `v0.13.0` on has signed packages:
 
 - `retiretier-<version>-Linux-amd64.deb`: the CLI and the desktop app for Debian or Ubuntu (x86-64). The app needs Qt 6.2 or later from the system: `libqt6widgets6` (`libqt6widgets6t64` on newer releases) and `qt6-qpa-plugins`. Install it with `sudo apt install ./retiretier-<version>-Linux-amd64.deb`.
-- `retiretier-<version>-Darwin-arm64.dmg`: the desktop app for Apple silicon Macs. Starting with 0.33.1, the DMG and `RetireTier.app` are signed with an Apple Developer ID certificate and notarized by Apple. Open the verified DMG and drag `RetireTier.app` to Applications; the app opens normally. Earlier releases are ad-hoc signed and not notarized.
+- `retiretier-<version>-Darwin-arm64.dmg`: the desktop app for Apple silicon Macs. Starting with 0.33.2, the DMG and `RetireTier.app` are signed with an Apple Developer ID certificate and notarized by Apple. Open the verified DMG and drag `RetireTier.app` to Applications; the app opens normally. Earlier releases are ad-hoc signed and not notarized.
 - `SHA256SUMS` and `SHA256SUMS.minisig`: the checksums of the packages and their minisign signature.
 
 Verify a download before installing it. Check the minisign signature on `SHA256SUMS` with the RetireTier release public key (the same key compiled into the app, see [docs/releasing.md](docs/releasing.md)), then check the package checksums:
