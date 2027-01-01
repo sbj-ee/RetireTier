@@ -101,6 +101,10 @@ if(RETIRETIER_BUILD_CLI)
       ${CMAKE_CURRENT_SOURCE_DIR}/release_notes_test.py)
     add_test(NAME tools:macos-sign-notarize COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/macos_sign_notarize_test.py)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+      add_test(NAME tools:release-workflow COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/release_workflow_test.py)
+    endif()
     # The workflows' scripts run on Linux runners, and the test needs jq.
     find_program(JQ_EXECUTABLE jq)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND JQ_EXECUTABLE)
