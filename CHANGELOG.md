@@ -6,6 +6,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.33.1] - 2026-12-31
+
+### Changed
+
+- **Signed and notarized macOS releases.** The macOS app and DMG are signed with an Apple Developer ID certificate and notarized by Apple, and the notarization tickets are stapled, so the app opens normally. A release fails if the Apple signing secrets are missing or any signing or verification step fails. Minisign signing and the updater are unchanged.
+
 ## [0.33.0] - 2026-12-26
 
 ### Added
