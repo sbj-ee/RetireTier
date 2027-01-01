@@ -5,6 +5,8 @@
 #   - Creates the GitHub Release, with the version's CHANGELOG.md section as its notes
 #     (or skips publishing in workflow_dispatch dry_run mode)
 # See docs/releasing.md for signing key setup and verification instructions.
+# All Release runs, including manual dry runs, require the Apple signing secrets.
+# Normal pull request and push CI (.github/workflows/ci.yml) does not use them.
 name: Release
 
 on:
@@ -100,6 +102,29 @@ jobs:
             echo "::notice::This tag has no tools/release_notes.py: generated notes only."
           fi
 
+      # Fail before the builds if Apple signing secrets are missing. These are
+      # repository secrets, and only the Release workflow needs them.
+      - name: Check required Apple Developer ID secrets
+        env:
+          MACOS_CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+        run: |
+          set -euo pipefail
+          missing=()
+          for name in MACOS_CERT_P12_BASE64 MACOS_CERT_PASSWORD APPLE_TEAM_ID ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8_BASE64; do
+            if [ -z "${!name:-}" ]; then
+              missing+=("$name")
+            fi
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::Missing Apple signing repository secret(s): ${missing[*]}. Refusing to publish a macOS release without Developer ID signing and notarization (see README.md)."
+            exit 1
+          fi
+
       - name: Export version
         run: echo "version=${{ steps.ver.outputs.version }}" >> "$GITHUB_OUTPUT"
         id: export_ver
@@ -174,7 +199,8 @@ jobs:
     name: Build macOS arm64 .dmg (${{ needs.gate.outputs.tag }})
     needs: gate
     runs-on: macos-15
-    timeout-minutes: 30
+    # Includes two notarization submissions (up to 30 minutes each).
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -203,12 +229,54 @@ jobs:
       - name: Test
         run: ctest --test-dir build --output-on-failure -E 'install:smoke'
 
+      - name: Check for Apple Developer ID secrets
+        env:
+          MACOS_CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+        run: bash tools/macos_sign_notarize.sh detect
+
+      # Builds an ad-hoc signed DMG and checks it. Developer ID signing below
+      # replaces that signature.
       - name: Package & verify .dmg
         run: |
           set -euo pipefail
           version=$(sed -n 's/^[[:space:]]*VERSION[[:space:]]\([0-9][0-9.]*\).*/\1/p' CMakeLists.txt | head -n1)
           dmg="build/retiretier-${version}-Darwin-arm64.dmg"
           bash tools/packaging/build-macos-dmg.sh build "$(pwd)" "$version" "$dmg"
+
+      - name: Import the Developer ID certificate
+        env:
+          MACOS_CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+        run: bash tools/macos_sign_notarize.sh setup-keychain
+
+      # Signs inside-out, notarizes and staples the app and the DMG, and fails
+      # the release if signing, notarization, stapling, or Gatekeeper
+      # assessment fails.
+      - name: Developer ID sign and notarize the DMG
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+        run: |
+          set -euo pipefail
+          version="${{ needs.gate.outputs.version }}"
+          bash tools/macos_sign_notarize.sh notarize-dmg "build/retiretier-${version}-Darwin-arm64.dmg"
+
+      # After signing, notarization, and stapling, so the checksum covers the
+      # final DMG that is uploaded and later published.
+      - name: Checksum
+        run: |
+          set -euo pipefail
+          version="${{ needs.gate.outputs.version }}"
           (cd build && shasum -a 256 "retiretier-${version}-Darwin-arm64.dmg" > SHA256SUMS.macos)
           cat build/SHA256SUMS.macos
 
@@ -220,6 +288,13 @@ jobs:
             build/retiretier-*-Darwin-arm64.dmg
             build/SHA256SUMS.macos
           if-no-files-found: error
+
+      - name: Remove the temporary signing keychain and key files
+        if: always()
+        run: |
+          if [ -f tools/macos_sign_notarize.sh ]; then
+            bash tools/macos_sign_notarize.sh cleanup
+          fi
 
   publish:
     name: Sign & publish ${{ needs.gate.outputs.tag }}
