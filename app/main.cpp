@@ -8,6 +8,7 @@
 #include <QSettings>
 
 #include "main_window.hpp"
+#include "mac_update.hpp"
 #include "theme.hpp"
 #include "retiretier/version.hpp"
 
@@ -33,6 +34,11 @@ int main(int argc, char** argv) {
     rules = retiretier::app::default_rules_dir(QApplication::applicationDirPath());
   }
 
+#ifdef Q_OS_MACOS
+  retiretier::app::macupdate::recover(
+      retiretier::app::macupdate::bundleOf(QCoreApplication::applicationFilePath()),
+      QString::fromUtf8(retiretier::kVersion));
+#endif
   retiretier::app::MainWindow window(rules);
   window.show();
   if (!args.positionalArguments().isEmpty()) {

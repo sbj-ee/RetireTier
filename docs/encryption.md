@@ -122,14 +122,20 @@ at its prompt.
 
 ## Offline-by-Default Network Switches
 
-RetireTier is strictly offline by default. Its privacy policy (`retiretier::NetworkPolicy`)
-governs the only two optional network fetches RetireTier ever permits:
+The desktop app's startup update check is RetireTier's only automatic network access.
+A few seconds after launch, and at most once a day, it contacts the GitHub releases API
+for sbj-ee/RetireTier. It is on by default. Turn it off by clearing **Check for updates at startup** in
+File > Privacy Preferences. Clearing **Allow app update checks** also stops
+Help > Check for Updates.
 
-1. **App update checks** (`allow_update_checks`, default `false`)
-2. **Tax-rule / table update checks** (`allow_rules_update_checks`, default `false`)
+The library privacy policy still defaults both switches to off, and the CLI
+privacy-status command reports that library default:
 
-Both switches are off by default, fail closed via `require_network_allowed()` /
-`guarded_network_call()`, and RetireTier never transmits plan data, balances, or
+1. **App update checks** (library default false; the desktop app turns this on unless a saved setting says otherwise)
+2. **Tax-rule / table update checks** (default false)
+
+Tax-rule update checks stay off unless you turn them on. Nothing else uses the network.
+Network calls fail closed, and RetireTier never transmits plan data, balances, or
 passphrases over the network. Inspect the default policy from the CLI with:
 
 ```bash

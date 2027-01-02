@@ -20,6 +20,8 @@
 #include <QSizePolicy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QThread>
+#include <QSysInfo>
 #include <QTextBrowser>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -232,6 +234,53 @@ QString UpdateDialog::format_download_progress(qint64 received, qint64 total) {
   return tr("Connecting\u2026");
 }
 
+
+namespace {
+const QString kStartupCheckKey = QStringLiteral("updates/check_at_startup");
+const QString kLastStartupCheckKey = QStringLiteral("updates/last_startup_check");
+const QString kMigrationKey = QStringLiteral("privacy/update_checks_default_on_migrated");
+const QString kAllowUpdateChecksKey = QStringLiteral("privacy/allow_update_checks");
+constexpr qint64 kStartupCheckIntervalSecs = 24LL * 60 * 60;
+}  // namespace
+
+void UpdateDialog::migrate_update_check_settings() {
+  QSettings s;
+  if (s.value(kMigrationKey, false).toBool()) return;
+  // A missing privacy/allow_update_checks means the user never saved Privacy
+  // Preferences, so the new default (on) applies. A stored value is kept:
+  // stored false stays off, stored true stays on. The marker makes this run
+  // once, so a later explicit off is not turned back on.
+  if (!s.contains(kAllowUpdateChecksKey)) {
+    s.setValue(kAllowUpdateChecksKey, true);
+  }
+  if (!s.contains(kStartupCheckKey)) {
+    s.setValue(kStartupCheckKey, true);
+  }
+  s.setValue(kMigrationKey, true);
+}
+
+bool UpdateDialog::startup_update_check_enabled() {
+  return QSettings().value(kStartupCheckKey, true).toBool();
+}
+
+void UpdateDialog::set_startup_update_check_enabled(bool enabled) {
+  QSettings().setValue(kStartupCheckKey, enabled);
+}
+
+bool UpdateDialog::startup_update_check_due(const QDateTime& now) {
+  const QVariant stored = QSettings().value(kLastStartupCheckKey);
+  if (!stored.isValid()) return true;
+  const QDateTime last = stored.toDateTime();
+  if (!last.isValid()) return true;
+  const qint64 elapsed = last.secsTo(now);
+  if (elapsed < 0) return true;  // clock moved backwards
+  return elapsed >= kStartupCheckIntervalSecs;
+}
+
+void UpdateDialog::record_startup_update_check(const QDateTime& now) {
+  QSettings().setValue(kLastStartupCheckKey, now);
+}
+
 QString UpdateDialog::skipped_version() {
   return QSettings().value(kSkippedVersionKey).toString();
 }
@@ -397,6 +446,7 @@ UpdateDialog::UpdateDialog(const PrivacyPolicy& policy,
 
 UpdateDialog::~UpdateDialog() {
   alive_ = false;
+  stop_mac_thread();
   if (transport_) transport_->cancel();
   if (installer_process_) {
     installer_process_->disconnect(this);
@@ -489,7 +539,7 @@ void UpdateDialog::show_offline_state() {
   install_note_label_->hide();
 
   status_label_->setText(
-      tr("RetireTier is offline by default and never contacts the network without your consent.\n\n"
+      tr("Update checks are turned off, so RetireTier does not contact the network.\n\n"
          "To check GitHub for signed releases, enable \"Allow app update checks\" in Privacy "
          "Preferences. Your plan data is never sent."));
 
@@ -590,6 +640,12 @@ void UpdateDialog::show_offer_state() {
 }
 
 void UpdateDialog::finish_with_error(const QString& message, bool allow_retry_install) {
+  if (background_ && stage_ == UpdateStage::Checking) {
+    background_ = false;
+    busy_ = false;
+    set_stage(UpdateStage::Idle);
+    return;
+  }
   busy_ = false;
   retry_install_on_error_ = allow_retry_install;
   set_stage(UpdateStage::Error);
@@ -661,7 +717,25 @@ void UpdateDialog::cancel_active() {
   reject();
 }
 
+
+void UpdateDialog::start_background_check() {
+  if (!policy_.network.allows(NetworkFeature::AppUpdateCheck)) return;
+  if (!transport_) return;
+  background_ = true;
+  latest_release_.reset();
+  busy_ = true;
+  set_stage(UpdateStage::Checking);
+  const QUrl url(QString::fromLatin1(kDefaultReleaseApiUrl));
+  QPointer<UpdateDialog> guard(this);
+  transport_->get(url, kMetadataTimeoutMs, [guard](UpdateFetchResult res) {
+    if (!guard || !guard->alive_) return;
+    if (guard->stage_ != UpdateStage::Checking) return;
+    guard->handle_release_json(res);
+  });
+}
+
 void UpdateDialog::start_check() {
+  background_ = false;
   if (!policy_.network.allows(NetworkFeature::AppUpdateCheck)) {
     show_offline_state();
     return;
@@ -729,6 +803,12 @@ void UpdateDialog::handle_release_json(const UpdateFetchResult& res) {
   const std::string running = current_version_.toStdString();
 
   if (!is_newer_version(offered, running)) {
+    if (background_) {
+      background_ = false;
+      busy_ = false;
+      set_stage(UpdateStage::Idle);
+      return;
+    }
     busy_ = false;
     set_stage(UpdateStage::UpToDate);
     setWindowTitle(tr("Check for Updates"));
@@ -762,10 +842,20 @@ void UpdateDialog::handle_release_json(const UpdateFetchResult& res) {
   }
 
   latest_release_ = rel;
+  if (background_) {
+    background_ = false;
+    const QString tag = QString::fromStdString(rel.tag_name);
+    if (skipped_version() == tag) {
+      busy_ = false;
+      set_stage(UpdateStage::Idle);
+      return;
+    }
+  }
   status_label_->setText(
       tr("Update available: RetireTier %1 (you have %2).")
           .arg(QString::fromStdString(rel.tag_name), current_version_));
   show_offer_state();
+  if (!isVisible() && stage_ == UpdateStage::Offering) show();
 }
 
 std::optional<ReleaseAsset> UpdateDialog::platform_asset(const ReleaseInfo& info) const {
@@ -999,51 +1089,18 @@ void UpdateDialog::run_installer() {
   const QString tag =
       latest_release_ ? QString::fromStdString(latest_release_->tag_name) : QString();
 
-  if (is_macos_mode() && test_installer_program_.isEmpty()) {
-    // Re-verify SHA-256 right before opening the verified .dmg from download_dir_.
-    const auto actual =
-        sha256_file_hex(std::filesystem::path(QFile::encodeName(verified_file_path_).constData()));
-    if (!actual ||
-        QString::fromStdString(*actual).compare(verified_sha256_, Qt::CaseInsensitive) != 0) {
-      finish_with_error(
-          tr("The package changed after it was verified, so it was not opened."));
+  if (is_macos_mode() && (test_installer_program_.isEmpty() || mac_installer_for_test_)) {
+    install_dir_ = std::make_unique<QTemporaryDir>(
+        QDir::tempPath() + QStringLiteral("/retiretier-install-XXXXXX"));
+    QString stage_error;
+    const QString staged =
+        stage_verified_package(verified_file_path_, verified_sha256_, *install_dir_, &stage_error);
+    if (staged.isEmpty()) {
+      install_dir_.reset();
+      finish_with_error(stage_error);
       return;
     }
-
-    set_stage(UpdateStage::Installing);
-    const bool opened = test_open_file_handler_
-                            ? test_open_file_handler_(verified_file_path_)
-                            : QDesktopServices::openUrl(QUrl::fromLocalFile(verified_file_path_));
-    if (!opened) {
-      enter_fallback(tr("Couldn't open %1. Open it from Finder and drag RetireTier.app to "
-                        "Applications.")
-                         .arg(verified_file_path_));
-      return;
-    }
-
-    busy_ = false;
-    set_stage(UpdateStage::Done);
-    setWindowTitle(tr("Update Ready"));
-    heading_label_->setText(tr("<h3>RetireTier %1 is ready to install</h3>").arg(tag.toHtmlEscaped()));
-    progress_bar_->hide();
-    install_note_label_->hide();
-    status_label_->setText(
-        tr("RetireTier %1 was downloaded and verified (key %2).\n\n"
-           "The disk image is open \u2014 drag RetireTier.app to Applications, then quit and "
-           "reopen RetireTier.")
-            .arg(tag, verified_key_id_));
-
-    privacy_button_->hide();
-    install_button_->hide();
-    skip_button_->hide();
-    retry_button_->hide();
-    restart_button_->hide();
-    open_folder_button_->show();
-    open_release_button_->hide();
-    close_button_->setText(tr("Close"));
-    close_button_->setEnabled(true);
-    close_button_->setDefault(true);
-    emit install_finished(true, status_label_->text());
+    run_mac_installer(staged);
     return;
   }
 
@@ -1127,6 +1184,156 @@ void UpdateDialog::run_installer() {
   installer_process_->start(program, args);  // argv list, never a shell
 }
 
+
+void UpdateDialog::set_mac_installer_for_test(bool enabled, const QString& bundle,
+                                              macupdate::Runner runner) {
+  mac_installer_for_test_ = enabled;
+  mac_bundle_for_test_ = bundle;
+  mac_runner_for_test_ = std::move(runner);
+}
+
+void UpdateDialog::stop_mac_thread() {
+  if (!mac_thread_) return;
+  if (mac_control_) mac_control_->canceled.store(true);
+  mac_thread_->wait(15000);
+}
+
+void UpdateDialog::open_mac_disk_image(const QString& why) {
+  const QString tag =
+      latest_release_ ? QString::fromStdString(latest_release_->tag_name) : QString();
+  const bool opened = test_open_file_handler_
+                          ? test_open_file_handler_(verified_file_path_)
+                          : QDesktopServices::openUrl(QUrl::fromLocalFile(verified_file_path_));
+  busy_ = false;
+  set_stage(UpdateStage::Done);
+  setWindowTitle(tr("Update Ready"));
+  heading_label_->setText(tr("<h3>RetireTier %1 is ready to install</h3>").arg(tag.toHtmlEscaped()));
+  progress_bar_->hide();
+  install_note_label_->hide();
+  QString text;
+  if (!why.isEmpty()) {
+    text = tr("RetireTier couldn't replace itself: %1\n\n").arg(why);
+  }
+  if (!opened) {
+    text += tr("Couldn't open %1. Open it from Finder and drag RetireTier.app to Applications.")
+                .arg(verified_file_path_);
+  } else {
+    text += tr("RetireTier %1 was downloaded and verified (key %2).\n\n"
+               "The disk image is open — drag RetireTier.app to Applications, then quit and "
+               "reopen RetireTier.")
+                .arg(tag, verified_key_id_);
+  }
+  status_label_->setText(text);
+  privacy_button_->hide();
+  install_button_->hide();
+  skip_button_->hide();
+  retry_button_->hide();
+  restart_button_->hide();
+  open_folder_button_->show();
+  open_release_button_->hide();
+  close_button_->setText(tr("Close"));
+  close_button_->setEnabled(true);
+  close_button_->setDefault(true);
+}
+
+void UpdateDialog::run_mac_installer(const QString& staged) {
+  const QString bundle = mac_installer_for_test_
+                             ? mac_bundle_for_test_
+                             : macupdate::bundleOf(QCoreApplication::applicationFilePath());
+  if (const QString why = macupdate::whyNot(bundle); !why.isEmpty()) {
+    open_mac_disk_image(why);
+    return;
+  }
+
+  macupdate::Request request;
+  request.dmg = staged;
+  request.sha256 = verified_sha256_;
+  request.bundle = bundle;
+  request.releaseVersion =
+      latest_release_ ? QString::fromStdString(latest_release_->version.to_string()) : QString();
+  request.currentVersion = current_version_;
+  request.tempRoot = QDir::tempPath();
+  request.systemVersion = QSysInfo::productVersion();
+
+  busy_ = true;
+  set_stage(UpdateStage::Installing);
+  setWindowTitle(tr("Updating RetireTier"));
+  const QString tag =
+      latest_release_ ? QString::fromStdString(latest_release_->tag_name) : QString();
+  heading_label_->setText(tr("<h3>Installing RetireTier %1…</h3>").arg(tag.toHtmlEscaped()));
+  status_label_->setText(tr("Installing %1…").arg(QFileInfo(verified_file_path_).fileName()));
+  progress_bar_->setRange(0, 0);
+  progress_bar_->show();
+  close_button_->setEnabled(false);
+
+  struct Job {
+    macupdate::Result result;
+  };
+  auto job = std::make_shared<Job>();
+  mac_control_ = std::make_shared<macupdate::Control>();
+  const auto control = mac_control_;
+  const macupdate::Runner runner =
+      mac_installer_for_test_ ? mac_runner_for_test_ : macupdate::Runner();
+  QThread* thread = QThread::create([job, request, runner, control] {
+    try {
+      job->result = macupdate::install(request, runner, {}, control);
+    } catch (const std::exception& e) {
+      job->result.error = QString::fromLocal8Bit(e.what());
+    } catch (...) {
+      job->result.error = QStringLiteral("The update stopped unexpectedly.");
+    }
+  });
+  mac_thread_ = thread;
+  connect(thread, &QThread::finished, this, [this, thread, job, bundle] {
+    thread->wait();
+    if (mac_thread_ == thread) mac_thread_ = nullptr;
+    thread->deleteLater();
+    mac_control_.reset();
+    if (!alive_) return;
+    if (job->result.installed) mac_updated_bundle_ = bundle;
+    finish_mac_install(job->result);
+  });
+  thread->start();
+}
+
+void UpdateDialog::finish_mac_install(const macupdate::Result& result) {
+  if (result.packageChanged) {
+    install_dir_.reset();
+    finish_with_error(result.error + tr(" Nothing was installed."));
+    return;
+  }
+  if (!result.installed) {
+    open_mac_disk_image(result.error);
+    return;
+  }
+  install_dir_.reset();
+  busy_ = false;
+  set_stage(UpdateStage::RestartReady);
+  setWindowTitle(tr("Restart RetireTier"));
+  const QString tag =
+      latest_release_ ? QString::fromStdString(latest_release_->tag_name) : QString();
+  heading_label_->setText(tr("<h3>RetireTier %1 was installed</h3>").arg(tag.toHtmlEscaped()));
+  progress_bar_->hide();
+  const bool unsaved = has_unsaved_changes_ && has_unsaved_changes_();
+  QString text = tr("RetireTier %1 was installed. Restart RetireTier now to use it?").arg(tag);
+  if (unsaved) {
+    text += tr("\n\nThe open plan has unsaved changes. You will be asked whether to save them "
+               "before RetireTier closes.");
+  }
+  status_label_->setText(text);
+  privacy_button_->hide();
+  open_folder_button_->hide();
+  open_release_button_->hide();
+  skip_button_->hide();
+  retry_button_->hide();
+  install_button_->hide();
+  restart_button_->show();
+  close_button_->setText(tr("&Later"));
+  close_button_->setEnabled(true);
+  (unsaved ? close_button_ : restart_button_)->setDefault(true);
+  emit install_finished(true, tr("RetireTier %1 was installed.").arg(tag));
+}
+
 void UpdateDialog::on_installer_finished(int exit_code, bool crashed) {
   if (!installer_process_) return;
   const QString output = QString::fromLocal8Bit(installer_process_->readAll()).trimmed();
@@ -1197,6 +1404,26 @@ void UpdateDialog::restart_now() {
     return;
   }
   const QStringList args = restart_arguments_ ? restart_arguments_() : QStringList();
+  if (!mac_updated_bundle_.isEmpty()) {
+    const QString bundle = mac_updated_bundle_;
+    const macupdate::Output launched =
+        macupdate::runCommand(macupdate::restartCommand(bundle, args));
+    if (!launched.ok) {
+      QString rollback_error;
+      const bool restored = macupdate::rollback(bundle, &rollback_error);
+      if (restored) {
+        mac_updated_bundle_.clear();
+        macupdate::runCommand(macupdate::restartCommand(bundle, args));
+        finish_with_error(tr("RetireTier was updated, but the new version couldn't be started. The previous version was restored."));
+      } else {
+        finish_with_error(tr("RetireTier was updated, but the new version couldn't be started. %1").arg(rollback_error));
+      }
+      return;
+    }
+    accept();
+    QCoreApplication::exit(0);
+    return;
+  }
   QProcess::startDetached(kInstalledBinary, args);
   accept();
   QCoreApplication::exit(0);

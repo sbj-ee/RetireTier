@@ -125,6 +125,8 @@ class MainWindow : public QMainWindow {
   void set_update_transport_for_test(std::shared_ptr<UpdateTransport> transport);
   void set_update_download_dir_for_test(const QString& dir);
   std::unique_ptr<UpdateDialog> create_update_dialog();
+  void run_startup_update_check();
+  UpdateDialog* startup_update_dialog() const { return startup_update_dialog_.get(); }
 
   bool is_encrypted() const { return encrypted_; }
   bool is_locked() const { return locked_; }
@@ -223,6 +225,7 @@ class MainWindow : public QMainWindow {
   void check_for_updates_dialog();
   void about_dialog();
   void load_privacy_policy();
+  void schedule_startup_update_check();
   void save_privacy_policy() const;
   bool has_keychain_entry_for_current_plan() const;
   void try_unlock_from_panel();
@@ -409,6 +412,7 @@ class MainWindow : public QMainWindow {
   std::unique_ptr<KeychainStore> keychain_;
   std::shared_ptr<UpdateTransport> update_transport_;
   QString update_download_dir_override_;
+  std::unique_ptr<UpdateDialog> startup_update_dialog_;
 };
 
 }  // namespace retiretier::app

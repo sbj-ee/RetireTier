@@ -1172,6 +1172,7 @@ MainWindow::MainWindow(const QString& rules_dir, QWidget* parent)
   security_badge_->setContentsMargins(6, 0, 6, 0);
   statusBar()->addPermanentWidget(security_badge_);
   update_security_ui();
+  schedule_startup_update_check();
   busy_ = new QProgressBar(this);
   busy_->setRange(0, 0);  // no measure of progress: just busy
   busy_->setMaximumWidth(120);
@@ -2703,9 +2704,29 @@ void MainWindow::fill_summary_best() {
 }
 
 
+
+void MainWindow::schedule_startup_update_check() {
+  // App tests set this organization so constructing a window never reaches the network.
+  if (QCoreApplication::organizationName() == QLatin1String("RetireTier-tests")) return;
+  if (qEnvironmentVariableIsSet("RETIRETIER_NO_STARTUP_UPDATE_CHECK")) return;
+  QTimer::singleShot(UpdateDialog::kStartupCheckDelayMs, this, [this] { run_startup_update_check(); });
+}
+
+void MainWindow::run_startup_update_check() {
+  if (!UpdateDialog::startup_update_check_enabled()) return;
+  if (!privacy_policy_.network.allows(NetworkFeature::AppUpdateCheck)) return;
+  const QDateTime now = QDateTime::currentDateTimeUtc();
+  if (!UpdateDialog::startup_update_check_due(now)) return;
+  UpdateDialog::record_startup_update_check(now);
+  startup_update_dialog_ = create_update_dialog();
+  startup_update_dialog_->setModal(false);
+  startup_update_dialog_->start_background_check();
+}
+
 void MainWindow::load_privacy_policy() {
+  UpdateDialog::migrate_update_check_settings();
   QSettings s;
-  privacy_policy_.network.allow_update_checks = s.value(QStringLiteral("privacy/allow_update_checks"), false).toBool();
+  privacy_policy_.network.allow_update_checks = s.value(QStringLiteral("privacy/allow_update_checks"), true).toBool();
   privacy_policy_.network.allow_rules_update_checks =
       s.value(QStringLiteral("privacy/allow_rules_update_checks"), false).toBool();
   privacy_policy_.encrypted_only_exports = s.value(QStringLiteral("privacy/encrypted_only_exports"), false).toBool();
@@ -2921,13 +2942,15 @@ void MainWindow::privacy_preferences_dialog() {
   const QString backend =
       keychain_ ? QString::fromStdString(keychain_->backend_name()) : tr("Unavailable");
   const bool available = keychain_ && keychain_->is_available();
-  PrivacyDialog dlg(privacy_policy_, backend, available, encrypted_ && !session_.path().isEmpty(), this);
+  PrivacyDialog dlg(privacy_policy_, backend, available, encrypted_ && !session_.path().isEmpty(), this,
+                    UpdateDialog::startup_update_check_enabled());
   connect(&dlg, &PrivacyDialog::forget_keychain_requested, this, [this] {
     QString msg;
     forget_saved_passphrase(&msg);
     if (!msg.isEmpty()) status_->setText(msg);
   });
   if (dlg.exec() == QDialog::Accepted) {
+    UpdateDialog::set_startup_update_check_enabled(dlg.check_at_startup());
     set_privacy_policy(dlg.policy());
   }
 }
@@ -2977,7 +3000,10 @@ void MainWindow::about_dialog() {
       this, tr("About RetireTier"),
       tr("<h3>RetireTier %1</h3>"
          "<p>Local, private retirement scenario planner.</p>"
-         "<p>Offline by default — RetireTier never transmits plan files, balances, or passphrases.</p>")
+         "<p>The startup update check is RetireTier's only automatic network access. "
+         "It contacts the GitHub releases API for sbj-ee/RetireTier, at most once a day. "
+         "Turn it off with Check for updates at startup in File > Privacy Preferences. "
+         "RetireTier never transmits plan files, balances, or passphrases.</p>")
           .arg(QString::fromLatin1(kVersion)));
 }
 

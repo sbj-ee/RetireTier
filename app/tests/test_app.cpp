@@ -3736,27 +3736,25 @@ class AppTest : public QObject {
 
     MainWindow w(QStringLiteral(RETIRETIER_SOURCE_DIR "/rules"));
     const PrivacyPolicy def = w.privacy_policy();
-    QVERIFY(!def.network.allow_update_checks);
+    QVERIFY(def.network.allow_update_checks);
     QVERIFY(!def.network.allow_rules_update_checks);
-    QVERIFY(def.network.is_fully_offline());
+    QVERIFY(!def.network.is_fully_offline());
     QVERIFY(!def.encrypted_only_exports);
-    QCOMPARE(w.network_badge()->text(), QStringLiteral("Offline"));
+    QCOMPARE(w.network_badge()->text(), QStringLiteral("Online checks enabled"));
 
     // Both network features fail closed by default.
     QString err;
-    QVERIFY(!w.check_network_allowed(NetworkFeature::AppUpdateCheck, &err));
-    QVERIFY(err.contains(QStringLiteral("offline by default"), Qt::CaseInsensitive));
+    QVERIFY(w.check_network_allowed(NetworkFeature::AppUpdateCheck, &err));
     QVERIFY(!w.check_network_allowed(NetworkFeature::RulesUpdateCheck, &err));
     QVERIFY(err.contains(QStringLiteral("offline by default"), Qt::CaseInsensitive));
 
     // PrivacyDialog displays default offline state and toggles cleanly.
     PrivacyDialog dlg(def, QStringLiteral("Memory Keychain (test)"), true, false);
-    QVERIFY(!dlg.update_checks_box()->isChecked());
+    QVERIFY(dlg.update_checks_box()->isChecked());
+    QVERIFY(dlg.startup_checks_box()->isChecked());
     QVERIFY(!dlg.rules_checks_box()->isChecked());
     QVERIFY(!dlg.encrypted_only_box()->isChecked());
-    QVERIFY(dlg.offline_status_label()->text().contains(QStringLiteral("Offline mode active")));
-    dlg.update_checks_box()->setChecked(true);
-    QVERIFY(dlg.offline_status_label()->text().contains(QStringLiteral("Optional update checks enabled")));
+    QVERIFY(dlg.offline_status_label()->text().contains(QStringLiteral("only automatic network access")));
     dlg.encrypted_only_box()->setChecked(true);
 
     // Persisting policy updates badge and survives MainWindow restart.
@@ -4636,9 +4634,13 @@ class AppTest : public QObject {
     w.set_update_transport_for_test(transport);
 
     auto dlg = w.create_update_dialog();
+    PrivacyPolicy off;
+    off.network.allow_update_checks = false;
+    w.set_privacy_policy(off);
+    dlg = w.create_update_dialog();
     dlg->start_check();
     QCOMPARE(transport->calls, 0);
-    QVERIFY(dlg->status_text().contains(QStringLiteral("offline by default"), Qt::CaseInsensitive));
+    QVERIFY(dlg->status_text().contains(QStringLiteral("turned off"), Qt::CaseInsensitive));
     auto* priv_btn = dlg->findChild<QPushButton*>(QStringLiteral("update_privacy_button"));
     QVERIFY(priv_btn != nullptr);
     QVERIFY(!priv_btn->isHidden());
@@ -6456,6 +6458,115 @@ class AppTest : public QObject {
              qPrintable(QStringLiteral("Expected >= 100 editor controls checked, got %1").arg(checked_controls)));
 
     dlg->reject();
+  }
+
+
+  void startup_update_check_defaults_migration_and_daily_limit() {
+    struct CountingTransport final : UpdateTransport {
+      int calls = 0;
+      void get(const QUrl&, int, std::function<void(UpdateFetchResult)> done) override {
+        ++calls;
+        done({false, {}, QStringLiteral("offline test")});
+      }
+      void cancel() override {}
+    };
+
+    QSettings settings;
+    settings.remove(QStringLiteral("privacy"));
+    settings.remove(QStringLiteral("updates"));
+
+    UpdateDialog::migrate_update_check_settings();
+    QVERIFY(UpdateDialog::startup_update_check_enabled());
+    {
+      MainWindow fresh(QStringLiteral(RETIRETIER_SOURCE_DIR "/rules"));
+      QVERIFY(fresh.privacy_policy().network.allow_update_checks);
+      QVERIFY(!fresh.privacy_policy().network.allow_rules_update_checks);
+    }
+
+    // Existing user who never saved privacy settings: the check turns on.
+    settings.remove(QStringLiteral("privacy"));
+    settings.remove(QStringLiteral("updates"));
+    settings.sync();
+    UpdateDialog::migrate_update_check_settings();
+    QVERIFY(settings.value(QStringLiteral("privacy/allow_update_checks")).toBool());
+    QVERIFY(UpdateDialog::startup_update_check_enabled());
+
+    // Existing user who saved update checks off stays off.
+    settings.remove(QStringLiteral("privacy"));
+    settings.remove(QStringLiteral("updates"));
+    settings.setValue(QStringLiteral("privacy/allow_update_checks"), false);
+    settings.sync();
+    UpdateDialog::migrate_update_check_settings();
+    QVERIFY(!settings.value(QStringLiteral("privacy/allow_update_checks")).toBool());
+    {
+      MainWindow off(QStringLiteral(RETIRETIER_SOURCE_DIR "/rules"));
+      QVERIFY(!off.privacy_policy().network.allow_update_checks);
+    }
+
+    // Existing user who saved update checks on stays on.
+    settings.remove(QStringLiteral("privacy"));
+    settings.setValue(QStringLiteral("privacy/allow_update_checks"), true);
+    settings.remove(QStringLiteral("privacy/update_checks_default_on_migrated"));
+    settings.sync();
+    UpdateDialog::migrate_update_check_settings();
+    QVERIFY(settings.value(QStringLiteral("privacy/allow_update_checks")).toBool());
+
+    // A later explicit off is not turned back on by the one-time migration.
+    settings.setValue(QStringLiteral("privacy/allow_update_checks"), false);
+    settings.sync();
+    UpdateDialog::migrate_update_check_settings();
+    QVERIFY(!settings.value(QStringLiteral("privacy/allow_update_checks")).toBool());
+
+    const QDateTime now = QDateTime::currentDateTimeUtc();
+    settings.remove(QStringLiteral("updates/last_startup_check"));
+    QVERIFY(UpdateDialog::startup_update_check_due(now));
+    UpdateDialog::record_startup_update_check(now);
+    QVERIFY(!UpdateDialog::startup_update_check_due(now.addSecs(60 * 60)));
+    QVERIFY(!UpdateDialog::startup_update_check_due(now.addSecs(23 * 60 * 60)));
+    QVERIFY(UpdateDialog::startup_update_check_due(now.addSecs(24 * 60 * 60)));
+
+    // Disabled startup check makes no network call.
+    settings.remove(QStringLiteral("privacy"));
+    settings.remove(QStringLiteral("updates"));
+    UpdateDialog::migrate_update_check_settings();
+    UpdateDialog::set_startup_update_check_enabled(false);
+    {
+      MainWindow w(QStringLiteral(RETIRETIER_SOURCE_DIR "/rules"));
+      auto transport = std::make_shared<CountingTransport>();
+      w.set_update_transport_for_test(transport);
+      w.run_startup_update_check();
+      QCOMPARE(transport->calls, 0);
+      QVERIFY(w.startup_update_dialog() == nullptr);
+    }
+
+    // Disabled app update checks make no startup network call.
+    UpdateDialog::set_startup_update_check_enabled(true);
+    {
+      MainWindow w(QStringLiteral(RETIRETIER_SOURCE_DIR "/rules"));
+      PrivacyPolicy off;
+      off.network.allow_update_checks = false;
+      w.set_privacy_policy(off);
+      auto transport = std::make_shared<CountingTransport>();
+      w.set_update_transport_for_test(transport);
+      w.run_startup_update_check();
+      QCOMPARE(transport->calls, 0);
+    }
+
+    // Enabled and due: one call, then not again within a day.
+    settings.setValue(QStringLiteral("privacy/allow_update_checks"), true);
+    settings.remove(QStringLiteral("updates/last_startup_check"));
+    {
+      MainWindow w(QStringLiteral(RETIRETIER_SOURCE_DIR "/rules"));
+      auto transport = std::make_shared<CountingTransport>();
+      w.set_update_transport_for_test(transport);
+      w.run_startup_update_check();
+      QCOMPARE(transport->calls, 1);
+      w.run_startup_update_check();
+      QCOMPARE(transport->calls, 1);
+    }
+
+    settings.remove(QStringLiteral("privacy"));
+    settings.remove(QStringLiteral("updates"));
   }
 
  private:

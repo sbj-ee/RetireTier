@@ -10,7 +10,7 @@
 namespace retiretier::app {
 
 PrivacyDialog::PrivacyDialog(const PrivacyPolicy& policy, const QString& keychain_backend, bool keychain_available,
-                             bool has_encrypted_plan, QWidget* parent)
+                             bool has_encrypted_plan, QWidget* parent, bool check_at_startup)
     : QDialog(parent) {
   setWindowTitle(tr("Privacy Preferences"));
   setModal(true);
@@ -19,7 +19,7 @@ PrivacyDialog::PrivacyDialog(const PrivacyPolicy& policy, const QString& keychai
   auto* layout = new QVBoxLayout(this);
 
   // Network switches group (offline by default).
-  auto* net_group = new QGroupBox(tr("Network Access (Offline by Default)"), this);
+  auto* net_group = new QGroupBox(tr("Network Access"), this);
   auto* net_layout = new QVBoxLayout(net_group);
 
   offline_status_ = new QLabel(net_group);
@@ -33,18 +33,32 @@ PrivacyDialog::PrivacyDialog(const PrivacyPolicy& policy, const QString& keychai
   update_checks_->setChecked(policy.network.allow_update_checks);
   net_layout->addWidget(update_checks_);
 
+  startup_checks_ = new QCheckBox(tr("Check for updates at startup"), net_group);
+  startup_checks_->setChecked(check_at_startup);
+  startup_checks_->setEnabled(policy.network.allow_update_checks);
+  net_layout->addWidget(startup_checks_);
+
   rules_checks_ = new QCheckBox(tr("Allow tax-rule update checks"), net_group);
   rules_checks_->setChecked(policy.network.allow_rules_update_checks);
   net_layout->addWidget(rules_checks_);
 
   auto* net_note = new QLabel(
-      tr("Both switches are off by default. RetireTier never transmits plan files, balances, or passphrases."),
+      tr("The startup update check is RetireTier's only automatic network access. It contacts the "
+         "GitHub releases API for sbj-ee/RetireTier, at most once a day, a few seconds after launch. "
+         "It is on by default. Turn it off by clearing \"Check for updates at startup\". "
+         "Clearing \"Allow app update checks\" also stops Help > Check for Updates. "
+         "Tax-rule update checks stay off unless you turn them on, and nothing else uses the network. "
+         "RetireTier never transmits plan files, balances, or passphrases."),
       net_group);
   net_note->setWordWrap(true);
   net_layout->addWidget(net_note);
   layout->addWidget(net_group);
 
-  connect(update_checks_, &QCheckBox::toggled, this, [this] { update_offline_status(); });
+  connect(update_checks_, &QCheckBox::toggled, this, [this](bool on) {
+    startup_checks_->setEnabled(on);
+    update_offline_status();
+  });
+  connect(startup_checks_, &QCheckBox::toggled, this, [this] { update_offline_status(); });
   connect(rules_checks_, &QCheckBox::toggled, this, [this] { update_offline_status(); });
   update_offline_status();
 
@@ -94,12 +108,16 @@ PrivacyPolicy PrivacyDialog::policy() const {
   return p;
 }
 
+bool PrivacyDialog::check_at_startup() const { return startup_checks_->isChecked(); }
+
 void PrivacyDialog::update_offline_status() {
   const bool offline = !update_checks_->isChecked() && !rules_checks_->isChecked();
   if (offline) {
-    offline_status_->setText(tr("Offline mode active — no network requests are permitted."));
+    offline_status_->setText(tr("Update checks are off. No network requests are permitted."));
+  } else if (update_checks_->isChecked() && startup_checks_->isChecked() && !rules_checks_->isChecked()) {
+    offline_status_->setText(tr("Startup update checks are on. This is the only automatic network access."));
   } else {
-    offline_status_->setText(tr("Optional update checks enabled (plan data is never transmitted)."));
+    offline_status_->setText(tr("Update checks enabled (plan data is never transmitted)."));
   }
 }
 
