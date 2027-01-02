@@ -224,3 +224,37 @@ jobs:
           echo "$contents" | grep -q './usr/share/retiretier/rules/us-federal/2026.json$'
           echo "$contents" | grep -q './usr/share/applications/retiretier.desktop$'
           echo "$contents" | grep -q './usr/share/icons/hicolor/scalable/apps/retiretier.svg$'
+
+  macos-desktop:
+    name: macos-latest (Qt desktop app)
+    needs: changes
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        if: needs.changes.outputs.code == 'true'
+        with:
+          persist-credentials: false
+
+      - name: Install Qt 6 and build tools
+        if: needs.changes.outputs.code == 'true'
+        run: |
+          brew list ninja >/dev/null 2>&1 || brew install ninja
+          brew list qt >/dev/null 2>&1 || brew install qt
+          brew list libsodium >/dev/null 2>&1 || brew install libsodium
+          brew list cmake >/dev/null 2>&1 || brew install cmake
+
+      - name: Configure
+        if: needs.changes.outputs.code == 'true'
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DRETIRETIER_WERROR=ON \
+            -DCMAKE_PREFIX_PATH="$(brew --prefix qt)" \
+            -DRETIRETIER_BUILD_QT=ON -DRETIRETIER_MACOS_BUNDLE=ON
+
+      - name: Build
+        if: needs.changes.outputs.code == 'true'
+        run: cmake --build build --parallel
+
+      - name: Test
+        if: needs.changes.outputs.code == 'true'
+        run: ctest --test-dir build --output-on-failure -E 'install:smoke'

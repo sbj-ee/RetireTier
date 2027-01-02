@@ -33,6 +33,7 @@ add_library(retiretier-app-lib STATIC
   src/references_view.cpp
   src/theme.cpp
   src/update_dialog.cpp
+  src/mac_update.cpp
   src/main_window.cpp)
 target_include_directories(retiretier-app-lib PUBLIC src)
 target_link_libraries(retiretier-app-lib PUBLIC retiretier::core Qt6::Widgets Qt6::Concurrent Qt6::Network Qt6::PrintSupport)
@@ -82,6 +83,11 @@ endif()
 if(RETIRETIER_BUILD_TESTS)
   find_package(Qt6 6.2 REQUIRED COMPONENTS Test)
   add_executable(retiretier-app-tests tests/test_app.cpp)
+  add_executable(retiretier-mac-update-tests tests/test_mac_update.cpp)
+  target_link_libraries(retiretier-mac-update-tests PRIVATE retiretier-app-lib Qt6::Test)
+  retiretier_set_warnings(retiretier-mac-update-tests)
+  add_test(NAME app:mac-update COMMAND retiretier-mac-update-tests)
+  set_tests_properties(app:mac-update PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 300)
   target_link_libraries(retiretier-app-tests PRIVATE retiretier-app-lib Qt6::Test ${RETIRETIER_LIBSODIUM_TARGET})
   target_include_directories(retiretier-app-tests PRIVATE "${PROJECT_SOURCE_DIR}/tests")
   target_compile_definitions(retiretier-app-tests PRIVATE RETIRETIER_SOURCE_DIR="${PROJECT_SOURCE_DIR}"

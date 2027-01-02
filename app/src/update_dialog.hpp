@@ -11,12 +11,16 @@
 
 #include "retiretier/privacy.hpp"
 #include "retiretier/updater.hpp"
+#include "mac_update.hpp"
+
+#include <QDateTime>
 
 class QLabel;
 class QProcess;
 class QProgressBar;
 class QPushButton;
 class QTemporaryDir;
+class QThread;
 class QTextBrowser;
 
 namespace retiretier::app {
@@ -118,6 +122,22 @@ class UpdateDialog : public QDialog {
   static QString skipped_version();
   static void set_skipped_version(const QString& tag);
 
+  // Startup update check settings. See migrate_update_check_settings().
+  static void migrate_update_check_settings();
+  static bool startup_update_check_enabled();
+  static void set_startup_update_check_enabled(bool enabled);
+  static bool startup_update_check_due(const QDateTime& now);
+  static void record_startup_update_check(const QDateTime& now);
+  static constexpr int kStartupCheckDelayMs = 4000;
+
+  // Quiet background check used at startup. Does not change the dialog UI
+  // until a newer release is found, and never shows errors.
+  void start_background_check();
+
+  void set_mac_installer_for_test(bool enabled, const QString& bundle = {},
+                                  macupdate::Runner runner = {});
+  QString mac_updated_bundle() const { return mac_updated_bundle_; }
+
   // Test hooks (never invoke pkexec or relaunch in automated tests).
   void set_installer_for_test(const QString& program, const QStringList& args);
   void set_running_binary_for_test(const QString& path);
@@ -152,6 +172,10 @@ class UpdateDialog : public QDialog {
   void fetch_signature_and_verify(const QByteArray& sums_bytes);
   void download_package(const QByteArray& sums_bytes, const MinisignResult& sig_info);
   void run_installer();
+  void run_mac_installer(const QString& staged);
+  void finish_mac_install(const macupdate::Result& result);
+  void open_mac_disk_image(const QString& why);
+  void stop_mac_thread();
   void on_installer_finished(int exit_code, bool crashed);
   void open_download_folder();
   void open_release_page();
@@ -204,6 +228,14 @@ class UpdateDialog : public QDialog {
   bool retry_install_on_error_ = false;
   bool busy_ = false;
   bool alive_ = true;
+  bool background_ = false;
+
+  bool mac_installer_for_test_ = false;
+  QString mac_bundle_for_test_;
+  macupdate::Runner mac_runner_for_test_;
+  QThread* mac_thread_ = nullptr;
+  std::shared_ptr<macupdate::Control> mac_control_;
+  QString mac_updated_bundle_;
 };
 
 }  // namespace retiretier::app
