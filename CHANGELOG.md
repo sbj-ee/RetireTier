@@ -6,6 +6,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.34.0] - 2027-01-01
+
+### Added
+
+- **Startup update check, on by default.** A few seconds after launch, RetireTier checks GitHub for a newer release of sbj-ee/RetireTier, at most once a day. File > Privacy Preferences has **Check for updates at startup**, checked by default. This is RetireTier's only automatic network call. Help > Check for Updates still works as before.
+- **macOS in-place updates.** After the disk image is downloaded and verified, the updater replaces the installed RetireTier.app and offers Restart Now or Later. The previous copy is kept until the new version starts, and is restored if the new version can't be started. If RetireTier can't replace itself, it opens the disk image for a drag-to-Applications install, as before.
+
+
 ## [0.33.2] - 2026-12-31
 
 ### Fixed
